@@ -325,7 +325,7 @@ def note_problems(editors):
     return bad
 
 
-KEY_WORKLOADS = ("type", "type-10mb", "pagedown-10mb")
+KEY_WORKLOADS = ("type", "type-10mb", "pagedown-10mb", "type-long-line-end", "scroll-long-line-end")
 
 
 def key_methods(e):
@@ -371,6 +371,61 @@ def measured_build(e):
     if e.get("commit"):
         return f"Text³ commit `{e['commit']}`"
     return f"Text³ {e['version']} (commit not recorded)" if e.get("version") else "Text³ commit `?`"
+
+
+# Extra comparisons are emitted only when present; historical publications stay unchanged.
+EXTENDED_ROWS = (
+    ("open-long-line", "Open 5 MiB single-line JSON: CPU ready", "ready_ms", "ms"),
+    ("type-long-line-end", "Type at end of 5 MiB single-line JSON", "latency_ms", "ms"),
+    ("scroll-long-line-end", "Page Up from end of 5 MiB single-line JSON", "latency_ms", "ms"),
+    ("find-100mb", "Find 100 MB: first match", "find_first_match_ms", "ms"),
+    ("find-100mb", "Find 100 MB: count complete", "find_count_ms", "ms"),
+    ("find-100mb", "Find 100 MB: CPU quiet proxy (includes quiet observation)", "find_quiet_ms", "ms"),
+    ("idle-60s", "Idle after open: CPU seconds", "idle_cpu_s", "s"),
+    ("idle-60s", "Idle after open: actual elapsed", "idle_elapsed_s", "s"),
+    ("idle-60s", "Idle after open: interrupt wakeups", "idle_interrupt_wakeups", "wakeups"),
+)
+
+
+def extended_editors_section(e):
+    workloads = e["workloads"]
+    if not any(wl in workloads for wl, *_ in EXTENDED_ROWS):
+        return []
+    md = ["", "### Long lines, find and idle", "",
+          "5 MiB minified JSON; default editor wrapping. Page Up begins at the end "
+          "(an unwrapped line may produce no visible scroll). Find types `timeout` "
+          "in the find bar: CPU quiet does not prove a match or a completed count. "
+          "Idle observes 60 s after opening the 10 MiB log and settling; endpoint "
+          "CPU counters exclude children that start and exit between samples. "
+          "Unavailable metrics are not zero and receive no rank.", "",
+          "| Workload | Editor | Median / p95 |", "|---|---|---|"]
+    for wl, label, key, unit in EXTENDED_ROWS:
+        if wl not in workloads:
+            continue
+        for editor in e["editors"]:
+            app = editor["app"]
+            summary = workloads[wl].get(app, {}).get("summary", {})
+            value = summary.get(key + "_median")
+            reason = summary.get("unavailable", {}).get(key)
+            if value is not None:
+                value = f"{value:.3f} {unit}"
+                p95 = summary.get(key + "_p95")
+                if p95 is not None:
+                    value += f" / {p95:.3f} {unit}"
+                if reason:
+                    value += f"; some runs unavailable: {reason}"
+            elif reason:
+                value = "unavailable: " + reason
+            elif summary.get("errors"):
+                value = "failed: " + "; ".join(summary["errors"])
+            else:
+                value = "unavailable: " + (reason or "not measured")
+            if summary.get("failed"):
+                value += f" ({summary['failed']} of {summary['runs']} failed)"
+            if summary.get("missed"):
+                value += f" ({summary['missed']} keys not seen)"
+            md.append(f"| {label} | {app} | {value} |")
+    return md + [""]
 
 
 def editors_section(e, charts_dir):
@@ -454,6 +509,7 @@ def editors_section(e, charts_dir):
             f"| {cell('type-10mb', a, 'latency_ms', p95=True)} "
             f"| {cell('pagedown-10mb', a, 'latency_ms', p95=True)} |"
         )
+    md += extended_editors_section(e)
     md += ["", "| Editor | Version | Size on disk |", "|---|---|---|"]
     for x in e["editors"]:
         md.append(f"| {x['app']} | {x['version']} | {x['size_mib']:,.1f} MiB ({x['size_note']}) |")

@@ -22,6 +22,16 @@ is driven and measured from outside, the same way, with no in-app probe:
                  mac-helper.swift, with their display times); 40 keys per
                  run at the start of the 2000-line and the 10 MB file
   pagedown-10mb  the same with Page Down, 30 presses through the 10 MB file
+  open-long-line / type-long-line-end / scroll-long-line-end
+                 5 MiB single-line JSON: open, 40 keys at end, 30 Page Up
+                 keys from end (default wrapping; missed keys retained)
+  find-100mb     find "timeout": CPU-quiet activity proxy; first-match and
+                 count-completion timings explicitly unavailable
+  idle-60s       60 s after opening 10 MiB and settling: endpoint CPU seconds,
+                 macOS interrupt wakeups; unavailable elsewhere
+
+--dry-run prints a plan without discovering editors or touching the display.
+Extended methods and limitations: docs/BENCHMARKS.md (#783).
 
 Typing and Page Down run in a 1000 × 700 window, focused, the caret moved
 to the start with Ctrl+Home. Before the first key the window is watched
@@ -91,6 +101,11 @@ WORKLOADS = {
     "type": ("small", "keys", 3, {"key": "m", "count": 40}),
     "type-10mb": (10 * MIB, "keys", 3, {"key": "m", "count": 40}),
     "pagedown-10mb": (10 * MIB, "keys", 3, {"key": "pagedown", "count": 30}),
+    "open-long-line": ("json", "open", 5, {}),
+    "type-long-line-end": ("json", "keys", 3, {"key": "m", "count": 40, "end": True}),
+    "scroll-long-line-end": ("json", "keys", 3, {"key": "pageup", "count": 30, "end": True}),
+    "find-100mb": (100 * MIB, "find", 3, {}),
+    "idle-60s": (10 * MIB, "idle", 3, {}),
 }
 
 QUIET_S = 1.0  # idle for this long = finished
@@ -101,6 +116,110 @@ SAMPLE_S = 0.02
 OPEN_TIMEOUT_S = 180
 KEY_TIMEOUT_S = 2.0
 WIN_W, WIN_H = 1000, 700
+
+
+def long_line_dataset(data, size=5 * MIB):
+    """Our own deterministic minified JSON fixture: one line, exactly size bytes."""
+    data.mkdir(parents=True, exist_ok=True)
+    path = data / f"long-json-v1-{size}.json"
+    prefix, suffix = b'{"payload":"', b'"}'
+    if size < len(prefix) + len(suffix):
+        raise ValueError("JSON size too small")
+    # Rewrite: never trust a stale or edited cache as benchmark input.
+    with path.open("wb") as f:
+        f.write(prefix)
+        remaining = size - len(prefix) - len(suffix)
+        block = b"abcdefghijklmnopqrstuvwxyz0123456789" * 1024
+        while remaining:
+            part = block[:remaining]
+            f.write(part)
+            remaining -= len(part)
+        f.write(suffix)
+    return path
+
+
+def idle_measurement(be, run, seconds=60):
+    """Endpoint CPU counter delta; reject process churn or failed counter reads.
+
+    Processes which start and exit between endpoints cannot be observed. This
+    is an endpoint estimate, not lifetime accounting of short-lived children.
+    """
+    out = {"idle_cpu_s": None, "idle_interrupt_wakeups": None,
+           "unavailable": {"idle_interrupt_wakeups": "no comparable wakeup counter in these backends"},
+           "idle_cpu_scope": "same editor processes at both endpoints; transient children excluded"}
+    try:
+        if hasattr(be, "focused") and not be.focused():
+            raise ValueError("editor lost focus before idle observation")
+        before = be.cpu_snapshot(run)
+        wake_before = getattr(be, "interrupt_wakeups", None)
+        began = now()
+        remaining = seconds
+        while remaining > 0:
+            interval = min(1.0, remaining)
+            time.sleep(interval)
+            remaining -= interval
+            if hasattr(be, "focused") and not be.focused():
+                raise ValueError("editor lost focus during idle observation")
+        after = be.cpu_snapshot(run)
+        wake_after = getattr(be, "interrupt_wakeups", None)
+        out["idle_elapsed_s"] = now() - began
+        if hasattr(be, "focused") and not be.focused():
+            raise ValueError("editor lost focus during idle observation")
+        if not before or before.keys() != after.keys():
+            raise ValueError("editor process set changed or empty")
+        deltas = [after[p] - value for p, value in before.items()]
+        if any(d < 0 for d in deltas):
+            raise ValueError("CPU counter decreased")
+        out["idle_cpu_s"] = sum(deltas)
+        if wake_before is not None and wake_after is not None:
+            delta = wake_after - wake_before
+            if delta < 0:
+                out["unavailable"]["idle_interrupt_wakeups"] = "wakeup counter decreased"
+            else:
+                out["idle_interrupt_wakeups"] = delta
+                del out["unavailable"]["idle_interrupt_wakeups"]
+    except (OSError, ValueError, KeyError) as exc:
+        out["unavailable"]["idle_cpu_s"] = str(exc)
+    return out
+
+
+def find_measurement(be, run):
+    """Drive the find bar; CPU quiet is only an activity proxy, not a result."""
+    began = now()
+    be.ctrl_f()
+    time.sleep(0.3)
+    be.ctrl_a()
+    for key in "timeout":
+        be.key(key)
+    be.key("enter")
+    query_run = {**run, "t0": now()}
+    out = {"find_query": "timeout", "find_first_match_ms": None,
+           "find_count_ms": None, "find_quiet_ms": None,
+           "unavailable": {"find_first_match_ms": "no semantic match observer",
+                           "find_count_ms": "no semantic count-completion observer"}}
+    try:
+        initial = be.cpu_snapshot(run)
+        if not initial:
+            raise ValueError("editor process set empty")
+
+        def strict_cpu(_run):
+            if not be.focused():
+                raise FocusLost
+            sample = be.cpu_snapshot(run)
+            if sample.keys() != initial.keys() or any(sample[p] < initial[p] for p in initial):
+                raise ValueError("editor process set changed or CPU counter decreased")
+            return sum(sample.values())
+
+        from types import SimpleNamespace
+        quiet = wait_quiet(SimpleNamespace(cpu_s=strict_cpu), query_run, OPEN_TIMEOUT_S)
+    except (OSError, ValueError, KeyError) as exc:
+        out["error"] = "find CPU observation failed: " + str(exc)
+        return out
+    if quiet is None:
+        out["error"] = "find CPU quiet timeout"
+    else:
+        out["find_quiet_ms"] = (now() - began) * 1000
+    return out
 
 
 def now():
@@ -281,6 +400,13 @@ class X11:
                 out.add(int(p))
         return out
 
+    def cpu_snapshot(self, run):
+        out = {}
+        for pid in self.pids(run):
+            fields = Path(f"/proc/{pid}/stat").read_text().rsplit(")", 1)[1].split()
+            out[(pid, fields[19])] = (int(fields[11]) + int(fields[12])) / self.tck
+        return out
+
     def cpu_s(self, run):
         total = 0
         for p in self.pids(run):
@@ -348,6 +474,7 @@ class X11:
         win.raise_window()
         self.d.sync()
         time.sleep(0.3)
+        self._focus_win = win.id
         win.set_input_focus(self.X.RevertToParent, self.X.CurrentTime)
         self.d.sync()
         time.sleep(0.2)
@@ -363,15 +490,44 @@ class X11:
     def _code(self, keysym):
         return self.d.keysym_to_keycode(self.XK.string_to_keysym(keysym))
 
+    def focused(self):
+        try:
+            win = self.d.get_input_focus().focus
+            for _ in range(32):
+                if win.id == self._focus_win:
+                    return True
+                if win.id == self.root.id:
+                    break
+                win = win.query_tree().parent
+        except Exception:
+            return False
+        return False
+
     def key(self, key):
-        sym = {"m": "m", "pagedown": "Next"}[key]
+        if not self.focused():
+            raise FocusLost
+        sym = {"pagedown": "Next", "pageup": "Prior", "enter": "Return"}.get(key, key)
         code = self._code(sym)
         self.xtest.fake_input(self.d, self.X.KeyPress, code)
         self.xtest.fake_input(self.d, self.X.KeyRelease, code)
         self.d.sync()
 
     def ctrl_home(self):
-        ctrl, home = self._code("Control_L"), self._code("Home")
+        self._ctrl("Home")
+
+    def ctrl_end(self):
+        self._ctrl("End")
+
+    def ctrl_f(self):
+        self._ctrl("f")
+
+    def ctrl_a(self):
+        self._ctrl("a")
+
+    def _ctrl(self, key):
+        if not self.focused():
+            raise FocusLost
+        ctrl, home = self._code("Control_L"), self._code(key)
         for kind, code in ((self.X.KeyPress, ctrl), (self.X.KeyPress, home),
                            (self.X.KeyRelease, home), (self.X.KeyRelease, ctrl)):
             self.xtest.fake_input(self.d, kind, code)
@@ -573,6 +729,22 @@ class Win32:
         run["pids"] |= out
         return out
 
+    def cpu_snapshot(self, run):
+        out = {}
+        for pid in self.tree(run):
+            handle = self._open(pid)
+            if not handle:
+                raise OSError("cannot read editor CPU counter")
+            try:
+                ft = [self.wt.FILETIME() for _ in range(4)]
+                if not self.k.GetProcessTimes(handle, *[self.c.byref(f) for f in ft]):
+                    raise OSError("cannot read editor CPU counter")
+                values = [(f.dwHighDateTime << 32) | f.dwLowDateTime for f in ft]
+                out[(pid, values[0])] = sum(values[2:]) / 1e7
+            finally:
+                self.k.CloseHandle(handle)
+        return out
+
     def cpu_s(self, run):
         c, wt = self.c, self.wt
         total = 0
@@ -716,11 +888,25 @@ class Win32:
         # another one, and never count its silence as a missed key.
         if not self.focused():
             raise FocusLost
-        self._tap({"m": 0x4D, "pagedown": 0x22}[key])
+        self._tap({"pagedown": 0x22, "pageup": 0x21, "enter": 0x0D}.get(key, ord(key.upper()) if len(key) == 1 else 0))
 
     def ctrl_home(self):
+        self._ctrl(0x24)
+
+    def ctrl_end(self):
+        self._ctrl(0x23)
+
+    def ctrl_f(self):
+        self._ctrl(0x46)
+
+    def ctrl_a(self):
+        self._ctrl(0x41)
+
+    def _ctrl(self, key):
+        if not self.focused():
+            raise FocusLost
         self.u.keybd_event(0x11, 0, 0, 0)
-        self._tap(0x24)
+        self._tap(key)
         self.u.keybd_event(0x11, 0, 2, 0)
 
     def describe(self):
@@ -861,6 +1047,7 @@ class Mac:
             pass
 
     def prepare(self, win):
+        self._focus_pid = win["pid"]
         w = self.call(f"prepare {win['pid']} {win['name']}")
         if "error" in w:
             w = win
@@ -868,6 +1055,8 @@ class Mac:
 
     def latencies(self, rect, key, count):
         r = self.call(f"keys {rect[4]} {key} {count} {self.top}")
+        if r.get("error") == "focus lost":
+            raise FocusLost
         if "error" in r:
             self.extra = {}
             return [], count, 0
@@ -877,7 +1066,35 @@ class Mac:
         return r["latency_ms"], r["missed"], r["noise"]
 
     def ctrl_home(self):
-        self.call("key cmdup")
+        self.key("cmdup")
+
+    def ctrl_end(self):
+        self.key("cmddown")
+
+    def ctrl_f(self):
+        self.key("cmdf")
+
+    def ctrl_a(self):
+        self.key("cmda")
+
+    def focused(self):
+        return self.call("frontpid") == self._focus_pid
+
+    def key(self, key):
+        if not self.focused():
+            raise FocusLost
+        self.call("key " + key)
+
+    def cpu_snapshot(self, run):
+        out = {}
+        self.interrupt_wakeups = 0
+        for pid in self.pids(run):
+            usage = self.call(f"usage {pid}")
+            if usage.get("read_count") != 1:
+                raise OSError("cannot read editor CPU counter")
+            out[(pid, usage["start_ticks"])] = usage["cpu_s"]
+            self.interrupt_wakeups += usage["interrupt_wakeups"]
+        return out
 
     def describe(self):
         out = subprocess.run(["system_profiler", "SPDisplaysDataType"], capture_output=True,
@@ -1078,12 +1295,20 @@ def measure(be, ed, file, kind, extra, settle, profile_seed):
             if marks:
                 out["marks_ms"] = marks
             return out, profile
+        if kind == "idle":
+            be.prepare(win)
+            time.sleep(settle)
+            out.update(idle_measurement(be, run))
+            return out, profile
         be.find(run, name)
         rect = be.prepare(win)
-        be.ctrl_home()
-        time.sleep(0.3)
-        wait_quiet_after(be, run)
         try:
+            be.ctrl_end() if extra.get("end") else be.ctrl_home()
+            time.sleep(0.3)
+            wait_quiet_after(be, run)
+            if kind == "find":
+                out.update(find_measurement(be, run))
+                return out, profile
             if hasattr(be, "latencies"):
                 lat, missed, noise = be.latencies(rect, extra["key"], extra["count"])
                 more = be.extra
@@ -1164,13 +1389,25 @@ def summarize(kind, runs):
     errors = sorted({r["error"] for r in runs if "error" in r})
     if errors:
         s["errors"] = errors
+    unavailable = {}
+    for r in runs:
+        for key, reason in r.get("unavailable", {}).items():
+            unavailable.setdefault(key, set()).add(reason)
+    if unavailable:
+        s["unavailable"] = {key: "; ".join(sorted(reasons)) for key, reasons in unavailable.items()}
     if not ok:
         return s
     s["window_ms_median"] = med([r["window_ms"] for r in ok])
     s["window_ms_p95"] = nearest_rank([r["window_ms"] for r in ok], 0.95)
-    if kind == "open":
+    if kind in ("open", "idle", "find"):
         s["ready_ms_median"] = med([r["ready_ms"] for r in ok])
         s["ready_ms_p95"] = nearest_rank([r["ready_ms"] for r in ok], 0.95)
+    for key in ("idle_cpu_s", "idle_elapsed_s", "idle_interrupt_wakeups", "find_quiet_ms",
+                "find_first_match_ms", "find_count_ms"):
+        if any(key in r for r in ok):
+            values = [r[key] for r in ok if r.get(key) is not None]
+            s[key + "_median"] = statistics.median(values) if values else None
+            s[key + "_p95"] = nearest_rank(values, 0.95)
     if kind == "keys":
         lat = [x for r in ok for x in r["latency_ms"]]
         s["latency_ms_median"] = med(lat)
@@ -1208,6 +1445,9 @@ def markdown(result):
              f"{result['date']}. Method: scripts/bench/editors.py.", ""]
     apps = [e["app"] for e in result["editors"]]
     titles = {
+        "open-long-line": "Open 5 MiB single-line JSON",
+        "type-long-line-end": "Typing at end of 5 MiB single-line JSON",
+        "scroll-long-line-end": "Page Up from end of 5 MiB single-line JSON",
         "start": "Start with a 2000-line file",
         "open-10mb": "Open a 10 MB file",
         "open-100mb": "Open a 100 MB file",
@@ -1217,9 +1457,11 @@ def markdown(result):
     }
     for wl, data in result["workloads"].items():
         kind = WORKLOADS[wl][1]
-        title = titles[wl]
+        title = titles.get(wl, wl)
         if kind == "start" and "settle_s" in result:
             title += f", memory {result['settle_s']:g} s after the window"
+        if kind in ("idle", "find"):
+            continue  # Render these together once, with their method limitations below.
         lines += [f"### {title}", ""]
         if kind == "start":
             head = ["Editor", "Window, median / p95"] + [t for _, t in mem_cols]
@@ -1254,6 +1496,10 @@ def markdown(result):
             if marks:
                 lines += [f"{app} inside, median ms since its main(): " + ", ".join(
                     f"{k} {fmt(v)}" for k, v in marks.items()) + ".", ""]
+    from report import extended_editors_section
+    extended = {wl: data for wl, data in result["workloads"].items()
+                if WORKLOADS[wl][1] in ("idle", "find")}
+    lines += extended_editors_section({**result, "workloads": extended})
     lines += ["| Editor | Version | Size |", "|---|---|---|"]
     for e in result["editors"]:
         lines.append(f"| {e['app']} | {e['version']} | {fmt(e['size_mib'], ' MiB')} "
@@ -1288,7 +1534,16 @@ def main():
     ap.add_argument("--note", help="describe the machine (docs/PERFORMANCE.md)")
     ap.add_argument("--commit", help="Text³ commit measured")
     ap.add_argument("--shots", type=Path, help="save the window after each key run here")
+    ap.add_argument("--dry-run", action="store_true", help="print plan without GUI or editor discovery")
     a = ap.parse_args()
+    if a.runs is not None and a.runs < 1:
+        ap.error("--runs must be positive")
+    if a.settle < 0:
+        ap.error("--settle must be nonnegative")
+    if a.dry_run:
+        print(json.dumps({"kind": "editors-plan", "measured": False,
+                          "workloads": {name: WORKLOADS[name] for name in a.only or WORKLOADS}}, indent=2))
+        return
     global SHOTS
     SHOTS = a.shots
 
@@ -1335,7 +1590,7 @@ def main():
     }
     for wl in names:
         spec, kind, runs, extra = WORKLOADS[wl]
-        file = small if spec == "small" else dataset(a.data, spec)
+        file = small if spec == "small" else long_line_dataset(a.data) if spec == "json" else dataset(a.data, spec)
         raw = {e["app"]: [] for e in editors}
         load_before, began = load_average(), time.time()
         for r in range(a.runs or runs):
