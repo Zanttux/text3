@@ -316,6 +316,18 @@ def word_view(text):
     return (WORD_X - 20, 40, w - WORD_X + 20, 220)
 
 
+def social_preview(lock):
+    """Owner's 2026-12-09 social card; original layout, existing mark intact."""
+    lw, lh = view_box(lock)
+    width = 760
+    return svg(1280, 640,
+               '<rect width="1280" height="640" fill="#F4F4F4"/>'
+               + nested(lock, (1280 - width) / 2, 176, width, width * lh / lw)
+               + '<text x="640" y="456" text-anchor="middle" '
+               'font-family="Arial, sans-serif" font-size="40" fill="#333333">'
+               'Light, fast, native text editor</text>', title="Text³")
+
+
 class Renderer:
     def __init__(self, tmp):
         self.tmp, self.bin = tmp, resvg_bin()
@@ -577,9 +589,7 @@ def main():
         # dark lockup for dark themes) and social preview.
         render(lock, os.path.join(BRAND, "about-lockup.png"), 640)
         render(m["text3-lockup-dark.svg"], os.path.join(BRAND, "about-lockup-dark.png"), 640)
-        sw = 760
-        render(svg(1280, 640, f'<rect width="1280" height="640" fill="{WHITE}"/>'
-                   + nested(lock, (1280 - sw) / 2, (640 - sw * lh / lw) / 2, sw, sw * lh / lw)),
+        render(social_preview(lock),
                os.path.join(BRAND, "social-preview.png"), 1280)
 
         # Website icons.
