@@ -1,10 +1,23 @@
 version: 2
 updates:
+  # One grouped pull request per ecosystem per month instead of one per crate
+  # (owner 2026-12-09: too many review requests). Security updates still come
+  # at once, outside this schedule.
   - package-ecosystem: cargo
     directory: /
     schedule:
-      interval: weekly
+      interval: monthly
+    open-pull-requests-limit: 2
+    groups:
+      egui-stack:
+        patterns: [egui*, eframe, epaint*, emath, ecolor, wgpu*]
+      cargo-minor-patch:
+        update-types: [minor, patch]
   - package-ecosystem: github-actions
     directory: /
     schedule:
-      interval: weekly
+      interval: monthly
+    open-pull-requests-limit: 1
+    groups:
+      actions:
+        patterns: ["*"]
