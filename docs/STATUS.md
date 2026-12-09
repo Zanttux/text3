@@ -8,6 +8,35 @@ built, exit gates not all met (IME, screen readers, Linux runtime). Now
 in M6 (packaging, docs, beta): store releases, printing, Windows
 verification and the public launch.
 
+## Issue #783 — extended editor comparison (2026-12-09)
+
+- Added deterministic 5 MiB single-line JSON open/type-at-end/Page Up-from-end,
+  find input in the 100 MB log, and 60 s idle CPU accounting after opening
+  10 MiB. macOS reports interrupt wakeups; Linux/Windows explicitly cannot.
+  Find first-match/count-completion metrics remain unavailable: the separately
+  named CPU-quiet proxy does not establish semantic search results. Endpoint
+  CPU accounting excludes transient children; docs/BENCHMARKS.md records limits.
+- G2: harness-only change, no product startup/rendering path or published
+  measurement changed. G6: original scratch fixtures, strict process counters,
+  foreground guards before input and during idle; no dependencies (G5).
+  G1/G3/G7: no application UI or locale change; report additions follow the
+  existing table style and only appear for new results. G9: everyday large-file
+  comparison. G10: code and JSON generator authored by Codex for Text³ from
+  this issue and our existing harness; no external implementation or assets.
+- G8: resumed-worktree review found and fixed loss of unavailable reasons
+  when every run fails; regression coverage added. The standalone report now
+  groups find and idle once rather than repeating section headings. This is a
+  partial implementation of #783: first-match and count-completion observation
+  still need a shared semantic method; the issue remains open. No GUI/editor
+  comparison, Linux/Windows desktop validation or new measured results.
+  Validation: 77 headless benchmark tests passed (including the Swift
+  helper compile/synthetic-image self-test), both targeted and default dry
+  plans passed, and `report.py --check` confirmed unchanged historical reports.
+  `PATH=$HOME/.cargo/bin:$PATH scripts/check.sh --full` passed with Cargo
+  advisory-cache access. The sandboxed locked workspace suite failed three
+  macOS system-service tests; `cargo test --workspace --locked` then passed
+  with system-service access. Local commit requested; no push.
+
 ## Issue #780 — toolbar appearance (2026-12-09)
 
 - Owner's G1 design applied: reuse the toolbar context menu and Settings ›

@@ -2562,3 +2562,57 @@ Single runs, not baselines:
   to `grep -ci`).
 
  See TESTING.md for budgets. Record commit, release profile, toolchain, OS, hardware, dataset generator seed, file size/encoding, run count, cold/warm method, median/p95, peak RSS, failures and raw results path. Workloads: startup empty, 1 MB text, 100 MB log, 100k lines typing, regex search, Markdown preview, 100 tabs restore, 10 GB log P1. Use synthetic data. Report baseline and regression threshold before optimization.
+
+## Extended editor workloads (#783)
+
+`scripts/bench/editors.py` adds the following opt-in selections (also included
+in its default full set). They use the existing alternating editor order,
+fresh scratch profiles, window geometry and external observation method.
+No measurements from these workloads have been published with this change.
+
+- `open-long-line`: open exactly 5 MiB of valid, minified, single-line JSON.
+  The `long-json-v1` generator writes our own ASCII payload; no downloaded
+  fixture. Window and CPU-ready times and memory use the existing open method.
+- `type-long-line-end`: Ctrl+End / Cmd+Down before 40 `m` keys.
+  `scroll-long-line-end`: the same position before 30 Page Up keys. Both use
+  the #750 content-area observation, median/p95 and missed-key accounting.
+  Each editor keeps its default wrapping. An unwrapped single line may not
+  scroll vertically; no visible response remains a missed key, never a zero
+  latency. The end shortcut is sent but caret position is not semantically
+  verified; the shared screen observer measures visible response only.
+- `find-100mb`: generated log, caret at start, Ctrl/Cmd+F, 300 ms to show the
+  find bar, Ctrl/Cmd+A to replace its query, type `timeout`, then Enter. Timing
+  starts immediately before Find. `find_quiet_ms` ends when the existing
+  one-second CPU-quiet rule is observed after query submission, bounded by
+  180 s. This is an **activity proxy**, including query entry and the quiet
+  observation; it does not prove that the find bar opened, a match was shown
+  or counting finished. `find_first_match_ms` and `find_count_ms` are null with
+  explicit unavailable reasons on every current backend: there is no shared
+  semantic observer. Repaint timing is not substituted for either metric.
+- `idle-60s`: open the 10 MiB log, wait for CPU-ready, prepare/focus the window,
+  wait `--settle` (default 5 s), then take process CPU counters before and after
+  60 s without input. `idle_elapsed_s` records the actual interval, including
+  foreground-check and counter-read overhead. CPU seconds
+  sum user and system time, across the same detected editor processes at both
+  endpoints. Linux uses `/proc/PID/stat` and Windows GetProcessTimes; macOS
+  uses the existing helper's proc_pid_rusage. PID/start identities catch
+  process replacement. Failed reads, empty/changed process sets or decreasing
+  counters yield unavailable, not zero. Short-lived children between samples
+  are excluded; endpoint accounting is not whole-lifetime process accounting.
+  All backends check foreground focus before input and during idle once per
+  second; brief focus changes between checks may not be detected.
+  macOS also records **interrupt wakeups** (`ri_interrupt_wkups`) over that
+  interval. This is not all scheduler wakeups or a power measurement.
+  Linux/Windows wakeups are explicitly unavailable: context switches and CPU
+  time are never labelled wakeups.
+
+Raw records, summaries and conditional report tables retain unavailable
+reasons and failures. Only measured values get numeric cells; new rows do not
+alter the historical scoreboard or its rankings. Old result files and
+`report.py --check` remain valid. Before an authorized GUI run, inspect the
+plan without starting editors or accessing a display:
+
+```sh
+python3 scripts/bench/editors.py --dry-run --only open-long-line type-long-line-end scroll-long-line-end find-100mb idle-60s
+python3 -m unittest discover -s scripts/bench -p 'test_*.py'
+```

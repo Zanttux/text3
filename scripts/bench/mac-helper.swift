@@ -74,6 +74,8 @@ func procs(_ bundle: String) -> [Int] {
 }
 
 func usage(_ pids: [Int]) -> [String: Any] {
+    var readCount = 0
+    var interruptWakeups: UInt64 = 0, startTicks: UInt64 = 0
     var cpu: UInt64 = 0, rss: UInt64 = 0, foot: UInt64 = 0
     for p in pids {
         var ri = rusage_info_v2()
@@ -83,13 +85,17 @@ func usage(_ pids: [Int]) -> [String: Any] {
             }
         }
         if ok == 0 {
+            readCount += 1
+            interruptWakeups += ri.ri_interrupt_wkups
+            startTicks = ri.ri_proc_start_abstime
             cpu += ri.ri_user_time + ri.ri_system_time
             rss += ri.ri_resident_size
             foot += ri.ri_phys_footprint
         }
     }
     // ri_*_time are mach ticks on Apple silicon.
-    return ["cpu_s": ms(cpu) / 1000, "rss": rss, "footprint": foot]
+    return ["read_count": readCount, "interrupt_wakeups": interruptWakeups,
+            "start_ticks": startTicks, "cpu_s": ms(cpu) / 1000, "rss": rss, "footprint": foot]
 }
 
 func prepare(_ pid: Int, _ part: String) -> [String: Any] {
@@ -115,6 +121,8 @@ func prepare(_ pid: Int, _ part: String) -> [String: Any] {
 
 func post(_ key: String) {
     let codes: [String: (CGKeyCode, CGEventFlags)] = [
+        "t": (17, []), "i": (34, []), "e": (14, []), "o": (31, []), "u": (32, []),
+        "cmda": (0, .maskCommand), "enter": (36, []), "cmdf": (3, .maskCommand), "cmddown": (125, .maskCommand), "pageup": (116, []),
         "m": (46, []), "pagedown": (121, []), "cmdup": (126, .maskCommand),
     ]
     guard let (code, flags) = codes[key] else { return }
@@ -305,6 +313,10 @@ func keys(_ wid: Int, _ key: String, _ count: Int, _ top: Int) -> [String: Any] 
         frames.base = frames.latest; frames.from = from; frames.mask = mask; frames.limit = limit
         frames.fullLimit = fullLimit; frames.hit = nil; frames.fullHit = nil
         frames.lock.unlock()
+        guard let pid = win.owningApplication?.processID,
+              NSWorkspace.shared.frontmostApplication?.processIdentifier == pid else {
+            return ["error": "focus lost"]
+        }
         let t0 = mach_absolute_time()
         post(key)
         // The content-area hit alone ends the wait (at most 2 s); the old
@@ -380,6 +392,7 @@ while let line = readLine() {
     switch cmd {
     case "windows": print(json(windows()))
     case "procs": print(json(procs(a.dropFirst().joined(separator: " "))))
+    case "frontpid": print(NSWorkspace.shared.frontmostApplication?.processIdentifier ?? 0)
     case "usage": print(json(usage(line.split(separator: " ").dropFirst().compactMap { Int($0) })))
     case "prepare": print(json(prepare(Int(a[1]) ?? 0, a.dropFirst(2).joined(separator: " "))))
     case "key": post(a[1]); print("{}")
