@@ -68,7 +68,7 @@ windows = { version = "0.62", features = ["Win32_Globalization", "Win32_System_C
 # `#[implement]` macro names; all already in the tree through it.
 windows-core = { version = "0.62", default-features = false }
 windows-future = { version = "0.3", default-features = false }
-windows-numerics = { version = "0.3", default-features = false }
+windows-numerics = { version = "0.101", default-features = false }
 
 [target.'cfg(target_os = "macos")'.dependencies]
 # NSGeometry and objc2-core-foundation (already in the tree through winit)
