@@ -366,7 +366,7 @@ def page(t, tag, sb=None):
   <p>{e(t['support_p'])} <a href="{REPO}/issues">{e(t['issues'])}</a></p>
 </section>
 </main>
-<footer><div class="wrap">{e(t['footer'])} <a href="{REPO}">GitHub</a> · <a href="{REPO}/blob/main/PRIVACY.md">PRIVACY.md</a> · <a href="https://github.com/sponsors/Zanttux">Sponsor</a></div></footer>
+<footer><div class="wrap">{e(t['footer'])} <a href="{REPO}">GitHub</a> · <a href="{REPO}/blob/main/PRIVACY.md">PRIVACY.md</a> · <a href="https://github.com/sponsors/Zanttux">Sponsor</a><p class="featured"><a href="https://productsboost.com/p/text3" target="_blank" rel="noopener"><img src="https://productsboost.com/badge.svg" alt="Featured on ProductsBoost" width="220" height="54"></a></p></div></footer>
 </body>
 </html>
 """
