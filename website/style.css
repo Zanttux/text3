@@ -68,6 +68,9 @@ table.dl code { font: 13.5px var(--mono); overflow-wrap: anywhere; }
 
 footer { padding: 32px 0 56px; color: var(--muted); font-size: 14px; border-top: 1px solid var(--border); }
 footer a { color: var(--link); }
+footer .featured { margin: 24px 0 0; }
+footer .featured img { display: block; }
+footer .featured a { display: inline-block; line-height: 0; }
 @media (max-width: 640px) {
   nav.top a { margin: 0 16px 0 0; }
   .grid, .shots { grid-template-columns: 1fr; }
