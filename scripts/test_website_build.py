@@ -94,6 +94,18 @@ class Page(unittest.TestCase):
                         html.index("/releases/tag/nightly", html.index('id="download"')))
         self.assertNotIn("{version}", html)
 
+    def test_platform_downloads_and_keyboard_entry(self):
+        page = build.page(build.T["en"], "v1.2.3")
+        hero = page[page.index('<section class="hero">'):page.index('<section id="speed">')]
+        for label in build.T["en"]["platforms"]:
+            self.assertIn(f'href="{build.REPO}/releases/latest">{label}</a>', hero)
+        self.assertEqual(hero.count("<h1>"), 1)
+        self.assertIn('href="#content">Skip to content</a>', page)
+        self.assertIn('<main class="wrap" id="content">', page)
+        self.assertIn('tabindex="0" role="region" aria-label="Download"', page)
+        self.assertEqual(page.count('class="feature-icon"'), len(build.T["en"]["feats"]))
+        self.assertNotIn("<script", page)
+
 
 class Speed(unittest.TestCase):
     """#739: the "Fast and light" section is the README scoreboard's data

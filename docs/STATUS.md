@@ -8,6 +8,51 @@ built, exit gates not all met (IME, screen readers, Linux runtime). Now
 in M6 (packaging, docs, beta): store releases, printing, Windows
 verification and the public launch.
 
+## Website redesign — owner 2026-12-10 (completed 2026-12-11)
+
+- Regenerated the English page through the existing strings table and release
+  resolver. Hero, complete measured comparison, original inline feature icons,
+  screenshots and factual information retain the badge and PRIVACY link.
+  The owner's green-only website accents supersede the older ochre button/rank
+  guidance for this redesign; the existing brand asset stays byte-identical.
+  Its white panel is intentional in dark mode. Hero platform links use the
+  owner's requested `releases/latest`; detailed downloads retain the resolved
+  versioned release because GitHub's latest endpoint excludes prereleases.
+- G1: designer reviewed before implementation and inspected the final desktop,
+  mobile and dark first viewports. No blocking findings; mobile navigation
+  wraps. G8: a fresh read-only reviewer found no actionable code issues.
+  Codex agents authored the layout, CSS, SVG geometry and copy from Text³'s
+  existing content; no external design/code/assets/fonts/dependencies (G5/G10).
+- G2 transfer measurement: headless Chrome, local uncompressed HTTP server,
+  cache disabled, all four screenshots loaded, unique response transfers
+  including headers, favicon, manifest, lockup and external ProductsBoost badge:
+  **1,909,801 → 1,913,255 bytes** total; excluding screenshots,
+  **46,165 → 49,619 bytes (+3,454 bytes)**, below the +30 KB budget.
+  HTML + CSS bodies: **32,542 → 36,037 bytes (+3,495)**; the 41-byte
+  difference in transfer deltas is the unchanged external badge response.
+  These are local transfer measurements, not production compression timings.
+- G3/G7: exact browser viewports 1440/390 px light and 360 px dark fit without
+  page overflow. JavaScript disabled: all content, images and links render.
+  Keyboard skip reaches downloads, visible focus throughout, and the complete
+  download table scrolls with arrow keys. At 360 px, 200% CSS zoom and longer
+  navigation/feature text also reflow without page overflow. Forced-colors
+  emulation uses system colors. Text contrast: buttons 5.05:1; muted text
+  6.84:1 light / 8.17:1 dark; main text higher. Artwork remains decorative.
+  Native screen-reader testing and other browser engines were not run.
+- Evidence: `target/web-shots/desktop-1440.png`, `mobile-390.png`,
+  `after-360-dark-viewport.png`, full-page before/after captures and JSON
+  network/layout reports. Requested headless Chrome CLI captures were run;
+  its narrow-window capture clipped the effective viewport, so final images
+  use Chrome DevTools' explicit viewport dimensions. Screenshots are local
+  ignored artifacts, not bundled website assets.
+- Checks: 15 website generator tests and `git diff --check` pass.
+  `PATH=$HOME/.cargo/bin:$PATH scripts/check.sh --quick` passes fragments,
+  fmt, locale/i18n tests and cargo-deny (rerun with advisory-cache access after
+  sandbox denied its lock). Clippy is explicitly skipped by --quick; full
+  workspace tests and cross-platform CI were not run for this static website.
+  Local commit only; no push or publication. Pre-existing untracked agent-work
+  notes were left untouched.
+
 ## Issue #780 — toolbar appearance (2026-12-09)
 
 - Owner's G1 design applied: reuse the toolbar context menu and Settings ›
