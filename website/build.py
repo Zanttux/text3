@@ -286,9 +286,38 @@ FEATURE_SHOTS = (
     ("find.png", "Find and replace with a preview of the changes", "center top"),
     ("markdown.png", "Markdown source with a live preview", "right top"),
     ("csv.png", "A CSV file shown as a grid", "left top"),
-    ("editor.png", "Editor with tabs and syntax highlighting", "left top"),
-    ("contrast.png", "The high-contrast theme", "center top"),
+    None,
+    None,
 )
+
+# Drawn here, no text: coloured code tokens for Languages (width in ch, colour
+# class) and one swatch per theme for Comfort (page, text, accent).
+TOKEN_LINES = (
+    ((4, "k"), (7, "f"), (3, "p")),
+    ((0, ""), (3, "k"), (5, "v"), (2, "p"), (6, "s")),
+    ((0, ""), (3, "k"), (9, "c")),
+    ((0, ""), (8, "f"), (2, "p"), (4, "n"), (2, "p")),
+    ((4, "k"), (6, "v"), (2, "p"), (7, "s")),
+)
+THEME_SWATCHES = (("#ffffff", "#25251f", "#788b53"), ("#1a1a1a", "#f4f4f4", "#a3b77a"),
+                  ("#000000", "#ffffff", "#ffff00"), ("#0c0c0c", "#33ff66", "#33ff66"))
+
+
+def feature_visual(i, r):
+    if i == 4:
+        lines = "".join("<p>" + "".join(
+            f'<i class="t-{c or "x"}" style="width:{w}ch"></i>' for w, c in line) + "</p>"
+            for line in TOKEN_LINES)
+        return f'<div class="visual art code" aria-hidden="true">{lines}</div>'
+    if i == 5:
+        sw = "".join(
+            f'<span style="background:{bg};color:{fg}"><b style="background:{ac}"></b>'
+            f'<i style="background:{fg}"></i><i style="background:{fg}"></i></span>'
+            for bg, fg, ac in THEME_SWATCHES)
+        return f'<div class="visual art themes" aria-hidden="true">{sw}</div>'
+    return (f'<figure class="visual"><img src="{r}screenshots/{FEATURE_SHOTS[i][0]}" '
+            f'alt="{e(FEATURE_SHOTS[i][1])}" width="1600" height="1200" loading="lazy" '
+            f'style="object-position:{FEATURE_SHOTS[i][2]}"></figure>')
 
 
 def num(value):
@@ -368,10 +397,8 @@ def page(t, tag, sb=None):
     ids = ["philosophy", "features", "download", "privacy", "made"]
     nav = "".join(f'<a href="#{i}">{e(n)}</a>' for i, n in zip(ids, t["nav"]))
     feats = "".join(
-        f'<article class="row{" flip" if i % 2 else ""}"><div class="row-text">{feature_icon(i)}'
-        f"<h3>{e(h)}</h3><p>{e(p)}</p></div>"
-        f'<figure class="crop"><img src="{r}screenshots/{FEATURE_SHOTS[i][0]}" alt="{e(FEATURE_SHOTS[i][1])}" '
-        f'width="1600" height="1200" loading="lazy" style="object-position:{FEATURE_SHOTS[i][2]}"></figure></article>'
+        f'<article class="card">{feature_visual(i, r)}<div class="card-text">{feature_icon(i)}'
+        f"<h3>{e(h)}</h3><p>{e(p)}</p></div></article>"
         for i, (h, p) in enumerate(t["feats"]))
     platforms = "".join(f'<a class="btn" href="{REPO}/releases/latest">{e(label)}</a>'
                         for label in t["platforms"])
@@ -446,7 +473,7 @@ def page(t, tag, sb=None):
 
 <section id="features" class="reveal">
   <h2>{e(t['feat_h'])}</h2>
-  <div class="rows">{feats}</div>
+  <div class="cards">{feats}</div>
 </section>
 
 <section id="philosophy" class="reading reveal">
