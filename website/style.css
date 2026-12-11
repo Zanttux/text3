@@ -113,12 +113,13 @@ ol.why strong { color: var(--ink); }
   background: radial-gradient(60% 80% at 80% 30%, #788b5333, #0000 70%), linear-gradient(160deg, var(--band-a), var(--band-b)); }
 .band::before { content: ""; position: absolute; inset: 0; opacity: .06; pointer-events: none;
   background-image: linear-gradient(#fff 1px, #0000 1px), linear-gradient(90deg, #fff 1px, #0000 1px); background-size: 48px 48px; }
-.hero-grid { position: relative; display: grid; grid-template-columns: minmax(0, 5fr) minmax(0, 7fr); gap: var(--space-5); align-items: center; }
+.hero-grid { position: relative; display: grid; grid-template-columns: minmax(0, 6fr) minmax(0, 6fr); gap: var(--space-5); align-items: center; }
 .lockup { display: block; width: min(300px, 70%); height: auto; margin-bottom: var(--space-4); }
 h1 { margin: 0 0 var(--space-4); font-size: clamp(30px, 4.2vw, 52px); font-weight: 700; line-height: 1.12; letter-spacing: -.035em; max-width: 18ch; }
 .cta { display: flex; flex-wrap: wrap; gap: var(--space-1); }
-.btn { display: inline-flex; align-items: center; justify-content: center; min-height: 48px; padding: 10px 20px; border: 1px solid var(--accent); border-radius: 6px; background: var(--accent); color: var(--button-ink); text-decoration: none; font-size: 15px; font-weight: 650; transition: transform .15s, box-shadow .15s; }
+.btn { display: inline-flex; align-items: center; justify-content: center; min-height: 48px; padding: 10px 14px; border: 1px solid var(--accent); border-radius: 6px; background: var(--accent); color: var(--button-ink); text-decoration: none; font-size: 15px; font-weight: 650; transition: transform .15s, box-shadow .15s; }
 .btn:hover { border-color: #fff; text-decoration: underline; transform: translateY(-2px); box-shadow: 0 8px 20px #0006; }
+@media (min-width: 1000px) { .hero .cta { flex-wrap: nowrap; } .hero .btn { padding: 10px 12px; font-size: 14px; white-space: nowrap; } }
 .note { max-width: none; margin: var(--space-2) 0 0; color: #bcbcbc; font-size: 13px; }
 .note a { display: inline-block; margin-inline-start: var(--space-1); padding-block: 4px; }
 .band :focus-visible { outline-color: #fff; }
