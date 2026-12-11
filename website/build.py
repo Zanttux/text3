@@ -147,6 +147,14 @@ T = {
             "Every feature is free for everyone. The code is open source under the Mozilla Public License 2.0 and developed in public on GitHub, where the plans and decisions behind it can be read.",
         ],
         "feat_h": "What it does",
+        "stats_h": "Measured, not claimed",
+        "stats_label": "Rank {rank} of {of} · {os} · {test}",
+        "stats_more": "Lower is better. Every test, every system and every editor below.",
+        "stats": [("macOS", "Open a 100 MB file"), ("Windows", "Memory, 100 MB file"),
+                  ("Linux", "Start-up"), ("Windows", "Open a 10 MB file")],
+        "type_label": "Markdown typed in Text³",
+        "perf_all": "All numbers",
+        "perf_lower": "Lower is better. The green bar is Text³; the gray bar is the best other editor, or the next one where Text³ is first.",
         "feats": [
             ("Editing", "Tabs, split views, multiple cursors, macros and folding. Configurable shortcuts with a Notepad++ preset."),
             ("Find and replace", "Search with regular expressions in one file or across a folder, with a preview before Replace All."),
@@ -156,7 +164,7 @@ T = {
             ("Comfort", "Light, dark, high-contrast and terminal themes, your own font, session restore and portable mode."),
         ],
         "perf_h": "Fast and light",
-        "perf_p": "Text³’s rank in every test from the latest editor comparisons. Lower time and memory is better. Large-file checks also run on Linux, Windows and macOS with every change.",
+        "perf_p": "Text³’s rank in every test from the latest editor comparisons. Large-file checks also run on Linux, Windows and macOS with every change.",
         "perf_caption": "Latest runs: {runs} · Text³ {version}",
         "perf_editors": "{n} editors",
         "perf_rank": "Rank {rank} of {of}:",
@@ -273,6 +281,68 @@ def speed_section(t, sb):
         out += f'<h3 class="why-h">{e(t["perf_why"])}</h3><ol class="why">{why}</ol>'
     return out
 
+FEATURE_SHOTS = (
+    ("split.png", "Split editor with two files side by side", "left top"),
+    ("find.png", "Find and replace with a preview of the changes", "center top"),
+    ("markdown.png", "Markdown source with a live preview", "right top"),
+    ("csv.png", "A CSV file shown as a grid", "left top"),
+    ("editor.png", "Editor with tabs and syntax highlighting", "left top"),
+    ("contrast.png", "The high-contrast theme", "center top"),
+)
+
+
+def num(value):
+    """The number in a scoreboard value such as '321 ms' or '9.4 ms'."""
+    return float(value.split()[0].replace(",", ""))
+
+
+def bar_cell(t, sys_name, c):
+    """One system's result as two bars on a shared scale: Text³ (green) and
+    the best or next editor (gray). Widths come from the two values."""
+    if not c:
+        return ""
+    mine, other = num(c["value"]), num(c["other_value"])
+    top = max(mine, other) or 1
+    cls = "r1" if c["rank"] == 1 else "r2" if c["rank"] == 2 else "rn"
+    mark = ""
+    if c.get("reason"):
+        k = c["reason"]
+        mark = (f'<sup><a href="#why-{k}" aria-label="{e(t["perf_reason"].format(n=k))}">'
+                f"{k}</a></sup>")
+    return (f'<div class="bars"><p class="bars-h"><span class="rank {cls}" aria-hidden="true">{c["rank"]}</span>'
+            f'<span class="os-name">{e(sys_name)}</span>'
+            f'<span class="vh"> {e(t["perf_rank"].format(rank=c["rank"], of=c["of"]))}</span>'
+            f'<span class="of" aria-hidden="true">{e(t["perf_of"].format(of=c["of"]))}</span>{mark}</p>'
+            f'<div class="bar-row"><span class="who">Text³</span>'
+            f'<span class="bar" aria-hidden="true"><i class="me" style="width:{mine / top * 100:.1f}%"></i></span>'
+            f'<strong class="v">{nb(c["value"])}</strong></div>'
+            f'<div class="bar-row"><span class="who">{e(c["other"])}</span>'
+            f'<span class="bar" aria-hidden="true"><i style="width:{other / top * 100:.1f}%"></i></span>'
+            f'<span class="v">{nb(c["other_value"])}</span></div></div>')
+
+
+def bars_section(t, sb):
+    """One row per test, one bar pair per system."""
+    out = []
+    for row in sb["rows"]:
+        cells = "".join(bar_cell(t, s["name"], s["cells"].get(row)) for s in sb["systems"])
+        out.append(f'<div class="test"><h3>{e(row)}</h3><div class="bars-set">{cells}</div></div>')
+    return f'<div class="tests">{"".join(out)}</div>'
+
+
+def stats_strip(t, sb):
+    """Big numbers from named cells of the comparison; nothing typed in."""
+    by = {s["name"]: s for s in sb["systems"]}
+    items = []
+    for os_name, row in t["stats"]:
+        c = by.get(os_name, {}).get("cells", {}).get(row)
+        if not c:
+            continue
+        label = t["stats_label"].format(rank=c["rank"], of=c["of"], os=os_name, test=row)
+        items.append(f'<li><strong>{nb(c["value"])}</strong><span>{e(label)}</span></li>')
+    return "".join(items)
+
+
 # Original Text³ feature drawings by Codex, MPL-2.0. Simple geometric
 # paths authored here from each feature's meaning; no icon library.
 FEATURE_ICONS = (
@@ -297,14 +367,14 @@ def page(t, tag, sb=None):
     dl_release = (t["dl_release"][0], t["dl_release"][1].replace("{version}", tag[1:]), t["dl_release"][2])
     ids = ["philosophy", "features", "download", "privacy", "made"]
     nav = "".join(f'<a href="#{i}">{e(n)}</a>' for i, n in zip(ids, t["nav"]))
-    feats = "".join(f"<div>{feature_icon(i)}<h3>{e(h)}</h3><p>{e(p)}</p></div>"
-                    for i, (h, p) in enumerate(t["feats"]))
+    feats = "".join(
+        f'<article class="row{" flip" if i % 2 else ""}"><div class="row-text">{feature_icon(i)}'
+        f"<h3>{e(h)}</h3><p>{e(p)}</p></div>"
+        f'<figure class="crop"><img src="{r}screenshots/{FEATURE_SHOTS[i][0]}" alt="{e(FEATURE_SHOTS[i][1])}" '
+        f'width="1600" height="1200" loading="lazy" style="object-position:{FEATURE_SHOTS[i][2]}"></figure></article>'
+        for i, (h, p) in enumerate(t["feats"]))
     platforms = "".join(f'<a class="btn" href="{REPO}/releases/latest">{e(label)}</a>'
                         for label in t["platforms"])
-    shots = "".join(
-        f'<figure><img src="{r}screenshots/{f}" alt="{e(c)}" loading="lazy" width="1200" height="800"><figcaption>{e(c)}</figcaption></figure>'
-        for f, c in t["shots"][1:]
-    )
     sign = "".join(f"<li><strong>{e(a)}</strong>: {e(b)}</li>" for a, b in t["dl_sign"])
     rows = "".join(f"<tr><td>{e(a)}</td><td><code>{e(b)}</code></td><td><code>{e(c)}</code></td></tr>" for a, b, c in t["dl_rows"])
     phil = "".join(f"<p>{e(p)}</p>" for p in t["phil"])
@@ -334,38 +404,57 @@ def page(t, tag, sb=None):
   <a class="brand" href="./">{e(t['product'])}</a>
   <nav class="top" aria-label="{e(t['navigation'])}">{nav}</nav>
 </div></header>
-<main class="wrap" id="content">
-<section class="hero">
-  <div class="lockup-panel"><img class="lockup" src="{r}text3-lockup.svg" alt="{e(t['product'])}" width="440" height="131"></div>
-  <h1>{e(t['hero_h'])}</h1>
-  <div class="cta">{platforms}</div>
-  <p class="note">{e(t['cta_note'])} <a href="{REPO}">{e(t['src'])}</a></p>
-  <figure class="hero-shot"><img src="{r}screenshots/{t['shots'][0][0]}" alt="{e(t['shots'][0][1])}" width="1200" height="800" fetchpriority="high"></figure>
+<main id="content">
+<section class="hero band">
+  <div class="wrap hero-grid">
+    <div class="hero-copy">
+      <img class="lockup" src="{r}text3-lockup-dark.svg" alt="{e(t['product'])}" width="300" height="89">
+      <h1>{e(t['hero_h'])}</h1>
+      <div class="cta">{platforms}</div>
+      <p class="note">{e(t['cta_note'])} <a href="{REPO}">{e(t['src'])}</a></p>
+    </div>
+    <div class="stage">
+      <figure class="hero-shot"><img src="{r}screenshots/{t['shots'][0][0]}" alt="{e(t['shots'][0][1])}" width="1600" height="1200" fetchpriority="high"></figure>
+      <div class="typing" role="img" aria-label="{e(t['type_label'])}: # Notes, - [x] Ship **today**">
+        <div class="tab">notes.md</div>
+        <div class="line"><b>1</b><code><span class="h">#</span> Notes</code></div>
+        <div class="line"><b>2</b><code class="typed"><span class="m">-</span> <span class="m">[x]</span> Ship <span class="m">**</span><em>today</em><span class="m">**</span></code></div>
+      </div>
+    </div>
+  </div>
 </section>
 
-<section id="speed">
+<section class="stats band-light" aria-label="{e(t['stats_h'])}">
+  <div class="wrap">
+    <h2 class="vh">{e(t['stats_h'])}</h2>
+    <ul class="stat-list">{stats_strip(t, sb)}</ul>
+    <p class="stat-more"><a href="#speed">{e(t['stats_more'])}</a></p>
+  </div>
+</section>
+
+<div class="wrap rest">
+<section id="speed" class="reveal">
   <h2>{e(t['perf_h'])}</h2>
   <p>{e(t['perf_p'])}</p>
+  <p class="lower">{e(t['perf_lower'])}</p>
+  {bars_section(t, sb)}
+  <details class="all"><summary>{e(t['perf_all'])}</summary>
   {speed_section(t, sb)}
+  </details>
   <p><a href="{REPO}/blob/main/docs/PERFORMANCE.md">{e(t['perf_more'])}</a></p>
 </section>
 
-<section id="features">
+<section id="features" class="reveal">
   <h2>{e(t['feat_h'])}</h2>
-  <div class="grid">{feats}</div>
+  <div class="rows">{feats}</div>
 </section>
 
-<section id="screens">
-  <h2>{e(t['shots_h'])}</h2>
-  <div class="shots">{shots}</div>
-</section>
-
-<section id="philosophy" class="reading">
+<section id="philosophy" class="reading reveal">
   <h2>{e(t['phil_h'])}</h2>
   <div>{phil}</div>
 </section>
 
-<section id="download">
+<section id="download" class="reveal">
   <h2>{e(t['dl_h'])}</h2>
   <p>{e(dl_release[0])} <a href="{release}">{e(dl_release[1])}</a>{e(dl_release[2])}</p>
   <p><a class="release-link" href="{release}">{e(cta)}</a></p>
@@ -389,6 +478,7 @@ def page(t, tag, sb=None):
   <h2>{e(t['support_h'])}</h2>
   <p>{e(t['support_p'])} <a href="{REPO}/issues">{e(t['issues'])}</a></p>
 </section>
+</div>
 </div>
 </main>
 <footer><div class="wrap">{e(t['footer'])} <a href="{REPO}">{e(t['github'])}</a> · <a href="{REPO}/blob/main/PRIVACY.md">{e(t['privacy_file'])}</a> · <a href="https://github.com/sponsors/Zanttux">{e(t['sponsor'])}</a><p class="featured"><a href="https://productsboost.com/p/text3" target="_blank" rel="noopener"><img src="https://productsboost.com/badge.svg" alt="{e(t['featured'])}" width="220" height="54"></a></p></div></footer>

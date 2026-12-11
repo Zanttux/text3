@@ -96,12 +96,12 @@ class Page(unittest.TestCase):
 
     def test_platform_downloads_and_keyboard_entry(self):
         page = build.page(build.T["en"], "v1.2.3")
-        hero = page[page.index('<section class="hero">'):page.index('<section id="speed">')]
+        hero = page[page.index('<section class="hero band">'):page.index('<section class="stats')]
         for label in build.T["en"]["platforms"]:
             self.assertIn(f'href="{build.REPO}/releases/latest">{label}</a>', hero)
         self.assertEqual(hero.count("<h1>"), 1)
         self.assertIn('href="#content">Skip to content</a>', page)
-        self.assertIn('<main class="wrap" id="content">', page)
+        self.assertIn('<main id="content">', page)
         self.assertIn('tabindex="0" role="region" aria-label="Download"', page)
         self.assertEqual(page.count('class="feature-icon"'), len(build.T["en"]["feats"]))
         self.assertNotIn("<script", page)
@@ -127,7 +127,7 @@ class Speed(unittest.TestCase):
 
     def test_table_from_data(self):
         html = build.page(build.T["en"], "v1.2.3", self.SB)
-        speed = html[html.index('id="speed"'):html.index('id="screens"')]
+        speed = html[html.index('id="speed"'):html.index('id="features"')]
         self.assertIn("<caption>Latest runs: Linux 2026-12-06 · Text³ 0.2.4</caption>", speed)
         self.assertIn('<th scope="row">Typing latency</th>', speed)
         self.assertIn('<span class="rank r1" aria-hidden="true">1</span>', speed)
@@ -138,6 +138,22 @@ class Speed(unittest.TestCase):
                       '<a href="https://github.com/Zanttux/text3/issues/741">#741</a>)</li>',
                       speed)
         self.assertIn('class="score-cards"', speed)
+        self.assertIn('<details class="all">', speed)
+        self.assertIn('<i class="me" style="width:100.0%">', speed)  # Text³ 18 ms vs best 7.2 ms
+        self.assertIn('<i style="width:40.0%">', speed)
+
+    def test_bars_scale_with_values(self):
+        sb = build.load_scoreboard()
+        html = build.page(build.T["en"], "v1.2.3", sb)
+        # Every system and test has a bar pair; the larger value is full width.
+        pairs = sum(1 for s in sb["systems"] for r in sb["rows"] if s["cells"].get(r))
+        self.assertEqual(html.count('<i class="me"'), pairs)
+        self.assertEqual(html.count('width:100.0%'), pairs)
+
+    def test_hero_typing_demo_has_static_text(self):
+        html = build.page(build.T["en"], "v1.2.3")
+        self.assertIn('class="typed"', html)
+        self.assertIn("prefers-reduced-motion", open(os.path.join(os.path.dirname(_PATH), "style.css"), encoding="utf-8").read())
         self.assertNotIn("compare-window.svg", html)
         self.assertNotIn("TextEdit, CotEditor", html)
 
