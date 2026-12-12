@@ -69,6 +69,18 @@ as bitmaps (#313, #321, #598, scripts/check-windows-icon.py); the Store
 package has its own logos. Linux: the hicolor sizes and the scalable SVG
 in the .deb, the 256 px tile from `text3 --register`.
 
+## Social preview generation
+
+Run `python3 scripts/make-social-preview.py` to regenerate the 1280 × 640
+GitHub card without rebuilding other icons. `scripts/make-icons.py` uses
+the same composition when rebuilding all assets. It uses the existing
+Text³ lockup unchanged on #F4F4F4, with the owner's requested caption,
+“Light, fast, native text editor” (visibility decision, 2026-12-09).
+The layout and script were written for Text³ by Codex, under MPL-2.0;
+no external artwork or wording was copied. The caption uses an installed
+system sans-serif font via the existing resvg renderer; no font is bundled.
+The PNG must stay below 1 MB and is not embedded in the application.
+
 ## Colour and type
 Tokens (`assets/brand/tokens.json`):
 
