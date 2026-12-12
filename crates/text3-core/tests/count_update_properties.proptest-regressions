@@ -1,0 +1,7 @@
+# Seeds for failure cases proptest has generated in the past. It is
+# automatically read and these particular cases re-run before any
+# novel cases are generated.
+#
+# It is recommended to check this file in to source control so that
+# everyone who runs the test benefits from these saved cases.
+cc a2878a67fd52fd2223c9a0393057fd86bc442deb96fac8ce17c8f63c4606879e # shrinks to initial = " 漢a\u{2028}é漢a\u{2028}aa\u{2028}漢a\naé\r\r\u{2028}漢\u{301}🙂aa\u{2028}🙂🙂 \u{2028}\ra\r ", repeat = 214, ops = [Op { a: 11150276639473166248, b: 7811725877308563469, text: "\u{2028}漢\t" }, Op { a: 722685283318576347, b: 3941434976774159774, text: "\r" }, Op { a: 13987803184679635292, b: 17365763367213089750, text: "é\r\u{2028}\t漢" }, Op { a: 18363771019533157408, b: 255552367635958092, text: "\r\n" }]

@@ -924,3 +924,14 @@ toolbar-more = Další příkazy panelu nástrojů
 a11y-toolbar = Panel nástrojů
 palette-add-to-toolbar = Vyberte příkaz, který chcete přidat na panel nástrojů
 palette-on-toolbar = Na panelu nástrojů
+
+# Toolbar appearance (#780)
+toolbar-display = Zobrazit
+toolbar-icons-only = Pouze ikony
+toolbar-icons-text = Ikony a text
+toolbar-text-only = Pouze text
+toolbar-icon-size = Velikost ikon
+toolbar-icon-small = Malé
+toolbar-icon-large = Velké
+toolbar-change-icon = Změnit ikonu…
+toolbar-reset-icon = Obnovit ikonu
