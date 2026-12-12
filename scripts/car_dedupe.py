@@ -103,9 +103,11 @@ def dedupe(d):
 
     replaced = {}
     hdr = bytearray(blk(vars_["CARHEADER"]))  # 'RATC': rendition count at 16
-    if hdr[:4] == b"RATC" and struct.unpack("<I", hdr[16:20])[0] == n:
-        hdr[16:20] = struct.pack("<I", len(keep))
-        replaced[vars_["CARHEADER"]] = bytes(hdr)
+    if hdr[:4] != b"RATC" or struct.unpack("<I", hdr[16:20])[0] != n:
+        raise ValueError("CARHEADER rendition count does not match the RENDITIONS tree")
+    hdr[16:20] = struct.pack("<I", len(keep))
+    replaced[vars_["CARHEADER"]] = bytes(hdr)
+    sizes_fixed = False
     for val, _key in keep:
         c = blk(val)
         at = c.find(b"SISM")
@@ -115,12 +117,19 @@ def dedupe(d):
             left = [r for r in recs if struct.unpack("<I", r[:4])[0] not in dropped_pt]
             if len(left) == cnt:
                 continue
+            if len(c) != at + 12 + 12 * cnt:
+                raise ValueError("data after the SISM size list; layout not understood")
             new = bytearray(c[:at + 4]) + struct.pack("<II", ver_, len(left)) + b"".join(left)
             plen = struct.unpack("<I", c[180:184])[0]  # renditionLength
             new[180:184] = struct.pack("<I", plen - 12 * (cnt - len(left)))
             replaced[val] = bytes(new)
+            sizes_fixed = True
+    if not sizes_fixed:
+        raise ValueError("no SISM size list referred to the dropped rendition")
+    if min(off for off, ln in blocks if ln) < 512:
+        raise ValueError("a block starts inside the 512-byte header")
 
-    out = bytearray(d[:ioff if False else 512])  # header and zero padding
+    out = bytearray(d[:512])  # header and zero padding
     new_blocks = []
     for i, (off, ln) in enumerate(blocks):
         if i in gone or ln == 0:
