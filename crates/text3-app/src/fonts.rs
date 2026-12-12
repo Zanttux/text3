@@ -12,6 +12,8 @@
 
 use std::path::{Path, PathBuf};
 
+pub mod subset;
+
 /// The most liked coding fonts among Notepad++, Sublime Text and other
 /// editor users, best known first (survey in docs/FONTS.md). Shown at the
 /// top of the list when available. Six of them ship with Text³; the
