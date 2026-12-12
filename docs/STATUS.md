@@ -36,6 +36,8 @@ verification and the public launch.
   advisory-cache access. The sandboxed locked workspace suite failed three
   macOS system-service tests; `cargo test --workspace --locked` then passed
   with system-service access. Local commit requested; no push.
+
+
 ## Website redesign — owner 2026-12-10 (completed 2026-12-11)
 
 - Regenerated the English page through the existing strings table and release
