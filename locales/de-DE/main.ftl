@@ -870,3 +870,14 @@ toolbar-more = Weitere Befehle der Symbolleiste
 a11y-toolbar = Symbolleiste
 palette-add-to-toolbar = Befehl zum Hinzufügen zur Symbolleiste wählen
 palette-on-toolbar = In der Symbolleiste
+
+# Toolbar appearance (#780)
+toolbar-display = Anzeigen
+toolbar-icons-only = Nur Symbole
+toolbar-icons-text = Symbole und Text
+toolbar-text-only = Nur Text
+toolbar-icon-size = Symbolgröße
+toolbar-icon-small = Klein
+toolbar-icon-large = Groß
+toolbar-change-icon = Symbol ändern…
+toolbar-reset-icon = Symbol zurücksetzen

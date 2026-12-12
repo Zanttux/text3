@@ -842,3 +842,14 @@ toolbar-more = 更多工具栏命令
 a11y-toolbar = 工具栏
 palette-add-to-toolbar = 选择要添加到工具栏的命令
 palette-on-toolbar = 已在工具栏上
+
+# Toolbar appearance (#780)
+toolbar-display = 显示
+toolbar-icons-only = 仅图标
+toolbar-icons-text = 图标和文字
+toolbar-text-only = 仅文字
+toolbar-icon-size = 图标大小
+toolbar-icon-small = 小
+toolbar-icon-large = 大
+toolbar-change-icon = 更改图标…
+toolbar-reset-icon = 重置图标

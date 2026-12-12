@@ -203,6 +203,7 @@ pub struct Settings {
     /// The toolbar's items ([`crate::toolbar`]); `None` is the default
     /// set, so a changed default reaches people who never customised it.
     pub toolbar_items: Option<Vec<String>>,
+    pub toolbar_appearance: crate::toolbar::Appearance,
     /// The print dialog's Text³ options as last left there (#468); not in
     /// the Settings window.
     pub print: text3_platform::print::PrintOptions,
@@ -241,6 +242,7 @@ impl Default for Settings {
             spelling_language: None,
             toolbar_visible: false,
             toolbar_items: None,
+            toolbar_appearance: Default::default(),
             print: text3_platform::print::PrintOptions::default(),
             // Only where Mod+P prints: a fresh install on a platform that
             // cannot print yet still learns of the move when it can.
@@ -338,6 +340,18 @@ impl Settings {
                 crate::toolbar::encode(items)
             ));
         }
+        use crate::toolbar::Display;
+        match self.toolbar_appearance.display {
+            Display::Icons => {}
+            Display::IconsAndText => out.push_str("toolbar_display=icons-text\n"),
+            Display::Text => out.push_str("toolbar_display=text\n"),
+        }
+        if self.toolbar_appearance.large {
+            out.push_str("toolbar_large=true\n");
+        }
+        for (action, icon) in &self.toolbar_appearance.icons {
+            out.push_str(&format!("toolbar_icon={action}:{icon}\n"));
+        }
         let p = self.print;
         for (key, on) in [
             ("print_line_numbers", p.line_numbers),
@@ -431,6 +445,15 @@ impl Settings {
                     s.spelling_language = Some(v.to_owned())
                 }
                 "toolbar_visible" => s.toolbar_visible = v.parse().unwrap_or(false),
+                "toolbar_display" => {
+                    s.toolbar_appearance.display = match v {
+                        "icons-text" => crate::toolbar::Display::IconsAndText,
+                        "text" => crate::toolbar::Display::Text,
+                        _ => crate::toolbar::Display::Icons,
+                    }
+                }
+                "toolbar_large" => s.toolbar_appearance.large = v.parse().unwrap_or(false),
+                "toolbar_icon" => s.toolbar_appearance.read_icon(v),
                 "toolbar_items" => s.toolbar_items = Some(crate::toolbar::parse(v)),
                 other => {
                     s.keymap.read_line(other, v);
@@ -625,6 +648,7 @@ mod tests {
             spelling_language: Some("en_GB".into()),
             toolbar_visible: true,
             toolbar_items: Some(vec!["file.save".into(), "|".into(), "future.cmd".into()]),
+            toolbar_appearance: Default::default(),
             print: text3_platform::print::PrintOptions {
                 line_numbers: false,
                 syntax_colors: true,
@@ -776,6 +800,33 @@ mod tests {
         assert_eq!(empty.toolbar_items, Some(Vec::new()));
         assert_eq!(Settings::decode(&empty.encode()), Some(empty));
         assert!(!read("toolbar_visible=maybe\n").toolbar_visible);
+    }
+
+    #[test]
+    fn toolbar_appearance_round_trip_and_invalid_input() {
+        use crate::toolbar::Display;
+        let mut s = Settings::default();
+        let encoded = s.encode();
+        assert!(!encoded.contains("toolbar_display="));
+        assert!(!encoded.contains("toolbar_large="));
+        assert!(!encoded.contains("toolbar_icon="));
+        for display in [Display::Icons, Display::IconsAndText, Display::Text] {
+            s.toolbar_appearance.display = display;
+            s.toolbar_appearance.large = true;
+            s.toolbar_appearance.read_icon("file.new:file.save");
+            s.toolbar_appearance.read_icon("future.action:future.icon");
+            assert_eq!(Settings::decode(&s.encode()), Some(s.clone()));
+        }
+        s.toolbar_appearance.icons.remove("file.new");
+        assert!(
+            !Settings::decode(&s.encode())
+                .unwrap()
+                .toolbar_appearance
+                .icons
+                .contains_key("file.new")
+        );
+        let invalid = Settings::decode("text3-settings 1\ntoolbar_display=invalid\ntoolbar_large=maybe\ntoolbar_icon=|:file.save\ntoolbar_icon=file.new:/tmp/image.png\ntoolbar_icon=missing-pair\n").unwrap();
+        assert_eq!(invalid.toolbar_appearance, Default::default());
     }
 
     #[test]

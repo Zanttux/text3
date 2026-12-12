@@ -924,3 +924,14 @@ toolbar-more = Więcej poleceń paska narzędzi
 a11y-toolbar = Pasek narzędzi
 palette-add-to-toolbar = Wybierz polecenie do dodania do paska narzędzi
 palette-on-toolbar = Na pasku narzędzi
+
+# Toolbar appearance (#780)
+toolbar-display = Pokaż
+toolbar-icons-only = Tylko ikony
+toolbar-icons-text = Ikony i tekst
+toolbar-text-only = Tylko tekst
+toolbar-icon-size = Rozmiar ikon
+toolbar-icon-small = Mały
+toolbar-icon-large = Duży
+toolbar-change-icon = Zmień ikonę…
+toolbar-reset-icon = Przywróć ikonę
