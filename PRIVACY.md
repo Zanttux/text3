@@ -101,3 +101,8 @@ folders yourself once you no longer need the earlier version. Portable
 copies and the store versions skip this.
 
 GitHub and sponsor platforms have their own privacy policies.
+
+The website footer shows a ProductsBoost badge loaded from
+productsboost.com, so visitors' browsers request that image from their
+server; ProductsBoost's privacy policy applies to that request. The
+application itself never contacts it.

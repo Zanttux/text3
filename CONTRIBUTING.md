@@ -13,6 +13,12 @@ from people and AI-assisted contributors go through the same review.
   [Contributing and translating](https://github.com/Zanttux/text3/wiki/Contributing-and-translating)
   on the wiki.
 
+## Where to start
+
+Choose a [good first issue](https://github.com/Zanttux/text3/labels/good%20first%20issue)
+for a small contribution, or use [GitHub Discussions](https://github.com/Zanttux/text3/discussions)
+to ask questions and talk through an idea.
+
 ## Start here
 
 1. Install the tools for your system (below).

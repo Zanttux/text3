@@ -206,6 +206,44 @@ class RowsBehind(unittest.TestCase):
         self.assertNotIn("Machine load", md)
         self.assertIn("10 ms / 20 ms (7 of 120 keys not seen)", md)
 
+    def test_key_method_named(self):
+        r = self.result()
+        self.assertEqual(report.key_method(r), "")
+        r["workloads"]["type"] = {"Text³": {"raw": [{"latency_ms": [9.0]}]}}
+        self.assertIn("method before #750", report.key_method(r))
+        r["workloads"]["type"]["Text³"]["raw"][0]["masked"] = 12
+        self.assertIn("content area only", report.key_method(r))
+
+    def test_mixed_methods_fail_check(self):
+        old = {"latency_ms": [9.0]}
+        new = {"latency_ms": [9.0], "masked": 10, "top": 32}
+        e = {"kind": "editors", "platform": "macos",
+             "workloads": {"type": {"Text³": {"raw": [new, new]}},
+                           "pagedown-10mb": {"A": {"raw": [new]}}}}
+        self.assertEqual(len(report.key_methods(e)), 1)
+        e["workloads"]["pagedown-10mb"]["A"]["raw"].append(old)
+        self.assertEqual(len(report.key_methods(e)), 2)
+        e2 = json.loads(json.dumps(e))
+        e2["workloads"]["pagedown-10mb"]["A"]["raw"] = [dict(new, top=0)]
+        self.assertEqual(len(report.key_methods(e2)), 2)  # different title-bar rows
+        with tempfile.TemporaryDirectory() as tmp:
+            (Path(tmp) / "2026-12-07-editors-macos.json").write_text(json.dumps(e))
+            with mock.patch.object(report, "RESULTS", Path(tmp)):
+                bad = report.method_problems()
+        self.assertEqual(len(bad), 1)
+        self.assertIn("mix screen comparisons", bad[0])
+
+    def test_failed_runs_carry_no_method(self):
+        good = {"latency_ms": [9.0], "masked": 10, "top": 32}
+        lost = {"window_ms": 300, "error": "another window took the keyboard"}
+        helper = {"window_ms": 300, "latency_ms": [], "missed": 40, "noise": 0,
+                  "error": "most keys not seen on screen"}
+        e = {"workloads": {"type": {"T": {"raw": [good, lost, helper]}}}}
+        self.assertEqual(report.key_methods(e), {(True, 32)})
+
+    def test_committed_results_one_method_each(self):
+        self.assertEqual(report.method_problems(), [])
+
     def test_ordinal(self):
         self.assertEqual([report.ordinal(n) for n in (1, 2, 3, 4, 11, 12, 13, 21, 22, 23, 111)],
                          ["1st", "2nd", "3rd", "4th", "11th", "12th", "13th", "21st", "22nd",
@@ -235,6 +273,27 @@ class Compose(unittest.TestCase):
     """#733: a result built from parts is exactly what compose.py writes
     from the raw editors.py files, host-load log and reading in
     bench/results/parts/<run>/."""
+
+    def test_mixed_methods_refused(self):
+        import compose
+        with tempfile.TemporaryDirectory() as tmp:
+            d = Path(tmp).resolve()
+            base = {"kind": "editors", "platform": "macos", "commit": "a", "note": "n",
+                    "date": "2026-12-07", "editors": []}
+            (d / "a.json").write_text(json.dumps(dict(base, workloads={
+                "type": {"T": {"raw": [{"latency_ms": [1.0], "masked": 3, "top": 32}]}}})))
+            (d / "b.json").write_text(json.dumps(dict(base, workloads={
+                "type-10mb": {"T": {"raw": [{"latency_ms": [1.0]}]}}})))
+            (d / "manifest.json").write_text(json.dumps({"out": "x.json", "parts": ["a.json", "b.json"]}))
+            (d / "c.json").write_text(json.dumps(dict(base, workloads={
+                "type-10mb": {"T": {"raw": [{"window_ms": 1, "error": "no window"},
+                                            {"latency_ms": [], "error": "x"}]}}})))
+            (d / "ok.json").write_text(json.dumps({"out": "y.json", "parts": ["a.json", "c.json"]}))
+            with mock.patch.object(compose, "RESULTS", d):
+                compose.compose(d / "ok.json")  # failed runs do not make it mixed
+            with mock.patch.object(compose, "RESULTS", d), self.assertRaises(SystemExit) as cm:
+                compose.compose(d / "manifest.json")
+        self.assertIn("mix screen comparisons", str(cm.exception))
 
     def test_committed_composites_match_parts(self):
         import compose
