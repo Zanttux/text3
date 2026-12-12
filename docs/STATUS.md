@@ -1,6 +1,6 @@
 # Status
 
-Updated 2026-12-04. Version 0.2.4 (pre-alpha; tagged v0.2.4). `nightly`
+Updated 2026-12-08. Version 0.2.4 (pre-alpha; tagged v0.2.4). `nightly`
 pre-release published automatically from main (D23); its macOS build is
 signed and notarized, Windows and Linux builds are not signed.
 M0 complete except trademark search. M1 and M2 done. M3–M5 features
@@ -8,7 +8,150 @@ built, exit gates not all met (IME, screen readers, Linux runtime). Now
 in M6 (packaging, docs, beta): store releases, printing, Windows
 verification and the public launch.
 
+## Website redesign — owner 2026-12-10 (completed 2026-12-11)
+
+- Regenerated the English page through the existing strings table and release
+  resolver. Hero, complete measured comparison, original inline feature icons,
+  screenshots and factual information retain the badge and PRIVACY link.
+  The owner's green-only website accents supersede the older ochre button/rank
+  guidance for this redesign; the existing brand asset stays byte-identical.
+  Its white panel is intentional in dark mode. Hero platform links use the
+  owner's requested `releases/latest`; detailed downloads retain the resolved
+  versioned release because GitHub's latest endpoint excludes prereleases.
+- G1: designer reviewed before implementation and inspected the final desktop,
+  mobile and dark first viewports. No blocking findings; mobile navigation
+  wraps. G8: a fresh read-only reviewer found no actionable code issues.
+  Codex agents authored the layout, CSS, SVG geometry and copy from Text³'s
+  existing content; no external design/code/assets/fonts/dependencies (G5/G10).
+- G2 transfer measurement: headless Chrome, local uncompressed HTTP server,
+  cache disabled, all four screenshots loaded, unique response transfers
+  including headers, favicon, manifest, lockup and external ProductsBoost badge:
+  **1,909,801 → 1,913,255 bytes** total; excluding screenshots,
+  **46,165 → 49,619 bytes (+3,454 bytes)**, below the +30 KB budget.
+  HTML + CSS bodies: **32,542 → 36,037 bytes (+3,495)**; the 41-byte
+  difference in transfer deltas is the unchanged external badge response.
+  These are local transfer measurements, not production compression timings.
+- G3/G7: exact browser viewports 1440/390 px light and 360 px dark fit without
+  page overflow. JavaScript disabled: all content, images and links render.
+  Keyboard skip reaches downloads, visible focus throughout, and the complete
+  download table scrolls with arrow keys. At 360 px, 200% CSS zoom and longer
+  navigation/feature text also reflow without page overflow. Forced-colors
+  emulation uses system colors. Text contrast: buttons 5.05:1; muted text
+  6.84:1 light / 8.17:1 dark; main text higher. Artwork remains decorative.
+  Native screen-reader testing and other browser engines were not run.
+- Evidence: `target/web-shots/desktop-1440.png`, `mobile-390.png`,
+  `after-360-dark-viewport.png`, full-page before/after captures and JSON
+  network/layout reports. Requested headless Chrome CLI captures were run;
+  its narrow-window capture clipped the effective viewport, so final images
+  use Chrome DevTools' explicit viewport dimensions. Screenshots are local
+  ignored artifacts, not bundled website assets.
+- Checks: 15 website generator tests and `git diff --check` pass.
+  `PATH=$HOME/.cargo/bin:$PATH scripts/check.sh --quick` passes fragments,
+  fmt, locale/i18n tests and cargo-deny (rerun with advisory-cache access after
+  sandbox denied its lock). Clippy is explicitly skipped by --quick; full
+  workspace tests and cross-platform CI were not run for this static website.
+  Local commit only; no push or publication. Pre-existing untracked agent-work
+  notes were left untouched.
+
+## Issue #780 — toolbar appearance (2026-12-09)
+
+- Owner's G1 design applied: reuse the toolbar context menu and Settings ›
+  Toolbar, radio choices for labels and size, a built-in icon picker and reset
+  for the selected action. No new chrome, dependency, image files or data path.
+  Defaults omit new settings entries and retain the compact drawing geometry.
+- G3: headless rendering and AccessKit/keyboard tests cover the modes, size,
+  persistence, picker and reset. Menu dismissal restores Settings focus;
+  Escape closes the menu alone. Picker choices scroll into view on focus.
+- G2: appearance UI is constructed only when requested; hidden toolbar still
+  returns before resolving commands. No icon catalogue or extra first-frame
+  task is created. Release A/B timing against main has not been run.
+- G7/G10: all 26 locales supplied; drawings reuse Text³'s own icons.rs.
+  This session found the initial #780 implementation already uncommitted,
+  reviewed it and authored the follow-up fixes/tests directly as Codex.
+  No external source code, assets or translation text were consulted.
+  The added argument-count exception on Bar::show keeps its borrowed inputs
+  explicit, matching row(), without another lifetime-bearing view model.
+- Checks: `scripts/check.sh --full` passed (fragments, fmt, workspace clippy
+  with warnings denied, locale consistency, cargo-deny); `cargo test -p
+  text3-app --locked` passed (324 library + 514 shell unit tests, 28 ignored
+  measurement/picture tests, integration checks; disk-full fixture not set).
+  A further drawing-override regression passes in the workspace run.
+  G8: a fresh read-only reviewer inspected the diff and reported no actionable
+  findings; this session’s implementation edits were made by the primary agent.
+  `cargo test --workspace --locked` also passed, including 515 shell unit
+  tests after the final regression was added. The first sandboxed workspace
+  run failed three unchanged macOS bookmark/default-app tests; the rerun
+  with access to system services passed them. The first check-script run
+  also required write access to Cargo’s advisory cache for cargo-deny.
+  No GUI session, cross-platform CI or native screen-reader pass run;
+  owner requested a local commit only, with no push.
+
+## Issue #779 — toolbar icon coverage (2026-12-08)
+
+- Review follow-up: merged `origin/main`, including D52/CLEAN_ROOM, then
+  Codex redrew Move Tab Left/Right as horizontal shafted arrows; previous/
+  next remain shaftless chevrons. G1 designer agent reviewed before editing;
+  its high-contrast spacing concern was addressed with a 2.5 px gap between
+  tab-edge and arrow-tip centerlines. Geometry is original work from this
+  issue and existing Text³ paths (G10). Same segment/point counts, renderer,
+  colours and labels; no dependency or data-path changes.
+- Follow-up checks: `cargo fmt`, `cargo clippy -p text3-app --all-targets --
+  -D warnings`, `cargo test --locked -p text3-app toolbar` (25 passed,
+  3 explicitly ignored picture/measurement tests), and the four
+  `icons::tests` passed. Separately ran `toolbar_779_picture` successfully
+  and inspected `/tmp/text3-779-review.png` in all four themes. macOS spell
+  service emitted sandbox warnings during toolbar tests; no test failed.
+  Full workspace tests, performance measurements and cross-platform GUI/CI
+  were not run for this four-line geometry correction; no push requested.
+- Codex authored the code and geometry directly for this issue; no external
+  code, icon library, artwork, new dependency or user-visible string.
+- Audit: the Add Command palette and toolbar resolve `MenuAction::ALL`,
+  filtered by `available()`. Of 137 actions, 31 had icons and 106 fell
+  back to their labels. The complete missing-action inventory follows.
+- G1 design review performed by Codex before implementation, per the owner's
+  request to write everything directly: retain the 16 px stroke grid and
+  existing theme colours, 1.5/2 px strokes, target sizes, tooltip shortcuts
+  and translated AccessKit names. Related actions share a silhouette with
+  distinct operation marks; standalone formatting actions use distinct paths.
+  No new controls or settings. G3/G7: headless translated-name and compact
+  target checks cover en-US, fi-FI, de-DE and ja-JP. G4/G6: no data or
+  execution changes. G5/G9: no dependencies or feature expansion.
+- G2: static path data only; default toolbar drawing and hidden startup path
+  unchanged. Main-versus-branch startup/performance measurements not run.
+  G8: local checks and screenshot results recorded below when complete;
+  cross-platform CI, real screen readers and independent review not run.
+
+Previously missing icons (Rust action names):
+
+SaveAs, Quit, SelectAll, DuplicateLine, DeleteLine, MoveLineUp, MoveLineDown, CloseTab, ReopenTab, NextTab, PrevTab, MoveTabLeft, MoveTabRight, FindNext, FindPrev, ZoomReset, JsonValidate, JsonFormat, JsonMinify, SortLines, SortLinesDesc, UniqueLines, TrimTrailing, UpperCase, LowerCase, ToLf, ToCrLf, OpenFolder, RevealInSidebar, LogFollow, CompareIgnoreWhitespace, IndentDefault, IndentSpaces, IndentTabs, IndentWidth2, IndentWidth4, IndentWidth8, IndentToSpaces, IndentToTabs, IndentSettings, ChooseLanguage, StructuredView, ReopenWithEncoding, SaveWithEncoding, Fold, Unfold, UnfoldAll, CheckUpdates, LocalHistory, ClearHistory, OpenLog, PinTab, UnpinTab, OpenLanguagesFolder, AddCursorAbove, AddCursorBelow, CheckSpelling, NextSpellingError, PrevSpellingError, DistractionFree, GoToLine, GoToHeading, NextBookmark, PrevBookmark, GoToBookmark, ClearBookmarks, SelectNextOccurrence, SkipOccurrence, InsertAtCursors, PlayMacro, PlayMacroTimes, SaveMacro, PlaySavedMacro, DeleteSavedMacro, CompareSaved, CompareClipboard, CompareFile, ClosePane, FocusNextPane, FocusPrevPane, FocusNextRegion, FocusPrevRegion, About, XmlValidate, XmlFormat, YamlValidate, OpenRecent, Revert, CompleteWord, MdBold, MdItalic, MdCode, MdLink, MdHeading, MdBullet, MdNumbered, MdTask, MdQuote, IndentLines, OutdentLines, CloseOthers, CloseAll, CopyPath, Reveal, Toolbar, ExportPdf
+
 ## Summary for the owner
+
+### State on 2026-12-08 (token-saving mode, D50)
+- Work runs in token-saving mode until Friday 2026-12-11: code changes
+  are built with Codex on the owner's Mac, Claude only briefs, reviews
+  results and merges (owner 2026-12-08). From Friday the D50 rules apply.
+- New rules merged (#770): token budget (D50), own work only / clean
+  room, quality gate G10 and docs/CLEAN_ROOM.md, working rules in
+  docs/TEAM.md (D52, #778). Open-source libraries Text³ needs, egui
+  included, stay allowed as dependencies.
+- serde_json 1.0.157 for RUSTSEC-2026-0649 and -0650 (#784): cargo-deny
+  passes again on every PR.
+- Open, waiting for a Codex review: toolbar icons for every placeable
+  action (#785, #779), Sigstore build attestations for every download
+  (#786, #781; workflow permissions approved by the owner).
+- Windows installer icon (#313): the CI-built setup .exe carries the
+  correct icon group, matching packaging/icons/text3.ico byte for byte;
+  the missing icon has to be reproduced on Windows 11 (branch
+  fix/313-installer-icon holds a resource checker, not merged).
+- Next: toolbar customisation (#780) after #785, comparison workloads
+  long line, find in 100 MB and idle CPU (#783), Flathub package (#782),
+  then the reviewed queue 753, 719, 724, 715, 728, 767, 763 and the
+  unfinished #769, #765, #768, #761, #747, #752.
+- Windows editor comparison 2026-12-07 (owner's PC, complete): Text³
+  first in opening 10 MB and 100 MB files and in 100 MB memory, second
+  in start and typing, third in small-file memory, fourth in Page Down;
+  to be published in the table with the reasons.
 - 0.2.4 published (2026-12-03): installers and portable builds for
   Windows, macOS (signed and notarized) and Linux; nightly builds follow
   every change; website https://zanttux.github.io/text3/, user wiki
@@ -50,6 +193,20 @@ verification and the public launch.
   passes; W-8BEN tax treaty update; launch posts (#366).
 
 ## Done
+- #771 (2026-12-08): quiet local CI checks and opt-in pre-push hook, written
+  directly by Codex from the issue and repository CI (G10). No product/UI,
+  dependency or measured-path changes (G1–G7/G9 not applicable). G8: shell
+  syntax and diff checks passed; 86 script tests passed, then all 8 local-check
+  regressions passed after adding staged/unstaged and docs-only coverage.
+  `scripts/check.sh --full` ran once: fragments, fmt, workspace clippy and
+  locale tests passed; cargo-deny failed on the sandbox's read-only advisory
+  lock, then `cargo deny --locked check` passed with cache access (existing
+  yanked-crate warnings). `cargo test --workspace --locked` stopped at three
+  macOS platform failures with sandbox access errors: file/folder bookmark
+  round-trips and default-editor lookup; the full suite is not green here.
+  No Rust code or tests changed.
+  CI workflow unchanged; cross-platform CI and independent review remain
+  for the PR. Install: `git config core.hooksPath scripts/hooks`.
 - #722 (2026-12-06): recent files in the app icon's menu, in three PRs
   (#723 macOS, #727 Windows, then Linux). Open Recent stays the single
   source; each file the user opens or saves (and `text3 FILE`) is also

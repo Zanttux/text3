@@ -325,6 +325,47 @@ def note_problems(editors):
     return bad
 
 
+KEY_WORKLOADS = ("type", "type-10mb", "pagedown-10mb")
+
+
+def key_methods(e):
+    """The screen comparisons a result's key runs used: {(content area?,
+    title-bar rows left out)}; more than one is a mixed table (#750)."""
+    return {("masked" in r, r.get("top")) for wl in KEY_WORKLOADS
+            for app in e["workloads"].get(wl, {}).values() for r in app.get("raw", [])
+            if measured_keys(r)}
+
+
+def measured_keys(r):
+    """A key run that compared frames: failed runs kept in `raw` (focus
+    lost, a helper error) carry no method and do not count."""
+    return "latency_ms" in r and ("masked" in r or "error" not in r)
+
+
+def method_problems():
+    """Results whose key workloads mix screen comparisons (#750)."""
+    bad = []
+    for f in sorted(RESULTS.glob("*.json")):
+        e = json.loads(f.read_text(encoding="utf-8"))
+        if e.get("kind") == "editors" and len(key_methods(e)) > 1:
+            bad.append(f"{f.name}: key runs mix screen comparisons {sorted(key_methods(e), key=str)}")
+    return bad
+
+
+def key_method(e):
+    """Which screen comparison the result's key latencies used (#750)."""
+    runs = [r for wl in KEY_WORKLOADS
+            for app in e["workloads"].get(wl, {}).values() for r in app.get("raw", [])]
+    if any("masked" in r for r in runs):
+        return ("Key latency compares the content area only (docs/BENCHMARKS.md, #750): "
+                "the window without its title bar and without the bytes that changed "
+                "while it was idle.")
+    if runs:
+        return ("Key latency compares the whole grab against the largest idle change "
+                "in 0.7 s, the method before #750 (docs/BENCHMARKS.md).")
+    return ""
+
+
 def measured_build(e):
     """Text³'s commit, or its version when the commit was not recorded."""
     if e.get("commit"):
@@ -384,7 +425,7 @@ def editors_section(e, charts_dir):
         "asks for one more frame after the first to learn when that was shown; every "
         "time here is measured from outside, as for the other editors. A key that "
         "never changed the window within 2 s is counted as not seen and left out "
-        "of the latency.",
+        f"of the latency. {key_method(e)}",
         "",
     ]
     charts = [
@@ -871,6 +912,11 @@ def main():
         if bad:
             print("Not what scripts/bench/report.py writes (run it and commit):")
             print("\n".join(f"  {f}" for f in bad))
+            sys.exit(1)
+        mixed = method_problems()
+        if mixed:
+            print("Results that mix key-latency methods (docs/BENCHMARKS.md, #750):")
+            print("\n".join(f"  {f}" for f in mixed))
             sys.exit(1)
         notes = note_problems(latest_editors())
         if notes:

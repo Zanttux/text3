@@ -41,6 +41,29 @@ pub struct ViewOptions {
     pub words: crate::wordlist::WordSources,
 }
 
+/// `ranges` (ascending, at revision `since`) where they are in `doc` now;
+/// none when the edits since are no longer known. Ranges emptied by the
+/// edits are dropped.
+pub(crate) fn moved_through_edits<'a>(
+    doc: &text3_core::Document,
+    since: text3_core::Revision,
+    ranges: &'a [std::ops::Range<usize>],
+) -> std::borrow::Cow<'a, [std::ops::Range<usize>]> {
+    if doc.revision() == since {
+        return std::borrow::Cow::Borrowed(ranges);
+    }
+    let mut ends: Vec<usize> = ranges.iter().flat_map(|r| [r.start, r.end]).collect();
+    if !doc.map_since(since, &mut ends) {
+        return std::borrow::Cow::Owned(Vec::new());
+    }
+    std::borrow::Cow::Owned(
+        ends.chunks(2)
+            .map(|e| e[0]..e[1])
+            .filter(|r| r.start < r.end)
+            .collect(),
+    )
+}
+
 /// The spelling part of the right-click menu.
 #[derive(Debug, Clone, Default)]
 pub struct SpellMenu {
@@ -1096,6 +1119,9 @@ impl EditorView {
         syntax: &[CharSpan],
         opts: &ViewOptions,
     ) -> bool {
+        // The revision `opts.spelling` was found at, before this frame's
+        // edits.
+        let spelling_rev = editor.document().revision();
         let font = FontId::monospace(opts.font_size);
         let (row_h, char_w) = ui.fonts_mut(|f| (f.row_height(&font), f.glyph_width(&font, '0')));
         let palette = theme::palette(ui.ctx());
@@ -1880,6 +1906,10 @@ impl EditorView {
             } else {
                 0..0
             };
+            // Underlines moved through this frame's edits: drawn where they
+            // were found, the frame a key is typed showed every underline
+            // after it a character out of place (#743).
+            let spelling = moved_through_edits(editor.document(), spelling_rev, &opts.spelling);
             // High-contrast palettes draw the spelling underline thicker.
             let spell_stroke = if palette.border == palette.text {
                 2.0
@@ -2023,8 +2053,8 @@ impl EditorView {
                 painter.galley(pos2(gx, y), galley.clone(), palette.text);
                 // Misspelled words: a wavy line under the text, after the
                 // selection so it shows on selected text too.
-                let first_sp = opts.spelling.partition_point(|r| r.end <= start);
-                for r in opts.spelling[first_sp..]
+                let first_sp = spelling.partition_point(|r| r.end <= start);
+                for r in spelling[first_sp..]
                     .iter()
                     .take_while(|r| r.start < seg_end)
                 {
@@ -3744,6 +3774,113 @@ mod tests {
             p.key(Key::PageUp, NONE);
             assert_eq!(p.line_col(), (0, 0), "wrap {wrap}");
         }
+    }
+
+    /// Every open path drawn (spelling underlines among them), flattened.
+    fn drawn_paths(out: &egui::FullOutput) -> Vec<Vec<Pos2>> {
+        fn walk(s: &egui::Shape, out: &mut Vec<Vec<Pos2>>) {
+            match s {
+                egui::Shape::Vec(v) => v.iter().for_each(|s| walk(s, out)),
+                egui::Shape::Path(p) if !p.closed => out.push(p.points.clone()),
+                _ => {}
+            }
+        }
+        let mut paths = Vec::new();
+        out.shapes.iter().for_each(|c| walk(&c.shape, &mut paths));
+        paths
+    }
+
+    /// #743: the underlines were found before the frame's key was typed;
+    /// that frame draws them where the words are after it, not a character
+    /// (or a line) out of place until the next frame.
+    #[test]
+    #[allow(clippy::single_range_in_vec_init)] // one underlined word
+    fn spelling_underlines_follow_the_key_typed_in_the_same_frame() {
+        let mut p = Probe::new("aaa\nbbb wrold\nccc", false, SCREEN);
+        p.opts.spelling = vec![8..13];
+        let before = drawn_paths(&p.frame(Vec::new()));
+        assert!(!before.is_empty(), "an underline is drawn");
+        let typed = drawn_paths(&p.frame(vec![Event::Text("x".into())]));
+        assert_eq!(
+            p.editor.document().rope().to_string(),
+            "xaaa\nbbb wrold\nccc"
+        );
+        // As the next spell check finds it.
+        p.opts.spelling = vec![9..14];
+        let after = drawn_paths(&p.frame(Vec::new()));
+        assert_eq!(typed, after);
+        assert_eq!(before, after, "the word did not move on screen");
+    }
+
+    /// The underlines a frame draws with `spelling`, without edits.
+    fn drawn_with(p: &mut Probe, spelling: Vec<std::ops::Range<usize>>) -> Vec<Vec<Pos2>> {
+        p.opts.spelling = spelling;
+        drawn_paths(&p.frame(Vec::new()))
+    }
+
+    /// #753 review: a key typed at several carets moves each underline by
+    /// the characters typed before it.
+    #[test]
+    fn spelling_underlines_follow_typing_at_several_carets() {
+        let mut p = Probe::new("aaa\nbbb wrold\nccc wrold\n", false, SCREEN);
+        p.editor.execute(Command::AddCaret { at: 4 });
+        p.opts.spelling = vec![8..13, 18..23];
+        p.frame(Vec::new());
+        let typed = drawn_paths(&p.frame(vec![Event::Text("x".into())]));
+        assert_eq!(
+            p.editor.document().rope().to_string(),
+            "xaaa\nxbbb wrold\nccc wrold\n"
+        );
+        assert_eq!(typed, drawn_with(&mut p, vec![10..15, 20..25]));
+    }
+
+    /// #753 review: a deletion that takes the start of an underlined word
+    /// keeps the rest of the underline on the rest of the word.
+    #[test]
+    #[allow(clippy::single_range_in_vec_init)] // one underlined word
+    fn spelling_underlines_follow_a_deletion_into_the_word() {
+        let mut p = Probe::new("aaa\nab wrold cd\n", false, SCREEN);
+        p.editor.execute(Command::PlaceCaret {
+            at: 5,
+            extend: false,
+        });
+        p.editor.execute(Command::PlaceCaret {
+            at: 9,
+            extend: true,
+        });
+        p.opts.spelling = vec![7..12];
+        p.frame(Vec::new());
+        let deleted = drawn_paths(&p.frame(vec![key_event(Key::Backspace, NONE)]));
+        assert_eq!(p.editor.document().rope().to_string(), "aaa\naold cd\n");
+        assert_eq!(deleted, drawn_with(&mut p, vec![5..8]));
+    }
+
+    /// #753 review: typing and undoing (and redoing) in one frame maps the
+    /// underlines through every step.
+    #[test]
+    #[allow(clippy::single_range_in_vec_init)] // one underlined word
+    fn spelling_underlines_follow_undo_and_redo_in_the_same_frame() {
+        let mut p = Probe::new("aaa\nbbb wrold\nccc", false, SCREEN);
+        p.opts.spelling = vec![8..13];
+        let before = drawn_paths(&p.frame(Vec::new()));
+        let undone = drawn_paths(&p.frame(vec![
+            Event::Text("x".into()),
+            key_event(Key::Z, egui::Modifiers::COMMAND),
+        ]));
+        assert_eq!(
+            p.editor.document().rope().to_string(),
+            "aaa\nbbb wrold\nccc"
+        );
+        assert_eq!(undone, before);
+        let redone = drawn_paths(&p.frame(vec![key_event(
+            Key::Z,
+            egui::Modifiers::COMMAND | egui::Modifiers::SHIFT,
+        )]));
+        assert_eq!(
+            p.editor.document().rope().to_string(),
+            "xaaa\nbbb wrold\nccc"
+        );
+        assert_eq!(redone, drawn_with(&mut p, vec![9..14]));
     }
 
     /// The text of every row drawn, top to bottom (line numbers and fold

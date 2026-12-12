@@ -19,6 +19,8 @@ mod transaction;
 pub mod words;
 pub mod wrap;
 
-pub use document::{Document, LineEnding, LineEndingScan, Revision};
+pub use document::{
+    Document, LineEnding, LineEndingCounter, LineEndingCounts, LineEndingScan, Revision,
+};
 pub use selection::{Selection, Selections};
 pub use transaction::{Change, EditError, Transaction};
