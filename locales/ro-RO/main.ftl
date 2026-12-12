@@ -896,3 +896,14 @@ toolbar-more = Mai multe comenzi din bara de instrumente
 a11y-toolbar = Bară de instrumente
 palette-add-to-toolbar = Alege o comandă de adăugat în bara de instrumente
 palette-on-toolbar = În bara de instrumente
+
+# Toolbar appearance (#780)
+toolbar-display = Afișare
+toolbar-icons-only = Doar pictograme
+toolbar-icons-text = Pictograme și text
+toolbar-text-only = Doar text
+toolbar-icon-size = Dimensiunea pictogramelor
+toolbar-icon-small = Mică
+toolbar-icon-large = Mare
+toolbar-change-icon = Schimbă pictograma…
+toolbar-reset-icon = Restabilește pictograma

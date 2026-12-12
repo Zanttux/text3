@@ -48,6 +48,9 @@ encoding_rs = "0.8.44"
 # by egui's system font fallback (fontique), so no new crate.
 fontdb = { version = "0.24", default-features = false, features = ["std", "fs", "memmap", "fontconfig"] }
 image = { version = "0.25", default-features = false, features = ["png", "jpeg", "gif", "webp"] }
+# Font metrics and outlines, to size the fallback CJK faces to the first
+# one (#708). Already built for egui (epaint), same version and features.
+skrifa = { version = "0.44", default-features = false, features = ["std"] }
 
 # Linux spell check (roadmap): Hunspell dictionaries installed by the
 # system, read by a pure-Rust Hunspell-compatible checker (MPL-2.0, Helix).

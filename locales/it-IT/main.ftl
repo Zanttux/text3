@@ -871,3 +871,14 @@ toolbar-more = Altri comandi della barra degli strumenti
 a11y-toolbar = Barra degli strumenti
 palette-add-to-toolbar = Scegli un comando da aggiungere alla barra degli strumenti
 palette-on-toolbar = Nella barra degli strumenti
+
+# Toolbar appearance (#780)
+toolbar-display = Mostra
+toolbar-icons-only = Solo icone
+toolbar-icons-text = Icone e testo
+toolbar-text-only = Solo testo
+toolbar-icon-size = Dimensione icone
+toolbar-icon-small = Piccole
+toolbar-icon-large = Grandi
+toolbar-change-icon = Cambia icona…
+toolbar-reset-icon = Ripristina icona
