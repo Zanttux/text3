@@ -870,3 +870,14 @@ toolbar-more = Flere kommandoer i verktøylinjen
 a11y-toolbar = Verktøylinje
 palette-add-to-toolbar = Velg en kommando å legge til i verktøylinjen
 palette-on-toolbar = I verktøylinjen
+
+# Toolbar appearance (#780)
+toolbar-display = Vis
+toolbar-icons-only = Bare ikoner
+toolbar-icons-text = Ikoner og tekst
+toolbar-text-only = Bare tekst
+toolbar-icon-size = Ikonstørrelse
+toolbar-icon-small = Liten
+toolbar-icon-large = Stor
+toolbar-change-icon = Endre ikon…
+toolbar-reset-icon = Tilbakestill ikon
