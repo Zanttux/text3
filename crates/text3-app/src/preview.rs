@@ -161,6 +161,17 @@ pub struct Layout {
     tops: Vec<f32>,
     /// `tops` needs recomputing.
     dirty: bool,
+    /// `tops` is still the previous blocks' and valid but for this edit
+    /// (old blocks replaced, new ones added): moved, not rebuilt (#812).
+    splice: Option<(Range<usize>, usize)>,
+    /// Height changes of measured blocks not yet applied to the tops
+    /// after them: applied in one pass before `tops` is read (#812).
+    pending: std::collections::BTreeMap<usize, f32>,
+    /// Shifts applied to `tops` since it was built: float error grows
+    /// with them, so it is built exactly again once measured.
+    drift: u32,
+    /// The gap between blocks `tops` was made with.
+    stride: f32,
     /// Every block before this one has a known height.
     next: usize,
     /// The focused widget and the block holding it: drawn even out of
@@ -423,12 +434,19 @@ impl Layout {
             self.next = 0;
             self.dirty = true;
         }
+        self.flush();
         if std::sync::Weak::ptr_eq(&self.blocks, &Arc::downgrade(blocks)) {
             return changed;
         }
         debug_assert_eq!(digest.hashes.len(), blocks.len());
         // Made by an edit from the blocks described: those around the
         // edit keep their heights (#765).
+        // `tops` follows the edit when nothing else changed since it was made.
+        let keep_tops = !changed
+            && !self.dirty
+            && self.splice.is_none()
+            && self.unsettled.is_empty()
+            && self.tops.len() == self.digest.hashes.len() + 1;
         let edit = digest.edit.as_ref().filter(|e| {
             std::ptr::eq(e.base.as_ptr(), Arc::as_ptr(&self.digest))
                 && self.known.len() == self.digest.hashes.len()
@@ -449,6 +467,9 @@ impl Layout {
                 added.map(|i| heights.get(&digest.hashes[i]).copied()),
             );
             self.next = self.next.min(e.range.start);
+            if keep_tops {
+                self.splice = Some((e.range.clone(), e.added));
+            }
             // The heights of blocks the edits replaced, now and then.
             if self.heights.len() > 2 * blocks.len() + 1024 {
                 self.heights.retain(|h, _| present.contains(h));
@@ -469,7 +490,9 @@ impl Layout {
         self.texts = digest.spoken.clone();
         self.focus = None;
         self.blocks = Arc::downgrade(blocks);
-        self.dirty = true;
+        if self.splice.is_none() {
+            self.dirty = true;
+        }
         changed
     }
 
@@ -477,7 +500,7 @@ impl Layout {
     fn record(&mut self, i: usize, h: f32, settled: bool) {
         if self.known[i].is_none_or(|k| (k - h).abs() > 0.01) {
             self.known[i] = Some(h);
-            self.dirty = true;
+            self.moved(i, h);
         }
         if settled {
             self.heights.insert(self.digest.hashes[i], h);
@@ -487,13 +510,54 @@ impl Layout {
         }
     }
 
+    /// Block `i` is `h` high now: the tops after it move by the change
+    /// (or are made again when they are not current).
+    fn moved(&mut self, i: usize, h: f32) {
+        if self.dirty || self.splice.is_some() || self.tops.len() != self.known.len() + 1 {
+            self.dirty = true;
+            self.pending.clear();
+            return;
+        }
+        // Earlier pending changes move both of the block's tops alike,
+        // its own is not applied yet.
+        let was = self.tops[i + 1] - self.tops[i] - self.stride
+            + self.pending.get(&i).copied().unwrap_or(0.0);
+        let by = h - was;
+        if by != 0.0 {
+            *self.pending.entry(i).or_insert(0.0) += by;
+        }
+    }
+
+    /// Apply the pending height changes to `tops`: one pass however many.
+    fn flush(&mut self) {
+        if self.pending.is_empty() {
+            return;
+        }
+        let pending = std::mem::take(&mut self.pending);
+        if self.dirty || self.tops.len() != self.known.len() + 1 {
+            return;
+        }
+        // Between two changed blocks the tops move by the sum so far: a
+        // plain add over each stretch.
+        let at: Vec<(usize, f32)> = pending.into_iter().collect();
+        let mut sum = 0.0;
+        for (n, &(k, d)) in at.iter().enumerate() {
+            sum += d;
+            let end = at.get(n + 1).map_or(self.tops.len(), |&(next, _)| next + 1);
+            for t in &mut self.tops[k + 1..end] {
+                *t += sum;
+            }
+        }
+        self.drift += 1;
+    }
+
     /// The known height of block `i`, also from an equal block's.
     fn known(&mut self, i: usize) -> Option<f32> {
         if self.known[i].is_none()
             && let Some(&h) = self.heights.get(&self.digest.hashes[i])
         {
             self.known[i] = Some(h);
-            self.dirty = true;
+            self.moved(i, h);
         }
         self.known[i]
     }
@@ -581,33 +645,103 @@ impl Layout {
     }
 
     fn retop(&mut self, blocks: &[Block], size: f32, stride: f32) {
-        while self.next < blocks.len() && self.known(self.next).is_some() {
-            self.next += 1;
-        }
-        if self.next == blocks.len() {
-            self.stale.clear();
-        }
-        if !self.dirty && self.tops.len() == blocks.len() + 1 {
+        self.stride = stride;
+        self.flush();
+        if let Some((r, added)) = self.splice.take()
+            && !self.dirty
+            && self.tops.len() + added == blocks.len() + 1 + r.len()
+        {
+            self.retop_splice(blocks, size, stride, r, added);
+            // Heights found now move the tops after them.
+            self.settle(blocks.len());
+            self.flush();
             return;
         }
+        self.splice = None;
+        self.settle(blocks.len());
+        // Many shifts since `tops` was made exactly: make it again, once
+        // everything is measured (not each frame of typing).
+        if self.next == blocks.len() && self.drift > 1000 {
+            self.dirty = true;
+        }
+        if !self.dirty && self.tops.len() == blocks.len() + 1 {
+            self.flush();
+            return;
+        }
+        self.pending.clear();
+        self.drift = 0;
         self.tops.clear();
         let mut y = 0.0;
-        for (i, b) in blocks.iter().enumerate() {
+        for i in 0..blocks.len() {
             self.tops.push(y);
-            let h = self.known[i]
-                .or_else(|| self.stale.get(&self.digest.hashes[i]).copied())
-                .unwrap_or_else(|| {
-                    // Source lines up to the next block, blank ones too.
-                    let lines = blocks
-                        .get(i + 1)
-                        .map_or(1, |n| n.line.saturating_sub(b.line));
-                    lines.max(1) as f32 * size * 1.3
-                });
-            y += h + stride;
+            y += self.estimate(blocks, i, size) + stride;
         }
         self.tops.push(y);
         self.dirty = false;
     }
+
+    /// Step `next` over the blocks with known heights.
+    fn settle(&mut self, n: usize) {
+        while self.next < n && self.known(self.next).is_some() {
+            self.next += 1;
+        }
+        if self.next == n {
+            self.stale.clear();
+        }
+    }
+
+    /// Block `i`'s height: known, an earlier one, or from its source lines.
+    fn estimate(&self, blocks: &[Block], i: usize, size: f32) -> f32 {
+        self.known[i]
+            .or_else(|| self.stale.get(&self.digest.hashes[i]).copied())
+            .unwrap_or_else(|| {
+                // Source lines up to the next block, blank ones too.
+                let lines = blocks
+                    .get(i + 1)
+                    .map_or(1, |n| n.line.saturating_sub(blocks[i].line));
+                lines.max(1) as f32 * size * 1.3
+            })
+    }
+
+    /// `tops` after replacing blocks `r` by `added` new ones: the tops
+    /// around the edit are made again, those after it moved (#812).
+    fn retop_splice(
+        &mut self,
+        blocks: &[Block],
+        size: f32,
+        stride: f32,
+        r: Range<usize>,
+        added: usize,
+    ) {
+        // The block before the edit may be an estimate from the next's line.
+        let from = r.start.saturating_sub(1);
+        let end = r.start + added;
+        let old_end = self.tops[r.end];
+        let mut y = self.tops[from];
+        let mut mid = Vec::with_capacity(end - from + 1);
+        for i in from..end {
+            mid.push(y);
+            y += self.estimate(blocks, i, size) + stride;
+        }
+        mid.push(y);
+        let delta = y - old_end;
+        self.tops.splice(from..=r.end, mid);
+        if delta != 0.0 {
+            for t in &mut self.tops[end + 1..] {
+                *t += delta;
+            }
+        }
+    }
+}
+
+/// Block `a` of `old`, inside the range an edit replaced, in `new`: an
+/// equal block among those the edit added, if any.
+fn kept_in_edit(old: &[u64], new: &[u64], e: &Edit, a: usize) -> Option<usize> {
+    let added = e.range.start..e.range.start + e.added;
+    new.get(added.clone())?
+        .iter()
+        .position(|h| Some(h) == old.get(a))
+        .map(|p| added.start + p)
 }
 
 /// Block `a` of `old` in `new` (both lists of block hashes), when the edit
@@ -972,7 +1106,17 @@ pub fn show(
         let a = layout.tops[..drawn_n]
             .partition_point(|&top| top - carry < viewport.min.y)
             .min(drawn_n - 1);
-        same_block(&layout.digest.hashes, &digest.hashes, a).map(|b| (b, layout.tops[a] - carry))
+        let b = match digest.edit.as_ref().filter(|e| {
+            std::ptr::eq(e.base.as_ptr(), Arc::as_ptr(&layout.digest))
+                && layout.digest.hashes.len() == drawn_n
+        }) {
+            // Made by an edit from these blocks: the ones around it moved.
+            Some(e) if a < e.range.start => Some(a),
+            Some(e) if a >= e.range.end => Some(a - e.range.end + e.range.start + e.added),
+            Some(e) => kept_in_edit(&layout.digest.hashes, &digest.hashes, e, a),
+            None => same_block(&layout.digest.hashes, &digest.hashes, a),
+        };
+        b.map(|b| (b, layout.tops[a] - carry))
     } else {
         None
     };
@@ -4704,6 +4848,108 @@ pub(crate) mod tests {
             (blocks, dig) = (new, std::sync::Arc::new(after));
         }
         assert!(spliced > 1000, "{spliced}");
+    }
+
+    /// `tops` moved by an edit equals `tops` built again over chained
+    /// random edits, with heights measured between them (#812).
+    #[test]
+    fn spliced_tops_equal_rebuilt_tops() {
+        let pieces = [
+            "# H\n",
+            "text [l](x.md)\n",
+            "![p](p.png)\n",
+            "\n",
+            "- item\n",
+            "> quote\n",
+            "```\n",
+            "=== \n",
+            "para\n\n",
+        ];
+        let mut r = 0x812_0001u64;
+        let mut next = move |n: usize| {
+            r ^= r << 13;
+            r ^= r >> 7;
+            r ^= r << 17;
+            (r % n as u64) as usize
+        };
+        let mut text: String = (0..200).map(|_| pieces[next(pieces.len())]).collect();
+        let mut blocks = std::sync::Arc::new(text3_markdown::parse(&text));
+        let mut dig = std::sync::Arc::new(super::digest(&blocks, true));
+        let mut layout = super::Layout::default();
+        let mut key = 1;
+        layout.prepare(&blocks, &dig, key);
+        layout.retop(&blocks, 16.0, 4.0);
+        let mut moved = 0;
+        for _ in 0..800 {
+            let old = text.clone();
+            let at = next(text.len() + 1);
+            match next(3) {
+                0 => text.insert_str(at, pieces[next(pieces.len())]),
+                1 => text.replace_range(at..(at + next(8)).min(text.len()), ""),
+                _ => text.insert(at, '\n'),
+            }
+            match text3_markdown::reparse(&old, &blocks, &text) {
+                Some(splice) => {
+                    let new = std::sync::Arc::new(splice.apply(&blocks));
+                    dig = std::sync::Arc::new(super::digest_after(&dig, &splice, &new, true));
+                    blocks = new;
+                }
+                None => {
+                    blocks = std::sync::Arc::new(text3_markdown::parse(&text));
+                    dig = std::sync::Arc::new(super::digest(&blocks, true));
+                }
+            }
+            // Now and then the width changes or images are allowed.
+            match next(40) {
+                0 => key += 1,
+                1 => layout.forget_images(),
+                _ => {}
+            }
+            layout.prepare(&blocks, &dig, key);
+            moved += usize::from(layout.splice.is_some());
+            layout.retop(&blocks, 16.0, 4.0);
+            let mut whole = super::Layout::default();
+            let fresh = std::sync::Arc::new(super::digest(&blocks, true));
+            whole.prepare(&blocks, &fresh, key);
+            whole.known.clone_from(&layout.known);
+            whole.stale.clone_from(&layout.stale);
+            whole.retop(&blocks, 16.0, 4.0);
+            assert_eq!(layout.tops.len(), whole.tops.len());
+            for (a, b) in layout.tops.iter().zip(&whole.tops) {
+                assert!((a - b).abs() < 0.05, "{a} {b}");
+            }
+            // Some blocks are measured: later splices keep their heights.
+            // Several in a frame, some still loading images: applied once.
+            for _ in 0..next(6) {
+                let i = next(blocks.len());
+                layout.record(i, 10.0 + next(60) as f32, next(4) != 0);
+            }
+            layout.retop(&blocks, 16.0, 4.0);
+            whole.known.clone_from(&layout.known);
+            whole.stale.clone_from(&layout.stale);
+            whole.dirty = true;
+            whole.retop(&blocks, 16.0, 4.0);
+            for (a, b) in layout.tops.iter().zip(&whole.tops) {
+                assert!((a - b).abs() < 0.05, "{a} {b}");
+            }
+        }
+        assert!(moved > 300, "{moved}");
+    }
+
+    /// A block the edit replaced but left as it was is found again among
+    /// the blocks it added; one it changed is not.
+    #[test]
+    fn kept_block_inside_an_edit() {
+        let e = super::Edit {
+            base: std::sync::Weak::new(),
+            range: 2..5,
+            added: 2,
+        };
+        let old = [1, 2, 3, 4, 5, 6];
+        let new = [1, 2, 9, 4, 6];
+        assert_eq!(super::kept_in_edit(&old, &new, &e, 3), Some(3));
+        assert_eq!(super::kept_in_edit(&old, &new, &e, 2), None);
+        assert_eq!(super::kept_in_edit(&old, &new, &e, 4), None);
     }
 
     /// An image block above an edit that is still loading its images is
