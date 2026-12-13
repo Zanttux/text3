@@ -45,6 +45,7 @@ use crate::{HighlightError, Highlighter, Lang, Language, Span, folds};
 /// Syntax state of one document: its text, language layers, highlight
 /// spans and folds. Pass it back to [`Highlighter::analyze`] with the next
 /// snapshot to update it incrementally.
+#[derive(Clone)]
 pub struct Syntax {
     lang: Language,
     text: String,
@@ -107,6 +108,11 @@ impl std::fmt::Debug for Syntax {
 }
 
 impl Syntax {
+    /// The top layer's tree; `None` without trees.
+    pub(crate) fn tree(&self) -> Option<&Tree> {
+        self.top.as_ref().and_then(|t| t.tree.as_ref())
+    }
+
     pub fn lang(&self) -> &Language {
         &self.lang
     }
@@ -232,6 +238,12 @@ impl Syntax {
     #[cfg(test)]
     pub(crate) fn fence_chunks(&self) -> usize {
         self.chunked.as_ref().map_or(0, |c| c.fence_count())
+    }
+
+    /// The chunks holding another block too large for a chunk (#647).
+    #[cfg(test)]
+    pub(crate) fn big_chunks(&self) -> usize {
+        self.chunked.as_ref().map_or(0, |c| c.big_count())
     }
 }
 
@@ -544,9 +556,8 @@ impl Highlighter {
             let lexed = crate::lexer::lex(spec, source, cancel)?;
             return Ok(Syntax::lexed(lang, text, lexed));
         }
-        // Large Markdown documents: in chunks, keeping no trees (#575);
-        // with trees as before when a block is too large for a chunk,
-        // until the next analysis from scratch.
+        // Large Markdown documents: in chunks, keeping no trees (#575)
+        // but for blocks too large for a chunk (#716, #647).
         if builtin == Lang::Markdown && text.len() >= self.md_chunks.0 {
             let chunked = match &change {
                 Some((p, edit)) => match &p.chunked {
