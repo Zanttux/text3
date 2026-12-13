@@ -533,7 +533,14 @@ def icon_composer(tmp):
     if res.returncode != 0 or not os.path.exists(os.path.join(car, "Assets.car")):
         # A stale Assets.car would ship an icon that no longer matches.
         sys.exit("actool (Xcode 26 or later) failed: Assets.car not updated\n" + res.stdout + res.stderr)
-    shutil.copy(os.path.join(car, "Assets.car"), os.path.join(MACOS, "Assets.car"))
+    # actool stores the 1024 px image twice (512 pt @2x and 1024 pt @1x, #731).
+    sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+    import car_dedupe
+    with open(os.path.join(car, "Assets.car"), "rb") as f:
+        data, dropped = car_dedupe.dedupe(f.read())
+    with open(os.path.join(MACOS, "Assets.car"), "wb") as f:
+        f.write(data)
+    print(f"Assets.car: {len(data)} bytes ({dropped} duplicate bitmap(s) dropped)")
 
     ictool = "/Applications/Xcode.app/Contents/Applications/Icon Composer.app/Contents/Executables/ictool"
     if not os.path.exists(ictool):

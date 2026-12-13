@@ -8,6 +8,18 @@ built, exit gates not all met (IME, screen readers, Linux runtime). Now
 in M6 (packaging, docs, beta): store releases, printing, Windows
 verification and the public launch.
 
+## Issue #731 — macOS Assets.car 0.7 MB smaller (2026-12-12)
+
+- `actool` stores the flattened 1024 px icon twice (512 pt @2x and 1024 pt @1x,
+  715 KB each). `scripts/car_dedupe.py` (called by `scripts/make-icons.py`
+  after actool) rewrites the compiled catalog without the @1x twin: the
+  RENDITIONS entry, its key copy, the icon size list and the header count
+  change, nothing else. `Assets.car` 1,746,152 -> 1,031,080 bytes; the layered
+  icon, appearances and all other sizes are untouched (`assetutil --info`
+  diff shows only the removed rendition and the size list; CoreUI renders
+  64/256/1024 px identical to the old catalog). Pending: a Dock, Finder and Get
+  Info check on macOS 26 (outside the owner's GUI hours). No budget change.
+
 ## Issue #783 — extended editor comparison (2026-12-09)
 
 - Added deterministic 5 MiB single-line JSON open/type-at-end/Page Up-from-end,
