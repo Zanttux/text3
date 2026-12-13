@@ -842,3 +842,14 @@ toolbar-more = その他のツールバーコマンド
 a11y-toolbar = ツールバー
 palette-add-to-toolbar = ツールバーに追加するコマンドを選択
 palette-on-toolbar = ツールバーにあり
+
+# Toolbar appearance (#780)
+toolbar-display = 表示
+toolbar-icons-only = アイコンのみ
+toolbar-icons-text = アイコンとテキスト
+toolbar-text-only = テキストのみ
+toolbar-icon-size = アイコンのサイズ
+toolbar-icon-small = 小
+toolbar-icon-large = 大
+toolbar-change-icon = アイコンを変更…
+toolbar-reset-icon = アイコンをリセット
