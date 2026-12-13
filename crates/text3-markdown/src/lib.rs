@@ -6,10 +6,15 @@
 //! flattened to plain text so hostile documents cannot exhaust the stack.
 //! The source document is never modified.
 
+use std::sync::Arc;
+
 use comrak::nodes::{AstNode, ListType, NodeValue, TableAlignment};
 use comrak::{Arena, Options, parse_document};
 
 pub mod mermaid;
+mod reparse;
+
+pub use reparse::{Splice, reparse};
 
 pub const MAX_DEPTH: usize = 48;
 
@@ -79,8 +84,13 @@ pub enum BlockKind {
 
 #[derive(Debug, Clone, PartialEq, Eq, Hash)]
 pub struct Block {
-    pub kind: BlockKind,
-    /// 1-based source line where the block starts (for scroll sync).
+    /// Shared, so copying a document's blocks to replace the few an edit
+    /// touched copies no text (#765).
+    pub kind: Arc<BlockKind>,
+    /// Where the block starts: for a top-level block its 1-based source
+    /// line (for scroll sync); for a block in a quote or list, how many
+    /// lines below that quote's or list's first line. So a block moved
+    /// by an edit above it is still equal to itself.
     pub line: usize,
 }
 
@@ -138,34 +148,46 @@ pub fn classify_link(url: &str) -> LinkKind {
     }
 }
 
-fn options() -> Options<'static> {
+/// The parser's options; front matter is looked for only at the
+/// document's start, not in a part of it parsed again (#765).
+fn options(front_matter: bool) -> Options<'static> {
     let mut o = Options::default();
     o.extension.strikethrough = true;
     o.extension.table = true;
     o.extension.autolink = true;
     o.extension.tasklist = true;
-    o.extension.front_matter_delimiter = Some("---".into());
+    if front_matter {
+        o.extension.front_matter_delimiter = Some("---".into());
+    }
     o
 }
 
 /// Parse `source` into blocks.
 pub fn parse(source: &str) -> Vec<Block> {
-    let arena = Arena::new();
-    let root = parse_document(&arena, source, &options());
-    blocks(root, 0)
+    parse_part(source, true)
 }
 
-fn blocks<'a>(node: &'a AstNode<'a>, depth: usize) -> Vec<Block> {
+/// Parse `source`, the whole document or (without `front_matter`) the
+/// lines from a top-level block's start on.
+fn parse_part(source: &str, front_matter: bool) -> Vec<Block> {
+    let arena = Arena::new();
+    let root = parse_document(&arena, source, &options(front_matter));
+    blocks(root, 0, 0)
+}
+
+/// The blocks in `node`, with lines counted from line `base`.
+fn blocks<'a>(node: &'a AstNode<'a>, depth: usize, base: usize) -> Vec<Block> {
     node.children()
-        .filter_map(|c| block(c, depth + 1))
+        .filter_map(|c| block(c, depth + 1, base))
         .collect()
 }
 
-fn block<'a>(node: &'a AstNode<'a>, depth: usize) -> Option<Block> {
-    let line = node.data().sourcepos.start.line;
+fn block<'a>(node: &'a AstNode<'a>, depth: usize, base: usize) -> Option<Block> {
+    let start = node.data().sourcepos.start.line;
+    let line = start.saturating_sub(base);
     if depth > MAX_DEPTH {
         return Some(Block {
-            kind: BlockKind::Paragraph(vec![Inline::Text(plain_text(node))]),
+            kind: Arc::new(BlockKind::Paragraph(vec![Inline::Text(plain_text(node))])),
             line,
         });
     }
@@ -180,7 +202,7 @@ fn block<'a>(node: &'a AstNode<'a>, depth: usize) -> Option<Block> {
             text: c.literal.clone(),
         },
         NodeValue::BlockQuote | NodeValue::MultilineBlockQuote(_) => {
-            BlockKind::Quote(blocks(node, depth))
+            BlockKind::Quote(blocks(node, depth, start))
         }
         NodeValue::List(l) => BlockKind::List {
             start: (l.list_type == ListType::Ordered).then_some(l.start),
@@ -191,7 +213,7 @@ fn block<'a>(node: &'a AstNode<'a>, depth: usize) -> Option<Block> {
                         NodeValue::TaskItem(t) => Some(t.symbol.is_some()),
                         _ => None,
                     },
-                    blocks: blocks(item, depth + 1),
+                    blocks: blocks(item, depth + 1, start),
                 })
                 .collect(),
         },
@@ -236,7 +258,10 @@ fn block<'a>(node: &'a AstNode<'a>, depth: usize) -> Option<Block> {
             BlockKind::Paragraph(vec![Inline::Text(text)])
         }
     };
-    Some(Block { kind, line })
+    Some(Block {
+        kind: Arc::new(kind),
+        line,
+    })
 }
 
 fn inlines<'a>(node: &'a AstNode<'a>, depth: usize) -> Vec<Inline> {
@@ -304,7 +329,7 @@ fn plain_text<'a>(node: &'a AstNode<'a>) -> String {
 pub fn outline(blocks: &[Block]) -> Vec<(u8, String, usize)> {
     blocks
         .iter()
-        .filter_map(|b| match &b.kind {
+        .filter_map(|b| match &*b.kind {
             BlockKind::Heading { level, inlines } => Some((*level, inline_text(inlines), b.line)),
             _ => None,
         })
@@ -335,7 +360,7 @@ mod tests {
         let b = parse(md);
         let kinds: Vec<&str> = b
             .iter()
-            .map(|b| match &b.kind {
+            .map(|b| match &*b.kind {
                 BlockKind::FrontMatter(_) => "front",
                 BlockKind::Heading { .. } => "h",
                 BlockKind::Paragraph(_) => "p",
@@ -351,7 +376,7 @@ mod tests {
             kinds,
             ["front", "h", "p", "list", "table", "code", "quote", "hr"]
         );
-        let BlockKind::List { items, .. } = &b[3].kind else {
+        let BlockKind::List { items, .. } = &*b[3].kind else {
             unreachable!()
         };
         assert_eq!(
@@ -362,18 +387,18 @@ mod tests {
             aligns,
             header,
             rows,
-        } = &b[4].kind
+        } = &*b[4].kind
         else {
             unreachable!()
         };
         assert_eq!(aligns, &[Align::Left, Align::Right]);
         assert_eq!(inline_text(&header[0]), "a");
         assert_eq!(inline_text(&rows[0][1]), "2");
-        let BlockKind::Code { lang, text } = &b[5].kind else {
+        let BlockKind::Code { lang, text } = &*b[5].kind else {
             unreachable!()
         };
         assert_eq!((lang.as_str(), text.as_str()), ("rust", "fn f() {}\n"));
-        assert_eq!(b[0].kind, BlockKind::FrontMatter("title: x".into()));
+        assert_eq!(*b[0].kind, BlockKind::FrontMatter("title: x".into()));
         assert_eq!(b[1].line, 4, "source line of the heading");
         assert_eq!(outline(&b), vec![(1, "Title".to_owned(), 4)]);
     }
@@ -382,10 +407,10 @@ mod tests {
     fn html_is_literal_never_markup() {
         let b = parse("<script>alert(1)</script>\n\nhi <b>x</b>");
         assert_eq!(
-            b[0].kind,
+            *b[0].kind,
             BlockKind::Html("<script>alert(1)</script>\n".into())
         );
-        let BlockKind::Paragraph(p) = &b[1].kind else {
+        let BlockKind::Paragraph(p) = &*b[1].kind else {
             unreachable!()
         };
         assert!(p.contains(&Inline::Html("<b>".into())));
