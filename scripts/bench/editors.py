@@ -277,6 +277,32 @@ def setup_files(ed, profile):
         f.write_text(content, encoding="utf-8")
 
 
+def require_text3(path, macos=None):
+    """The Text³ to measure, or a SystemExit with the path that is expected.
+
+    A run without Text³ is never a result (#807): other editors may be
+    skipped when not installed, Text³ may not. On macOS the path is the
+    `Text³.app` bundle; the `text3` binary inside a bundle
+    (`Text³.app/Contents/MacOS/text3`) is accepted and means its bundle.
+    """
+    macos = MACOS if macos is None else macos
+    p = Path(path)
+    if not macos:
+        if not p.is_file():
+            raise SystemExit(f"error: Text³ not found at {p} (--text3 must be the text3 "
+                             "executable, for example target/release/text3); not measuring without it")
+        return str(p)
+    if p.is_file() and p.parent.name == "MacOS" and p.parent.parent.name == "Contents" \
+            and p.parents[2].suffix == ".app":
+        p = p.parents[2]
+    if not (p.is_dir() and p.suffix == ".app"):
+        raise SystemExit(f"error: Text³ not found at {p}. On macOS --text3 must be the Text³.app "
+                         "bundle (or the text3 binary inside it), built with "
+                         "scripts/macos-bundle.sh release (target/release/Text³.app); a bare "
+                         "target/release/text3 is not accepted; not measuring without it")
+    return str(p)
+
+
 def text3_version(exe):
     try:
         out = subprocess.run([str(exe), "--version"], capture_output=True, text=True,
@@ -328,8 +354,6 @@ class X11:
             found.append({"app": "Text³", "cmd": [str(t3)], "version": text3_version(t3),
                           "size_mib": round(t3.stat().st_size / MIB, 1),
                           "size_note": "binary"})
-        else:
-            skipped.append("Text³")
         for name, cmd, pkg, setup in self.EDITORS:
             if not shutil.which(cmd[0]):
                 skipped.append(name)
@@ -622,8 +646,6 @@ class Win32:
                 # The renderer a Windows PC without OpenGL falls back to.
                 found.append({**found[-1], "app": "Text³ (wgpu)",
                               "env": {"TEXT3_RENDERER": "wgpu"}})
-        else:
-            skipped.append("Text³")
         npp = Path(a.npp)
         if npp.exists():
             found.append({"app": "Notepad++", "cmd": [str(npp), "-multiInst", "-nosession"],
@@ -1612,6 +1634,7 @@ def main():
     global SHOTS
     SHOTS = a.shots
 
+    a.text3 = require_text3(a.text3)
     be = Win32() if WINDOWS else Mac() if MACOS else X11()
     editors, skipped = be.editors(a)
     if a.candidate:  # another Text³ build, measured in the same rounds

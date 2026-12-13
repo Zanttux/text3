@@ -134,6 +134,47 @@ class MirrorTest(unittest.TestCase):
         self.assertEqual(code, 1)
         self.assertIn("symbolic link", err)
 
+    @unittest.skipIf(os.name == "nt", "symbolic links need privileges on Windows")
+    def test_refuses_symbolic_links_in_the_clone(self):
+        (self.dst / "Link.md").symlink_to(self.src / "Home.md")
+        (self.dst / "dir-link").symlink_to(self.src, target_is_directory=True)
+        before = tree(self.dst)
+        code, _, err = self.run_main()
+        self.assertEqual(code, 1)
+        self.assertIn("symbolic link", err)
+        self.assertIn(str(self.dst), err)
+        self.assertEqual(tree(self.dst), before)
+
+    def test_case_collisions_are_found_in_names_and_folders(self):
+        """Checked on the names, so it holds on case-insensitive file systems too."""
+        P = Path
+        wp.fold_collision(P("x"), [P("Home.md"), P("examples/a.theme"), P("examples/b.theme")])
+        for names in ([P("Home.md"), P("home.md")],
+                      [P("examples/a.theme"), P("Examples/b.theme")],
+                      [P("a/B.md"), P("a/b.md")]):
+            with self.assertRaises(wp.PublishError) as cm:
+                wp.fold_collision(P("x"), names)
+            self.assertIn("differ only in case", str(cm.exception))
+
+    def test_stale_case_collisions_in_the_clone_are_removed(self):
+        """Stale clone files are removed, so their names may collide."""
+        (self.dst / "Extra.md").write_bytes(b"a\n")
+        (self.dst / "extra.md").write_bytes(b"b\n")
+        if len(tree(self.dst)) < 3:
+            self.skipTest("case-insensitive file system")
+        code, _, _ = self.run_main()
+        self.assertEqual(code, 0)
+        self.assertFalse((self.dst / "Extra.md").exists())
+        self.assertFalse((self.dst / "extra.md").exists())
+
+    def test_a_kept_file_and_a_stale_case_twin_are_refused(self):
+        # docs/wiki has Home.md; a stale home.md in the clone would be
+        # overwritten and then removed on a case-insensitive file system.
+        (self.dst / "home.md").write_bytes(b"x\n")
+        code, _, err = self.run_main()
+        self.assertEqual(code, 1)
+        self.assertIn("differ only in case", err)
+
     def test_docs_wiki_publishes(self):
         """The real docs/wiki passes the checks (into an empty folder)."""
         with tempfile.TemporaryDirectory() as out:
