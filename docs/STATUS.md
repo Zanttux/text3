@@ -1,12 +1,30 @@
 # Status
 
-Updated 2026-12-08. Version 0.2.4 (pre-alpha; tagged v0.2.4). `nightly`
+Updated 2026-12-13. Version 0.2.4 (pre-alpha; tagged v0.2.4). `nightly`
 pre-release published automatically from main (D23); its macOS build is
 signed and notarized, Windows and Linux builds are not signed.
 M0 complete except trademark search. M1 and M2 done. M3–M5 features
 built, exit gates not all met (IME, screen readers, Linux runtime). Now
 in M6 (packaging, docs, beta): store releases, printing, Windows
 verification and the public launch.
+
+## Day summary (2026-12-13)
+
+- Merged: #803, #761 (macOS idle wait for input), #759, #764, #768 (preview
+  measures in fewer frames; deterministic budget test), #769 (editor
+  comparison noise limit), #747 (Linux without a GPU draws only damage; D51
+  vendored eframe), #580 (wiki published from docs/wiki after merge), #811
+  (Markdown preview reparses only touched blocks), #814 (large syntax blocks
+  capped by the document), #810 (wiki case collisions), #809 (a missing
+  Text³ stops the editor comparison; macOS takes Text³.app), #815 (preview
+  block tops moved by an edit).
+- Filed: #804, #805 (fixed by #814), #807 (macOS editor comparison must be
+  re-run with Text³.app; next GUI window 07:00–16:00), #808, #812, #813
+  (damage-screens CI flake: window activation), #816 (macOS preview test
+  flake).
+- Pending decision: Dependabot egui/eframe 0.38 (#790, #791, #792, #351)
+  conflicts with the vendored eframe (D51); #797 asked to rebase.
+- Local disk: removed unused worktrees and old project folders (~113 GB).
 
 ## Issue #731 — macOS Assets.car 0.7 MB smaller (2026-12-12)
 
