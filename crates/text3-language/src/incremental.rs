@@ -501,6 +501,42 @@ impl Highlighter {
         Ok((top, spans))
     }
 
+    /// `syn` settled by analysing again from scratch only the parts whose
+    /// colours or folds could differ from an analysis of the whole text
+    /// from scratch ([`Syntax::may_differ_from_fresh`]): for a large
+    /// Markdown document in chunks, the large blocks updated from their
+    /// trees (#577); the result equals such an analysis and is
+    /// [`Syntax::rehighlighted`] where it was analysed again. The trees of
+    /// those parts in `syn` are freed first. `None` when only an analysis
+    /// of the whole text settles it (a document not in chunks, or with a
+    /// syntax error its chunks cannot keep, #680): then the caller
+    /// analyses it from scratch. Cancellable like [`Self::analyze`].
+    pub fn settle_parts(
+        &mut self,
+        syn: &mut Syntax,
+        cancel: Option<&AtomicUsize>,
+    ) -> Result<Option<Syntax>, HighlightError> {
+        let Some(chunked) = syn.chunked.as_deref_mut() else {
+            return Ok(None);
+        };
+        let Some(((chunked, spans, folds), region)) =
+            self.chunked_settle(chunked, &syn.spans, &syn.text, cancel)?
+        else {
+            return Ok(None);
+        };
+        Ok(Some(Syntax {
+            lang: syn.lang.clone(),
+            text: syn.text.clone(),
+            top: None,
+            incremental: chunked.may_differ(),
+            chunked: Some(Box::new(chunked)),
+            spans,
+            folds,
+            rehighlighted: region,
+            capped: false,
+        }))
+    }
+
     /// Highlight and fold `text`. With `prev`, the analysis of an earlier
     /// version of the same document, the trees are updated incrementally
     /// and only the region that may have changed is highlighted again.
