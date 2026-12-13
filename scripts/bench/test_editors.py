@@ -31,6 +31,38 @@ class Summary(unittest.TestCase):
         self.assertNotIn("full_latency_ms_median", s)
 
 
+class RequireText3(unittest.TestCase):
+    def test_missing_is_an_error(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            for macos in (True, False):
+                with self.assertRaises(SystemExit) as cm:
+                    editors.require_text3(Path(tmp) / "nope", macos)
+                self.assertIn("not measuring without it", str(cm.exception))
+
+    def test_mac_wants_the_bundle(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            binary = Path(tmp) / "text3"
+            binary.write_text("x")
+            with self.assertRaises(SystemExit) as cm:
+                editors.require_text3(binary, True)
+            self.assertIn("Text³.app", str(cm.exception))
+            self.assertIn("macos-bundle.sh", str(cm.exception))
+
+    def test_mac_bundle_and_binary_inside_it(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            app = Path(tmp) / "Text³.app"
+            (app / "Contents" / "MacOS").mkdir(parents=True)
+            (app / "Contents" / "MacOS" / "text3").write_text("x")
+            self.assertEqual(editors.require_text3(app, True), str(app))
+            self.assertEqual(editors.require_text3(app / "Contents/MacOS/text3", True), str(app))
+
+    def test_other_systems_want_the_executable(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            binary = Path(tmp) / "text3"
+            binary.write_text("x")
+            self.assertEqual(editors.require_text3(binary, False), str(binary))
+
+
 class MacLatencies(unittest.TestCase):
     def test_title_bar_rows_passed_and_comparison_recorded(self):
         mac = editors.Mac.__new__(editors.Mac)  # no helper process
