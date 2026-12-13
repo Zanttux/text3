@@ -331,7 +331,7 @@ KEY_WORKLOADS = ("type", "type-10mb", "pagedown-10mb", "type-long-line-end", "sc
 def key_methods(e):
     """The screen comparisons a result's key runs used: {(content area?,
     title-bar rows left out)}; more than one is a mixed table (#750)."""
-    return {("masked" in r, r.get("top")) for wl in KEY_WORKLOADS
+    return {("masked" in r, r.get("top"), r.get("limit_rule")) for wl in KEY_WORKLOADS
             for app in e["workloads"].get(wl, {}).values() for r in app.get("raw", [])
             if measured_keys(r)}
 
@@ -340,6 +340,48 @@ def measured_keys(r):
     """A key run that compared frames: failed runs kept in `raw` (focus
     lost, a helper error) carry no method and do not count."""
     return "latency_ms" in r and ("masked" in r or "error" not in r)
+
+
+NOISE_RATIO = 4  # runs of one editor whose limits differ by more than this disagree
+
+
+def key_limit(r):
+    """The limit a key run used: recorded, else computed from its noise."""
+    if r.get("limit") is not None:
+        return r["limit"]
+    n = r.get("noise")
+    return None if n is None else n + max(48, n // 2)
+
+
+def key_row_warnings(e):
+    """Key rows whose numbers rest on shaky ground (#750): runs of one editor
+    whose idle noise (so the limit) disagree by more than NOISE_RATIO, and
+    rows whose median leaves out keys that were missed or never settled
+    (survivorship). Warnings, not failures: old results do not record all."""
+    out = []
+    for wl in KEY_WORKLOADS:
+        for app, a in e["workloads"].get(wl, {}).items():
+            runs = [r for r in a.get("raw", []) if measured_keys(r)]
+            limits = [(r.get("noise"), key_limit(r)) for r in runs if key_limit(r) is not None]
+            if limits and max(l for _, l in limits) > NOISE_RATIO * min(l for _, l in limits):
+                out.append(f"{wl}, {app}: idle noise per run {[n for n, _ in limits]} gives limits "
+                           f"{[l for _, l in limits]}; the runs are not comparable")
+            missed = sum(r.get("missed", 0) for r in runs)
+            timeouts = sum(r.get("timeouts", 0) for r in runs)
+            if missed or timeouts:
+                out.append(f"{wl}, {app}: the median leaves out {missed} missed keys "
+                           f"({timeouts} never settled)")
+    return out
+
+
+def key_warnings():
+    """key_row_warnings over every committed editors result."""
+    out = []
+    for f in sorted(RESULTS.glob("*.json")):
+        e = json.loads(f.read_text(encoding="utf-8"))
+        if e.get("kind") == "editors":
+            out += [f"{f.name}: {w}" for w in key_row_warnings(e)]
+    return out
 
 
 def method_problems():
@@ -356,6 +398,11 @@ def key_method(e):
     """Which screen comparison the result's key latencies used (#750)."""
     runs = [r for wl in KEY_WORKLOADS
             for app in e["workloads"].get(wl, {}).values() for r in app.get("raw", [])]
+    if any(r.get("limit_rule") == "idle-content" for r in runs):
+        return ("Key latency compares the content area only (docs/BENCHMARKS.md, #750): "
+                "the window without its title bar and without the bytes that changed "
+                "while it was idle; a key counts at the first frame that changed more "
+                "than the largest idle change of the content area allows.")
     if any("masked" in r for r in runs):
         return ("Key latency compares the content area only (docs/BENCHMARKS.md, #750): "
                 "the window without its title bar and without the bytes that changed "
@@ -424,6 +471,8 @@ def extended_editors_section(e):
                 value += f" ({summary['failed']} of {summary['runs']} failed)"
             if summary.get("missed"):
                 value += f" ({summary['missed']} keys not seen)"
+            if summary.get("timeouts"):
+                value += f" ({summary['timeouts']} keys never settled)"
             md.append(f"| {label} | {app} | {value} |")
     return md + [""]
 
@@ -456,6 +505,8 @@ def editors_section(e, charts_dir):
             v += f" ({x['failed']} of {x['runs']} failed)"
         if x.get("missed"):
             v += f" ({x['missed']} of {x['missed'] + x.get('keys', 0)} keys not seen)"
+        if x.get("timeouts"):
+            v += f" ({x['timeouts']} keys never settled)"
         return v
 
     mem = "ws_mib" if plat == "windows" else "rss_mib"
@@ -979,6 +1030,10 @@ def main():
             print(f"{ROW_NOTES.relative_to(REPO)} does not fit the latest results:")
             print("\n".join(f"  {f}" for f in notes))
             sys.exit(1)
+        warned = key_warnings()
+        if warned:  # a warning: committed results before #750 lack the fields
+            print("Key rows to read with care (docs/BENCHMARKS.md, #750):", file=sys.stderr)
+            print("\n".join(f"  {w}" for w in warned), file=sys.stderr)
         print(f"{OUT.relative_to(REPO)} and its charts are up to date")
         return
     generate(OUT, CHARTS)

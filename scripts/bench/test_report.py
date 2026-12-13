@@ -54,6 +54,32 @@ class CommittedPageTest(unittest.TestCase):
 
 
 
+class KeyRowWarnings(unittest.TestCase):
+    def result(self, raw):
+        return {"workloads": {"type": {"Text³": {"raw": raw}}}}
+
+    def run_of(self, noise, **more):
+        return {"latency_ms": [9.0], "missed": 0, "noise": noise, **more}
+
+    def test_noise_disagreement_warns(self):
+        w = report.key_row_warnings(self.result([self.run_of(0), self.run_of(8632)]))
+        self.assertEqual(len(w), 1)
+        self.assertIn("[0, 8632]", w[0])
+        self.assertIn("[48, 12948]", w[0])
+
+    def test_recorded_limit_wins_and_steady_noise_is_quiet(self):
+        steady = self.result([self.run_of(0, limit=48), self.run_of(10, limit=58)])
+        self.assertEqual(report.key_row_warnings(steady), [])
+        odd = self.result([self.run_of(0, limit=48), self.run_of(0, limit=5000)])
+        self.assertEqual(len(report.key_row_warnings(odd)), 1)
+
+    def test_dropped_keys_warn(self):
+        w = report.key_row_warnings(self.result([self.run_of(0, missed=3, timeouts=2)]))
+        self.assertEqual(len(w), 1)
+        self.assertIn("3 missed keys (2 never settled)", w[0])
+        self.assertEqual(report.key_row_warnings(self.result([self.run_of(0)])), [])
+
+
 class UiCpuTime(unittest.TestCase):
     """#524: the UI thread's CPU time is shown beside *app* when a
     results file has it, and older files read as before."""
@@ -206,6 +232,14 @@ class RowsBehind(unittest.TestCase):
         self.assertNotIn("Machine load", md)
         self.assertIn("10 ms / 20 ms (7 of 120 keys not seen)", md)
 
+    def test_timeouts_shown(self):
+        r = self.result()
+        r["workloads"]["type"] = {a: {"summary": {"latency_ms_median": 10.0, "keys": 100,
+                                                  "missed": 0, "timeouts": t}}
+                                  for a, t in (("Text³", 4), ("A", 0), ("B", 0))}
+        md = self.render(self.notes(), r)[0]
+        self.assertIn("10 ms (4 keys never settled)", md)
+
     def test_key_method_named(self):
         r = self.result()
         self.assertEqual(report.key_method(r), "")
@@ -239,7 +273,15 @@ class RowsBehind(unittest.TestCase):
         helper = {"window_ms": 300, "latency_ms": [], "missed": 40, "noise": 0,
                   "error": "most keys not seen on screen"}
         e = {"workloads": {"type": {"T": {"raw": [good, lost, helper]}}}}
-        self.assertEqual(report.key_methods(e), {(True, 32)})
+        self.assertEqual(report.key_methods(e), {(True, 32, None)})
+
+    def test_idle_content_limit_is_its_own_method(self):
+        masked = {"latency_ms": [9.0], "masked": 10, "top": 32}
+        settled = dict(masked, limit_rule="idle-content")
+        e = {"workloads": {"type": {"T": {"raw": [masked, settled]}}}}
+        self.assertEqual(len(report.key_methods(e)), 2)
+        e = {"workloads": {"type": {"T": {"raw": [settled]}}}}
+        self.assertIn("largest idle change of the content area", report.key_method(e))
 
     def test_committed_results_one_method_each(self):
         self.assertEqual(report.method_problems(), [])
