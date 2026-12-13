@@ -29,6 +29,19 @@ docs/PERFORMANCE.md. Decided before a workload's results are read:
   with a `sources` map (workload → raw file). Nothing is dropped because
   of its numbers, only by this rule.
 
+### Building Text³ for a run (#807)
+
+`scripts/bench/editors.py` measures the editor passed with `--text3` and
+stops with an error when it is missing; other editors that are not
+installed are skipped. On macOS it must be the bundle, not the bare binary:
+
+    scripts/macos-bundle.sh release     # builds target/release/Text³.app
+    python3 scripts/bench/editors.py --text3 "target/release/Text³.app" --only start
+
+The `text3` binary inside the bundle (`Text³.app/Contents/MacOS/text3`) is
+accepted and stands for its bundle. On Linux and Windows `--text3` is the
+`text3` / `text3.exe` executable (`target/release/`).
+
 ## Editor comparison: content area for key latency (#750, from 2026-12-07)
 Written before any run that counts with it. It applies to `type`,
 `type-10mb` and `pagedown-10mb` of `scripts/bench/editors.py`, the same
