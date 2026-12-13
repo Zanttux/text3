@@ -38,7 +38,7 @@ class MacLatencies(unittest.TestCase):
         reply = {"latency_ms": [15.0], "missed": 0, "noise": 0, "top": 32, "masked": 9000,
                  "content_bytes": 2_672_000, "hit_bytes": [640], "final_bytes": [700],
                  "settled_ms": [40.0], "timeouts": 0, "half_latency_ms": [15.0],
-                 "limit_rule": "idle-content", "mask_skipped": 0,
+                 "limit_rule": "idle-content", "limit": 48, "mask_skipped": 0,
                  "full_latency_ms": [], "full_missed": 0, "full_late": 1, "full_noise": 8632}
         with mock.patch.object(editors.Mac, "call", return_value=reply) as call:
             self.assertEqual(mac.latencies((0, 40, 1000, 700, 77), "m", 40), ([15.0], 0, 0))
