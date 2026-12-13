@@ -26,7 +26,11 @@
 //!   `TEXT3_BENCH_STEPS` characters, one per frame: `a` to `z`, or the
 //!   characters of `TEXT3_BENCH_TEXT` over and over. With a text, word
 //!   completion's index is built before typing starts (#465), so its
-//!   list opens and narrows as in real use (a code file).
+//!   list opens and narrows as in real use (a code file). With
+//!   `TEXT3_BENCH_HIGHLIGHTED=1`, typing also waits until the file's
+//!   syntax highlighting has finished (its syntax tree exists), as after a
+//!   pause in typing, and the line gets `highlighted_ms`, from the open
+//!   to the first frame with the finished highlighting (#600).
 //! - `scroll`: open the file and move down one screen per frame
 //!   (`TEXT3_BENCH_STEPS` times) with the Down arrow key.
 //! - `pagedown`: the same with one Page Down key per frame.
@@ -85,6 +89,8 @@ pub struct Config {
     pub steps: usize,
     /// What `type` types, one character per frame (empty: `a` to `z`).
     pub text: String,
+    /// `type` waits until syntax highlighting has finished (#600).
+    pub highlighted: bool,
     /// Give up (and exit with an error) after this long.
     pub timeout: Duration,
 }
@@ -121,6 +127,7 @@ pub fn from_env(get: impl Fn(&str) -> Option<String>) -> Option<Config> {
             .and_then(|s| s.parse().ok())
             .unwrap_or(200),
         text: get("BENCH_TEXT").unwrap_or_default(),
+        highlighted: get("BENCH_HIGHLIGHTED").is_some_and(|v| v == "1"),
         timeout: Duration::from_secs(
             get("BENCH_TIMEOUT")
                 .and_then(|s| s.parse().ok())
@@ -305,7 +312,26 @@ mod tests {
         assert_eq!(c.query, "ERROR");
         assert_eq!(c.regex, "");
         assert_eq!(c.text, "");
+        assert!(!c.highlighted);
         assert_eq!(c.timeout, Duration::from_secs(600));
+    }
+
+    #[test]
+    fn waits_for_highlighting_only_when_asked() {
+        let base = [
+            ("BENCH", "type"),
+            ("BENCH_FILE", "a.rs"),
+            ("BENCH_OUT", "r.jsonl"),
+        ];
+        for (value, want) in [("1", true), ("0", false), ("", false)] {
+            let mut pairs = base.to_vec();
+            pairs.push(("BENCH_HIGHLIGHTED", value));
+            assert_eq!(
+                from_env(env(&pairs)).unwrap().highlighted,
+                want,
+                "{value:?}"
+            );
+        }
     }
 
     #[test]

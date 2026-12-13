@@ -98,10 +98,11 @@ impl Bookmarks {
     }
 }
 
-/// At startup of the store build: get access to the remembered files
-/// again, before the session and hot exit reopen them.
+/// At startup of the Mac App Store build: get access to the remembered
+/// files again, before the session and hot exit reopen them. Other builds,
+/// the Microsoft Store MSIX included, have no sandbox (#687).
 pub fn restore(dir: &Path) {
-    if !crate::STORE {
+    if !crate::MAC_STORE {
         return;
     }
     let mut b = Bookmarks::load(dir);
@@ -110,10 +111,10 @@ pub fn restore(dir: &Path) {
     }
 }
 
-/// In the store build, remember access to `path`, a file the user just
-/// opened or saved, or a folder the user chose.
+/// In the Mac App Store build, remember access to `path`, a file the user
+/// just opened or saved, or a folder the user chose.
 pub fn remember(dir: &Path, path: &Path) {
-    if !crate::STORE {
+    if !crate::MAC_STORE {
         return;
     }
     let mut b = Bookmarks::load(dir);
@@ -130,7 +131,7 @@ pub fn remember(dir: &Path, path: &Path) {
 /// choose it in the open panel first. Always false in other builds and in
 /// the Microsoft Store build (a full-trust MSIX app has no file sandbox).
 pub fn needs_grant(dir: &Path) -> bool {
-    crate::STORE && cfg!(target_os = "macos") && denied(dir)
+    crate::MAC_STORE && denied(dir)
 }
 
 /// The sandbox refuses an ungranted folder with EPERM, which Rust maps
@@ -248,7 +249,7 @@ mod tests {
         let readable = fs::read_dir(&locked).is_ok();
         assert_eq!(denied(&locked), !readable);
         fs::set_permissions(&locked, fs::Permissions::from_mode(0o755)).unwrap();
-        if !crate::STORE {
+        if !crate::MAC_STORE {
             fs::set_permissions(&locked, fs::Permissions::from_mode(0o000)).unwrap();
             assert!(!needs_grant(&locked));
             fs::set_permissions(&locked, fs::Permissions::from_mode(0o755)).unwrap();
@@ -280,7 +281,7 @@ mod tests {
 
     #[test]
     fn other_builds_never_touch_the_file() {
-        if crate::STORE {
+        if crate::MAC_STORE {
             return;
         }
         let d = tempfile::tempdir().unwrap();

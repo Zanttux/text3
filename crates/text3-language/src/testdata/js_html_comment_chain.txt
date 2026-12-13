@@ -1,0 +1,470 @@
+// c 0
+const a0 = html`<p class="x">${v}</p>`;
+const r0 = /a+b/g;
+function f0(x) { return html`<b>${x}</b>` + x; }
+
+// c 1
+const a1 = html`<p class="x">${v}</p>`;
+const r1 = /a+b/g;
+function f1(x) { return html`<b>${x}</b>` + x; }
+
+// 7c 2
+const a2 = html`<p class="x">${v}</p>`;
+const r2 = /a+b/g;
+function f2(x) { return html`<b>${x}</b>` + x;}
+
+// c 3
+const a3 = zhtml`<p class="x">${v}</p>`;
+const r3 = /za+b/g;
+function f3(x) { return html`<b>${x}</b>` + x; }
+
+// 7c 4
+//const a4 = html`<p class="x">${v}</p>`;
+const r4 = /a+b/g;
+function f4(x) { return html`<b>${x}</b>` + x; }
+
+// c 5
+//const a5 = html`<p class="x">${v}</p>`;
+const r5 = /a+b/g;
+//fion f5(x) { return html`<b>${x}</b>` + x; }
+
+// c 6
+const a6 = html`<p class="x">${v}</p>`;
+const r6 = /7a+b/g;
+function f6(x) { return html`<b>${x}</b>` + x; }
+
+// c 7
+const a7 = html`<p class="x">${v}</p>`;
+const r7 = /a+b/g;
+function f7(x) { return html`<b>${x}</b>` + x; }
+
+//// c 8
+const a2 = html`<p class="x">${v}</p>`;
+const a8 = html`<p class="x">${v}</p>`;
+const r8 = /a+b/g;
+function f8(x) { return html`<b>${x}</b>` + x; }
+// c 9
+const a9 = html`<p class="x">${v}</p>`;
+const r9 = /a+b/g;
+function f9(x) { return html`<b>${x}</b>` + x; }
+
+// c 10
+const a10 = h7tml`<p class="x">${v}</p>`;
+const r10 = /a+b/g;
+function f1z0(x) { return html`<b>${x}</b>` + x; }
+
+// zc 11
+const a11 = html`<p class="x">${v}</p>`;
+const r11 = /a+b/g;
+function f11(x) { return html`<b>${x}</b>` + x; }
+
+// c 12
+const a12 = html`<p class="x">${v}</p>`;
+const r12 = /a+b/g;
+function f12(x) { return html`<b>${x}</b>`, + x; }
+
+// c 13
+const a13 = html`<p class="x">${v}</p>`;
+const r13 = /a+b/g;
+function f13(x) { return html`<b>${x}</b>` + zx; }
+
+// c 14
+const a14 = html`<p class="x">${zv}</p>`;
+const r14 = /a+bx/g;
+function f14(x) { return h🙂tml`<b>${x}</b>` + x; }
+
+// c 15
+const a15 = tml`<p class="x">${v}</p>`;
+const r15 = /a+b/g;
+function f15(x) { return html`<b>${x}</b>` + x; }
+
+// c 16
+const a16 = html`<p class="x">${v}</p>`;
+const r16 = /a+b/g;
+function f16(x) { return html`<b>${x}</b>` + x; }
+
+//// c 17
+const r17 = /a+b/g;
+function f17(x) { return;l`<b>${x}</b>` + x; }
+
+// 7c 8
+cona18 = html`<p class="x">${v}</p>`;
+const r18 = /a+b/g;
+function f18(x) { return html`<b>${x}</b>` + x; }
+
+// c 19
+const a19 = html`<p class="x">${v}</p>`;
+const r19 = /a+b/g;
+
+// c 20
+const a20 = html`<p class="x">${v}</p>if `;
+const r20 = /a+b/g;
+function f20(x) { return htmml`<p class="">${v}</p>`;
+const r29 = /a+b/g;
+function f29(x) { return html`<b>${x}</b>` + x; }
+
+l`<b>${x}</b>` + x; }
+
+// c 21
+const a21 = html`<p class="x">${v}</p>`;
+const r21 = /a+b/g;
+function f21(x) { return html`<b>${x}</b>` + x; }
+
+// c 22
+const a22 = html`<p class="x">${v}</p>`;
+const r22 = /a+b/g;
+function f22(x) { return html`<b>${x}</b>` + x; }
+
+// c 23
+const r23 = /a+b/g;
+function f23(x) { return html`<b>${x}</b>` + x; }
+
+// c 24
+const a24 = html`<p clas7s="🙂x">${v}</p>`;
+const r24fn  = /a+b/g;
+function f24(x) { return html`<b>${x}</b>` + x; }
+
+// c 25
+const a25 =html`<p 7class="x">${zv}</p>`;
+const r25 = /a+b/g;ä
+function f25(x) { return html`<b>${x}</b>` + x; }
+
+// c 276
+const a26 = html`<p class="x">${v}</p>`;
+const r26 = /a+b/g;
+//function f26(x) { return html`<b>${x}</b>` + x; }
+
+// c 27
+const a27 = html`<p class="x">${v}</p>`;
+const r16 = /a+b/g;
+const r27 = /a+b/g;
+function f27(x) { return html`<b>/b>` + zx; }
+
+// c 14
+const a14 = html`<p class="x">${zv}</p>`;
+const r14 = /a+bx/g;
+function f14(x) { return h🙂tml`<b>${x}</b>` + x; }
+
+// c 15
+const a15 = tml`<p class="x">${v}</p>`;
+const r15 = /a+b/g;
+function f15(x) { return html`<b>${x}</b>${x}</b>` + x; }
+
+// c 28
+const a28 = html`<p clazss="x">${v}</p>`;
+const r28 = /a+b/g;
+function f28(x) { return html`<b>${x}</b>` + x; }
+
+// c 29
+const a29 = html`<p class="">${v}</p>`;
+const r29 = /a+b/g;
+function f29(x) { return html`<b>${x}</b>` + x; }
+
+
+~~~~ next version ~~~~
+// c 0
+const a0 = html`<p class="x">${v}</p>`;
+const r0 = /a+b/g;
+function f0(x) { return html`<b>${x}</b>` + x; }
+
+// c 1
+const a1 = html`<p class="x">${v}</p>`;
+const r1 = /a+b/g;
+function f1(x) { return html`<b>${x}</b>` + x; }
+
+// 7c 2
+const a2 = html`<p class="x">${v}</p>`;
+const r2 = /a+b/g;
+function f2(x) { return html`<b>${x}</b>` + x;}
+
+// c 3
+const a3 = zhtml`<p class="x">${v}</p>`;
+const r3 = /za+b/g;
+function f3(x) { return html`<b>${x}</b>` + x; }
+
+// 7c 4
+//const a4 = html`<p class="x">${v}</p>`;
+const r4 = /a+b/g;
+function f4(x) { return html`<b>${x}</b>` + x; }
+
+// c 5
+//const a5 = html`<p class="x">${v}</p>`;
+const r5 = /a+b/g;
+//fion f5(x) { return html`<b>${x}</b>` + x; }
+
+// c 6
+const a6 = html`<p class="x">${v}</p>`;
+const r6 = /7a+b/g;
+function f6(x) { return html`<b>${x}</b>` + x; }
+
+// c 7
+const a7 = html`<p class="x">${v}</p>`;
+const r7 = /a+b/g;
+function f7(x) { return html`<b>${x}</b>` + x; }
+<!--
+//// c 8
+const a2 = html`<p class="x">${v}</p>`;
+const a8 = html`<p class="x">${v}</p>`;
+const r8 = /a+b/g;
+function f8(x) { return html`<b>${x}</b>` + x; }
+// c 9
+const a9 = html`<p class="x">${v}</p>`;
+const r9 = /a+b/g;
+function f9(x) { return html`<b>${x}</b>` + x; }
+
+// c 10
+const a10 = h7tml`<p class="x">${v}</p>`;
+const r10 = /a+b/g;
+function f1z0(x) { return html`<b>${x}</b>` + x; }
+
+// zc 11
+const a11 = html`<p class="x">${v}</p>`;
+const r11 = /a+b/g;
+function f11(x) { return html`<b>${x}</b>` + x; }
+
+// c 12
+const a12 = html`<p class="x">${v}</p>`;
+const r12 = /a+b/g;
+function f12(x) { return html`<b>${x}</b>`, + x; }
+
+// c 13
+const a13 = html`<p class="x">${v}</p>`;
+const r13 = /a+b/g;
+function f13(x) { return html`<b>${x}</b>` + zx; }
+
+// c 14
+const a14 = html`<p class="x">${zv}</p>`;
+const r14 = /a+bx/g;
+function f14(x) { return h🙂tml`<b>${x}</b>` + x; }
+
+// c 15
+const a15 = tml`<p class="x">${v}</p>`;
+const r15 = /a+b/g;
+function f15(x) { return html`<b>${x}</b>` + x; }
+
+// c 16
+const a16 = html`<p class="x">${v}</p>`;
+const r16 = /a+b/g;
+function f16(x) { return html`<b>${x}</b>` + x; }
+
+//// c 17
+const r17 = /a+b/g;
+function f17(x) { return;l`<b>${x}</b>` + x; }
+
+// 7c 8
+cona18 = html`<p class="x">${v}</p>`;
+const r18 = /a+b/g;
+function f18(x) { return html`<b>${x}</b>` + x; }
+
+// c 19
+const a19 = html`<p class="x">${v}</p>`;
+const r19 = /a+b/g;
+
+// c 20
+const a20 = html`<p class="x">${v}</p>if `;
+const r20 = /a+b/g;
+function f20(x) { return htmml`<p class="">${v}</p>`;
+const r29 = /a+b/g;
+function f29(x) { return html`<b>${x}</b>` + x; }
+
+l`<b>${x}</b>` + x; }
+
+// c 21
+const a21 = html`<p class="x">${v}</p>`;
+const r21 = /a+b/g;
+function f21(x) { return html`<b>${x}</b>` + x; }
+
+// c 22
+const a22 = html`<p class="x">${v}</p>`;
+const r22 = /a+b/g;
+function f22(x) { return html`<b>${x}</b>` + x; }
+
+// c 23
+const r23 = /a+b/g;
+function f23(x) { return html`<b>${x}</b>` + x; }
+
+// c 24
+const a24 = html`<p clas7s="🙂x">${v}</p>`;
+const r24fn  = /a+b/g;
+function f24(x) { return html`<b>${x}</b>` + x; }
+
+// c 25
+const a25 =html`<p 7class="x">${zv}</p>`;
+const r25 = /a+b/g;ä
+function f25(x) { return html`<b>${x}</b>` + x; }
+
+// c 276
+const a26 = html`<p class="x">${v}</p>`;
+const r26 = /a+b/g;
+//function f26(x) { return html`<b>${x}</b>` + x; }
+
+// c 27
+const a27 = html`<p class="x">${v}</p>`;
+const r16 = /a+b/g;
+const r27 = /a+b/g;
+function f27(x) { return html`<b>${x}</b>` + x; }
+
+// c 28
+const a28 = html`<p clazss="x">${v}</p>`;
+const r28 = /a+b/g;
+function f28(x) { return html`<b>${x}</b>` + x; }
+
+// c 29
+const a29 = html`<p class="">${v}</p>`;
+const r29 = /a+b/g;
+function f29(x) { return html`<b>${x}</b>` + x; }
+
+
+~~~~ next version ~~~~
+// c 0
+const a0 = html`<p class="x">${v}</p>`;
+const r0 = /a+b/g;
+function f0(x) { return ht<ml`<b>${x}</b>` + x; }
+
+// c 1
+const a1 = html`<p class="x">${v}</p>`;
+const r1 = /a+b/g;
+function f1(x) { return html`<b>${x}</b>` + x; }
+
+// 7c 2
+const a2 = html`<p class="x">${v}</p>`;
+const r2 = /a+b/g;
+function f2(x) { return html`<b>${x}</b>` + x;}
+
+// c 3
+const a3 = zhtml`<p class="x">${v}</p>`;
+const r3 = /za+b/g;
+function f3(x) { return html`<b>${x}</b>` + x; }
+
+// 7c 4
+//const a4 = html`<p class="x">${v}</p>`;
+const r4 = /a+b/g;
+function f4(x) { return html`<b>${x}</b>` + x; }
+
+// c 5
+//const a5 = html`<p class="x">${v}</p>`;
+const r5 = /a+b/g;
+//fion f5(x) { return html`<b>${x}</b>` + x; }
+
+// c 6
+const a6 = html`<p class="x">${v}</p>`;
+const r6 = /7a+b/g;
+function f6(x) { return html`<b>${x}</b>` + x; }
+
+// c 7
+const a7 = html`<p class="x">${v}</p>`;
+const r7 = /a+b/g;
+function f7(x) { return html`<b>${x}</b>` + x; }
+<!--
+//// c 8
+const a2 = html`<p class="x">${v}</p>`;
+const a8 = html`<p class="x">${v}</p>`;
+const r8 = /a+b/g;
+function f8(x) { return html`<b>${x}</b>` + x; }
+// c 9
+const a9 = html`<p class="x">${v}</p>`;
+const r9 = /a+b/g;
+function f9(x) { return html`<b>${x}</b>` + x; }
+
+// c 10
+const a10 = h7tml`<p class="x">${v}</p>`;
+const r10 = /a+b/g;
+function f1z0(x) { return html`<b>${x}</b>` + x; }
+
+// zc 11
+const a11 = html`<p class="x">${v}</p>`;
+const r11 = /a+b/g;
+function f11(x) { return html`<b>${x}</b>` + x; }
+
+// c 12
+const a12 = html`<p class="x">${v}</p>`;
+const r12 = /a+b/g;
+function f12(x) { return html`<b>${x}</b>`, + x; }
+
+// c 13
+const a13 = html`<p class="x">${v}</p>`;
+const r13 = /a+b/g;
+function f13(x) { return html`<b>${x}</b>` + zx; }
+
+// c 14
+const a14 = html`<p class="x">${zv}</p>`;
+const r14 = /a+bx/g;
+function f14(x) { return h🙂tml`<b>${x}</b>` + x; }
+
+// c 15
+const a15 = tml`<p class="x">${v}</p>`;
+const r15 = /a+b/g;
+function f15(x) { return html`<b>${x}</b>` + x; }
+
+// c 16
+const a16 = html`<p class="x">${v}</p>`;
+const r16 = /a+b/g;
+function f16(x) { return html`<b>${x}</b>` + x; }
+
+//// c 17
+const r17 = /a+b/g;
+function f17(x) { return;l`<b>${x}</b>` + x; }
+
+// 7c 8
+cona18 = html`<p class="x">${v}</p>`;
+const r18 = /a+b/g;
+function f18(x) { return html`<b>${x}</b>` + x; }
+
+// c 19
+const a19 = html`<p class="x">${v}</p>`;
+const r19 = /a+b/g;
+
+// c 20
+const a20 = html`<p class="x">${v}</p>if `;
+const r20 = /a+b/g;
+function f20(x) { return htmml`<p class="">${v}</p>`;
+const r29 = /a+b/g;
+function f29(x) { return html`<b>${x}</b>` + x; }
+
+l`<b>${x}</b>` + x; }
+
+// c 21
+const a21 = html`<p class="x">${v}</p>`;
+const r21 = /a+b/g;
+function f21(x) { return html`<b>${x}</b>` + x; }
+
+// c 22
+const a22 = html`<p class="x">${v}</p>`;
+const r22 = /a+b/g;
+function f22(x) { return html`<b>${x}</b>` + x; }
+
+// c 23
+const r23 = /a+b/g;
+function f23(x) { return html`<b>${x}</b>` + x; }
+
+// c 24
+const a24 = html`<p clas7s="🙂x">${v}</p>`;
+const r24fn  = /a+b/g;
+function f24(x) { return html`<b>${x}</b>` + x; }
+
+// c 25
+const a25 =html`<p 7class="x">${zv}</p>`;
+const r25 = /a+b/g;ä
+function f25(x) { return html`<b>${x}</b>` + x; }
+
+// c 276
+const a26 = html`<p class="x">${v}</p>`;
+const r26 = /a+b/g;
+//function f26(x) { return html`<b>${x}</b>` + x; }
+
+// c 27
+const a27 = html`<p class="x">${v}</p>`;
+const r16 = /a+b/g;
+const r27 = /a+b/g;
+function f27(x) { return html`<b>${x}</b>` + x; }
+
+// c 28
+const a28 = html`<p clazss="x">${v}</p>`;
+const r28 = /a+b/g;
+function f28(x) { return html`<b>${x}</b>` + x; }
+
+// c 29
+const a29 = html`<p class="">${v}</p>`;
+const r29 = /a+b/g;
+function f29(x) { return html`<b>${x}</b>` + x; }
+

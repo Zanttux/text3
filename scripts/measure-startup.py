@@ -15,8 +15,8 @@ scratch profile, never the user's own settings or recovery folder:
   md-warm      a synthetic 16 KiB Markdown file, which opens with source
                and preview side by side (#364); the preview is drawn from
                the second frame, so the first frame is the source alone
-  md1mb-warm   a synthetic 1 MiB Markdown file, above the 64 KiB split
-               limit, so it opens as the source alone
+  md1mb-warm   a synthetic 1 MiB Markdown file, above the 256 KiB split
+               limit (#436), so it opens as the source alone
   1mb, 100mb   synthetic plain-text files (fixed generator, no randomness)
 
 Per run it reports launch-to-first-frame (from just before the process is

@@ -1,0 +1,5 @@
+### Fixed
+- Microsoft Store version: File › Export as PDF… is back. It was hidden by a limit meant only for the Mac App Store version. Files named at start-up also open sooner there, as in the other Windows builds.
+
+## Status
+- Store gates split (#687, from the #683 review): `text3_app::MAC_STORE` (`STORE && cfg!(target_os = "macos")`) for what only the Mac App Store sandbox needs; `STORE` stays for both stores (no update check, no sponsor link, defaults through the store, no migration). Moved to `MAC_STORE`: `menu::exports` (Export as PDF; `exports_with`, test `only_the_mac_app_store_hides_export_as_pdf`), the start-up preload (`Preload::start`, #312: the MSIX had loaded files on the UI thread), `bookmarks::restore`/`remember` (the MSIX read the bookmarks file on each open and save for nothing; `needs_grant` already was macOS-only) and their tests. Every other `STORE` use was checked and is store-wide policy. The MSIX is `runFullTrust` (packaging/windows/msix/AppxManifest.xml) with no file sandbox: Export as PDF writes its hidden partial beside the chosen file and swaps it with `ReplaceFileW`, as the unpackaged build does; not run in an installed MSIX here.

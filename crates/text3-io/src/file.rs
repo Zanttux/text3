@@ -159,6 +159,17 @@ pub struct LoadInfo {
 /// Bytes read per piece by [`load_into`].
 const LOAD_CHUNK: usize = 1 << 20;
 
+/// Files at least this large are hashed on a second thread while the text
+/// is decoded and passed on (#312): FNV-1a takes a few cycles per byte one
+/// after the other, about as long as decoding and building the rope
+/// together, so the two overlap instead of adding up.
+const HASH_APART_BYTES: u64 = 4 << 20;
+
+/// Pieces waiting for the hashing thread at most. Memory: this many
+/// [`LOAD_CHUNK`]s, plus the one being hashed and the one being read; one
+/// waiting piece already keeps the thread busy.
+const HASH_QUEUE: usize = 2;
+
 /// [`load`] without holding the file twice in memory (#220): the text is
 /// passed to `sink` in pieces while the file is read, so a caller can
 /// build its own buffer (a rope) directly. Same encoding, fingerprint and
@@ -166,16 +177,26 @@ const LOAD_CHUNK: usize = 1 << 20;
 /// start of the text; discard it. UTF-16 files are decoded whole and
 /// passed on in one piece.
 pub fn load_into(path: &Path, sink: &mut dyn FnMut(&str)) -> Result<LoadInfo, LoadError> {
-    load_into_chunked(path, sink, LOAD_CHUNK)
+    load_into_chunked(path, sink, LOAD_CHUNK, HASH_APART_BYTES)
 }
 
+#[cfg(test)]
+thread_local! {
+    /// Tests: the next hashing thread started from this thread fails.
+    static FAIL_HASHER: std::cell::Cell<bool> = const { std::cell::Cell::new(false) };
+}
+
+/// Files of at least `hash_apart_from` bytes (by the open handle) are
+/// hashed on a second thread: the same hash; inline when the thread cannot
+/// be started, and again inline from the same handle if it fails.
 fn load_into_chunked(
     path: &Path,
     sink: &mut dyn FnMut(&str),
     chunk: usize,
+    hash_apart_from: u64,
 ) -> Result<LoadInfo, LoadError> {
     use crate::encoding::{STREAM_HEAD, Utf8Stream, streamable};
-    use std::io::Read;
+    use std::io::{Read, Seek};
 
     let io_err = |source| LoadError::Io {
         path: path.to_owned(),
@@ -186,6 +207,7 @@ fn load_into_chunked(
         source,
     };
     let mut file = fs::File::open(path).map_err(io_err)?;
+    let hash_apart = file.metadata().is_ok_and(|m| m.len() >= hash_apart_from);
     let mut head = Vec::with_capacity(STREAM_HEAD);
     (&mut file)
         .take(STREAM_HEAD as u64)
@@ -211,31 +233,103 @@ fn load_into_chunked(
     } else {
         0
     };
+    let chunk = chunk.max(1);
     // The BOM is part of the hash, not of the text.
-    let (bom, text_head) = head.split_at(base.min(head.len()));
-    let mut hash = fnv1a_from(FNV_OFFSET, bom);
-    let mut len = bom.len() as u64;
+    let mut hash = fnv1a_from(FNV_OFFSET, &head);
+    let mut len = head.len() as u64;
     let mut stream = Utf8Stream::new(base);
-    let mut piece = |bytes: &[u8], stream: &mut Utf8Stream| {
-        hash = fnv1a_from(hash, bytes);
-        len += bytes.len() as u64;
-        stream.feed(bytes, sink)
-    };
-    for part in text_head.chunks(chunk.max(1)) {
-        piece(part, &mut stream).map_err(decode_err)?;
+    for part in head[base.min(head.len())..].chunks(chunk) {
+        stream.feed(part, sink).map_err(decode_err)?;
     }
     drop(head);
-    let mut buf = vec![0u8; chunk.max(1)];
-    loop {
-        let n = match file.read(&mut buf) {
-            Ok(0) => break,
-            Ok(n) => n,
-            Err(e) if e.kind() == io::ErrorKind::Interrupted => continue,
-            Err(e) => return Err(io_err(e)),
-        };
-        piece(&buf[..n], &mut stream).map_err(decode_err)?;
+    // The next piece of the file into `buf`; empty at the end.
+    let read = |file: &mut fs::File, buf: &mut Vec<u8>| -> Result<(), LoadError> {
+        buf.resize(chunk, 0);
+        loop {
+            match file.read(buf) {
+                Ok(n) => {
+                    buf.truncate(n);
+                    return Ok(());
+                }
+                Err(e) if e.kind() == io::ErrorKind::Interrupted => {}
+                Err(e) => return Err(io_err(e)),
+            }
+        }
+    };
+    let apart = hash_apart.then(|| {
+        std::thread::scope(|scope| {
+            let (to_hash, pieces) = std::sync::mpsc::sync_channel::<Vec<u8>>(HASH_QUEUE);
+            let (give_back, spare) = std::sync::mpsc::channel();
+            let start = hash;
+            #[cfg(test)]
+            let fail = FAIL_HASHER.with(|f| f.replace(false));
+            #[cfg(not(test))]
+            let fail = false;
+            let hasher = std::thread::Builder::new()
+                .name("text3-hash".into())
+                .spawn_scoped(scope, move || {
+                    assert!(!fail, "hashing thread failed (test)");
+                    let mut hash = start;
+                    for piece in pieces {
+                        hash = fnv1a_from(hash, &piece);
+                        let _ = give_back.send(piece);
+                    }
+                    hash
+                })
+                .ok()?;
+            let mut hashing = true;
+            let mut read_all = || -> Result<(), LoadError> {
+                loop {
+                    let mut buf = spare.try_recv().unwrap_or_default();
+                    read(&mut file, &mut buf)?;
+                    if buf.is_empty() {
+                        return Ok(());
+                    }
+                    len += buf.len() as u64;
+                    stream.feed(&buf, sink).map_err(decode_err)?;
+                    // A failed thread drops its end: decode the rest
+                    // anyway; the hash is made again below.
+                    hashing = hashing && to_hash.send(buf).is_ok();
+                }
+            };
+            let read_result = read_all();
+            drop(to_hash);
+            // Joined either way, so its failure is ours to handle.
+            let hashed = hasher.join().ok();
+            Some(read_result.map(|()| hashed))
+        })
+    });
+    match apart.flatten() {
+        Some(result) => match result? {
+            Some(h) => hash = h,
+            None => {
+                // The hashing thread failed: hash the same handle again
+                // here, from its start (BOM included).
+                file.rewind().map_err(io_err)?;
+                hash = FNV_OFFSET;
+                let mut buf = Vec::new();
+                loop {
+                    read(&mut file, &mut buf)?;
+                    if buf.is_empty() {
+                        break;
+                    }
+                    hash = fnv1a_from(hash, &buf);
+                }
+            }
+        },
+        None => {
+            let mut buf = Vec::new();
+            loop {
+                read(&mut file, &mut buf)?;
+                if buf.is_empty() {
+                    break;
+                }
+                hash = fnv1a_from(hash, &buf);
+                len += buf.len() as u64;
+                stream.feed(&buf, sink).map_err(decode_err)?;
+            }
+        }
     }
-    drop(piece);
     stream.finish().map_err(decode_err)?;
     let meta = file.metadata().map_err(io_err)?;
     Ok(LoadInfo {
@@ -595,6 +689,80 @@ fn resolve_symlink(path: &Path) -> io::Result<PathBuf> {
     Err(io::Error::other("too many levels of symbolic links"))
 }
 
+/// The file a symlink chain at `path` ends in (`path` itself when it is
+/// not a symlink), so that writing replaces the file and keeps the link.
+pub fn resolve_target(path: &Path) -> io::Result<PathBuf> {
+    resolve_symlink(path)
+}
+
+/// A new, empty partial file for another writer to fill (Export as PDF,
+/// #537), hidden beside the file `target` ends in: its name is unique to
+/// this process and is created with `create_new`, so it never replaces
+/// anything. Errors (no permission, read-only folder) come out here,
+/// before any work is done.
+pub fn new_partial(target: &Path, suffix: &str) -> io::Result<PathBuf> {
+    static COUNTER: std::sync::atomic::AtomicU32 = std::sync::atomic::AtomicU32::new(0);
+    let target = resolve_symlink(target)?;
+    let name = target
+        .file_name()
+        .map(|n| n.to_string_lossy().into_owned())
+        .unwrap_or_default();
+    let pid = std::process::id();
+    loop {
+        let n = COUNTER.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
+        let path = target.with_file_name(format!(".{name}.text3-partial-{pid}-{n}{suffix}"));
+        let mut options = fs::OpenOptions::new();
+        options.write(true).create_new(true);
+        // Hidden on Windows too (the leading dot hides it elsewhere), so a
+        // partial file the print spooler still holds stays out of sight
+        // until it can be removed (#613).
+        #[cfg(windows)]
+        std::os::windows::fs::OpenOptionsExt::attributes(&mut options, 0x2);
+        match options.open(&path) {
+            Ok(_) => return Ok(path),
+            Err(e) if e.kind() == io::ErrorKind::AlreadyExists => continue,
+            Err(e) => return Err(e),
+        }
+    }
+}
+
+/// Replace the file `target` ends in (through symlinks, which stay) with
+/// the finished partial file `temp` **that the caller has already flushed
+/// to the disk**. Only for Export as PDF (#537), whose job writes `temp`
+/// and whose shell flushes it off the UI thread before the swap
+/// (`text3_platform::print::flush_file`, #660).
+///
+/// # Contract
+/// This function does **not** flush `temp` (#681). A caller that has not
+/// flushed it can, after a power loss or crash, leave an empty or cut-off
+/// file under the target's name: the rename may reach the disk before
+/// the data. Never use it to save a document: [`save`], [`write_atomic`]
+/// and [`write_new`] flush their own data. The test
+/// `replace_with_flushed_callers_flush_first` lists every caller.
+///
+/// `temp` gets the target's permissions and is renamed over the target
+/// atomically, so the target is either its old contents or the whole new
+/// file; the folder is synced after. A read-only target is refused, as
+/// [`save`] refuses it. On failure `temp` stays for the caller to remove
+/// and the target is unchanged.
+pub fn replace_with_flushed(temp: &Path, target: &Path) -> io::Result<()> {
+    let target = resolve_symlink(target)?;
+    if let Ok(meta) = fs::metadata(&target) {
+        if meta.permissions().readonly() {
+            return Err(io::Error::new(
+                io::ErrorKind::PermissionDenied,
+                "the file is read-only",
+            ));
+        }
+        fs::set_permissions(temp, meta.permissions())?;
+    }
+    fs::rename(temp, &target)?;
+    if let Some(dir) = target.parent().filter(|p| !p.as_os_str().is_empty()) {
+        sync_dir(dir);
+    }
+    Ok(())
+}
+
 /// Make the rename durable. Best effort: not all platforms or filesystems
 /// support syncing a directory handle.
 fn sync_dir(dir: &Path) {
@@ -612,6 +780,124 @@ mod tests {
     use crate::encoding::STREAM_HEAD;
     use proptest::prelude::*;
 
+    /// Writes a finished partial file and flushes it, as Export as PDF
+    /// does before [`replace_with_flushed`] (#660, #681).
+    fn write_flushed(path: &Path, bytes: &[u8]) {
+        let mut f = fs::OpenOptions::new().write(true).open(path).unwrap();
+        f.write_all(bytes).unwrap();
+        f.sync_all().unwrap();
+    }
+
+    /// #681: [`replace_with_flushed`] does not flush its `temp`, so each
+    /// caller must have flushed it first (a save would lose its data after
+    /// a power loss). These are the callers, checked to do that: the
+    /// Export as PDF swap (flushed by the shell's `flushing` or in
+    /// `export_ended_with`), its PDF tests (`flush_file` first) and this
+    /// file's tests (`write_flushed`). A new caller fails here until it
+    /// flushes first and is added.
+    #[test]
+    fn replace_with_flushed_callers_flush_first() {
+        let root = Path::new(env!("CARGO_MANIFEST_DIR")).join("../..");
+        let call = ["replace_with_flushed", "("].concat();
+        let mut found = Vec::new();
+        let mut dirs = vec![root.join("crates")];
+        while let Some(dir) = dirs.pop() {
+            for entry in fs::read_dir(&dir).unwrap() {
+                let path = entry.unwrap().path();
+                if path.is_dir() {
+                    if path.file_name().is_some_and(|n| n != "target") {
+                        dirs.push(path);
+                    }
+                } else if path.extension().is_some_and(|e| e == "rs") {
+                    let text = fs::read_to_string(&path).unwrap();
+                    let calls = text
+                        .lines()
+                        .map(str::trim_start)
+                        .filter(|l| !l.starts_with("//") && !l.starts_with("pub fn "))
+                        .any(|l| l.contains(&call));
+                    if calls {
+                        let rel = path.strip_prefix(&root).unwrap();
+                        found.push(rel.to_string_lossy().replace('\\', "/"));
+                    }
+                }
+            }
+        }
+        found.sort();
+        assert_eq!(
+            found,
+            [
+                "crates/text3-app/src/shell/print.rs",
+                "crates/text3-app/tests/print_pdf.rs",
+                "crates/text3-io/src/file.rs",
+            ],
+            "replace_with_flushed does not flush its file: flush it before the call (#681)"
+        );
+    }
+
+    /// #537: a finished file replaces the target whole, keeping the
+    /// target's permissions; a missing file leaves the target as it was,
+    /// partial names never collide, and a read-only target is refused.
+    #[test]
+    fn replace_with_flushed_swaps_a_finished_file_in() {
+        let d = tempfile::tempdir().unwrap();
+        let target = d.path().join("notes.pdf");
+        fs::write(&target, b"old").unwrap();
+        let temp = new_partial(&target, ".pdf").unwrap();
+        assert_eq!(temp.parent(), target.parent());
+        write_flushed(&temp, b"%PDF new");
+        replace_with_flushed(&temp, &target).unwrap();
+        assert_eq!(fs::read(&target).unwrap(), b"%PDF new");
+        assert!(!temp.exists());
+        assert!(replace_with_flushed(&temp, &target).is_err());
+        assert_eq!(fs::read(&target).unwrap(), b"%PDF new");
+        // A new target is created.
+        let fresh = d.path().join("new.pdf");
+        let temp = new_partial(&fresh, ".pdf").unwrap();
+        write_flushed(&temp, b"%PDF");
+        replace_with_flushed(&temp, &fresh).unwrap();
+        assert_eq!(fs::read(&fresh).unwrap(), b"%PDF");
+        let a = new_partial(&fresh, ".pdf").unwrap();
+        let b = new_partial(&fresh, ".pdf").unwrap();
+        assert_ne!(a, b);
+        let mut perms = fs::metadata(&fresh).unwrap().permissions();
+        perms.set_readonly(true);
+        fs::set_permissions(&fresh, perms.clone()).unwrap();
+        write_flushed(&a, b"%PDF 2");
+        let e = replace_with_flushed(&a, &fresh).unwrap_err();
+        assert_eq!(e.kind(), io::ErrorKind::PermissionDenied);
+        assert_eq!(fs::read(&fresh).unwrap(), b"%PDF");
+        #[allow(clippy::permissions_set_readonly_false)]
+        perms.set_readonly(false);
+        fs::set_permissions(&fresh, perms).unwrap();
+    }
+
+    /// #537: through a symlink the real file is replaced, the link stays,
+    /// and the file keeps its mode.
+    #[cfg(unix)]
+    #[test]
+    fn replace_with_flushed_keeps_mode_and_symlink() {
+        use std::os::unix::fs::{PermissionsExt, symlink};
+        let d = tempfile::tempdir().unwrap();
+        let real = d.path().join("real.pdf");
+        fs::write(&real, b"old").unwrap();
+        fs::set_permissions(&real, fs::Permissions::from_mode(0o640)).unwrap();
+        let link = d.path().join("link.pdf");
+        symlink(&real, &link).unwrap();
+        let temp = new_partial(&link, ".pdf").unwrap();
+        assert_eq!(temp.parent(), real.parent());
+        write_flushed(&temp, b"%PDF new");
+        replace_with_flushed(&temp, &link).unwrap();
+        assert!(
+            fs::symlink_metadata(&link)
+                .unwrap()
+                .file_type()
+                .is_symlink()
+        );
+        assert_eq!(fs::read(&real).unwrap(), b"%PDF new");
+        let mode = fs::metadata(&real).unwrap().permissions().mode() & 0o777;
+        assert_eq!(mode, 0o640);
+    }
+
     /// The pre-#220 whole-file path: read everything, then decode.
     fn reference(path: &Path) -> Result<(String, TextEncoding, Fingerprint), String> {
         let bytes = fs::read(path).map_err(|e| e.to_string())?;
@@ -620,13 +906,19 @@ mod tests {
         Ok((text, enc, Fingerprint::of(&bytes, &meta)))
     }
 
-    fn streamed(path: &Path, chunk: usize) -> Result<(String, TextEncoding, Fingerprint), String> {
+    fn streamed(
+        path: &Path,
+        chunk: usize,
+        hash_apart: bool,
+    ) -> Result<(String, TextEncoding, Fingerprint), String> {
         let mut text = String::new();
-        let info =
-            load_into_chunked(path, &mut |s| text.push_str(s), chunk).map_err(|e| match e {
+        let from = if hash_apart { 0 } else { u64::MAX };
+        let info = load_into_chunked(path, &mut |s| text.push_str(s), chunk, from).map_err(
+            |e| match e {
                 LoadError::Decode { source, .. } => source.to_string(),
                 e => e.to_string(),
-            })?;
+            },
+        )?;
         Ok((text, info.encoding, info.fingerprint))
     }
 
@@ -636,11 +928,13 @@ mod tests {
         fs::write(&path, bytes).unwrap();
         let want = reference(&path);
         for chunk in [1, 2, 3, 5, 4096, LOAD_CHUNK] {
-            assert_eq!(
-                streamed(&path, chunk),
-                want,
-                "chunk {chunk}, bytes {bytes:?}"
-            );
+            for apart in [false, true] {
+                assert_eq!(
+                    streamed(&path, chunk, apart),
+                    want,
+                    "chunk {chunk}, hashed apart {apart}, bytes {bytes:?}"
+                );
+            }
         }
         let loaded = load(&path).map(|l| (l.text, l.encoding, l.fingerprint));
         assert_eq!(loaded.ok(), want.ok());
@@ -688,6 +982,43 @@ mod tests {
         ];
         for c in &cases {
             check(c);
+        }
+    }
+
+    /// Files from [`HASH_APART_BYTES`] up are hashed on a second thread
+    /// (#312): same text, bytes, fingerprint and errors as the whole-file
+    /// path, with a BOM, CRLF and characters split between pieces.
+    #[test]
+    fn large_file_hashed_apart_matches_whole_file() {
+        let dir = tempfile::tempdir().unwrap();
+        let line = "ä€🙂 line\r\n".as_bytes();
+        let n = HASH_APART_BYTES as usize / line.len() + 7;
+        let body = line.repeat(n);
+        let cases = [
+            [b"\xEF\xBB\xBF".as_slice(), &body].concat(),
+            body.clone(),
+            // A bad byte late in the file: the same error offset.
+            [body.as_slice(), b"\xFF tail"].concat(),
+        ];
+        for (i, bytes) in cases.iter().enumerate() {
+            let path = dir.path().join(format!("big{i}"));
+            fs::write(&path, bytes).unwrap();
+            assert!(fs::metadata(&path).unwrap().len() >= HASH_APART_BYTES);
+            let want = reference(&path);
+            let mut text = String::new();
+            let got = load_into(&path, &mut |s| text.push_str(s))
+                .map(|info| (text, info.encoding, info.fingerprint))
+                .map_err(|e| match e {
+                    LoadError::Decode { source, .. } => source.to_string(),
+                    e => e.to_string(),
+                });
+            assert_eq!(got, want, "case {i}");
+            assert_eq!(streamed(&path, LOAD_CHUNK, false), want, "case {i} inline");
+            // The hashing thread fails at once: the text is still decoded
+            // to the end and the hash made again from the same handle.
+            FAIL_HASHER.with(|f| f.set(true));
+            assert_eq!(streamed(&path, 4096, true), want, "case {i} failed thread");
+            assert!(!FAIL_HASHER.with(std::cell::Cell::get));
         }
     }
 

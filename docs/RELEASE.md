@@ -12,6 +12,36 @@ Semantic Versioning, starting at `0.0.1`. The single source of truth is
 
 Tag format `vX.Y.Z`. CHANGELOG.md, tag and manifest versions must match.
 
+The website's Download section and hero button link the newest published
+`vX.Y.Z` release (a non-draft release with files, pre-releases included),
+read when the site is built (`website/build.py`). Release-candidate tags
+such as `v0.3.0-rc1`, and `nightly`, never move the site.
+
+Release steps:
+1. Collate the changelog fragments in their own pull request before
+   tagging: `python3 scripts/collate-changes.py --write` moves every
+   `changelog.d` fragment into CHANGELOG.md `## [Unreleased]` and
+   docs/STATUS.md (`--dry-run` lists them first); then rename
+   `## [Unreleased]` to `## [x.y.z] — date` there.
+2. Cargo.toml version and the CHANGELOG.md `## [x.y.z]` section match the
+   tag.
+3. Push the `vX.Y.Z` tag; the Package workflow publishes the pre-release.
+4. Update the README status line: the version and its release link.
+5. The Website workflow rebuilds the site by itself after the tag's
+   Package run succeeds. If that run fails (for example only the Mac App
+   Store job) but the release was published, run the Website workflow by
+   hand (Actions › Website › Run workflow) so the site links it.
+
+## Release cadence
+
+Owner visibility decision, 2026-12-09: publish a pre-release every Friday
+when main has user-visible changes and CI is green. If either condition
+is missing, wait until both are met. The next planned pre-release is
+**v0.2.5 on 2026-12-11**, subject to those checks.
+
+This cadence is for versioned pre-releases; the automatic nightly builds
+continue under D23. Follow the release steps above for each version.
+
 ## Distribution
 Candidate targets: Windows x64/ARM64, macOS Apple Silicon/Intel, Linux x64.
 Advertise only tested targets. Windows installer and portable build; macOS
@@ -24,7 +54,9 @@ BSD-3-Clause and MIT dependencies require it); generate it in CI (e.g. cargo-abo
 Generate it with `scripts/third-party-notices.py THIRD_PARTY_NOTICES.md`
 (crates linked into the app, all platforms, with their license texts;
 MIT notices generated from crate authors where the package omits the
-file; Apache-2.0 and BSL-1.0 full texts appended once). CI runs it on
+file; Apache-2.0 and BSL-1.0 texts from other packages where a crate
+names the license but omits its file). Each different license text is
+written once, at the end, with the components it applies to (#310). CI runs it on
 every pull request and fails if any crate lacks license text. License,
 advisory and source policy: `deny.toml`, checked by cargo-deny in CI.
 
@@ -62,6 +94,12 @@ docs/APP_STORE.md); a manual run of the workflow only validates it.
 
 CI builds releases from tagged commits with the lockfile and produces
 checksums, SBOM, notices and release notes. The owner approves publishing.
+All nightly and tagged release downloads, including Linux and Windows,
+carry a GitHub/Sigstore build attestation. Verify with
+`gh attestation verify <file> -R Zanttux/text3`.
+The push-only `publish` job attests every release asset after assembling
+`SHA256SUMS` and before uploading; only that job has `id-token: write`
+and `attestations: write` (owner approval 2026-12-08, #781).
 Updates: Text³ can check GitHub for a newer release, or with the Nightly
 builds channel for a newer `nightly` (manual, or once a day if the user
 opts in; D38) and links to the release page. It never
@@ -97,6 +135,17 @@ What the package is:
   `%LOCALAPPDATA%\Packages\<family>\LocalState` (`settings::package_root`),
   not under `%APPDATA%`: Windows would redirect those writes into a hidden
   per-package copy that Explorer does not show. Uninstalling removes them.
+- No file sandbox otherwise: Save, Save As and Export as PDF write where
+  the user chooses, as the unpackaged build does (#687). One exception:
+  new files Text³ creates under `%APPDATA%` or `%LOCALAPPDATA%` (outside
+  `LocalState`) are redirected into the package's private copy, but
+  only for Text³; the print spooler, which writes Export as PDF's
+  partial file on Windows, runs outside the package and writes to the
+  real folder. An export into such a folder is untested; it may fail
+  (the old file stays) and leave a hidden `.text3-partial` file there,
+  or succeed if Windows merges the real and private views. Saving is
+  not affected beyond the redirection itself. Documents rarely live
+  there.
 
 What only the owner can supply (Partner Center account, annual fee):
 1. Reserve the app name in Partner Center (Apps and games › New product ›

@@ -11,14 +11,32 @@ on:
       - website/**
       - docs/screenshots/**
       - assets/brand/text3-lockup.svg
+      - assets/brand/text3-lockup-dark.svg
       - assets/brand/social-preview.png
+      # The editor comparison the Fast and light table shows (#739).
+      - docs/performance/scoreboard.json
       - .github/workflows/pages.yml
+  # The Download section links the newest v* tag (website/build.py, #587).
+  # Rebuild once a tag's Package run has published its release. This runs
+  # the workflow from main, so the github-pages environment accepts it.
+  workflow_run:
+    workflows: [Package]
+    types: [completed]
 
 permissions:
   contents: read
 
+# One group for real builds; a workflow_run that will skip (every Package
+# run except a successful v* tag push) gets its own group, because a new
+# pending run in a group replaces the pending one and would cancel a
+# waiting tag rebuild or deploy.
 concurrency:
-  group: pages
+  group: >-
+    ${{ github.event_name == 'workflow_run' &&
+    !(github.event.workflow_run.conclusion == 'success' &&
+      github.event.workflow_run.event == 'push' &&
+      startsWith(github.event.workflow_run.head_branch, 'v')) &&
+    format('pages-skip-{0}', github.run_id) || 'pages' }}
   cancel-in-progress: false
 
 jobs:
@@ -26,6 +44,11 @@ jobs:
   # job, deploy-pages listed the artifact 0.4 s after upload-pages-artifact
   # finished and found none (#170; regressed and failed again on #233).
   build:
+    if: >-
+      github.event_name != 'workflow_run' ||
+      (github.event.workflow_run.conclusion == 'success' &&
+       github.event.workflow_run.event == 'push' &&
+       startsWith(github.event.workflow_run.head_branch, 'v'))
     runs-on: ubuntu-latest
     timeout-minutes: 10
     steps:
@@ -36,11 +59,9 @@ jobs:
         run: |
           python3 website/build.py
           mkdir -p _site/screenshots
-          cp website/index.html website/style.css website/favicon-32.png website/icon-192.png website/apple-touch-icon.png _site/
-          cp assets/brand/text3-lockup.svg assets/brand/social-preview.png _site/
-          cp docs/screenshots/editor.png docs/screenshots/markdown.png docs/screenshots/split.png docs/screenshots/log.png _site/screenshots/
-          mkdir -p _site/performance
-          cp docs/performance/compare-window.svg _site/performance/
+          cp website/index.html website/style.css website/manifest.webmanifest website/favicon.ico website/favicon.svg website/apple-touch-icon.png website/icon-192.png website/icon-512.png website/icon-512-maskable.png _site/
+          cp assets/brand/text3-lockup.svg assets/brand/text3-lockup-dark.svg assets/brand/social-preview.png _site/
+          cp docs/screenshots/editor.png docs/screenshots/markdown.png docs/screenshots/split.png docs/screenshots/log.png docs/screenshots/find.png docs/screenshots/csv.png docs/screenshots/contrast.png _site/screenshots/
       - uses: actions/configure-pages@45bfe0192ca1faeb007ade9deae92b16b8254a0d # v6.0.0
       - uses: actions/upload-pages-artifact@fc324d3547104276b827a68afc52ff2a11cc49c9 # v5.0.0
         with:

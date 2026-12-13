@@ -1,36 +1,267 @@
 # Status
 
-Updated 2026-12-03. Version 0.2.4 (pre-alpha, M2 done; tagged v0.2.4). Unsigned `nightly`
-pre-release published automatically from main (D23).
-M0 complete except trademark search. M1 and M2 done; now:
-store releases, Windows verification and the public launch.
+Updated 2026-12-08. Version 0.2.4 (pre-alpha; tagged v0.2.4). `nightly`
+pre-release published automatically from main (D23); its macOS build is
+signed and notarized, Windows and Linux builds are not signed.
+M0 complete except trademark search. M1 and M2 done. M3–M5 features
+built, exit gates not all met (IME, screen readers, Linux runtime). Now
+in M6 (packaging, docs, beta): store releases, printing, Windows
+verification and the public launch.
+
+## Issue #731 — macOS Assets.car 0.7 MB smaller (2026-12-12)
+
+- `actool` stores the flattened 1024 px icon twice (512 pt @2x and 1024 pt @1x,
+  715 KB each). `scripts/car_dedupe.py` (called by `scripts/make-icons.py`
+  after actool) rewrites the compiled catalog without the @1x twin: the
+  RENDITIONS entry, its key copy, the icon size list and the header count
+  change, nothing else. `Assets.car` 1,746,152 -> 1,031,080 bytes; the layered
+  icon, appearances and all other sizes are untouched (`assetutil --info`
+  diff shows only the removed rendition and the size list; CoreUI renders
+  64/256/1024 px identical to the old catalog). Pending: a Dock, Finder and Get
+  Info check on macOS 26 (outside the owner's GUI hours). No budget change.
+
+## Issue #783 — extended editor comparison (2026-12-09)
+
+- Added deterministic 5 MiB single-line JSON open/type-at-end/Page Up-from-end,
+  find input in the 100 MB log, and 60 s idle CPU accounting after opening
+  10 MiB. macOS reports interrupt wakeups; Linux/Windows explicitly cannot.
+  Find first-match/count-completion metrics remain unavailable: the separately
+  named CPU-quiet proxy does not establish semantic search results. Endpoint
+  CPU accounting excludes transient children; docs/BENCHMARKS.md records limits.
+- G2: harness-only change, no product startup/rendering path or published
+  measurement changed. G6: original scratch fixtures, strict process counters,
+  foreground guards before input and during idle; no dependencies (G5).
+  G1/G3/G7: no application UI or locale change; report additions follow the
+  existing table style and only appear for new results. G9: everyday large-file
+  comparison. G10: code and JSON generator authored by Codex for Text³ from
+  this issue and our existing harness; no external implementation or assets.
+- G8: resumed-worktree review found and fixed loss of unavailable reasons
+  when every run fails; regression coverage added. The standalone report now
+  groups find and idle once rather than repeating section headings. This is a
+  partial implementation of #783: first-match and count-completion observation
+  still need a shared semantic method; the issue remains open. No GUI/editor
+  comparison, Linux/Windows desktop validation or new measured results.
+  Validation: 77 headless benchmark tests passed (including the Swift
+  helper compile/synthetic-image self-test), both targeted and default dry
+  plans passed, and `report.py --check` confirmed unchanged historical reports.
+  `PATH=$HOME/.cargo/bin:$PATH scripts/check.sh --full` passed with Cargo
+  advisory-cache access. The sandboxed locked workspace suite failed three
+  macOS system-service tests; `cargo test --workspace --locked` then passed
+  with system-service access. Local commit requested; no push.
+
+
+## Website redesign — owner 2026-12-10 (completed 2026-12-11)
+
+- Regenerated the English page through the existing strings table and release
+  resolver. Hero, complete measured comparison, original inline feature icons,
+  screenshots and factual information retain the badge and PRIVACY link.
+  The owner's green-only website accents supersede the older ochre button/rank
+  guidance for this redesign; the existing brand asset stays byte-identical.
+  Its white panel is intentional in dark mode. Hero platform links use the
+  owner's requested `releases/latest`; detailed downloads retain the resolved
+  versioned release because GitHub's latest endpoint excludes prereleases.
+- G1: designer reviewed before implementation and inspected the final desktop,
+  mobile and dark first viewports. No blocking findings; mobile navigation
+  wraps. G8: a fresh read-only reviewer found no actionable code issues.
+  Codex agents authored the layout, CSS, SVG geometry and copy from Text³'s
+  existing content; no external design/code/assets/fonts/dependencies (G5/G10).
+- G2 transfer measurement: headless Chrome, local uncompressed HTTP server,
+  cache disabled, all four screenshots loaded, unique response transfers
+  including headers, favicon, manifest, lockup and external ProductsBoost badge:
+  **1,909,801 → 1,913,255 bytes** total; excluding screenshots,
+  **46,165 → 49,619 bytes (+3,454 bytes)**, below the +30 KB budget.
+  HTML + CSS bodies: **32,542 → 36,037 bytes (+3,495)**; the 41-byte
+  difference in transfer deltas is the unchanged external badge response.
+  These are local transfer measurements, not production compression timings.
+- G3/G7: exact browser viewports 1440/390 px light and 360 px dark fit without
+  page overflow. JavaScript disabled: all content, images and links render.
+  Keyboard skip reaches downloads, visible focus throughout, and the complete
+  download table scrolls with arrow keys. At 360 px, 200% CSS zoom and longer
+  navigation/feature text also reflow without page overflow. Forced-colors
+  emulation uses system colors. Text contrast: buttons 5.05:1; muted text
+  6.84:1 light / 8.17:1 dark; main text higher. Artwork remains decorative.
+  Native screen-reader testing and other browser engines were not run.
+- Evidence: `target/web-shots/desktop-1440.png`, `mobile-390.png`,
+  `after-360-dark-viewport.png`, full-page before/after captures and JSON
+  network/layout reports. Requested headless Chrome CLI captures were run;
+  its narrow-window capture clipped the effective viewport, so final images
+  use Chrome DevTools' explicit viewport dimensions. Screenshots are local
+  ignored artifacts, not bundled website assets.
+- Checks: 15 website generator tests and `git diff --check` pass.
+  `PATH=$HOME/.cargo/bin:$PATH scripts/check.sh --quick` passes fragments,
+  fmt, locale/i18n tests and cargo-deny (rerun with advisory-cache access after
+  sandbox denied its lock). Clippy is explicitly skipped by --quick; full
+  workspace tests and cross-platform CI were not run for this static website.
+  Local commit only; no push or publication. Pre-existing untracked agent-work
+  notes were left untouched.
+
+## Issue #780 — toolbar appearance (2026-12-09)
+
+- Owner's G1 design applied: reuse the toolbar context menu and Settings ›
+  Toolbar, radio choices for labels and size, a built-in icon picker and reset
+  for the selected action. No new chrome, dependency, image files or data path.
+  Defaults omit new settings entries and retain the compact drawing geometry.
+- G3: headless rendering and AccessKit/keyboard tests cover the modes, size,
+  persistence, picker and reset. Menu dismissal restores Settings focus;
+  Escape closes the menu alone. Picker choices scroll into view on focus.
+- G2: appearance UI is constructed only when requested; hidden toolbar still
+  returns before resolving commands. No icon catalogue or extra first-frame
+  task is created. Release A/B timing against main has not been run.
+- G7/G10: all 26 locales supplied; drawings reuse Text³'s own icons.rs.
+  This session found the initial #780 implementation already uncommitted,
+  reviewed it and authored the follow-up fixes/tests directly as Codex.
+  No external source code, assets or translation text were consulted.
+  The added argument-count exception on Bar::show keeps its borrowed inputs
+  explicit, matching row(), without another lifetime-bearing view model.
+- Checks: `scripts/check.sh --full` passed (fragments, fmt, workspace clippy
+  with warnings denied, locale consistency, cargo-deny); `cargo test -p
+  text3-app --locked` passed (324 library + 514 shell unit tests, 28 ignored
+  measurement/picture tests, integration checks; disk-full fixture not set).
+  A further drawing-override regression passes in the workspace run.
+  G8: a fresh read-only reviewer inspected the diff and reported no actionable
+  findings; this session’s implementation edits were made by the primary agent.
+  `cargo test --workspace --locked` also passed, including 515 shell unit
+  tests after the final regression was added. The first sandboxed workspace
+  run failed three unchanged macOS bookmark/default-app tests; the rerun
+  with access to system services passed them. The first check-script run
+  also required write access to Cargo’s advisory cache for cargo-deny.
+  No GUI session, cross-platform CI or native screen-reader pass run;
+  owner requested a local commit only, with no push.
+
+## Issue #779 — toolbar icon coverage (2026-12-08)
+
+- Review follow-up: merged `origin/main`, including D52/CLEAN_ROOM, then
+  Codex redrew Move Tab Left/Right as horizontal shafted arrows; previous/
+  next remain shaftless chevrons. G1 designer agent reviewed before editing;
+  its high-contrast spacing concern was addressed with a 2.5 px gap between
+  tab-edge and arrow-tip centerlines. Geometry is original work from this
+  issue and existing Text³ paths (G10). Same segment/point counts, renderer,
+  colours and labels; no dependency or data-path changes.
+- Follow-up checks: `cargo fmt`, `cargo clippy -p text3-app --all-targets --
+  -D warnings`, `cargo test --locked -p text3-app toolbar` (25 passed,
+  3 explicitly ignored picture/measurement tests), and the four
+  `icons::tests` passed. Separately ran `toolbar_779_picture` successfully
+  and inspected `/tmp/text3-779-review.png` in all four themes. macOS spell
+  service emitted sandbox warnings during toolbar tests; no test failed.
+  Full workspace tests, performance measurements and cross-platform GUI/CI
+  were not run for this four-line geometry correction; no push requested.
+- Codex authored the code and geometry directly for this issue; no external
+  code, icon library, artwork, new dependency or user-visible string.
+- Audit: the Add Command palette and toolbar resolve `MenuAction::ALL`,
+  filtered by `available()`. Of 137 actions, 31 had icons and 106 fell
+  back to their labels. The complete missing-action inventory follows.
+- G1 design review performed by Codex before implementation, per the owner's
+  request to write everything directly: retain the 16 px stroke grid and
+  existing theme colours, 1.5/2 px strokes, target sizes, tooltip shortcuts
+  and translated AccessKit names. Related actions share a silhouette with
+  distinct operation marks; standalone formatting actions use distinct paths.
+  No new controls or settings. G3/G7: headless translated-name and compact
+  target checks cover en-US, fi-FI, de-DE and ja-JP. G4/G6: no data or
+  execution changes. G5/G9: no dependencies or feature expansion.
+- G2: static path data only; default toolbar drawing and hidden startup path
+  unchanged. Main-versus-branch startup/performance measurements not run.
+  G8: local checks and screenshot results recorded below when complete;
+  cross-platform CI, real screen readers and independent review not run.
+
+Previously missing icons (Rust action names):
+
+SaveAs, Quit, SelectAll, DuplicateLine, DeleteLine, MoveLineUp, MoveLineDown, CloseTab, ReopenTab, NextTab, PrevTab, MoveTabLeft, MoveTabRight, FindNext, FindPrev, ZoomReset, JsonValidate, JsonFormat, JsonMinify, SortLines, SortLinesDesc, UniqueLines, TrimTrailing, UpperCase, LowerCase, ToLf, ToCrLf, OpenFolder, RevealInSidebar, LogFollow, CompareIgnoreWhitespace, IndentDefault, IndentSpaces, IndentTabs, IndentWidth2, IndentWidth4, IndentWidth8, IndentToSpaces, IndentToTabs, IndentSettings, ChooseLanguage, StructuredView, ReopenWithEncoding, SaveWithEncoding, Fold, Unfold, UnfoldAll, CheckUpdates, LocalHistory, ClearHistory, OpenLog, PinTab, UnpinTab, OpenLanguagesFolder, AddCursorAbove, AddCursorBelow, CheckSpelling, NextSpellingError, PrevSpellingError, DistractionFree, GoToLine, GoToHeading, NextBookmark, PrevBookmark, GoToBookmark, ClearBookmarks, SelectNextOccurrence, SkipOccurrence, InsertAtCursors, PlayMacro, PlayMacroTimes, SaveMacro, PlaySavedMacro, DeleteSavedMacro, CompareSaved, CompareClipboard, CompareFile, ClosePane, FocusNextPane, FocusPrevPane, FocusNextRegion, FocusPrevRegion, About, XmlValidate, XmlFormat, YamlValidate, OpenRecent, Revert, CompleteWord, MdBold, MdItalic, MdCode, MdLink, MdHeading, MdBullet, MdNumbered, MdTask, MdQuote, IndentLines, OutdentLines, CloseOthers, CloseAll, CopyPath, Reveal, Toolbar, ExportPdf
 
 ## Summary for the owner
+
+### State on 2026-12-08 (token-saving mode, D50)
+- Work runs in token-saving mode until Friday 2026-12-11: code changes
+  are built with Codex on the owner's Mac, Claude only briefs, reviews
+  results and merges (owner 2026-12-08). From Friday the D50 rules apply.
+- New rules merged (#770): token budget (D50), own work only / clean
+  room, quality gate G10 and docs/CLEAN_ROOM.md, working rules in
+  docs/TEAM.md (D52, #778). Open-source libraries Text³ needs, egui
+  included, stay allowed as dependencies.
+- serde_json 1.0.157 for RUSTSEC-2026-0649 and -0650 (#784): cargo-deny
+  passes again on every PR.
+- Open, waiting for a Codex review: toolbar icons for every placeable
+  action (#785, #779), Sigstore build attestations for every download
+  (#786, #781; workflow permissions approved by the owner).
+- Windows installer icon (#313): the CI-built setup .exe carries the
+  correct icon group, matching packaging/icons/text3.ico byte for byte;
+  the missing icon has to be reproduced on Windows 11 (branch
+  fix/313-installer-icon holds a resource checker, not merged).
+- Next: toolbar customisation (#780) after #785, comparison workloads
+  long line, find in 100 MB and idle CPU (#783), Flathub package (#782),
+  then the reviewed queue 753, 719, 724, 715, 728, 767, 763 and the
+  unfinished #769, #765, #768, #761, #747, #752.
+- Windows editor comparison 2026-12-07 (owner's PC, complete): Text³
+  first in opening 10 MB and 100 MB files and in 100 MB memory, second
+  in start and typing, third in small-file memory, fourth in Page Down;
+  to be published in the table with the reasons.
 - 0.2.4 published (2026-12-03): installers and portable builds for
   Windows, macOS (signed and notarized) and Linux; nightly builds follow
   every change; website https://zanttux.github.io/text3/, user wiki
   https://github.com/Zanttux/text3/wiki.
-- 242 pull requests merged, each with CI on Linux, Windows and macOS;
-  independent code review on every PR since 2026-11-28 (G8); 783
-  automated tests pass on macOS (fewer apply on Linux and Windows).
+- 302 pull requests merged, each with CI on Linux, Windows and macOS;
+  independent code review on every PR since 2026-11-28 (G8). Main CI
+  2026-12-04: 1044 automated tests pass on macOS, 1042 on Linux, 1032
+  on Windows.
+- Merged since 0.2.4 (61 PRs), user-visible: user-defined syntax
+  languages from `.language` files (#480, keywords in completion #500);
+  word and keyword completion (#476, typed case #517); Tools › Choose
+  Syntax Language… (#499); jumps land at once without scroll animation
+  (#521); Markdown preview lays out only what is in view, jumps and the
+  first parse without full layouts, edits parsed off the UI thread, the
+  end stays at the end through resizes (#434, #518, #452, #545); faster Page Down frame (#491); spell check reads only the
+  drawn parts of very long lines (#498, #542); macOS shows the frame of
+  an input instead of replacing it (#496, D44); window size, place and
+  maximized state remembered (#432); one keyboard focus ring (#444);
+  smaller downloads (LZMA dmg, xz Linux packages, #488). CI stability:
+  uncounted warm-up runs (#475), two flaky tests fixed (#507).
+- In progress: printing (#468): ADR 0005 and D46 (#534), macOS print
+  panel (#540), Windows print dialog (#536, no PR yet); idle memory, D45 (#530).
 - Owner-tested on Windows 11 (AMD Radeon 660M) with 0.2.3/0.2.4: title
   bar buttons in every theme (#341), Local History, Markdown split view,
   minimap drag (#402), installer icon in Explorer (#405).
-- Mac App Store: 0.2.3 upload rejected (ITMS-90334, embedded bundle id);
-  fixed in 0.2.4 (#400) and uploaded again; waiting for Apple.
-- Microsoft Store (#79): price 4.99 € (D40); owner created the Partner
-  Center account 2026-12-03. Next: name reservation and first submission
-  (Claude, in the owner's browser) after the owner fills in the payout
-  and tax profile. Listing texts #406, screenshots #408, package hand
-  check done, all items passed (#407, results #414). Later updates by API (#417).
+- Mac App Store: 0.2.4 with the store bundle id fix (#400) uploaded;
+  waiting for Apple.
+- Microsoft Store (#79): Text³ reserved (Store ID 9PN9HLX007P7);
+  submission 1 (0.2.4 x64 and ARM64, 26 listing languages, 4.99 €, D40)
+  sent to certification 2026-12-04 with a publish hold. Later updates by
+  API (#417).
 - Windows signing: SignPath Foundation declined (2026-12-03: project too
   new, too little visibility); reapply after the launch (#174, #366).
   Once listed, Microsoft Store builds are signed by Microsoft.
+- New owner requests (2026-12-04), each waiting for a G1 design: toolbar
+  (#548), status bar refresh (#549), tab strip arrows (#550).
 - Not verified by a person yet: Linux at runtime, screen readers, IME.
-- Waiting on the owner: Microsoft Store payout and tax profile; launch
-  posts (#366).
+- Waiting on the owner: Publish now in Partner Center once certification
+  passes; W-8BEN tax treaty update; launch posts (#366).
 
 ## Done
+- #771 (2026-12-08): quiet local CI checks and opt-in pre-push hook, written
+  directly by Codex from the issue and repository CI (G10). No product/UI,
+  dependency or measured-path changes (G1–G7/G9 not applicable). G8: shell
+  syntax and diff checks passed; 86 script tests passed, then all 8 local-check
+  regressions passed after adding staged/unstaged and docs-only coverage.
+  `scripts/check.sh --full` ran once: fragments, fmt, workspace clippy and
+  locale tests passed; cargo-deny failed on the sandbox's read-only advisory
+  lock, then `cargo deny --locked check` passed with cache access (existing
+  yanked-crate warnings). `cargo test --workspace --locked` stopped at three
+  macOS platform failures with sandbox access errors: file/folder bookmark
+  round-trips and default-editor lookup; the full suite is not green here.
+  No Rust code or tests changed.
+  CI workflow unchanged; cross-platform CI and independent review remain
+  for the PR. Install: `git config core.hooksPath scripts/hooks`.
+- #722 (2026-12-06): recent files in the app icon's menu, in three PRs
+  (#723 macOS, #727 Windows, then Linux). Open Recent stays the single
+  source; each file the user opens or saves (and `text3 FILE`) is also
+  handed to the system from the frame after it, never on the first
+  frame. macOS: `NSDocumentController noteNewRecentDocumentURL:` (Dock
+  menu; a choice arrives as the existing `odoc` event). Windows:
+  `SHAddToRecentDocs` on a helper thread (Jump List Recent where Text³
+  is registered for the type: installer "Open with", Default apps,
+  MSIX file types). Linux: `recently-used.xbel` written directly, no
+  GTK, honouring GNOME's File History and GTK's `settings.ini`. Nothing
+  in portable mode, benchmarks or with `TEXT3_CONFIG_DIR`. Not yet seen
+  by hand: the Dock menu, the Jump List, the MSIX and Mac App Store
+  builds.
 - #402 (2026-12-03): minimap drag jitter, three causes. (1) The drag
   sent egui a scroll delta measured against this frame's offset, but
   egui applies a delta through its animation target a frame late, so
@@ -143,7 +374,7 @@ store releases, Windows verification and the public launch.
   centring in en-US, el-GR, fi-FI and ja-JP; keys column x shared by
   every row, names never reach the keys, the prompt does not move the
   column, in en-US, fi-FI, el-GR and uk-UA. G1 review on the issues.
-- #364 Markdown split by default (2026-12-02): `md_mode` in shell.rs gives an untouched Markdown tab `MdMode::Split`, and `Source` above `DEFAULT_SPLIT_MAX_BYTES` (64 KiB, below `preview::MAX_PREVIEW_BYTES`, so no "too large" pane on open) or when the pane's two columns and the gap between them do not fit 2 × 320 pt (`MIN_MD_COLUMN`, split again once wider). A tab that goes past the limit is remembered in `md_auto_source` and stays the source when it shrinks back, so the preview does not turn off and on while editing at the limit; picking a mode or closing the tab clears it. A mode picked from the menu is kept per tab and wins over both. The View › Markdown check mark uses the width the focused pane was last drawn at (`md_pane_width`), falling back to the window's. The cap is there because the preview lays out every block each frame: a headless run on a loaded M5 took about 4 ms per frame at 64 KiB, 30 ms at 256 KiB and 110 to 180 ms at 1 MiB, and the first try (cap at 2 MiB) put a 1 MiB Markdown file at 558 ms to the first frame against 218 ms on main. A tab's first preview waits one frame, so the opening frame has no parse or layout; the first-frame numbers below therefore exclude the preview, which appears on frame 2. `scripts/measure-startup.py` against main, M5, 20 warm runs, medians: 16 KiB Markdown launch to first frame 145.7 → 144.4 ms, 1 MiB Markdown 146.3 → 149.0 ms (opens as source), 4 KB Rust 130.4 → 130.4 ms, empty window 124.9 → 122.8 ms; idle resident size for the 16 KiB Markdown file 118.4 → 124.8 MiB (+6.4 MiB, the preview's laid-out text, the same as choosing the split on main), accepted as the cost of showing the preview. Markdown modes are not saved in the session today, so a restored Markdown tab opens with the default. No setting and no new strings. `scripts/measure-startup.py` gains `md-warm` (16 KiB) and `md1mb-warm` (1 MiB) Markdown runs. Follow-up: lay out only the visible part of the preview, then raise the cap. Tests: `markdown_opens_with_source_and_preview_side_by_side`, `large_markdown_opens_as_source`, `narrow_pane_shows_markdown_source_until_wide_enough`, `markdown_mode_the_user_picked_is_kept`, `markdown_opens_split_unless_picked_or_too_large`, `markdown_past_the_split_limit_stays_source`, `markdown_check_mark_follows_a_narrow_pane`, `save_as_to_and_from_markdown`, `first_preview_of_a_tab_waits_one_frame`.
+- #364 Markdown split by default (2026-12-02): `md_mode` in shell.rs gives an untouched Markdown tab `MdMode::Split`, and `Source` above `DEFAULT_SPLIT_MAX_BYTES` (64 KiB then; 256 KiB since #436, D47, below `preview::MAX_PREVIEW_BYTES`, so no "too large" pane on open) or when the pane's two columns and the gap between them do not fit 2 × 320 pt (`MIN_MD_COLUMN`, split again once wider). A tab that goes past the limit is remembered in `md_auto_source` and stays the source when it shrinks back, so the preview does not turn off and on while editing at the limit; picking a mode or closing the tab clears it. A mode picked from the menu is kept per tab and wins over both. The View › Markdown check mark uses the width the focused pane was last drawn at (`md_pane_width`), falling back to the window's. The cap is there because the preview lays out every block each frame: a headless run on a loaded M5 took about 4 ms per frame at 64 KiB, 30 ms at 256 KiB and 110 to 180 ms at 1 MiB, and the first try (cap at 2 MiB) put a 1 MiB Markdown file at 558 ms to the first frame against 218 ms on main. A tab's first preview waits one frame, so the opening frame has no parse or layout; the first-frame numbers below therefore exclude the preview, which appears on frame 2. `scripts/measure-startup.py` against main, M5, 20 warm runs, medians: 16 KiB Markdown launch to first frame 145.7 → 144.4 ms, 1 MiB Markdown 146.3 → 149.0 ms (opens as source), 4 KB Rust 130.4 → 130.4 ms, empty window 124.9 → 122.8 ms; idle resident size for the 16 KiB Markdown file 118.4 → 124.8 MiB (+6.4 MiB, the preview's laid-out text, the same as choosing the split on main), accepted as the cost of showing the preview. Markdown modes are not saved in the session today, so a restored Markdown tab opens with the default. No setting and no new strings. `scripts/measure-startup.py` gains `md-warm` (16 KiB) and `md1mb-warm` (1 MiB) Markdown runs. Follow-up: lay out only the visible part of the preview, then raise the cap. Tests: `markdown_opens_with_source_and_preview_side_by_side`, `large_markdown_opens_as_source`, `narrow_pane_shows_markdown_source_until_wide_enough`, `markdown_mode_the_user_picked_is_kept`, `markdown_opens_split_unless_picked_or_too_large`, `markdown_past_the_split_limit_stays_source`, `markdown_check_mark_follows_a_narrow_pane`, `save_as_to_and_from_markdown`, `first_preview_of_a_tab_waits_one_frame`.
 - #313 Windows installer icon check (2026-12-02): text3.iss already set
   SetupIconFile and UninstallDisplayIcon; the missing icon came from the
   PNG-compressed small sizes, fixed by #320. New
@@ -1183,7 +1414,7 @@ store releases, Windows verification and the public launch.
 | E02 | Partial | Tabs, close/reopen, keyboard switching, dirty markers, per-tab recovery, drag reorder, pin (kept in front, saved in session), tab context menu. Split editor: up to four panes (Split Right / Split Down; the first split sets the direction, a split the other way nests one level inside the focused column or row), Close Pane, Focus Next/Previous Pane; focus follows interaction, the same file may be shown in several panes (shared caret). Draggable dividers (min 120 pt where it fits, double-click resets that level to even, sizes renormalised on add/close); the split layout (direction, nesting, file per pane, focus, sizes) is saved in the session and restored, dropping panes whose file did not reopen. Move Tab Left/Right (Ctrl+Shift+Page Up/Down, Window menu; pinned and unpinned tabs stay in their groups). Each pane shows its tab's Markdown preview/structured view as the single area does. Not yet: deeper nesting |
 | E07 | Partial | Highlighting for 39 languages: 29 with Tree-sitter, 10 large-grammar languages (SQL, Kotlin, Swift, Dart, Scala, Haskell, Elixir, Perl, Objective-C, Dockerfile) with a small table-driven lexer (keywords, strings, comments, numbers; bracket or do/end folds; no symbols) (PHP with the HTML around it, Lua, PowerShell and Markdown source with headings, inline code and fenced code in its language added; SQL and Swift grammars would add about 13 MB and 4 MB, hence the lexer), background worker with cancellation and incremental updates (the tree is re-parsed where an edit touched it; embedded languages — HTML scripts and styles, Markdown inline text and fences, the HTML around PHP, JavaScript tagged templates — are kept as layer trees, injections are looked for again only where the enclosing tree changed and a layer is re-parsed only when an edit reaches it; only the changed lines are re-highlighted, merged over the layers like `tree_sitter_highlight`; a fresh analysis settles the result after a 300 ms pause and the incremental state is kept when they agree; 500 KB Markdown 15 ms, HTML 3 ms, PHP 6 ms per keystroke), line numbers, syntax-aware folding from the Tree-sitter tree (indentation folding as fallback), keyboard navigation, light/dark/system/high-contrast themes, zoom. Not yet: incremental folds (collected from the whole tree, about 4 ms for 500 KB Markdown), combined injections (the HTML of a PHP file) re-parsed as one layer on each edit, symbols and injected languages for the lexed languages |
 | E11 | Done for v1 scope | Menus with standard shortcuts (logical keys on macOS), command palette with fuzzy search, configurable shortcuts with conflict handling, Notepad++ preset, import of a Notepad++ shortcuts.xml (31 menu commands and 9 Scintilla commands mapped; macros, run and plugin commands skipped). Import parsing tested with sample files; Windows file dialog not hand-checked |
-| E06 | Partial | Hot exit (2026-11-27, Settings › General "Remember unsaved changes on exit", default on): quit writes every unsaved tab to the recovery folder synchronously (per-tab atomic write, fsynced, 10 s limit per tab), records untitled tabs, carets, pins and split in the session, and restores them unsaved at the next start; a file changed on disk since opens the external-change dialog (snapshots now record the base length/FNV-1a hash/mtime), a missing file keeps its tab and Save recreates it; tabs over the snapshot cap (4 GiB − 1 MiB) or with an unwritable recovery folder fall back to the prompt. `on_exit` covers logout/shutdown/Dock quit without prompts. Hot exit restores its tabs even with session restore off (then clean files are not reopened). Two instances: each holds an owner file in the recovery folder (refreshed every 5 s on a thread, removed on exit; stale after 30 s) and snapshots record their owner, so a starting instance leaves a running one's snapshots alone; a restored snapshot is copied under a new id and the original removed only if unchanged since it was read (simultaneous starts after a crash may both restore it: a duplicate tab, never a loss). The last instance to quit writes the session; other instances' kept tabs still return, after it. A quit attempt that ends without quitting (cancelled Save As, conflict) carries no state into the next one; tabs are skipped only if kept at their current revision, and `on_exit` writes any unkept edits as a backstop. Known limits: Scroll position is not stored; the caret is scrolled into view. SIGTERM is not handled (periodic checkpoints apply). Hand check on macOS 2026-11-27: synthetic input and screen capture blocked in this session, so Cmd+Q was not driven; seeded hot-exit snapshots + session were kept on launch and the externally changed file was untouched; behaviour otherwise covered by headless tests. Unsaved-changes prompts; crash recovery per tab (kill -9 → relaunch restores text); session restore of open files and active tab. Disk-full and permission-denied saves verified on macOS (file unchanged, text kept, plain error; see ACCEPTANCE). Session restore can be turned off in Settings. Automated disk-full drill (`crates/text3-app/tests/disk_full.rs`, gated by `TEXT3_FULL_DIR`) passes locally on macOS (2 MB HFS+ image, 2026-11-26) and runs in CI on a 4 MiB tmpfs (Linux), 2 MiB HFS+ image (macOS) and 8 MiB NTFS VHD via diskpart (Windows); it passed on all three in CI on PR #141. It found and fixed: a failed in-place save of a hard-linked file left the file truncated (now restored in place, backup removed) and a half-written `macros.N.bak` |
+| E06 | Partial | Hot exit (2026-11-27, Settings › General "Remember unsaved changes on exit", default on): quit writes every unsaved tab to the recovery folder synchronously (per-tab atomic write, fsynced; since #603 every tab is sent to its writer first and all are waited for against one 10 s deadline), records untitled tabs, carets, pins and split in the session, and restores them unsaved at the next start; a file changed on disk since opens the external-change dialog (snapshots now record the base length/FNV-1a hash/mtime), a missing file keeps its tab and Save recreates it; tabs over the snapshot cap (4 GiB − 1 MiB) or with an unwritable recovery folder fall back to the prompt. `on_exit` covers Dock quit and macOS logout/shutdown without prompts. Windows log-off, restart and shutdown never reached `on_exit` (winit 0.30 leaves `WM_ENDSESSION` to the default procedure); since #603 the main window's procedure runs the same exit work (hot exit, session, flush, local-history wait) inside `WM_ENDSESSION`, every wait within 4 s in all, local history's 2 s floor included (a normal quit: hot exit within 10 s, local history within 10 s from the start of the exit and at least 2 s after the rest, #596), with the shutdown screen showing "Keeping unsaved changes for the next start" meanwhile; skipped (checkpoints apply) if the session ends while a native file dialog is open. When an installer closes Text³ through the Restart Manager (`ENDSESSION_CLOSEAPP`, the process is not ended): with hot exit on, the same work, then the window closes without asking (a tab hot exit could not keep is asked about first) and the owner file is removed only on the real exit; with hot exit off, the usual quit prompts. Since #604 an in-app quit waits for these writes with the window drawing (status line after 300 ms, tabs read-only, a second Quit skips only a pending local-history copy), and quits from outside hide the window before waiting (Windows, macOS; X11 and Wayland since #616: `on_exit` unmaps it, through XCB on X11 and with a null buffer on Wayland). Hot exit restores its tabs even with session restore off (then clean files are not reopened). Two instances: each holds an owner file in the recovery folder (refreshed every 5 s on a thread, removed on exit; stale after 30 s) and snapshots record their owner, so a starting instance leaves a running one's snapshots alone; a restored snapshot is copied under a new id and the original removed only if unchanged since it was read (simultaneous starts after a crash may both restore it: a duplicate tab, never a loss). The last instance to quit writes the session; other instances' kept tabs still return, after it. A quit attempt that ends without quitting (cancelled Save As, conflict) carries no state into the next one; tabs are skipped only if kept at their current revision, and `on_exit` writes any unkept edits as a backstop. Known limits: Scroll position is not stored; the caret is scrolled into view. Since #616, SIGTERM and SIGHUP (a session or service stop, the terminal going away; Linux and macOS), and since #628 SIGINT (Ctrl+C in that terminal), are an outside quit: the window is hidden (on X11 by the signal's frame; on X11 and Wayland `on_exit` unmaps it before waiting), then on_exit keeps unsaved text, records the session and waits for local history; a second SIGTERM or Ctrl+C ends Text³ at once (SIGHUP is absorbed: closing a terminal sends two, and standard output and error are pointed at /dev/null after it); signals ignored at start (`nohup`) stay ignored. With hot exit off, unsaved tabs are still kept as recovery snapshots without asking (the session does not list them). A signal while a native file dialog is open is handled once the dialog closes (the dialog runs its own loop). SIGKILL keeps only the periodic checkpoints (every 2 s). Verified on the Ubuntu VM under Xvfb: the window was unmapped 16 ms after `kill -TERM`, the process exited 0 about 50 ms later, and the next start restored the unsaved text. CI checks the Wayland unmap on headless weston and mutter (#656); a real GNOME or KDE session has not run it yet (checklist in TESTING.md). Hand check on macOS 2026-11-27: synthetic input and screen capture blocked in this session, so Cmd+Q was not driven; seeded hot-exit snapshots + session were kept on launch and the externally changed file was untouched; behaviour otherwise covered by headless tests. Unsaved-changes prompts; crash recovery per tab (kill -9 → relaunch restores text); session restore of open files and active tab. Disk-full and permission-denied saves verified on macOS (file unchanged, text kept, plain error; see ACCEPTANCE). Session restore can be turned off in Settings. Automated disk-full drill (`crates/text3-app/tests/disk_full.rs`, gated by `TEXT3_FULL_DIR`) passes locally on macOS (2 MB HFS+ image, 2026-11-26) and runs in CI on a 4 MiB tmpfs (Linux), 2 MiB HFS+ image (macOS) and 8 MiB NTFS VHD via diskpart (Windows); it passed on all three in CI on PR #141. It found and fixed: a failed in-place save of a hard-linked file left the file truncated (now restored in place, backup removed) and a half-written `macros.N.bak` |
 | Others | Not started | |
 
 Keyboard layouts (checked 2026-11-26, Finnish layout, macOS): native
@@ -1226,8 +1457,13 @@ Standing order: no questions to the owner (D19).
   manifests. Only the check-and-notify part is implemented.
 - Trademark and domain clearance for "Text³"/"text3" (EUIPO, PRH, USPTO,
   WIPO) before any launch announcement (D27).
-- Final visual sign-off of the traced artwork and icons (D27); the
-  repository is already renamed to Zanttux/text3.
+- The lynx is retired; the T³ mark is the identity (D49, #725). Uploads
+  only the owner can make once #725 is merged: the GitHub social preview
+  (Settings › General › Social preview: `assets/brand/social-preview.png`),
+  the Microsoft Store listing's screenshots (their title bars show the
+  old icon; retake from the next build, docs/TESTING.md #408) and any
+  store logo entered by hand in Partner Center or App Store Connect (the
+  app icons themselves ship inside the packages).
 
 ## Repository settings (verified 2026-11-25)
 Squash merge only, branches deleted on merge, wiki off, discussions on.

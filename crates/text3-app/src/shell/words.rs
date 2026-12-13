@@ -604,8 +604,19 @@ mod tests {
         h.open("notes.txt", "Remember the extraordinary\n");
         h.frame(vec![text("ext")]);
         assert!(h.shell.words.indexer.is_none());
-        let t0 = Instant::now();
         h.shell.dispatch(MenuAction::CompleteWord, &h.ctx.clone());
+        // At once: the tab is sent on the next frame as waited for (a
+        // `now` job, which the indexer builds without the typing pause;
+        // completion's indexer_builds_after_a_pause_and_at_once_on_demand
+        // tests that part). Checked as state, not as a wall-clock limit,
+        // which failed under the whole workspace's load (as #701).
+        let id = h.shell.ws.active().id;
+        assert_eq!(h.shell.words.pending, Some(id));
+        h.frame(Vec::new());
+        assert!(
+            h.shell.words.indexes.contains_key(&id) || h.shell.words.requested.contains_key(&id),
+            "sent on the first frame"
+        );
         h.until("the word", |h| {
             h.shell
                 .editor()
@@ -613,7 +624,6 @@ mod tests {
                 .text()
                 .ends_with("extraordinary")
         });
-        assert!(t0.elapsed() < Duration::from_secs(5));
         h.frame(vec![text(" zzq")]);
         h.shell.dispatch(MenuAction::CompleteWord, &h.ctx.clone());
         h.frame(Vec::new());

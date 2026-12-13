@@ -5,7 +5,7 @@ use std::path::{Path, PathBuf};
 use text3_core::folding::{self, FoldMap};
 use text3_core::lines;
 use text3_core::selection::{self as sel, Selection, Selections};
-use text3_core::{Document, LineEnding, Transaction};
+use text3_core::{Document, LineEnding, LineEndingCounts, Transaction};
 use text3_io::{Fingerprint, LoadError, SaveError, SaveMode, TextEncoding};
 
 /// Editing commands a view can send. Text input arrives already composed
@@ -151,6 +151,19 @@ pub enum SaveOutcome {
     Failed(SaveError),
 }
 
+/// Lines an edit changed that are counted again for the line-ending
+/// style (#752); a larger change counts the whole text.
+const LINE_ENDING_INLINE_BYTES: usize = 64 * 1024;
+
+/// [`Editor::line_ending`]'s cache: the style at a revision, and the break
+/// counts of the text last counted with that text (a clone sharing the
+/// document's unchanged chunks), to count only the lines edits changed.
+#[derive(Debug, Default)]
+struct LineEndingCache {
+    style: Option<(text3_core::Revision, LineEnding)>,
+    counts: Option<(text3_core::Revision, LineEndingCounts, ropey::Rope)>,
+}
+
 #[derive(Debug)]
 pub struct Editor {
     doc: Document,
@@ -163,7 +176,7 @@ pub struct Editor {
     goal: Option<Vec<usize>>,
     /// Commands recorded for a macro, while recording.
     macro_rec: Option<Vec<Command>>,
-    line_ending_cache: std::cell::Cell<Option<(text3_core::Revision, LineEnding)>>,
+    line_ending_cache: std::cell::RefCell<LineEndingCache>,
     /// Folded regions, as the char index where each fold's start line
     /// begins. Mapped through edits so folds stay on their lines.
     folds: Vec<usize>,
@@ -197,7 +210,7 @@ impl Editor {
             newline: platform_newline(),
             goal: None,
             macro_rec: None,
-            line_ending_cache: std::cell::Cell::new(None),
+            line_ending_cache: Default::default(),
             folds: Vec::new(),
             fold_tab: 4,
             fold_cache: None,
@@ -285,16 +298,26 @@ impl Editor {
     }
 
     /// Open a file. The rope is built while the file is read, so the text
-    /// is never held twice (#220).
+    /// is never held twice (#220). Its line-ending style is found in the
+    /// same pass, while each piece is still in the cache, instead of in
+    /// the first frame's status bar over the whole rope (#312).
     pub fn open(path: &Path) -> Result<Self, LoadError> {
         let mut builder = ropey::RopeBuilder::new();
-        let info = text3_io::load_into(path, &mut |s| builder.append(s))?;
-        Ok(Self::from_rope(
-            path,
-            builder.finish(),
-            info.encoding,
-            info.fingerprint,
-        ))
+        let mut endings = text3_core::LineEndingCounter::default();
+        let info = text3_io::load_into(path, &mut |s| {
+            endings.feed(s);
+            builder.append(s);
+        })?;
+        let editor = Self::from_rope(path, builder.finish(), info.encoding, info.fingerprint);
+        // The breaks counted while reading (#762 review): the first edit
+        // then counts only its lines too.
+        let counts = endings.finish();
+        let rev = editor.doc.revision();
+        editor.line_ending_cache.replace(LineEndingCache {
+            style: Some((rev, counts.style())),
+            counts: Some((rev, counts, editor.doc.rope().clone())),
+        });
+        Ok(editor)
     }
 
     /// Open with an encoding the user chose.
@@ -320,7 +343,7 @@ impl Editor {
             newline: preferred_newline_rope(&rope),
             goal: None,
             macro_rec: None,
-            line_ending_cache: std::cell::Cell::new(None),
+            line_ending_cache: Default::default(),
             folds: Vec::new(),
             fold_tab: 4,
             fold_cache: None,
@@ -340,6 +363,13 @@ impl Editor {
 
     pub fn document(&self) -> &Document {
         &self.doc
+    }
+
+    /// Take no edits, undo or redo until set back
+    /// ([`Document::set_read_only`]); moving the caret, selecting and
+    /// copying still work.
+    pub fn set_read_only(&mut self, read_only: bool) {
+        self.doc.set_read_only(read_only);
     }
 
     pub fn selections(&self) -> &Selections {
@@ -372,14 +402,46 @@ impl Editor {
     }
 
     /// The document's line-ending style, cached per revision (the status
-    /// bar asks every frame; scanning is linear in the text size).
+    /// bar asks every frame). After an edit only the lines it changed are
+    /// counted again (#752): scanning the whole text, linear in its size
+    /// (0.39 ms for 10 MB on an Apple M5), sat in the frame of every key
+    /// once the status bar was drawn after the editor (#748). The breaks
+    /// are counted while a file is read, so its first edit counts only its
+    /// lines too. A text not read from a file, a change of more than
+    /// [`LINE_ENDING_INLINE_BYTES`] and an edit the document's log no
+    /// longer holds count the whole text once: 0.55 ms for 10 MB, against
+    /// the 0.39 ms scan before.
     pub fn line_ending(&self) -> LineEnding {
         let rev = self.doc.revision();
-        let detected = match self.line_ending_cache.get() {
+        let mut cache = self.line_ending_cache.borrow_mut();
+        let detected = match cache.style {
             Some((r, le)) if r == rev => le,
             _ => {
-                let le = LineEnding::detect_chunks(self.doc.rope().chunks());
-                self.line_ending_cache.set(Some((rev, le)));
+                let rope = self.doc.rope();
+                let counts = cache
+                    .counts
+                    .as_ref()
+                    .and_then(|(r, counts, before)| {
+                        // A cheap bound first, as for the word count: a
+                        // large paste's edits are not collected.
+                        if self.doc.inserted_bytes_since(*r)? > LINE_ENDING_INLINE_BYTES {
+                            return None;
+                        }
+                        let edits = self.doc.edits_since(*r)?;
+                        let changed = text3_core::stats::changed_lines(
+                            before,
+                            rope,
+                            &edits,
+                            LINE_ENDING_INLINE_BYTES,
+                        )?;
+                        Some(counts.update(before, rope, &changed))
+                    })
+                    .unwrap_or_else(|| LineEndingCounts::of(rope.slice(..)));
+                let le = counts.style();
+                *cache = LineEndingCache {
+                    style: Some((rev, le)),
+                    counts: Some((rev, counts, rope.clone())),
+                };
                 le
             }
         };
@@ -870,6 +932,9 @@ impl Editor {
 
     /// Replace every match in one undoable step; returns how many.
     pub fn replace_all(&mut self, matcher: &text3_core::search::Matcher, with: &str) -> usize {
+        if self.doc.is_read_only() {
+            return 0;
+        }
         let (tx, n) = matcher.replace_all(self.doc.rope(), with);
         self.apply_replacement(&tx);
         n
@@ -890,7 +955,7 @@ impl Editor {
     /// whether a replacement happened.
     pub fn replace_selected(&mut self, matcher: &text3_core::search::Matcher, with: &str) -> bool {
         let range = self.sels.primary().range();
-        if range.is_empty() {
+        if range.is_empty() || self.doc.is_read_only() {
             return false;
         }
         match matcher.replacement_for(self.doc.rope(), range.clone(), with) {
@@ -931,7 +996,11 @@ impl Editor {
             self.folds = folds;
             self.unfold_around_caret();
         } else {
-            debug_assert!(false, "command produced an invalid transaction");
+            // Refused while read-only (quitting, #604); anything else is a bug.
+            debug_assert!(
+                self.doc.is_read_only(),
+                "command produced an invalid transaction"
+            );
         }
     }
 
@@ -1344,6 +1413,66 @@ mod tests {
     use super::*;
     use std::fs;
 
+    /// #312: the line-ending style found while a file is read is what a
+    /// scan of the opened text finds: LF, CRLF, CR, mixed, a lone CR,
+    /// none, an empty file, BOM, UTF-16 LE and BE, and a "\r\n" cut
+    /// between two of the loader's pieces (its first piece is 64 KiB, the
+    /// next ones 1 MiB: the cut is checked, not assumed).
+    #[test]
+    fn line_ending_found_while_opening_matches_the_text() {
+        let dir = tempfile::tempdir().unwrap();
+        let cut = 65_536 + (1 << 20);
+        // Only CRLF: a CR and LF read apart would make it "mixed".
+        let mut across = b"x\r\n".repeat((cut - 1) / 3);
+        across.resize(cut - 1, b'y');
+        across.extend_from_slice(b"\r\nb\r\n");
+        assert_eq!(across[cut - 1], b'\r', "a piece ends in the CR");
+        let mut bom = b"\xEF\xBB\xBFone\r\ntwo\n".to_vec();
+        bom.extend_from_slice(b"three\r");
+        let utf16 = |be: bool| -> Vec<u8> {
+            let bom: [u8; 2] = if be { [0xFE, 0xFF] } else { [0xFF, 0xFE] };
+            bom.into_iter()
+                .chain(
+                    "x\r\ny\r\n"
+                        .encode_utf16()
+                        .flat_map(move |u| if be { u.to_be_bytes() } else { u.to_le_bytes() }),
+                )
+                .collect()
+        };
+        let files: [(&str, Vec<u8>, LineEnding); 11] = [
+            ("lf", b"a\nb\n".to_vec(), LineEnding::Lf),
+            ("crlf", b"a\r\nb\r\n".to_vec(), LineEnding::CrLf),
+            ("cr", b"a\rb\r".to_vec(), LineEnding::Cr),
+            ("mixed", b"a\r\nb\nc\r".to_vec(), LineEnding::Mixed),
+            ("lone cr", b"a\nb\rc\n".to_vec(), LineEnding::Mixed),
+            ("none", b"no breaks".to_vec(), LineEnding::None),
+            ("empty", Vec::new(), LineEnding::None),
+            ("across", across, LineEnding::CrLf),
+            ("bom", bom, LineEnding::Mixed),
+            ("utf16le", utf16(false), LineEnding::CrLf),
+            ("utf16be", utf16(true), LineEnding::CrLf),
+        ];
+        for (name, bytes, want) in files {
+            let path = dir.path().join(name);
+            fs::write(&path, &bytes).unwrap();
+            if name == "across" {
+                let mut pieces = Vec::new();
+                text3_io::load_into(&path, &mut |s| pieces.push(s.len())).unwrap();
+                assert_eq!(pieces[..2], [65_536, 1 << 20], "the loader's pieces");
+            }
+            let e = Editor::open(&path).unwrap();
+            let scanned = LineEnding::detect_chunks(e.document().rope().chunks());
+            assert_eq!(scanned, want, "{name}");
+            let fresh = Editor::from_rope(
+                &path,
+                e.document().rope().clone(),
+                e.encoding(),
+                e.file().unwrap().fingerprint.clone(),
+            );
+            assert_eq!(e.line_ending(), fresh.line_ending(), "{name}");
+        }
+    }
+
     /// Accepting a suggestion (#465): one undo step back to the typed
     /// prefix, at every caret; a recorded macro replays the inserted text.
     #[test]
@@ -1629,6 +1758,48 @@ mod tests {
         ed.execute(Command::Insert("c".into()));
         assert!(ed.save().is_saved());
         assert_eq!(ed.take_saved_bytes(), None);
+    }
+
+    /// #752: after each edit the line-ending style is the one a scan of
+    /// the whole text gives, though only the changed lines are counted
+    /// again (typing, Enter, a lone CR joining an LF, undo, a large
+    /// replace), in a file of many rope chunks.
+    #[test]
+    fn line_ending_follows_edits_counted_by_lines() {
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("lf.txt");
+        fs::write(&path, "line of text\n".repeat(20_000)).unwrap();
+        let mut ed = Editor::open(&path).unwrap();
+        let fresh = |ed: &Editor| LineEnding::detect_chunks(ed.document().rope().chunks());
+        let check = |ed: &Editor, want: LineEnding| {
+            assert_eq!(fresh(ed), want);
+            assert_eq!(ed.line_ending(), want);
+        };
+        let counted = |ed: &Editor| ed.line_ending_cache.borrow().counts.as_ref().map(|c| c.0);
+        check(&ed, LineEnding::Lf);
+        // Counted while the file was read (#762 review).
+        assert_eq!(counted(&ed), Some(ed.document().revision()));
+        let steps: Vec<(std::ops::Range<usize>, &str, LineEnding)> = vec![
+            (0..0, "x", LineEnding::Lf),
+            (5..5, "\r", LineEnding::Mixed),
+            (5..6, "", LineEnding::Lf),
+            (12..13, "\r", LineEnding::Mixed),
+            (12..13, "\r\n", LineEnding::Mixed),
+            (100_000..100_000, "\r\n", LineEnding::Mixed),
+        ];
+        for (range, text, want) in steps {
+            ed.replace_range(range, text);
+            check(&ed, want);
+            assert_eq!(counted(&ed), Some(ed.document().revision()));
+        }
+        ed.execute(Command::Undo);
+        check(&ed, LineEnding::Mixed);
+        // A change too large to count by lines: the whole text again.
+        let end = ed.document().len_chars();
+        ed.replace_range(0..end, &"a\r\n".repeat(30_000));
+        check(&ed, LineEnding::CrLf);
+        ed.replace_range(0..1, "b");
+        check(&ed, LineEnding::CrLf);
     }
 
     #[test]

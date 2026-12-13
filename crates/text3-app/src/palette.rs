@@ -34,6 +34,8 @@ pub enum Mode {
     Anything,
     /// Pick the syntax language of the active tab (#479).
     Language,
+    /// Pick a command to add to the toolbar (#548).
+    AddToToolbar,
 }
 
 /// One runnable entry as shown in the palette.
@@ -60,6 +62,10 @@ pub struct Palette {
     pub field: Option<egui::Id>,
     /// The last choice was made with Cmd/Ctrl+Enter.
     pub command_enter: bool,
+    /// The right-hand text of the entries is a note ("On the toolbar",
+    /// #548), not a shortcut: screen readers hear it as the option's
+    /// description instead of part of its name.
+    pub notes: bool,
 }
 
 const MAX_ROWS: usize = 12;
@@ -260,11 +266,16 @@ impl Palette {
                                     ui.ctx().accesskit_node_builder(resp.id, |n| n.set_hidden());
                                     let rect = resp.rect;
                                     ui.ctx().accesskit_node_builder(framed.inner, |n| {
-                                        n.set_label(if e.shortcut.is_empty() {
-                                            e.label.clone()
+                                        if self.notes {
+                                            n.set_label(e.label.clone());
+                                            if !e.shortcut.is_empty() {
+                                                n.set_description(e.shortcut.clone());
+                                            }
+                                        } else if e.shortcut.is_empty() {
+                                            n.set_label(e.label.clone());
                                         } else {
-                                            format!("{}  {}", e.label, e.shortcut)
-                                        });
+                                            n.set_label(format!("{}  {}", e.label, e.shortcut));
+                                        }
                                         n.set_selected(active);
                                         if active {
                                             n.set_live(egui::accesskit::Live::Polite);

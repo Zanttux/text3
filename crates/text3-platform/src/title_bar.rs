@@ -34,11 +34,22 @@
 //! its DPI when it moves to a monitor of another scale (#529,
 //! window_icon.rs).
 //!
+//! The same window procedure handles the end of the Windows session,
+//! which winit 0.30 leaves to the default procedure (#603): it agrees to
+//! end it at once (`WM_QUERYENDSESSION`) and, when the session does end
+//! (`WM_ENDSESSION`), runs the work [`on_end_session`] registered before
+//! returning, since Windows may end the process any time after that. While
+//! it runs, the shutdown screen shows the reason it was given
+//! (`ShutdownBlockReasonCreate`). The Restart Manager (an installer
+//! replacing Text³) sends the same message with `ENDSESSION_CLOSEAPP`; the
+//! process then goes on running and the work is told so.
+//!
 //! [`debug_title_bar`] (`TEXT3_DEBUG_TITLEBAR=1`) writes what the window
 //! and DWM report at each of those moments, and when the window is
 //! activated, to a text file: the facts to compare where the title bar
 //! looks wrong on one PC and right in the test VM.
 
+use std::cell::{Cell, RefCell};
 use std::path::PathBuf;
 use std::sync::Mutex;
 use std::sync::atomic::{AtomicBool, AtomicIsize, Ordering};
@@ -50,12 +61,13 @@ use windows_sys::Win32::Graphics::Gdi::{
     ClientToScreen, CombineRgn, CreateRectRgn, DeleteObject, RDW_FRAME, RDW_INVALIDATE,
     RDW_NOCHILDREN, RDW_UPDATENOW, RGN_DIFF, RedrawWindow,
 };
+use windows_sys::Win32::System::Shutdown::{ShutdownBlockReasonCreate, ShutdownBlockReasonDestroy};
 use windows_sys::Win32::UI::Controls::SetWindowTheme;
 use windows_sys::Win32::UI::WindowsAndMessaging::{
-    CallWindowProcW, DefWindowProcW, GWL_STYLE, GWLP_WNDPROC, GetClientRect, GetForegroundWindow,
-    GetWindowLongPtrW, GetWindowRect, IsIconic, KillTimer, SetTimer, SetWindowLongPtrW,
-    WM_ACTIVATE, WM_DPICHANGED, WM_NCACTIVATE, WM_NCDESTROY, WM_SETTINGCHANGE, WM_TIMER, WNDPROC,
-    WS_VISIBLE,
+    CallWindowProcW, DefWindowProcW, ENDSESSION_CLOSEAPP, GWL_STYLE, GWLP_WNDPROC, GetClientRect,
+    GetForegroundWindow, GetWindowLongPtrW, GetWindowRect, IsIconic, KillTimer, SetTimer,
+    SetWindowLongPtrW, WM_ACTIVATE, WM_DPICHANGED, WM_ENDSESSION, WM_NCACTIVATE, WM_NCDESTROY,
+    WM_QUERYENDSESSION, WM_SETTINGCHANGE, WM_TIMER, WNDPROC, WS_VISIBLE,
 };
 
 /// `DWMWA_USE_IMMERSIVE_DARK_MODE` from Windows 10 20H1 (build 19041) on.
@@ -69,6 +81,14 @@ static PREVIOUS: AtomicIsize = AtomicIsize::new(0);
 static WANTED_DARK: AtomicBool = AtomicBool::new(false);
 /// Text³ follows the system's mode ("Match system").
 static FOLLOWS_SYSTEM: AtomicBool = AtomicBool::new(false);
+
+/// What the end of the session runs (UI thread only, like the window
+/// procedure): given a function that shows a reason on the shutdown
+/// screen.
+type EndSession = Box<dyn FnMut(bool, &dyn Fn(&str))>;
+thread_local! {
+    static END_SESSION: RefCell<Option<EndSession>> = const { RefCell::new(None) };
+}
 
 /// The window whose caption [`repaint_caption`] repaints, when it did so
 /// first, and whether it is done.
@@ -169,6 +189,64 @@ pub fn keep_title_bar_theme(hwnd: isize, dark: bool, follows_system: bool) {
         };
         debug::note(hwnd as HWND, event);
     }
+}
+
+/// Run `work` when the Windows session ends (log-off, shutdown, restart)
+/// while the main window's procedure is wrapped ([`keep_title_bar_theme`];
+/// #603). It runs on the UI thread inside `WM_ENDSESSION`, before Windows
+/// may end the process; it should finish within about 5 s, after which
+/// Windows offers to end Text³. Its first argument is true when only Text³
+/// is asked to close (`ENDSESSION_CLOSEAPP`, the Restart Manager): the
+/// process is not ended then, and closing is up to `work`. It may call the
+/// function it is given with a reason, which the shutdown screen shows
+/// until `work` returns. Call on the UI thread; a later call replaces the
+/// work.
+pub fn on_end_session(work: impl FnMut(bool, &dyn Fn(&str)) + 'static) {
+    END_SESSION.with(|e| *e.borrow_mut() = Some(Box::new(work)));
+}
+
+/// `WM_ENDSESSION`: `wp` is FALSE when the end was cancelled; `lp` has
+/// `ENDSESSION_CLOSEAPP` when only Text³ is asked to close.
+fn session_ends(hwnd: HWND, wp: WPARAM, lp: LPARAM) {
+    if wp != 0 {
+        end_session(hwnd, lp as u32 & ENDSESSION_CLOSEAPP != 0);
+    }
+}
+
+/// The session is ending: run the registered work, with the shutdown
+/// screen showing its reason meanwhile.
+fn end_session(hwnd: HWND, close_app: bool) {
+    // Taken out while it runs: a message it causes cannot run it again.
+    let Some(mut work) = END_SESSION.with(|e| e.borrow_mut().take()) else {
+        debug::note(hwnd, "session ending, nothing to run");
+        return;
+    };
+    let blocked = Cell::new(false);
+    let block = |reason: &str| {
+        let wide: Vec<u16> = reason.encode_utf16().chain([0]).collect();
+        // SAFETY: `wide` is a NUL-terminated UTF-16 string that outlives
+        // the call; `hwnd` is the live window whose procedure runs on this
+        // thread, as the function requires.
+        #[allow(unsafe_code)]
+        let ok = unsafe { ShutdownBlockReasonCreate(hwnd, wide.as_ptr()) } != 0;
+        blocked.set(blocked.get() || ok);
+    };
+    work(close_app, &block);
+    if blocked.get() {
+        // SAFETY: the same window, on its own thread.
+        #[allow(unsafe_code)]
+        unsafe {
+            ShutdownBlockReasonDestroy(hwnd)
+        };
+    }
+    // Back for a later session end, should this one be cancelled.
+    END_SESSION.with(|e| {
+        let mut e = e.borrow_mut();
+        if e.is_none() {
+            *e = Some(work);
+        }
+    });
+    debug::note(hwnd, "session ending, work done");
 }
 
 /// Repaint the caption of `hwnd` (Text³'s main window) on the first frame
@@ -384,6 +462,14 @@ extern "system" fn window_proc(hwnd: HWND, msg: u32, wp: WPARAM, lp: LPARAM) -> 
         };
         WINDOW.store(0, Ordering::Release);
         PREVIOUS.store(0, Ordering::Release);
+    }
+    if msg == WM_QUERYENDSESSION {
+        // Nothing to ask: unsaved changes are kept for the next start.
+        return 1;
+    }
+    if msg == WM_ENDSESSION {
+        session_ends(hwnd, wp, lp);
+        return 0;
     }
     if msg == WM_TIMER && wp == SETTLE_TIMER {
         // Ours alone: not handed on to winit.
@@ -1191,5 +1277,47 @@ mod tests {
         }
         assert_eq!(direct, (0, 0), "foreground branch: nothing to winit");
         assert_eq!(foreground, foreground_after, "foreground window kept");
+    }
+
+    /// The end of the session (#603): the work runs once per
+    /// `WM_ENDSESSION` that ends it, is told about the Restart Manager's
+    /// close, cannot run inside itself, and is there again for a later
+    /// end. A cancelled end (wParam FALSE) runs nothing. A null window
+    /// takes no shutdown reason; the work still runs.
+    #[test]
+    fn session_end_runs_the_work_once_per_end() {
+        use std::rc::Rc;
+        let hwnd: HWND = std::ptr::null_mut();
+        let calls = Rc::new(RefCell::new(Vec::new()));
+        let seen = calls.clone();
+        on_end_session(move |close_app, block| {
+            block("reason");
+            seen.borrow_mut().push(close_app);
+            // A message the work causes cannot run it again.
+            end_session(std::ptr::null_mut(), false);
+        });
+        session_ends(hwnd, 0, 0);
+        assert!(calls.borrow().is_empty(), "cancelled: nothing runs");
+        session_ends(hwnd, 1, 0);
+        session_ends(hwnd, 1, ENDSESSION_CLOSEAPP as LPARAM);
+        session_ends(hwnd, 1, 0x8000_0000_u32 as LPARAM); // ENDSESSION_LOGOFF
+        assert_eq!(*calls.borrow(), [false, true, false]);
+        assert!(END_SESSION.with(|e| e.borrow().is_some()), "kept for later");
+    }
+
+    /// A work registered while one runs replaces it.
+    #[test]
+    fn session_end_work_registered_meanwhile_wins() {
+        use std::rc::Rc;
+        let second = Rc::new(Cell::new(0));
+        let count = second.clone();
+        on_end_session(move |_, _| {
+            let count = count.clone();
+            on_end_session(move |_, _| count.set(count.get() + 1));
+        });
+        end_session(std::ptr::null_mut(), false);
+        assert_eq!(second.get(), 0);
+        end_session(std::ptr::null_mut(), false);
+        assert_eq!(second.get(), 1);
     }
 }

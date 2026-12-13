@@ -153,6 +153,23 @@ fn written(s: &KeyboardShortcut) -> String {
 /// The column of a shortcut table for the platform the tests run on.
 const COLUMN: usize = if cfg!(target_os = "macos") { 2 } else { 1 };
 
+/// A "Windows and Linux" cell for the platform the tests run on: a cell
+/// may give the two apart, as "Ctrl+T (Windows), Ctrl+P (Linux)"; a
+/// platform it does not name has no shortcut ("—").
+fn platform_cell(cell: &str) -> String {
+    if !cell.contains("(Windows)") && !cell.contains("(Linux)") {
+        return cell.to_owned();
+    }
+    let this = if cfg!(windows) {
+        "(Windows)"
+    } else {
+        "(Linux)"
+    };
+    cell.split(", ")
+        .find_map(|part| part.strip_suffix(this).map(|k| k.trim().to_owned()))
+        .unwrap_or_else(|| "—".to_owned())
+}
+
 /// Table rows (command, Windows and Linux, macOS) with the heading above
 /// them, from `text`.
 fn rows(text: &str) -> Vec<(String, [String; 3])> {
@@ -181,6 +198,19 @@ fn rows(text: &str) -> Vec<(String, [String; 3])> {
     out
 }
 
+/// #536 review: a cell may give Windows and Linux apart.
+#[test]
+fn platform_cells_pick_this_platform() {
+    assert_eq!(platform_cell("Ctrl+,"), "Ctrl+,");
+    let both = platform_cell("Ctrl+T (Windows), Ctrl+P (Linux)");
+    let only = platform_cell("Ctrl+P (Windows)");
+    if cfg!(windows) {
+        assert_eq!((both.as_str(), only.as_str()), ("Ctrl+T", "Ctrl+P"));
+    } else {
+        assert_eq!((both.as_str(), only.as_str()), ("Ctrl+P", "—"));
+    }
+}
+
 #[test]
 fn wiki_shortcut_tables_match_the_keymap() {
     let text = page("Keyboard-shortcuts.md");
@@ -197,6 +227,20 @@ fn wiki_shortcut_tables_match_the_keymap() {
     let mut listed = Vec::new();
     for (menu, cells) in rows(default_part) {
         let a = action_named(&cells[0]);
+        let cell = if COLUMN == 1 {
+            platform_cell(&cells[1])
+        } else {
+            cells[COLUMN].clone()
+        };
+        // Print… exists only where Text³ prints (#468): on Linux without
+        // GTK 3 (#538) it is not shown and Go to Anything keeps Ctrl+P, as
+        // the page says above its table.
+        if !prints() && matches!(a, MenuAction::Print | MenuAction::GotoAnything) {
+            let want = (a == MenuAction::GotoAnything).then(|| "Ctrl+P".to_owned());
+            assert_eq!(a.shortcut(&keymap).map(|s| written(&s)), want);
+            listed.push(a);
+            continue;
+        }
         let items = &menus
             .iter()
             .find(|(t, _)| *t == menu)
@@ -205,7 +249,7 @@ fn wiki_shortcut_tables_match_the_keymap() {
         assert!(contains(items, a), "{} is not in the {menu} menu", cells[0]);
         let real = a.shortcut(&keymap).map(|s| written(&s));
         assert_eq!(
-            Some(cells[COLUMN].as_str()),
+            Some(cell.as_str()),
             real.as_deref(),
             "default shortcut of {}",
             cells[0]
@@ -234,7 +278,12 @@ fn wiki_shortcut_tables_match_the_keymap() {
             .map(|s| written(&s))
             .unwrap_or_else(|| "—".to_owned());
         assert_eq!(
-            cells[COLUMN], real,
+            if COLUMN == 1 {
+                platform_cell(&cells[1])
+            } else {
+                cells[COLUMN].clone()
+            },
+            real,
             "Notepad++ preset shortcut of {}",
             cells[0]
         );
@@ -260,9 +309,12 @@ fn bold_paths(text: &str) -> Vec<Vec<String>> {
         .collect()
 }
 
+/// Paths are checked against the regular build's menus: the wiki also
+/// names items a store build hides (File › Check for Updates…) and says
+/// so where it does (#689).
 #[test]
 fn wiki_menu_and_settings_paths_exist() {
-    let menus: Vec<(String, Vec<Item>)> = top_level()
+    let menus: Vec<(String, Vec<Item>)> = top_level_for(false)
         .into_iter()
         .map(|(id, items)| (t(id), items))
         .collect();
@@ -270,6 +322,7 @@ fn wiki_menu_and_settings_paths_exist() {
         "settings-tab-general",
         "settings-tab-editor",
         "settings-tab-appearance",
+        "settings-tab-toolbar",
         "settings-shortcuts",
     ]
     .map(t);

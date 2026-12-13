@@ -1,30 +1,42 @@
 #!/usr/bin/env python3
-"""Check that the Windows installer and program carry the Text³ icon (#313).
+"""Check that the Windows installer and program carry the Text³ icon (#313)
+and that the program carries its application manifest (#533).
 
 Without arguments (every CI run, any platform):
   - packaging/windows/text3.iss sets SetupIconFile and UninstallDisplayIcon,
     and SetupIconFile names an .ico that exists in the repository;
   - packaging/windows/text3.rc embeds an .ico that exists;
+  - text3.rc embeds packaging/windows/text3.exe.manifest as the program's
+    manifest (RT_MANIFEST 1), and that manifest asks for Common Controls 6
+    (themed system dialogs, LoadIconWithScaleDown), per-monitor V2 DPI
+    awareness, long paths, Windows 10/11 as supported OS and asInvoker;
   - every Square44x44Logo.targetsize-N.png of the MSIX has its
     _altform-unplated and _altform-lightunplated copies, all N x N px;
   - that .ico holds every size Windows 11 asks for at 100 to 200 %
-    scale (16, 20, 24, 30, 32, 36, 40, 48, 64 and 256 px; without an exact
-    size Windows scales a larger image down, #321), and every size below
+    scale and at 175 %, and the taskbar's at 250 and 300 % (16, 20, 24,
+    28, 30, 32, 36, 40, 42, 48, 60, 64, 72 and 256 px; without an exact
+    size Windows stretches the nearest image, #321, #598), and every size below
     256 px is a classic bitmap (DIB): Windows showed no icon for the
     installer with PNG-compressed small sizes (#313), and each image is
-    as large as its directory entry says.
+    as large as its directory entry says;
+  - text3.rc embeds the document icon as resource 2 (the file icon,
+    DefaultIcon "text3.exe",-2, #725) from an .ico with the sizes Explorer
+    shows files at (16, 20, 24, 32, 40, 48, 64 and 256 px), same rules.
 
 With paths (the Package workflow, after building): each .exe, or text3.exe
-inside each .zip, must hold an icon group with the same sizes, smaller
-ones as bitmaps. This reads the PE resources directly, so it runs anywhere.
+inside each .zip or .msix, must hold an icon group with the same sizes,
+smaller ones as bitmaps; a text3.exe must also hold the document icon
+group 2 and a manifest with the entries above. This reads the PE resources directly, so it runs anywhere.
 
-Usage: python3 scripts/check-windows-icon.py [setup.exe | portable.zip ...]
+Usage: python3 scripts/check-windows-icon.py [setup.exe | portable.zip |
+       package.msix | text3.exe ...]
 """
 import os
 import re
 import struct
 import sys
 import lzma
+import xml.etree.ElementTree as ET
 import zipfile
 import zlib
 
@@ -33,11 +45,20 @@ ISS = os.path.join(ROOT, "packaging", "windows", "text3.iss")
 RC = os.path.join(ROOT, "packaging", "windows", "text3.rc")
 # Mirrors ICO_SIZES and MSIX_TARGET_SIZES in scripts/make-icons.py (128 px
 # is in the .ico too but Windows never asks for it).
-SIZES = (16, 20, 24, 30, 32, 36, 40, 48, 64, 256)
+SIZES = (16, 20, 24, 28, 30, 32, 36, 40, 42, 48, 60, 64, 72, 256)
+# Mirrors DOCUMENT_ICO_SIZES in scripts/make-icons.py.
+DOCUMENT_SIZES = (16, 20, 24, 32, 40, 48, 64, 256)
+DOCUMENT_ICON_ID = 2
 MSIX_TARGET_SIZES = (16, 20, 24, 30, 32, 36, 40, 48, 60, 64, 72, 80, 96, 256)
 MSIX_ASSETS = os.path.join(ROOT, "packaging", "windows", "msix", "Assets")
 PNG = b"\x89PNG\r\n\x1a\n"
-RT_ICON, RT_GROUP_ICON = 3, 14
+RT_ICON, RT_GROUP_ICON, RT_MANIFEST = 3, 14, 24
+# Windows 10 and 11 in <supportedOS>.
+WINDOWS_10 = "{8e0f7a12-bfb3-4fe8-b9a5-48fd50a15a9a}"
+ASM_V1 = "{urn:schemas-microsoft-com:asm.v1}"
+ASM_V3 = "{urn:schemas-microsoft-com:asm.v3}"
+COMPAT = "{urn:schemas-microsoft-com:compatibility.v1}"
+SMI_2016 = "{http://schemas.microsoft.com/SMI/2016/WindowsSettings}"
 
 
 def image_size(data):
@@ -50,11 +71,11 @@ def image_size(data):
     return None
 
 
-def image_problems(images, where):
+def image_problems(images, where, sizes=SIZES):
     """images: [(size, data)] -> list of problems."""
     out = []
     have = {n for n, _ in images}
-    for n in SIZES:
+    for n in sizes:
         if n not in have:
             out.append(f"{where}: no {n} px image")
     for n, data in images:
@@ -67,6 +88,51 @@ def image_problems(images, where):
         if size != (n, n):
             out.append(f"{where}: {n} px entry holds a {size[0]}x{size[1]} image" if size
                        else f"{where}: {n} px image is truncated")
+    return out
+
+
+def manifest_problems(data, where):
+    """Problems with an application manifest (bytes) -> list of str."""
+    try:
+        root = ET.fromstring(data.rstrip(b"\0 \r\n\t"))
+    except ET.ParseError as e:
+        return [f"{where}: manifest is not well-formed XML ({e})"]
+    if root.tag != ASM_V1 + "assembly":
+        return [f"{where}: manifest root is {root.tag}, not an assembly"]
+    out = []
+    # Only where Windows reads them: the dependency under
+    # dependency/dependentAssembly, the settings under
+    # application/windowsSettings. A second copy is an error too.
+    common_controls = [
+        a for a in root.findall(f"{ASM_V1}dependency/{ASM_V1}dependentAssembly/{ASM_V1}assemblyIdentity")
+        if a.get("name") == "Microsoft.Windows.Common-Controls"
+    ]
+    if len(common_controls) > 1:
+        out.append(f"{where}: Microsoft.Windows.Common-Controls is named more than once")
+    elif not common_controls or common_controls[0].get("version") != "6.0.0.0" \
+            or common_controls[0].get("publicKeyToken") != "6595b64144ccf1df":
+        out.append(f"{where}: no dependency on Microsoft.Windows.Common-Controls 6.0.0.0")
+    windows_settings = root.findall(f"{ASM_V3}application/{ASM_V3}windowsSettings")
+    if len(windows_settings) > 1:
+        out.append(f"{where}: more than one application/windowsSettings")
+    settings = {}
+    for block in windows_settings:
+        for e in block:
+            if e.tag.startswith(SMI_2016):
+                if e.tag in settings:
+                    out.append(f"{where}: {e.tag[len(SMI_2016):]} is set more than once")
+                settings[e.tag] = (e.text or "").strip()
+    awareness = [v.strip() for v in settings.get(SMI_2016 + "dpiAwareness", "").split(",")]
+    if awareness[0] != "PerMonitorV2":
+        out.append(f"{where}: dpiAwareness does not start with PerMonitorV2")
+    if settings.get(SMI_2016 + "longPathAware", "").lower() != "true":
+        out.append(f"{where}: longPathAware is not true")
+    supported = {(e.get("Id") or "").lower() for e in root.iter(COMPAT + "supportedOS")}
+    if WINDOWS_10 not in supported:
+        out.append(f"{where}: Windows 10/11 is not a supportedOS")
+    levels = [e.get("level") for e in root.iter(ASM_V3 + "requestedExecutionLevel")]
+    if levels != ["asInvoker"]:
+        out.append(f"{where}: requestedExecutionLevel is {levels or 'missing'}, not asInvoker")
     return out
 
 
@@ -122,18 +188,36 @@ def check_sources():
         path = os.path.join(ROOT, *re.split(r"[\\/]+", icon[len("{#RepoRoot}"):].strip("\\/")))
         paths.setdefault(os.path.normpath(path), "text3.iss SetupIconFile")
     with open(RC, encoding="utf-8") as f:
-        m = re.search(r'^\s*\w+\s+ICON\s+"([^"]+)"', f.read(), re.M)
+        rc = f.read()
+    m = re.search(r'^\s*\w+\s+ICON\s+"([^"]+)"', rc, re.M)
+    doc = re.search(rf'^\s*{DOCUMENT_ICON_ID}\s+ICON\s+"([^"]+)"', rc, re.M)
+    man = re.search(r'^\s*1\s+(?:24|RT_MANIFEST)\s+"([^"]+)"', rc, re.M)
+    if not man:
+        problems.append("text3.rc: no manifest resource (1 24 \"...\")")
+    else:
+        path = os.path.normpath(os.path.join(os.path.dirname(RC), man.group(1)))
+        if not os.path.isfile(path):
+            problems.append(f"text3.rc manifest: {os.path.relpath(path, ROOT)} does not exist")
+        else:
+            with open(path, "rb") as f:
+                problems += manifest_problems(f.read(), os.path.relpath(path, ROOT))
     if not m:
         problems.append("text3.rc: no ICON resource")
     else:
         paths.setdefault(os.path.normpath(os.path.join(os.path.dirname(RC), m.group(1))), "text3.rc ICON")
-    for path, where in paths.items():
+    checks = [(path, where, SIZES) for path, where in paths.items()]
+    if not doc:
+        problems.append(f"text3.rc: no document icon ({DOCUMENT_ICON_ID} ICON \"...\")")
+    else:
+        checks.append((os.path.normpath(os.path.join(os.path.dirname(RC), doc.group(1))),
+                       "text3.rc document ICON", DOCUMENT_SIZES))
+    for path, where, sizes in checks:
         if not os.path.isfile(path):
             problems.append(f"{where}: {os.path.relpath(path, ROOT)} does not exist")
             continue
         with open(path, "rb") as f:
             try:
-                problems += image_problems(ico_images(f.read()), os.path.relpath(path, ROOT))
+                problems += image_problems(ico_images(f.read()), os.path.relpath(path, ROOT), sizes)
             except (ValueError, struct.error) as e:
                 problems.append(f"{os.path.relpath(path, ROOT)}: {e}")
     return problems + msix_problems()
@@ -201,34 +285,66 @@ def pe_resources(data):
     return out
 
 
-def check_executable(data, where):
+def check_executable(data, where, program=False):
+    """Icon problems; with `program` (text3.exe, not the installer) also
+    manifest problems."""
     res = pe_resources(data)
+    out = []
+    if program:
+        if (RT_MANIFEST, 1) not in res:
+            out.append(f"{where}: no application manifest")
+        else:
+            out += manifest_problems(res[(RT_MANIFEST, 1)], f"{where} manifest")
+        out += document_icon_problems(res, where)
+    return out + icon_problems(res, where)
+
+
+def group_images(res, grp, where):
+    """[(size, data)] of an icon group resource, or a problem string."""
+    _, _, count = struct.unpack_from("<HHH", grp, 0)
+    images = []
+    for i in range(count):
+        w, *_rest, nid = struct.unpack_from("<BBBBHHIH", grp, 6 + 14 * i)
+        if (RT_ICON, nid) not in res:
+            return f"{where}: icon image {nid} is missing"
+        images.append((w or 256, res[(RT_ICON, nid)]))
+    return images
+
+
+def document_icon_problems(res, where):
+    """The file icon: icon group DOCUMENT_ICON_ID (DefaultIcon ",-2")."""
+    grp = res.get((RT_GROUP_ICON, DOCUMENT_ICON_ID))
+    if grp is None:
+        return [f"{where}: no document icon (group {DOCUMENT_ICON_ID})"]
+    images = group_images(res, grp, f"{where} document icon")
+    if isinstance(images, str):
+        return [images]
+    return image_problems(images, f"{where} document icon", DOCUMENT_SIZES)
+
+
+def icon_problems(res, where):
     # Explorer shows the first group: names in order, then numbers.
     groups = [k for k in res if k[0] == RT_GROUP_ICON]
     groups.sort(key=lambda k: (isinstance(k[1], int), str(k[1]).upper() if isinstance(k[1], str) else k[1]))
     if not groups:
         return [f"{where}: no icon"]
     grp = res[groups[0]]
-    _, _, count = struct.unpack_from("<HHH", grp, 0)
-    images = []
-    for i in range(count):
-        w, *_rest, nid = struct.unpack_from("<BBBBHHIH", grp, 6 + 14 * i)
-        if (RT_ICON, nid) not in res:
-            return [f"{where}: icon image {nid} is missing"]
-        images.append((w or 256, res[(RT_ICON, nid)]))
+    images = group_images(res, grp, where)
+    if isinstance(images, str):
+        return [images]
     return image_problems(images, where)
 
 
 def check_artifact(path):
     name = os.path.basename(path)
-    if path.lower().endswith(".zip"):
+    if path.lower().endswith((".zip", ".msix")):
         with zipfile.ZipFile(path) as z:
             exes = [n for n in z.namelist() if os.path.basename(n).lower() == "text3.exe"]
             if not exes:
                 return [f"{name}: no text3.exe inside"]
-            return check_executable(z.read(exes[0]), f"{name}:{exes[0]}")
+            return check_executable(z.read(exes[0]), f"{name}:{exes[0]}", program=True)
     with open(path, "rb") as f:
-        return check_executable(f.read(), name)
+        return check_executable(f.read(), name, program=name.lower() == "text3.exe")
 
 
 def main(args):
@@ -245,7 +361,7 @@ def main(args):
         print(f"error: {p}", file=sys.stderr)
     if problems:
         return 1
-    print(f"Windows icon: OK ({len(args)} built file(s) checked)")
+    print(f"Windows icon and manifest: OK ({len(args)} built file(s) checked)")
     return 0
 
 

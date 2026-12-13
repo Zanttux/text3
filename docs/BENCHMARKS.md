@@ -10,6 +10,146 @@ higher than a 30 s reading. Older macOS idle and peak figures from the
 bare `target/release/text3` are also about 2.7 MiB high: outside
 Text³.app it decodes its Dock icon (#309).
 
+## Editor comparison: when a run counts (load rule, #733, #734)
+Written on 2026-12-06 during the macOS and Linux refresh (#745) and
+fixed for every later `scripts/bench/editors.py` run that goes into
+docs/PERFORMANCE.md. Decided before a workload's results are read:
+- **macOS (owner's Mac):** a workload starts only when the owner has had
+  no keyboard or mouse input for 3 minutes (ioreg `HIDIdleTime`) and the
+  1-minute load average is below 5, and it counts only if the load
+  average at its end (recorded by editors.py) is below 10. A run stops at
+  once, and its editors are quit, if the owner comes back.
+- **Linux and Windows VMs:** the host's 1-minute load average is sampled
+  every 30 s (`sysctl -n vm.loadavg`); a workload counts only if no sample
+  between its start and 30 s after its end reached 10.
+- A workload that does not count is run again on its own (`--only`) and
+  the attempt is kept in `bench/results/set-aside/`; a result built from
+  several runs keeps the raw files, the host-load log and a manifest in
+  `bench/results/parts/<run>/`, and `scripts/bench/compose.py` writes it
+  with a `sources` map (workload → raw file). Nothing is dropped because
+  of its numbers, only by this rule.
+
+## Editor comparison: content area for key latency (#750, from 2026-12-07)
+Written before any run that counts with it. It applies to `type`,
+`type-10mb` and `pagedown-10mb` of `scripts/bench/editors.py`, the same
+way for every editor. Start-up, open and memory are unchanged. A first
+macOS attempt with an earlier draft of this method was stopped after
+review and does not count. Its files are not in the repository.
+
+**Before #750.**
+- Before the first key, the harness waited until the window showed at
+  most two different images within 0.7 s. The difference between them
+  was the noise floor.
+- A key counted at the first frame that differed from the one before
+  the key by more than `noise + max(48, noise/2)` bytes. On macOS the
+  capture is the whole window, title bar included.
+- *Asymmetry.* An editor with a blinking caret already shows two
+  images (caret on and off). So a 0.7 s window that also caught another
+  change showed three images, was rejected, and was tried again.
+  Text³'s caret does not blink. Any single change made two images,
+  which were accepted at once, so that change became its noise floor.
+- In the 2026-12-06 macOS run this gave Text³ a floor of 7,891–8,632
+  bytes in 8 of its 9 key runs. The other editors stayed at 280–452
+  bytes, their caret blink. With the high floor a typed character's
+  change was too small, and those keys counted only on a later frame.
+  The captures were not kept, only these numbers.
+
+**Probe (idle only, no keys, no latency).** Each macOS editor was
+opened as in `type`, and its window was watched for 8 s, twice. The
+data is in `bench/results/diagnostics/2026-12-07-macos-idle-rows.json`
+(helper command `idle`). 1 row = 1 pt; the title bar is 32 pt. Per row,
+the largest change from the first frame:
+- **Text³** changed in three bands:
+  - rows 0–28 (the title bar): 3,982 / 7,106 bytes, up to 492 per row;
+  - rows 31–35: 1,272 bytes;
+  - rows 676–699 (the status bar's rows): 254 bytes.
+
+  In the second round the three add up to 8,632, the old floor. No
+  caret blink shows. Whether Text³ itself redraws rows 31–35 or 676–699
+  while idle is not known yet (issue filed by the PM); this text does
+  not call them system flicker.
+- **TextEdit and VS Code** changed in title-bar rows 3–28, up to about
+  200 bytes per row, plus their caret blink.
+- **CotEditor** changed in rows 13–38, its taller title bar and
+  toolbar, plus its caret blink.
+
+**From #750 the content area counts:**
+- **Title bar.**
+  - macOS leaves out the top rows of a titled window's title bar
+    (`NSWindow.frameRect`: 32 pt on macOS 27, asked from the helper).
+    The offset is that many rows of the capture's bytes per row.
+  - X11 and Win32 already grab only the client area. That leaves out
+    the title bar the window manager or system draws, but keeps bars
+    an editor draws itself (GTK header bars, VS Code's title bar).
+  - So "title bar" does not mean the same pixels on every OS. Within
+    one platform it is the same rule for every editor.
+- **Idle changes.**
+  - After the window settles, it is watched for 2 s more. Every byte
+    that changes in that time is left out of every comparison of that
+    run: caret blink, the bands above, whatever their cause.
+  - A run is an error if more than 1 % of its content area is left out
+    this way (`masked` > 0.01 × `content_bytes`).
+  - A frame whose size differs from the mask is compared without the
+    mask and counted in `mask_skipped`.
+- **Limit and response (from 2026-12-07; written after the first macOS
+  run with this method was read, see below).**
+  - `noise` is the largest change of the content area between the first
+    settled frame and any frame during the 2 s watch, *not* masked: the
+    caret blink for the editors that blink, the idle bands for Text³.
+    It is measured per run (`limit_rule: idle-content`).
+  - The limit is `noise + max(48, noise/2)`.
+  - A key counts at the first frame whose content change from the frame
+    before the key (outside the left-out bytes) is over the limit:
+    Typometer's first change. This is what the tables rank.
+  - Diagnostics, not ranked: after each key the frames are recorded
+    until the window has changed by more than the limit and then shown
+    no new frame for 0.15 s (at most 2 s; `timeouts` counts the keys
+    that did not settle). Per key: `hit_bytes` (the change at the hit),
+    `final_bytes` and `settled_ms` (the settled change and when it was
+    shown), and `half_latency_ms`, the first frame with at least half
+    of the settled change.
+  - On X11 and Win32 only the grabbed images and their times are kept
+    while waiting; they are compared after the window settles, so every
+    grab takes the same time.
+- **Why the rule changed after a run.** The first macOS run with the
+  content area (`bench/results/set-aside/2026-12-07-macos-750-first/`,
+  ranks not published) took `noise` from the masked bytes (normally 0,
+  limit 48). It counted caret-sized frames of 210–310 bytes 0.04–18 ms
+  after the key: TextEdit 6 of 118 keys (`type`) and 4 of 119
+  (`type-10mb`), CotEditor 6 of 120 and 10 of 116. Taking `noise` from
+  the unmasked idle change (the caret blink) puts the limit above those
+  frames, for every editor.
+- **Not adopted: the half rule.** In that run VS Code's Page Down
+  counted a change of about 800 bytes 0–16 ms after the key in 79 of 83
+  keys. A rule counting the first frame with half of the settled change
+  was proposed and withdrawn: it was chosen after reading the results,
+  and in practice it would change mainly VS Code's Page Down. It is
+  recorded only as `half_latency_ms`. Before it could rank anything,
+  that 800-byte frame has to be captured and identified (`--shots`) and
+  the owner has to agree on #734. VS Code's first place in the earlier
+  macOS Page Down rows may rest on the same frame. That is inferred: the
+  2026-11-30 and 2026-12-06 runs did not record hit sizes, but their
+  floor (about 434 bytes) was below that change.
+- **Old comparison, kept for reference.**
+  - The comparison before #750 is computed on the same frames: the first
+    whole-grab frame over the old floor. It is recorded
+    (`full_latency_ms`) if it came no later than the hit, otherwise the
+    key counts as `full_late`, or as `full_missed` when there was no hit.
+  - `report.py` publishes only the content-area result.
+
+**Checks.**
+- `report.py --check` and `compose.py` fail when one result's key runs
+  mix the two methods, or use different title-bar rows. Failed runs
+  kept in `raw` (no comparison made) do not count.
+- Each editor table in docs/PERFORMANCE.md names its method.
+- A platform's table changes only after a full re-run of every editor
+  there:
+  - macOS first;
+  - the Linux VM after the #747 decisions;
+  - Windows on the owner's PC.
+
+  Until then each platform keeps its last result, measured before #750.
+
 ## Start-up and memory (2026-11-27)
 Method: `scripts/measure-startup.py --baseline <old build>` (TESTING.md),
 release profile (thin LTO), Rust 1.100.0, macOS 27.2.1, Apple M5 MacBook
@@ -466,6 +606,138 @@ document in Split (the parsed model and the layout's heights), and the
 background measuring after opening (3 ms of work a frame until every
 block is measured).
 
+Closed in #436 (2026-12-04): both were measured at 64, 128 and 256 KiB
+(section "Markdown split-view default raised to 256 KiB" below) and the
+default was raised to 256 KiB, not 1–2 MiB, with the memory accepted as
+D47.
+
+## Markdown preview: edits keep the view, and what is left of #387 (2026-12-04)
+Slice 3 of #387. A new model (every edit) used to drop the block kept in
+place, so an edit above the view with the caret on the same line (no
+caret sync) moved the view by the edited block's old height less its
+estimate, for good (5 pt in `edit_above_the_view_keeps_the_view_in_place`
+on main). The first block in view is now matched to the new model by the
+unchanged prefix and suffix of the block hashes, one pass over them per
+new model, and kept in place as for a new width. The same goes for
+typing at the end of a paragraph that straddles the top of the view
+(the next heading moved by 46 pt on main in
+`edit_in_a_paragraph_across_the_top_keeps_the_view_in_place`); the
+paragraph now grows upwards.
+
+Same bench (`preview_frame_times`), main = 7c8644f with this bench
+file, three alternating runs main/branch, Apple M5, release, load
+average 7 to 22 (other agents' builds); median of the runs' p50 (p95), ms:
+
+| Frame | 64 KiB main → branch | 1 MiB | 2 MiB |
+|---|---|---|---|
+| Pointer move | 0.09 → 0.10 | 0.10 → 0.09 | 0.09 → 0.09 |
+| Wheel scroll | 0.11 (0.22) → 0.12 (0.22) | 0.12 (0.27) → 0.12 (0.26) | 0.12 (0.29) → 0.12 (0.29) |
+| Resize a third of the way down | 0.16 (0.50) → 0.17 (0.53) | 0.82 (6.03) → 0.84 (6.11) | 1.57 (2.28) → 1.53 (1.58) |
+| Resize with the view at the end | 0.18 (0.24) → 0.19 (0.26) | 0.63 (1.02) → 0.62 (1.01) | 1.12 (1.39) → 1.08 (1.16) |
+| Jump right after opening | 3.4 → 3.3 | 3.6 → 3.4 | 3.4 → 3.5 |
+| Jump after a width change | 3.20 (3.25) → 3.26 (3.45) | 3.43 (3.51) → 3.44 (3.57) | 3.76 (3.94) → 3.74 (3.82) |
+| Typing a character | 0.32 (0.68) → 0.34 (0.80) | 0.64 (1.35) → 0.61 (1.41) | 0.96 (2.17) → 0.97 (2.23) |
+| Frame that shows the edit | 0.42 (0.47) → 0.44 (0.53) | 1.30 (2.21) → 1.31 (1.57) | 2.78 (4.35) → 2.51 (2.78) |
+| Keystroke until the preview shows it | 2.42 → 2.52 | 22.2 → 22.2 | 48.2 → 43.8 |
+| Slowest frame until the preview is shown | 16.3 → 16.7 | 8.0 → 8.7 | 9.1 → 7.9 |
+
+Unchanged within noise. The jump rows are the 3 ms background measuring
+budget plus the view. At 10 MiB there is no preview (`MAX_PREVIEW_BYTES`
+is 2 MiB, the pane says so); `jump_frame_times` at 10 MiB, two runs
+each, is the same on both (typing at the end p50 0.80–0.83 → 0.82–0.90
+ms wrapped, slowest frame after the first Cmd+End 2.43 → 2.41–2.68 ms).
+
+What is left of #387: every repeated frame is under 8 ms at 2 MiB
+(p95 ≤ 6.1 ms); typing, resize and edit-to-preview still grow with
+size (typing p50 0.32 → 0.97 ms and the frame that shows an edit 0.42 →
+2.5 ms from 64 KiB to 2 MiB; an edit shows 22 ms after the keystroke at
+1 MiB and 44–48 ms at 2 MiB, the parse on the worker).
+
+The frame that first draws a preview is not egui's first layout of the
+text styles, as #518's notes guessed: it is the preview's syntax
+highlighter, made on the UI thread for the first fenced code block
+(`text3_language::Highlighter::new` and a first Rust highlight take
+8.7–10.3 ms, each time a highlighter is made). A probe (not kept), three
+runs each, 2 MiB, the frame the worker's model arrives in and is drawn:
+a fresh process 17.7–18.0 ms; after a 16 KiB preview drawn in another
+egui context of the same process (the thread's highlighter made, the
+fonts of the new context cold) 7.6–7.8 ms; in the same context 6.8–7.5
+ms; the frames after it 3.3 ms (the 3 ms measuring budget). That is why
+`preview_frame_times` shows 16 ms only for its first size (64 KiB) and
+8–9 ms for later ones. Making the highlighter off the UI thread would
+take the 9 ms out of the first preview of a session.
+
+Idle memory of Split against Source (`split_memory`, new, headless
+test process without a window or GPU, every block measured, two runs,
+RSS MiB). These are the test process, not the app's idle size: #386's
++6.4 MiB at 16 KiB was the app's (with the GPU's font textures), and
+`measure-startup.py` was not run for this (no GUI session). The
+preview's highlighter (above) is part of the Split column wherever a
+fenced code block is drawn.
+
+| Document | Source | Split | Split costs |
+|---|---|---|---|
+| 16 KiB | 45.0–46.6 | 50.2–54.8 | +4 to +10 (three runs) |
+| 64 KiB | 52.5 | 63.4 | +11 |
+| 256 KiB | 84.4–85.4 | 106.1–106.2 | +21 |
+| 512 KiB | 130.1–130.3 | 163.7–165.4 | +34 |
+| 1 MiB | 217.6 | 280.8–281.2 | +63 |
+| 2 MiB | 386.9–387.0 | 471.6–509.0 | +85 to +122 |
+
+For #436 (split-view default, today 64 KiB): frame times no longer set
+the limit; memory (about 60 MiB per MiB of Markdown) and how soon an
+edit shows (22 ms at 1 MiB) do. Proposed: 256 KiB,
+where pointer, wheel, resize and typing frames stay under 2 ms (p95)
+and jumps at 3.4 ms (256 KiB run of the table's bench), an edit shows
+within a frame at 60 Hz (6.4 ms) and Split costs about 21 MiB more than Source.
+
+## Markdown split-view default raised to 256 KiB (2026-12-04, #436, D47)
+`DEFAULT_SPLIT_MAX_BYTES` 64 → 256 KiB. What a Markdown file in the new
+range costs in Split, on main 776d473 with this branch's limit (the
+benches pick Split themselves, so the limit does not change them);
+headless, Apple M5, release, load average 13–17, three runs each.
+
+Memory and background measuring (`split_memory` from #569, not on main
+when this was measured, with the frames and their time until idle added;
+RSS of the test process, not the app's idle size, every block measured;
+"until idle" counts the harness's 21 settle rounds, at least a frame
+each, so Source's 23 frames and about 40 ms are the floor):
+
+| Document | Source RSS | Split RSS | Split costs | Frames until idle, Source → Split | UI time until idle, Source → Split |
+|---|---|---|---|---|---|
+| 64 KiB | 52.8 MiB | 63.5–63.8 MiB | +11 MiB | 23 → 28–30 | 38–42 → 101–137 ms |
+| 128 KiB | 59.7–63.3 MiB | 76.0–77.8 MiB | +14 to +16 MiB | 23 → 32–34 | 37–44 → 143–170 ms |
+| 256 KiB | 85.8 MiB | 101.0–107.3 MiB | +15 to +21 MiB | 23 → 40–45 | 38–40 → 230–288 ms |
+
+So after opening a 256 KiB file in Split the UI thread works about
+200–250 ms more than for the source alone, spread over about 20 frames
+(the 3 ms measuring budget a frame, plus the first preview frame); with
+frame pacing that is under half a second of wall time, once per opening.
+The memory is held only while the file is shown in Split.
+
+Frames (`preview_frame_times`, the new 128 KiB size added; one size per
+process, so every first preview frame is a fresh process's; median of
+the runs' p50 (p95), ms):
+
+| Frame | 64 KiB | 128 KiB | 256 KiB |
+|---|---|---|---|
+| Pointer move | 0.09 (0.10) | 0.10 (0.10) | 0.09 (0.10) |
+| Wheel scroll | 0.11 (0.21) | 0.12 (0.22) | 0.11 (0.22) |
+| Resize a third of the way down | 0.17 (0.48) | 0.20 (0.81) | 0.30 (1.54) |
+| Resize with the view at the end | 0.18 (0.24) | 0.21 (0.26) | 0.27 (0.38) |
+| Jump after a width change | 3.21 (3.25) | 3.20 (3.28) | 3.23 (3.29) |
+| Typing a character | 0.31 (0.44) | 0.33 (0.97) | 0.38 (0.91) |
+| Frame that shows the edit | 0.24 (0.48) | 0.65 (1.01) | 0.47 (0.74) |
+| Keystroke until the preview shows it | 2.19 (2.50) | 4.11 (7.35) | 6.89 (7.09) |
+| Slowest frame until the preview is shown | 16.2 | 16.5 | 16.5 |
+| Opening until the preview is shown (wall) | 41.8 | 45.4 | 49.0 |
+
+The slowest frame until shown is the same at every size: it is the
+syntax highlighter compiled on the UI thread for the first code block
+(#573); with #579 it is about 5 ms. Every other frame stays under 2 ms
+(p95) except jumps (the 3 ms measuring budget), and an edit reaches the
+preview within 7.4 ms (p95) at 256 KiB, parsed on the worker.
+
 ## Markdown preview with a screen reader, nodes without widgets (2026-12-03, #474)
 Same bench, 2 MiB, `TEXT3_FRAME_ACCESSKIT=1`; main = 3ed1f0a, branch =
 out-of-view text nodes without an egui widget each (one container
@@ -487,6 +759,67 @@ threads each edit wakes (Markdown worker, syntax, counts) ran beside it;
 three synthetic parse threads during pointer frames did the same. Over
 half of that work was an egui widget per node. Accessibility-off rows
 are noise (single runs overlap).
+
+## Markdown preview: syntax grammars off the UI thread (2026-12-04, #573)
+The frame a preview model arrived in cost 17–18 ms in a fresh process at
+any size: about 10 ms was compiling the first code block's grammar
+(`Highlighter::new` and a first Rust highlight, 8.7–10.3 ms; JavaScript,
+PHP or C# take 50–60 ms; every highlighter compiled its own copy), the
+rest the 3 ms measuring budget spent twice (egui runs that frame's pass
+twice) and the view. Now the grammars are compiled once per process on
+one grammar thread and shared; the preview uses only compiled ones and
+queues missing ones first in line, drawing the block in the text colour,
+same size, until then; the Markdown worker sends a model first and then
+queues its code blocks' languages (with the grammars their injections
+name); the measuring budget is per frame.
+
+A document with several languages (`preview_languages`, new: 100 KiB of
+sections with JavaScript, TypeScript, Python, Bash and C# blocks in
+turn, fresh process each run, 5 alternating runs, load average 15–35):
+
+| | main | branch |
+|---|---|---|
+| Slowest frame until the preview is shown | 55.7–61.7 ms | 4.9–5.0 ms |
+| Opening until the preview is shown (wall) | 80.1–85.0 ms | 28.0–30.4 ms |
+| Opening until every grammar is compiled (wall) | (in the frame above) | 53.3–55.4 ms, frames meanwhile ≤ 3.5 ms |
+
+On main the five grammars were compiled in the frame that drew the
+preview; on the branch the preview is shown in plain colours after
+30 ms and is fully coloured after 54 ms, still before main showed it.
+
+Headless `preview_frame_times`, Apple M5, release, main = 776d473,
+alternating runs, load average 5 to 9:
+
+Fresh process, 2 MiB only (`TEXT3_PREVIEW_BENCH="2 MiB"`, 5 runs each on the first version, which compiled the grammars on the Markdown worker before sending; 3 more runs on the final one: main 16.4–27.4, branch 4.6–6.7 ms):
+
+| | main | branch |
+|---|---|---|
+| Slowest frame until the preview is shown | 17.1–20.6 ms (median 17.4) | 4.7–6.4 ms (median 4.9) |
+| Opening until the preview is shown (wall) | 89.0–107.2 ms (median 92.6) | 82.6–108.2 ms (median 91.6) |
+
+All sizes in one process (3 runs each, median of the runs' p50 (p95), ms):
+
+| Frame | 64 KiB main → branch | 1 MiB | 2 MiB |
+|---|---|---|---|
+| Slowest frame until the preview is shown | 21.4 → 4.7 | 7.8 → 5.0 | 9.8 → 4.9 |
+| Opening until the preview is shown (wall) | 42.9 → 36.2 | 62.2 → 54.7 | 87.5 → 81.2 |
+| Typing a character | 0.40 (0.97) → 0.35 (0.86) | 0.95 (2.06) → 0.91 (1.98) | 1.33 (3.68) → 1.03 (2.34) |
+| Frame that shows the edit | 0.47 (0.64) → 0.50 (0.84) | 1.43 (2.79) → 1.35 (1.45) | 2.72 (3.61) → 2.71 (2.99) |
+| Resize a third of the way down | 0.48 (1.09) → 0.47 (1.15) | 0.83 (6.13) → 0.83 (6.28) | 1.69 (4.39) → 1.54 (4.42) |
+| Jump after a width change | 3.25 → 3.27 | 3.48 → 3.48 | 3.80 → 3.73 |
+
+Pointer and wheel frames at 2 MiB were 0.09–0.10 ms in 5 of 8 branch
+runs and 0.21–0.38 ms in 3; main showed the same split at 1 MiB (0.27–0.30
+in 2 of 3 runs). The pattern #518's notes put down to the CPU's clock;
+nothing in this change runs in an idle frame. Until idle after opening
+(background measuring) is a little shorter at 1–2 MiB (680 → 649 ms,
+1799 → 1584 ms) and longer at 64 KiB (19 → 41 ms): one 3 ms budget per
+frame instead of up to two.
+
+Memory (Split, test process, every block measured, 3 runs): 64 KiB
+62.5–63.7 → 61.4–63.1 MiB; at 2 MiB the runs spread over 236–517 MiB on
+both builds (when the allocator returns freed models), so no conclusion
+there. One compiled copy of each grammar instead of one per thread.
 
 ## Word completion while typing (2026-12-03, #465)
 main = 1d189dd with the workload driver's `TEXT3_BENCH_TEXT` patched in
@@ -531,6 +864,131 @@ empty window warm 130.5 → 127.9 ms, cold 464.7 → 476.3 ms (noise), 4 KB
 Rust 149.3 → 150.4 ms, idle memory 106.9 → 106.0 MiB RSS, peak
 footprint 57.7 → 57.8 MiB. No thread, index or per-frame lookup exists
 until a code tab is typed in or Complete Word is used.
+
+## Typing with the syntax tree built (2026-12-04, #600)
+`type-4mb-rs` types into its 4 MB generated .rs file about a second after
+opening it, and each keystroke cancels the first full parse, so its runs
+have no syntax tree. `type-4mb-rs-highlighted` (report only, no budget;
+docs/TESTING.md) opens the same file, waits until highlighting has
+finished (`TEXT3_BENCH_HIGHLIGHTED=1`), then types the same 100
+characters (`--quick`). CI run of PR #601 (commit 7f6d5c6 on main
+0928ce1), 3 runs each, medians (peak memory: the three runs):
+
+| Runner | Peak memory, type-4mb-rs | Peak memory, highlighted | `highlighted_ms` | `ui` p95, plain → highlighted | frame p95, plain → highlighted |
+|---|---|---|---|---|---|
+| ubuntu-latest | 165, 170, 170 MiB | 307, 305, 307 MiB | 1324 ms | 1.1 → 1.8 ms | 8.3 → 9.0 ms |
+| windows-latest (working set) | 207, 208, 208 MiB | 289, 292, 293 MiB | 2163 ms | 3.8 → 3.8 ms | 168 → 167 ms |
+| windows-11-arm (working set) | 222, 219, 223 MiB | 298, 300, 297 MiB | 1720 ms | 2.0 → 4.0 ms | 151 → 166 ms |
+| macos-latest | 309, 413, 229 MiB | 444, 454, 548 MiB | 1348 ms | 10.2 → 3.7 ms | 18.8 → 6.2 ms |
+
+With the tree, peak memory is about 140 MiB higher on Linux (above
+`type-4mb-rs`'s 260 MiB Linux limit), 80-85 MiB on Windows and
+100-250 MiB on the macOS runners, whose spread between runs is large.
+Typing stays well inside a frame: each keystroke now updates the tree
+incrementally instead of restarting a parse. Word completion's list was
+open in 55 of 100 frames in both workloads, and all 100 characters were
+inserted.
+
+CI cost: the variant's three runs take about 6.6 s on ubuntu (2.2 s
+each; `type-4mb-rs` 1.0 s), 5.8 s on macOS, 53 s on windows-latest and
+54 s on windows-11-arm (17-18 s each: 100 frames at about 170 ms on the
+software adapter plus the 1.3-2.2 s wait). The workloads step went from
+33 to 36 s (ubuntu), 55 to 57 s (macOS) and 235 to 295 s
+(windows-latest) against main's run at 0928ce1; windows-11-arm's step
+(106 → 286 s) ran on a slower runner (`type-4mb-rs` frame p95 63 ms on
+main, 151 ms here), so its own difference is about the 54 s above.
+Whether the highlighted state needs a limit, and what Rust syntax tree
+memory work it implies, is left to the issue's follow-up decision.
+
+## Rows after an edit wrapped later (2026-12-06, #633)
+An edit in a long wrapped line that moves every later row (minified
+JSON, a repeated sentence) wrapped the rest of the line in the keystroke's
+frame. Now it wraps 64 Ki chars past the edit and leaves the rest as the
+old rows, moved, to be wrapped 512 Ki chars a frame (once a frame,
+before its input) in frames without an edit. Against #639's branch (3160e0e), release, Apple M5, 2
+alternating runs, `ui` ms:
+
+| Bench | base | branch |
+|---|---|---|
+| `shifting_line_frame_times`, 10 MB minified JSON line, typing p50 / p95 / max | 11.33–11.34 / 11.5–11.6 / 13.4–13.6 | 1.26–1.27 / 1.5–1.7 / 1.7–2.1 |
+| Same, frames until every row is wrapped (slowest) | (in the keystroke) | 21 (0.72) |
+| 10 MB repeated sentence line, typing p50 / p95 / max | 1.09 / 11.2 / 11.9–12.3 | 1.09 / 1.2–1.3 / 1.3–1.4 |
+| Same, frames until every row is wrapped (slowest) | (in the keystroke) | 21 (0.85) |
+| `long_markdown_line_frame_times` max at the start / after Page Downs | 11.4–11.5 / 11.6 | 1.38–1.40 / 1.32 |
+| Same, after End p50 / p95 | 1.02–1.03 / 1.20–1.25 | 1.12–1.14 / 1.70–1.78 |
+| `pagedown_frame_times` Page Down / typing p50 | 0.358–0.361 / 0.615–0.616 | 0.358–0.359 / 0.60–0.66 |
+| `open_wrapped_ready_times` 100 MB ready (runs 1–4) | 143.8–167.0 | 155.9–164.7 |
+
+After End, typing sometimes wraps its 64 Ki chars ahead where the old
+rows past the last waiting point could not be used (+0.5 ms at p95).
+
+## Wrap by grapheme cluster (2026-12-06, #624)
+The editor's wrap now measures grapheme clusters (an emoji sequence is
+two columns as a whole). Against the #553 branch (wrap-typing-553,
+a9065dd) it is built on, release, Apple M5, alternating runs, load
+average 4–15.
+
+App benches (2–3 runs each):
+
+| Bench | base | branch |
+|---|---|---|
+| 10 MB wrapped Markdown line, typing `ui` p50 (start / after Page Downs / after End / line end) | 1.01–1.06 / 1.02–1.15 / 1.02–1.13 / 0.96–1.07 ms | 1.02–1.08 / 1.04–1.19 / 1.03–1.19 / 0.96–1.06 ms |
+| Same, the keystroke that wraps the rest of the line again (max) | 23.3–24.5 ms | 11.9–12.8 ms |
+| `pagedown_frame_times` Page Down / typing `ui` p50 | 0.359–0.363 / 0.62–0.63 ms | 0.358–0.370 / 0.60–0.68 ms |
+| `open_wrapped_ready_times` 100 MB, ready (runs 1–4; bimodal on both) | 131.5–166.0 ms | 131.1–167.4 ms |
+
+`RowMap::build` (`wrap::tests::build_time_probe`, committed and
+ignored; the two builds alternating, 3 runs, medians of 9; test-only
+counters removed from both): one 10 MB line at 120 columns, ASCII words
+16.8–18.7 → 8.6–8.8 ms, no whitespace 14.4–16.0 → 7.9–8.1 ms, Finnish
+(ä, ö between ASCII) 28.5–28.8 → 21.7–23.3 ms, Japanese 28.0–29.2 →
+23.5–24.3 ms; 40 MB of lines up to 80 columns at 100 columns, Cyrillic
+63.5–63.6 → 66.2–67.0 ms (+4–5 %), Greek 64.1–64.5 → 63.8–65.7 ms,
+Japanese 131.5–134.5 → 132.5–136.3 ms. (A review round found the first
+version's one-row check counting every non-ASCII char as 2 columns, so
+short Cyrillic and Greek lines all went through the wrap: 40 MB 61–76 →
+194–226 ms; now each char counts its own width, at least 1.) The app
+benches above were measured before that fix, which touches only
+non-ASCII text.
+
+How: runs of ASCII go byte by byte with the row's state in locals;
+chars of the common scripts that never join their neighbours (`simple`)
+one at a time, Latin and CJK widths without the table lookup; only
+other runs (emoji sequences, combining marks, flags, jamo) go through
+`unicode-segmentation`, about 1 KiB at a time; the row break, which
+calls back into the #553 resync check, is out of the hot loop. A first
+version that handed every char through a cluster iterator was 30 % slower
+on ASCII and 2.5× on Finnish.
+
+## Typing in a huge wrapped line (2026-12-05, #553)
+`shell::frame_bench::long_markdown_line_frame_times` (one Markdown line
+of 10 MB, wrapped and not; 50 typed characters at the start, after 10
+Page Downs and after End), main de73fc36 against the
+branch, release, Apple M5, 2 alternating runs, load average 7–18; typing
+`ui` p50 (max), ms:
+
+| Wrapped, typing | main | branch |
+|---|---|---|
+| At the start | 33.5 / 29.8 (43.9) | 1.12 / 1.13 (22.0) |
+| After Page Downs | 33.8 / 30.9 (42.2) | 1.15 / 1.18 (27.0) |
+| After End | 33.8 / 29.4 (41.8) | 1.17 / 1.13 (3.2) |
+| At the line's true end (second round of runs) | 28.8 / 25.5 (31.0) | 1.02 / 0.98 (1.3) |
+
+`sample` of main's typing frames: `Builder::wrapped` (wrapping the whole
+edited line again in `RowMap::update`) and ropey's `Chars::next_impl`
+inside it were 98 % of the samples. The branch wraps from a fresh row
+start before the edit to the first row after it that starts where an
+old row did, and moves the rest. The max is one keystroke in 50 where
+the bench's generated words (3–5 letters, nearly periodic) do not
+realign, so the line is wrapped to its end; that path is now faster too
+(`chars_of`: `str::chars` over the rope's chunks instead of ropey's
+per-char iterator): a 10 MB line's full wrap 23–28 → 16–18 ms. Edits at
+the line's first and last char take the fast path as well (it is tried
+before the ±1-char widening that would take in the neighbouring line).
+
+Unchanged: unwrapped typing (0.72–0.90 ms p50 both), `pagedown_frame_times`
+typing 0.62–0.70 → 0.61–0.65 ms p50, `open_wrapped_ready_times` 100 MB
+ready 131.2–138.0 → 131.5–138.2 ms.
 
 ## Far jumps and typing far down a large Markdown file (2026-12-04, #519)
 After a jump to the end of a large Markdown file, frames were slow
@@ -577,6 +1035,11 @@ Metal drawable, or holding egui's frame after the input. Apple M5, macOS
 of main b147e47 (`docs/performance/present-latency-492.patch`, not
 shipped) logs each drawable's `presentedTime` (when it reached the
 display, `-[MTLDrawable addPresentedHandler:]`) and the GPU times.
+(`presentedTime` is 0 for frames after about a second of idle even when
+they were shown, #674. Re-reading the round 2 traces with
+`scripts/bench/present_trace.py` found 0 untimed of 675 in these traces
+and gives the same medians and the same "not shown" counts; the #674
+probe saw some untimed drawables at 300 ms gaps too, so check each run.)
 `scripts/bench/workloads.py --quick --runs 1 --only <workload>` drives
 the input through the window's own code, one input every 300 ms (keys
 pressed by a person, display idle in between), every 33 ms (key repeat)
@@ -695,6 +1158,118 @@ Not measured: the editor comparison (`scripts/bench/editors.py`, system
 key events and screen read-back) needs the owner's go-ahead for GUI
 automation.
 
+## macOS: presentedTime after idle (2026-12-06, #674)
+Why the #492 trace reads the first key after a pause as 80–100 ms. Apple
+M5, macOS 27.2.1, LG HDR 4K at 60 Hz and the built-in ProMotion panel,
+load average 2.1–4.9, owner idle. Method: a standalone probe (Swift,
+its own 320 × 200 pt CAMetalLayer window, never activated) presents a
+flat colour per drawable in bursts of 2 (12.6 ms apart, like a key frame
+and egui's follow-up frame) or 1 after idle gaps, 4–6 bursts per gap,
+and logs the present, the presented-handler call and `presentedTime`;
+a ScreenCaptureKit stream of the window gives each colour's first
+`displayTime`. 496 drawables in all.
+
+First drawable after the gap with `presentedTime` 0, of 6 (base: 2
+drawables, `displaySyncEnabled` off as in Text³):
+
+| Gap | LG base | LG displaySync on | LG + CVDisplayLink running | LG 3 drawables | LG presentsWithTransaction | ProMotion base |
+|---|---|---|---|---|---|---|
+| 300 ms | 0 | 2 | 1 | 1 | 3 | 1 |
+| 700 ms | 0 | 2 | 2 | 1 | 1 | 2 |
+| 800–1300 ms | 4–6 (LG, 6 gaps) | | | | | 5 (1000 ms) |
+| 1500 ms | 6 | 6 | 6 | 6 | 6 | 6 |
+| 3000 ms | 6 | 6 | 6 | | | 6 |
+
+Single drawables (no follow-up) at 1500 ms: 6 of 6. Built-in with
+`displaySyncEnabled` on: 0, 0, 6 of 6 at 300, 700, 1500 ms. The LG
+columns ran without ScreenCaptureKit except the 800–1300 ms row; a
+first LG run with it (4 bursts per gap) had 1, 3, 2, 4 and 4 of 4 at
+100, 300, 600, 1000 and 1500 ms, so short gaps are not always timed.
+
+- The handler was called for every drawable (0 missing of 496). The
+  `NA` frames in the Text³ traces were trace lines garbled by two
+  writers; the patch now writes each line in one `write`.
+- The drawables were shown: ScreenCaptureKit saw each untimed drawable's
+  colour. Handler call minus that `displayTime`: median −2.9 ms (LG,
+  n = 39, p5 −3.6, p95 +7.0) / −3.3 ms (ProMotion, n = 29, p5 −6.9,
+  p95 −1.8).
+- Not ProMotion's adaptive rate (the fixed 60 Hz LG does the same), not
+  display sleep (display sleep off, ScreenCaptureKit delivered frames at
+  60 Hz throughout), not the present mode, drawable count, transaction
+  or a CVDisplayLink.
+- So after about 0.8–1 s without a frame the window server shows the
+  window's next frames without frame timing, and the handler then runs
+  at composition. For timed drawables the handler runs 0.41 ms (LG, p95
+  0.46) / 0.22 ms (ProMotion, p95 0.51) after `presentedTime`, which is
+  12.3 ms (LG, p5 10.6, p95 13.1, n = 28) / 9.5 ms (ProMotion, p5 −1.2,
+  p95 15.4, n = 24) after ScreenCaptureKit's `displayTime`. Untimed
+  handler times therefore read about 15 ms (LG) / 13 ms (ProMotion)
+  earlier than a `presentedTime` would.
+- Some drawables with `presentedTime` 0 get their handler only when the
+  next frame comes (seconds later); those carry no time at all.
+
+On the #526 Text³ traces (keys 1.5 s and 4 s apart, ScreenCaptureKit
+running), the key's first drawable was untimed in 54 of 60 (built-in)
+and 58 of 60 (LG) keys at 1.5 s and in all 84 at 4 s; its handler ran
+1.5–2.3 ms (median) before ScreenCaptureKit saw the change.
+
+`scripts/bench/present_trace.py` now reports timed and untimed inputs
+separately and never pools them. Re-reading #492 round 2 (keys 300 ms
+apart, LG) with it gives the published medians and "not shown" counts
+unchanged (main 42.74, 41.56, 39.66, 42.81, 41.82 ms; 21, 21, 17, 23,
+23 of 45): those frames were replaced, not untimed. The "after idle"
+rows of #526 used ScreenCaptureKit and are on its clock (about 12 ms
+earlier than `presentedTime` on the LG); compare them only with each
+other. Not measured: other Macs or macOS versions, Windows and Linux
+(no `presentedTime` there).
+
+## macOS: keys skip the menu search (2026-12-06, #649)
+`-[NSApplication sendEvent:]` searched the main menu for a key
+equivalent on every key, and that search rebuilt the Window menu (about
+3 ms, #492). A key-down local monitor now sends keys no menu item can
+take straight to the window (`text3-platform/src/keyfast.rs`). Method
+as in #492 (the re-measure on #649): a traced release build
+(`docs/performance/present-latency-492.patch` plus a mark at the
+monitor, i.e. the start of `sendEvent:`, and one in winit's view
+`keyDown:`), Page Down posted with `CGEventPost` at the HID tap ~300 ms
+apart, key-up 70 ms later, 25 keys per run, the first 3 skipped, 960 ×
+680 pt window on a 10 MB log. One binary; `TEXT3X_KEYFAST=0` turns the
+fast path off ("before" = main's behaviour). Variants alternated run by
+run, 3 runs each per display. Apple M5, macOS 27.2.1, Mac idle, load
+1.6–2.3. "Screen" is the drawable's `presentedTime`.
+
+Median (p95), pooled over the runs, ms; final code (exact modifier
+matching for named keys, review of #651), Page Down:
+
+| Step | ProMotion before | ProMotion after | LG 4K 60 Hz before | LG 4K 60 Hz after |
+|---|---|---|---|---|
+| `sendEvent:` → view `keyDown:` | 3.45 (5.93) | **0.12** (0.14) | 3.42 (4.78) | **0.15** (0.18) |
+| key posted → `keyDown:` | 6.62 (10.77) | 2.94 (6.39) | 6.92 (11.22) | 3.71 (8.63) |
+| key posted → on screen | 14.2 (18.9) | **10.0** (18.3) | 23.0 (39.4) | 23.0 (33.1) |
+| run medians, posted → on screen | 14.2, 14.2, 14.1 | 10.2, 9.6, 10.4 | 23.0, 22.5, 23.0 | 19.2, 23.0, 25.6 |
+
+↓ (Down arrow) on ProMotion, 3 runs each: `sendEvent:` → `keyDown:`
+0.51 → **0.12** ms (p95 0.60 → 0.15); posted → on screen 8.6 → 8.1 ms
+(p95 12.4 → 12.7). The menu search is much cheaper for the arrows than
+for Page Down (it did not rebuild the Window menu here), so the gain is
+smaller. The first version of the fast path (blanket ⇧/⌥ checks) gave
+the same Page Down figures (3.38 → 0.12 ms, 13.2 → 10.2 ms on screen).
+
+The key reaches the editor about 3.3 ms sooner. On the 60 Hz display
+the wait for the next refresh absorbs it in the median (only the p95
+moves). Typing was not measured: posted letter keys reach the window
+but go through AppKit's text input (`insertText:`), which this trace
+does not mark (as in #492). Letters, Tab, Return and the Finnish dead
+acute (´ then e) typed through the same posting reach the document the
+same with the fast path on and off (`ab\t\né\n` both times, saved with
+⌘S through the menu).
+
+Pitfall: a key posted at the HID tap with a modifier flag (⌘S here)
+leaves that modifier set in the HID system state until a flags-changed
+event clears it; later posted keys then carry ⌘ (and fn after Page
+Down) and take the menu path in both variants. The driver now posts a
+flags-changed key-up with no flags after each run.
+
 ## Windows VM: OpenGL (GLOn12) against wgpu (2026-12-03, #353)
 Since 2026-12-02 the Windows test VM has OpenGL through Microsoft's
 OpenCL/OpenGL Compatibility Pack (docs/TESTING.md, "Virtual machines"),
@@ -794,6 +1369,1419 @@ p50 / p95: Page Down `ui` 0.444 / 0.483 → 0.446 / 0.488 ms, pointer
 move 0.075 / 0.077 → 0.075 / 0.077 ms, typing 0.679 / 0.716 → 0.676 /
 0.750 ms: unchanged.
 
+## Windows start-up: where the window time goes (2026-12-04, #554)
+On the owner's PC (AMD Radeon 660M, glow) 144 ms of the 194 ms from
+`main()` to the first frame passed between the `files` and `window`
+marks, inside eframe. That span split into steps, and what Text³ can
+move out of it.
+
+Method: Windows 11 ARM64 VM (as in "Windows VM: OpenGL (GLOn12) against
+wgpu"; OpenGL through
+GLOn12 on WARP, no GPU driver). Release builds for
+aarch64-pc-windows-gnullvm of main `7c8644f` and of the change, both
+with local copies of eframe 0.37.0, glutin 0.32.3 and glutin-winit
+0.5.0 that only add wall-clock marks at each step (for this
+measurement; not committed). `TEXT3_MEASURE_STARTUP` +
+`TEXT3_MEASURE_EXIT=1`, scratch profile, as an interactive scheduled
+task, the two builds alternating, 40 runs each (empty window) and 30
+(a 2000-line file); medians.
+
+| Step (main, empty window) | ms after `main()` | step |
+|---|---|---|
+| `files` (settings, language, files) | 1.6 | |
+| winit event loop created | 4.2 | 2.5 |
+| main window created (hidden) | 10.6 | 6.4 |
+| glutin's helper window: first pixel format, **the OpenGL driver loads** | 45.2 | **34.4** |
+| helper context, WGL extensions, helper destroyed | 51.5 | 6.3 |
+| pixel format chosen, OpenGL context created | 58.6 | 7.1 |
+| surface, made current, swap interval | 59.5 | 0.9 |
+| GL functions loaded, egui_glow painter (shaders compiled) | 64.6 | 5.1 |
+| AccessKit adapter | 66.6 (`window`) | 2.0 |
+| shell built (`app`) / first frame laid out (`first_ui`) | 67.1 / 70.3 | 0.5 / 3.2 |
+| first frame painted | 71.1 | 0.8 |
+| window shown (`set_visible`, before the swap) | 88.6 | 17.5 |
+| buffers swapped / `first_frame` | 92.0 / 92.6 | 3.4 |
+
+The largest step is the driver itself: the first pixel-format call in a
+process makes `opengl32.dll` load the adapter's OpenGL driver (ICD).
+eframe creates the event loop and the window first and only then asks,
+so nothing else runs meanwhile. Since this change Text³ asks for one
+pixel format of the screen on a helper thread at the start of `main`
+(`text3_platform::warm_opengl`, glow only; `TEXT3_GL_WARM=0` turns it
+off, to compare). No window, context or pixel format is made. The
+helper's `gl_driver` mark shows when the driver was loaded.
+
+| Median, ms after `main()` | main | change |
+|---|---|---|
+| empty: `window` | 66.6 | 60.3 (−9 %) |
+| empty: `first_frame` | 92.6 | 85.6 (−8 %) |
+| 2000-line file: `window` | 123.8 | 106.2 (−14 %) |
+| 2000-line file: `text_frame` | 176.3 | 158.4 (−10 %) |
+
+The two loads cannot fully overlap: the main thread's window creation
+waits for the loader while the driver loads (6 → 19 ms), so the gain is
+less than the driver's time. The rest of the span is the driver's own
+work (contexts, shaders), which stays on the main thread. Earlier
+variants: a helper window with its own context gained about the same
+in two sessions and lost 7 ms in a third; the windowless one was
+kept. The VM numbers vary between sessions (the same build's `window`
+median ranged from 67 to 142 ms), so only interleaved runs are
+compared. The VM has no GPU driver; the owner's PC decides. With the
+change's build there: run Text³ with `TEXT3_MEASURE_STARTUP` set,
+alternating with and without `TEXT3_GL_WARM=0`, or
+`scripts/bench/run-windows.ps1 -Only start` once a nightly has it.
+
+### Showing the window: winit's keyboard table (2026-12-06, #554)
+After #574 the largest step on the main thread after the driver was
+showing the window with the first frame (`set_visible`, 20 ms in the
+VM). Method: as above, local copies of eframe and winit that add
+wall-clock marks and time every message winit's window procedure
+handles (measurement only, not committed). Inside the show,
+`WM_ACTIVATE` took 15–16 ms, 10 ms of it winit's `WM_SETFOCUS`: on its
+first focus winit 0.30 builds a table of the keyboard layout (every key
+in every modifier state, thousands of `ToUnicodeEx` calls), timed
+directly at 9.9–10.6 ms. The text input framework loading in the same
+step costs about 1 ms (preloading it on the driver thread gained
+nothing measurable, so it was dropped). Icon decoding, the title-bar
+theme calls, DPI and fonts are not on this path.
+
+Change: `text3_platform::warm_keyboard_layout`, a CBT hook on the main
+thread for the start only. When glutin creates its helper window
+("WglDummy Window", just before the main thread waits for the driver),
+the hook sends winit's main window ("Window Class") a `WM_KILLFOCUS`,
+which winit answers by building the table and by sending key releases
+for any keys held down at that moment (egui ignores releases of keys it
+never saw pressed). The window is still hidden and has not had focus
+(both checked first), so focus does not change. If either class name
+changes, the hook does nothing and the table is built on first focus as
+before; the `keys_table` start-up mark shows whether it ran, and a test
+reading Cargo.lock fails on a winit other than 0.30 or glutin other
+than 0.32. Same switch as the driver warm-up (`TEXT3_GL_WARM=0`).
+
+| Instrumented builds, quiet VM, 20 alternating rounds, medians, ms after `main()` | without | with |
+|---|---|---|
+| keyboard table built at | 91–94 (inside `set_visible`) | 33–35 (while waiting for the driver) |
+| `set_visible` | 25.8–26.6 | 12.9–14.0 |
+| `window` | 74.1–77.7 | 71.8–73.1 |
+| `first_frame` | 108.4–113.6 | 93.6–96.5 (−13 %) |
+
+Two clean release A/B series (main `54e7113` against the change, 25
+and 30 alternating runs, empty window and a 2000-line file) ran while
+other builds loaded the host, so the VM was 2–5× slower than usual:
+`first_frame` medians −12.8 % and −12.2 % (empty), `text_frame` −11.7 %
+and −6.3 % (file), with wide spread (paired medians −2.5 to −44 ms). At
+worst the change is neutral: the same table is built once on the main
+thread before the first frame either way, now at a moment when that
+thread would otherwise wait. Real key presses typed into a CRLF file in
+both builds saved identical bytes. The owner's PC decides; on a native
+CPU the table probably takes a few ms rather than 10.
+
+Still on the main thread after the driver (VM): glutin's helper context
+and WGL extensions 7.6 ms, the real context 6.8, shaders 5.0, AccessKit
+2.2, the rest of the window activation about 4 ms. Upstream ideas: winit
+could build the table on the first key instead of on focus; glutin
+could skip its helper context when the extensions are already known.
+
+## Memory of a large highlighted file (2026-12-04, #570)
+Why a 2 MiB Markdown file in Source view sat at ~387 MiB RSS in the
+headless test process (found while measuring #387's split view). New bench `preview_bench::source_memory`
+(`TEXT3_MEM_EXT=md|txt|rs`, `TEXT3_MEM_TABS`, `TEXT3_MEM_OFF=wrap,counts,
+spell,suggest,minimap`; heap = bytes malloc'd and in use from
+`/usr/bin/heap`, which unlike RSS and the physical footprint does not
+move with memory pressure or freed pages the allocator keeps). Release,
+Apple M5, main = 7c8644f, two runs each (identical heap numbers).
+
+Feature switches at 2 MiB .md (RSS): all on 388; wrap off 384; spell
+check off 369 (NSSpellChecker's ICU data); counts, suggestions, minimap
+± 1. The same text as .txt: 43 MiB RSS, 8.4 MiB heap. So almost all of
+it is Markdown highlighting. Heap profile (`MallocStackLogging=lite`,
+`malloc_history -allBySize`, profiling build), 2 MiB .md, idle:
+
+| What | MiB | Allocations |
+|---|---|---|
+| Tree-sitter tree of the Markdown block grammar (kept for incremental edits) | 198 | 1 962 000 |
+| Trees of ~65 000 injected layers (inline per paragraph, fenced code) | 114 | 1 231 000 |
+| Layer bookkeeping (range lists, `Box<Layer>`, injection lists) | 25 | 130 000 |
+| Spans (worker 12, UI 7.4) | 19 | 46 |
+| Rope, wrap rows, egui and the harness | < 10 | |
+
+The real app adds the window, wgpu and Metal (about 100 MiB at idle,
+"Start-up and memory" above) but the same syntax worker, so a 2 MiB
+Markdown file should cost it about the same 330 MiB on top; not measured
+in a GUI session here.
+
+Fixed (cheap and safe): the worker keeps analyses of tabs neither shown
+(active tab, split panes) nor analysed last only up to 1 MiB of text in
+all (`KEEP_OTHERS_BYTES`; it kept the last four whatever their size); a
+from-scratch analysis is not cancelled by newer requests for its own
+tab, so typing in a tab whose analysis was dropped gets colours after
+one fresh parse (about 1 s at 2 MiB of Markdown) and incrementally from
+then on (the first version restarted the parse with every key: no
+colours until typing stopped); after from-scratch analyses only, layer
+lists, spans and folds lose their spare capacity (nothing extra per
+edit); `CharSpan` with `u32` offsets (12 bytes, was 24).
+
+Main = 776d473 with this bench file, branch = it merged, release,
+Apple M5, both builds side by side and run in turns. Heap (identical in
+every run) and RSS (two runs):
+
+| Case | Heap MiB | RSS MiB |
+|---|---|---|
+| 2 MiB .md, one tab | 335.7 → 318.6 | 386.9–387.6 → 380.9–382.7 |
+| 2 MiB .md, three tabs | 1003.3 → 342.6 | 1049.9–1052.6 → 710.6–710.7 |
+| 2 MiB .rs | 111.3 → 104.4 | 143.3–145.2 → 137.4–139.1 |
+| 256 KiB .md (first version, 7c8644f) | 45.1 → 42.8 | 85.8 → 83.3–83.4 |
+| 2 MiB .txt (first version) | 8.4 → 8.4 | 42.8–43.4 → 42.8–42.9 |
+| 2 MiB .md after typing 20 characters (`outline_memory`, panel closed) | 324.9 → 322.5 | 707.3–711.0 → 698.6–700.2 |
+
+RSS after the three-tab run and after typing stays high: the freed trees'
+pages stay with the allocator until the system asks for them (#577).
+
+Highlighting while typing (`syntax::bench::bench_one_char_edit`, time
+from submitting a one-character edit to its result, median of 30 edits
+per run; ten runs each, main and branch in turns, load average 4 to 16
+from other agents' builds; median of the runs, ms): Rust 1 MiB 12.29 →
+11.54, JSON 512 KiB 3.04 → 3.04, Markdown 512 KiB 15.34 → 14.98,
+Markdown 2 MiB 71.38 → 70.89; fastest run 14.27 → 14.26 and 68.89 →
+68.60 for the two Markdown sizes. The first version of this change also
+dropped spare capacity on every edit and was 2 to 6 % slower on
+Markdown; that is gone.
+
+Left, filed with these numbers: the block tree (#575), the inline
+layers' trees (#576), the full re-analysis after each typing pause, 1 s
+of CPU at 2 MiB of Markdown, and the pages it leaves behind (#577).
+
+Typing right after opening (CI `type-4mb-rs` on ubuntu-latest, budget
+260 MiB peak RSS; main 157–177): with every from-scratch analysis left
+uninterrupted by keystrokes, the 4 MB file's first parse finished while
+typing went on (on main typing keeps interrupting it, so the run ends
+without a syntax tree): 276.3 MiB. Freeing the incremental trees before
+settling (from 1 MiB of text, `SETTLE_FREES_FROM`, part of #577) left it
+at 275.6–277.3. Now only an analysis the worker itself let go of (budget
+or settling) runs on through same-tab requests; a first analysis is
+interrupted as on main (CI numbers in #578). On the Ubuntu VM (aarch64, 7 runs, VM
+shared with other agents' builds, load 11–14 on 4 cores) the peak
+depends on timing: main median 223.2 MiB (max 227.5), the first version
+193.2 (225.1), with the settle change 176.2 (210.1, 11 runs).
+
+## Windows VM: opening 100 MB, where the time goes (2026-12-04, #312)
+Opening a 100 MB file from the command line, as the editor comparison
+does. Windows 11 Pro 26H2 ARM64 VM (4 virtual cores, 8 GB, UTM on an
+Apple M5; GLOn12 on WARP, Text³'s default glow renderer; Defender on),
+release builds for aarch64-pc-windows-gnullvm of main `501b6a0` and of
+this change. `scripts/bench/editors.py --only open-100mb start --runs 9
+--candidate …` (main, branch and Notepad++ 8.9.9.1 alternating), which
+now also keeps Text³'s start-up marks for the open runs. Raw data:
+bench/results/2026-12-04-open-100mb-windows-vm.json.
+
+Main, median ms since `main()` (startprobe marks): `files` 189 (the file
+read, decoded and built into a rope before the window is made),
+`window` 250 (window and renderer: 61 ms), `text_frame` 298 (first frame
+with the text: 48 ms). Per-thread CPU (GetThreadTimes, own sampler) and
+the load path alone (`text3_io::load_into` into a rope, 4 runs): FNV-1a
+over the bytes 100 ms, building the rope 60 ms, reading 6 ms, UTF-8
+check 2 ms; about half of the UI thread's time in the load was kernel
+time (page faults for the rope). After the first frame one more thread
+works for about 170 ms of CPU: the word-wrap row map of the whole file
+(`view.rs`, all platforms), which the *ready* time counts. The VM has no
+CPU sampling profiler (xperf's PROFILE provider is not supported there).
+
+The change: the files named at start-up load on a thread of their own
+while settings, recovery, window and renderer are made (`Preload`,
+joined when the app is built), and files from 4 MiB up are hashed on a
+second thread while the text is decoded and the rope built (same
+FNV-1a value, so fingerprints and recovery snapshots are unchanged).
+
+| Open 100 MB, median (p95) | main | branch | Notepad++ |
+|---|---|---|---|
+| Window | 326 ms | 195 ms | 335 ms |
+| Ready | 585 (697) ms | 443 (484) ms | 435 (486) ms |
+| First frame with the text, in-app | 298 ms | 170 ms | |
+| Working set / private bytes | 218 / 185 MiB | 220 / 185 MiB | 264 / 232 MiB |
+| Start with a 2000-line file, window | 147 ms | 146 ms | 206 ms |
+
+`scripts/bench/workloads.py --only open-10mb open-100mb --runs 3` (wgpu
+on WARP; the file is opened after the first frame), 2 alternating rounds
+per build: open-100mb `shown_ms` 232.9 → 153.5 ms, `open_call_ms` 195.8
+→ 116.8 ms, peak memory 186.7 → 189.9 MiB (the hashing thread and its
+two queued 1 MiB pieces); open-10mb `open_call_ms` 21.0 → 15.9 ms, peak
+82.6 → 84.7 MiB. macOS (Apple M5, load path alone, alternating, median):
+100 MB 124.8 → 99.2 ms, 10 MB 12.5 → 10.3 ms, 1 MB and 4 KB unchanged
+(1.25 and 0.02 ms).
+
+Reading: in the VM the window now comes 130 ms sooner than on main and
+140 ms before Notepad++'s, and *ready* is level with Notepad++. What is
+left after the window is mostly the word-wrap row map (above). Not
+measured: the owner's Windows PC with a graphics card (#306: ready
+876 ms against Notepad++ 606 ms), where window and renderer creation
+take longer and hide more of the load; `scripts/bench/run-windows.ps1`
+measures it.
+
+## Windows VM: opening 100 MB, second look (2026-12-06, #312)
+The same 100 MB generated log file opened from the command line in the
+Windows 11 ARM64 VM (4 cores, GLOn12 on WARP), release builds for
+aarch64-pc-windows-gnullvm of main `9d4116a` and of this change. Where
+the time goes was found with a per-thread sampler (every 5 ms:
+`GetThreadTimes` and `QueryThreadCycleTime` for each thread, its name,
+and the module its start address is in) and temporary frame traces:
+
+- Before the first frame, the load (`text3-open` building the rope,
+  `text3-hash` with FNV-1a, about equally long) still ends after the
+  window: `app` waits about 45 ms for it. FNV-1a is serial (one
+  multiply per byte), so it cannot be split; moving it after the open
+  would change when a fingerprint exists (G4), so it stays.
+- In the first frame the status bar's line-ending scan over the whole
+  rope took 7–18 ms on the UI thread.
+- After it, the word-wrap row map took 43–74 ms on one thread; the
+  Windows spell checker's COM engine is made in the second frame (about
+  10 ms); the later frames are mostly WARP's painting.
+
+The change: `RowMap::build` wraps a document from 8 Mi chars without
+folds in up to 8 runs of lines on threads of their own and joins them
+(identical rows), and `Editor::open` finds the line-ending style in the
+loader's pieces while they are in the cache, so the first frame does
+not scan the rope.
+
+| VM, 15 alternating runs, median | main | branch |
+|---|---|---|
+| Word-wrap rows of the whole file (thread, traced) | 46 ms | 30 ms |
+| First frame laid out (`first_ui` − `app`) | 19.3 ms | 12.4 ms |
+| First frame with the text (`text_frame`) | 176 ms | 178 ms |
+| Text³'s own threads quiet, since launch (sampler) | 455 ms | 433 ms |
+
+The host was busy with other builds during these runs (load average
+4–40), so the editors.py *ready* times taken alongside (21 runs) moved
+by less than their spread and are not shown. On an Apple M5 (load path
+alone, release, 15 runs, median): the row map 15 → 5 ms (8 parts), the
+line-ending scan in 1 MiB pieces during the load 2.8 ms instead of
+4.1 ms over the finished rope in the first frame.
+
+Review changes (same PR): a split build uses one thread fewer than the
+cores (at most 8), only one split build runs in the process at a time
+(others scan on their own thread as before), and a wrap whose job was
+replaced (a new width during a window drag) stops within a line. Memory
+of the row map for 100 MB at 80 columns, bytes allocated above the rope
+(counting allocator, Apple M5): main peaks at +36.3 MiB and keeps it
+(one scan reserves a row per line plus one per 80 chars and never gives
+the rest back); the split build peaks at +42.5 MiB for a moment while
+the runs are joined and keeps +21.3 MiB (exact). Opening a file with
+Revert or Reopen with Encoding still finds its line endings in the
+first frame's status bar (lazily, as before).
+
+Reading: both changes take work off the path to *ready*, but in the VM
+the largest parts left are the load (FNV-1a) before the first frame and
+WARP's painting after it. The owner's PC with a graphics card paints
+much faster and has 12 cores for the row map, so the change should show
+more there; `scripts/bench/run-windows.ps1 -Only open-10mb,open-100mb`
+on the PC decides #312.
+
+## Spell check of huge Markdown lines and Next Spelling Error (2026-12-04, #502)
+After #493 (blocks of long lines) and #519 (lines above the view), a
+Markdown file's spell check still copied a line longer than the view
+whole, twice, on every edit (the pass that finds code, links and tags),
+and Next Spelling Error copied and split a whole line before it looked
+at its 300 ms limit. Now the Markdown pass reads only the start of a
+line over 4096 chars and finds its code, links and tags in each 1024-char
+block it checks (read with up to 256 chars before the block); Next Spelling Error reads such lines in the same blocks,
+from the caret's, and checks its limit before each block.
+
+`cargo test -p text3-app --release --bin text3 -- --ignored --nocapture
+--test-threads=1 --exact shell::frame_bench::long_markdown_line_frame_times
+shell::frame_bench::next_spelling_error_long_line_times`, Apple M5, the
+same benches built from main 643a2a5 and from this branch, 2 rounds
+alternating; load average 11–63 (other agents' builds), so the main
+column of round 1 was much slower and is left out. An engine that knows
+every word (`AllWords`, `AllBut`), so the numbers are Text³'s own work.
+Files: one Markdown line of made-up words, every 31st in inline code,
+a link or a tag, and a short last line. Per-frame `ui` p50 / p95.
+
+| Case | main | branch (2 rounds) |
+|---|---|---|
+| 10 MB line, unwrapped: typing at the start | 35.7 / 40.6 ms | 1.0–1.3 / 2.5–2.8 ms |
+| 10 MB line, unwrapped: Page Down | 0.18 / 36.8 ms | 0.06 / 1.1 ms |
+| 10 MB line, unwrapped: typing after End | 42.0 / 60.7 ms | 0.8–1.3 / 2.1 ms |
+| 10 MB line, wrapped: typing at the start | 64.6 / 124.5 ms | 34.7–38.5 / 44–53 ms |
+| 10 MB line, wrapped: Page Down | 0.77 / 38.6 ms | 0.61–0.71 / 1.5–3.2 ms |
+| 10 MB line, wrapped: typing after End | 68.9 / 83.8 ms | 31.9–37.9 / 39–48 ms |
+| 100 MB line (.md): Next Spelling Error, error 1 MB after the caret | 2,805 ms | 23–45 ms |
+| 100 MB line (.md): from near the end, error after the caret | 2,370 ms | 0.1–0.2 ms |
+| 100 MB line (.md): Previous from near the end | 2,327 ms | 0.1–0.2 ms |
+| 100 MB line (.md): next error 99 MB away | 3,680 ms in one frozen press | 300 ms a press, says it is still looking; found on the 10th press (2.3 s in all, at load 31) |
+| 100 MB line (.txt): error 1 MB after the caret | 1,882 ms | 24–34 ms |
+
+The wrapped typing frames that remain (about 35 ms) are not this
+change's spell code (unwrapped, the same code runs in frames of about
+1 ms in all); they are followed up in #553. Next Spelling Error now stops at its limit
+inside a line too. When it does, it says it is still looking and names
+the shortcut (before, the limit between lines showed "No spelling
+errors."); pressing again continues where it stopped, so the second
+unknown word, 99 MB further along the line, is found on the tenth press
+instead of after 3.7 s of frozen window.
+
+Normal files, same builds (`pagedown_frame_times`, 10 MB of short
+lines; `preview_bench::jump_frame_times` with `TEXT3_JUMP_BENCH=10`,
+typing at the end of 10 MiB of Markdown), 2 rounds, p50: Page Down
+0.397–0.411 → 0.403–0.410 ms, typing 0.69–0.73 → 0.71–1.99 ms (the
+1.99 ms round ran at load average 39; the other 0.71), Markdown typing at the end
+wrapped 1.04–1.96 → 0.92–1.32 ms, unwrapped 0.56–0.71 → 0.62–0.80 ms:
+within the noise of a loaded machine; the code on these paths is one
+length check per line.
+
+## Markdown inline layers without kept trees (2026-12-04, #576)
+Follow-up of #570: the ~65 000 injected layers of a 2 MiB Markdown file
+(inline content per paragraph, heading and list item; fenced code) kept
+a Tree-sitter tree each, 114 MiB. Now an injected layer without
+injections of its own spanning at most 4 KiB keeps no tree between
+analyses; it is parsed again from its ranges when an edit reaches it or
+a highlighted region needs it, and the tree is dropped after the
+highlight pass. Base = `mem-md-source-570` (799530e, #578), branch = it
+plus this change; release, Apple M5, both builds side by side and run in
+turns, load average 4.4 to 5.8.
+
+| Case | Heap MiB, base → branch | RSS MiB |
+|---|---|---|
+| 2 MiB .md, idle | 318.6 → 214.6 | 382.6 → 380.6 |
+| 512 KiB .md, idle | 82.9 → 56.6 | 129.9 → 128.8 |
+| 2 MiB .md after typing 20 characters (`outline_memory`) | 321.5 → 217.6 | 698.8 → 586.2 |
+| 2 MiB .rs | 104.4 → 104.4 | 139.3 → 137.6 |
+| 2 MiB .txt | 8.4 → 8.3 | 42.8 → 42.8 |
+
+Idle RSS stays: the first analysis still builds every layer's tree
+before the highlight pass drops them, so the peak is the same, and the
+allocator keeps the freed pages until the system asks for them (#577).
+
+Highlighting while typing (`syntax::bench::bench_one_char_edit`, median
+of 8 runs' edit medians, ms, base → branch): Markdown 512 KiB 15.35 →
+14.43, Markdown 2 MiB 70.37 → 68.50, Rust 1 MiB 11.65 → 11.54, JSON
+3.04 → 3.04, HTML 2.59 → 2.44, PHP 5.78 → 5.77. An edit inside a
+paragraph parses that paragraph's inline layer from scratch (microseconds)
+instead of updating its tree. A from-scratch analysis is 3 to 6 % slower
+(512 KiB 269.9 → 285.9 ms, 2 MiB 975 → 1008 ms): freeing the dropped
+trees. That is the first analysis of a file and the check after each
+typing pause (settle, #577), both on the syntax worker; the Markdown
+preview's highlighter for fenced code blocks (preview.rs) runs on the UI
+thread and builds and drops such layers too, microseconds per block
+(#573 moves it off).
+
+Large edits: an edit whose region was at least half of the document used
+to highlight the whole document again, which now parsed every tree-less
+layer outside the edit too. Such an edit now highlights only its region
+(`bench_paste_half_markdown`: a 1100 KiB paste into 1000 KiB of
+Markdown, median of 7, three alternating runs): base 662.7–671.6 ms,
+this change before 849.3–868.9 ms (+29 %), after 579.7–592.0 ms
+(−12 %). The release stress test (`stress_incremental_equals_fresh`)
+checks the same number of updates as on the base (Markdown 3280,
+7 trees unlike a fresh parse on both); more of them are now partial,
+each still equal to a full highlight.
+
+## Owner's Windows PC, nightly 5e02d73 (2026-12-04)
+The editor comparison on a Windows PC with a graphics driver, the
+machine most Windows users have. It replaces the Windows VM as the
+Windows column of the scoreboard and docs/PERFORMANCE.md ("Compared with
+other editors: Windows"); the VM run stays in
+bench/results/2026-11-30-editors-windows-vm.json.
+
+Machine: the owner's Windows 11 PC (build 26300), AMD Ryzen 5 7535HS
+(x64, 12 logical CPUs) with AMD Radeon 660M graphics and the vendor
+driver, 1920 × 1080 screen, the owner's desktop session. Method: the owner ran
+`scripts/bench/editors.py --text3-wgpu` (as `scripts/bench/run-windows.ps1`
+does): every editor started and driven from outside the same way, a
+fresh scratch profile per launch, one warm-up, alternating order; 10 runs
+for start, 5 per open, 3 × 40 typed keys and 3 × 30 Page Downs per editor,
+median / p95. Text³ is the nightly build of main 5e02d73 (after the
+0.2.4 tag; the binary reports 0.2.4). Text³ draws with its default OpenGL
+(glow); "Text³ (wgpu)" is the same executable with
+`TEXT3_RENDERER=wgpu` (Direct3D 12 on the same GPU). Raw data, every
+run: bench/results/2026-12-04-editors-windows-pc.json, the file
+editors.py wrote on the PC.
+
+| Test | Text³ | Text³ (wgpu) | Notepad++ 8.9.9.1 | Sublime Text 4215 | VS Code 1.148.0 | Notepad 11.2609 |
+|---|---|---|---|---|---|---|
+| Start, 2000 lines: window | 321 / 333 ms | 414 / 420 ms | 351 / 363 ms | **190 / 200 ms** | 1,621 / 1,642 ms | 355 / 402 ms |
+| … working set / private | 88.5 / 93.2 MiB | 179 / 332 MiB | **58.3 / 40.5 MiB** | 84.7 / 44.5 MiB | 1,415 / 1,186 MiB | 156 / 85.9 MiB |
+| Open 10 MB: ready | **368 / 438 ms** | 440 / 455 ms | 498 / 527 ms | 774 / 800 ms | 5,115 / 5,539 ms | 4,594 / 4,719 ms |
+| … window | 368 ms | 440 ms | 356 ms | 192 ms | 1,631 ms | 545 ms |
+| … working set / private | 105 / 110 MiB | 194 / 349 MiB | 81.5 / 63.5 MiB | 128 / 89.7 MiB | 1,462 / 1,247 MiB | 200 / 130 MiB |
+| Open 100 MB: ready | 877 / 921 ms | 946 / 975 ms | **626 / 643 ms** | 3,666 / 3,706 ms | 3,802 / 5,919 ms | 19,247 / 19,303 ms |
+| … window | 560 ms | 627 ms | 481 ms | 197 ms | 1,626 ms | 2,052 ms |
+| … working set / private | **233 / 246 MiB** | 319 / 485 MiB | 274 / 255 MiB | 328 / 293 MiB | 1,505 / 1,307 MiB | 604 / 536 MiB |
+| Typing, 2000 lines | 15.7 / 17.0 ms | 15.7 / 16.8 ms | **15.3 / 16.6 ms** | 15.8 / 33.6 ms | 15.4 / 34.3 ms | 49.1 / 67.1 ms |
+| Typing, 10 MB | 16.1 / 17.3 ms | 16.3 / 17.7 ms | 182 / 184 ms | **15.1 / 16.3 ms** | 32.1 / 34.1 ms | 65.3 / 133 ms |
+| Page Down, 10 MB | 15.8 / 17.2 ms | 15.8 / 16.9 ms | **14.9 / 16.5 ms** | 15.2 / 33.4 ms | 32.5 / 48.0 ms | 15.7 / 50.0 ms |
+| Size on disk | 44.1 MiB (exe) | same | 26.4 MiB (portable) | 65.8 MiB (portable) | 1,088 MiB (zip) | 17.7 MiB (package) |
+
+Median / p95; open windows are medians only. No key was missed (120
+typed, 90 Page Downs per editor). Bold: the best of the five editors
+(Text³ (wgpu) is not counted).
+
+Text³'s start-up marks, median ms since its `main()` (2000-line file):
+
+| Mark | glow | wgpu |
+|---|---|---|
+| settings | 0.5 | 0.5 |
+| files | 5.0 | 5.0 |
+| window (window and renderer made) | 149 | 238 |
+| app | 157 | 250 |
+| first_ui | 167 | 260 |
+| first_frame = text_frame | 194 | 289 |
+
+Against the targets:
+- **Start-up** (warm ≤ 250 ms from launch to the first frame, G2):
+  missed. The window is seen from outside at 321 ms; inside, the first
+  frame is 194 ms after `main()`. Second of five (Sublime Text 190 ms),
+  ahead of Notepad++ (351 ms), which was the goal of #373. 144 ms of the
+  194 ms is eframe making the window and the OpenGL context (`files` →
+  `window`), against 45 ms for Text³'s own shell, layout and first paint:
+  #554. About 127 ms more is before `main()` or between the first present
+  and the window being seen, not measured yet. The first run on this PC
+  (2026-11-30, #306) measured 661 ms, with a harness that could not keep
+  the keyboard; the two runs are not an A/B.
+- **Open 100 MB** (≤ 2 s; #312, beat Notepad++): 877 ms, second, 251 ms
+  behind Notepad++. PR #546 (load beside the window, hash beside the
+  read) measured −142 ms *ready* in the Windows VM; a re-run here is
+  needed once it ships.
+- **Open 10 MB**: first, 130 ms ahead of Notepad++.
+- **Memory, small file** (D34: working set on Windows ≤ 100 MiB, met;
+  #309: ≤ 58 MiB, Notepad++): 88.5 MiB, third, 30 MiB above Notepad++ and
+  3.8 above Sublime Text. Private bytes 93.2 MiB against 40.5 and 44.5.
+  D45 restated only the macOS target; the Windows one is unchanged.
+- **Memory, 100 MB file**: first (233 MiB working set, Notepad++ 274).
+- **Typing into 10 MB**: 16.1 ms, 11 times faster than Notepad++ (182 ms)
+  and level with Sublime Text (15.1); the same as typing into 2000 lines.
+- **Typing into 2000 lines and Page Down**: the first four editors are
+  within 1 ms of each other (14.9–15.8 ms), so the order there is noise;
+  Text³'s p95 (17 ms) is about half of Sublime Text's (34 and 33 ms).
+- **Renderer** (D36, #327): on this GPU OpenGL is ahead of Direct3D 12 in
+  start-up and opening (start 321 against 414 ms, 10 MB 368 against
+  440 ms, 100 MB 877 against 946 ms), level in typing and Page Down, and
+  far lighter (private bytes at start 93 against 332 MiB; 246 against
+  485 MiB with 100 MB), with the same typing. This confirms glow as the
+  Windows default on a PC with a graphics driver.
+
+## Word wrap of a large file after it opens (2026-12-04, #547)
+After the first frame a wrapped file's display rows are built on a
+thread over the whole file (`RowMap::build`); in #312 that was most of
+the time between the window showing the text and the process going
+quiet. The build now scans the rope's chunks eight bytes at a time and
+wraps char by char only lines that may not fit; while it runs, the
+lines around the caret are wrapped at once and the caret (or the top
+line) stays in place when the rows arrive.
+
+`RowMap::build` alone (`cargo test -p text3-core --release --lib
+probe_build_time -- --ignored --nocapture`, Apple M5, 5 runs, same
+rows checked equal):
+
+| Text | before (line by line) | after |
+|---|---|---|
+| 100 MB of `workloads.py` log lines, 110 columns (one row each) | 143–157 ms | 19–22 ms |
+| 50 MB of 108-char lines, 80 columns (every line wraps) | 244 ms | 245 ms |
+
+Opening 100 MB with wrap on, headless (`cargo test -p text3-app
+--release --bin text3 open_wrapped_ready_times -- --ignored
+--nocapture`, the whole window's `ui` at 1000 × 700 pt, main 9a73b85
+and this branch built in separate target directories, 6 rounds
+alternating, 3 runs each, load average 9–17 from other builds).
+*Ready*: the frame that takes the wrap thread's rows; CPU: the whole
+process from the open call to 300 ms after that (`ps`, 10 ms steps).
+Median (p95):
+
+| Open 100 MB | main | branch |
+|---|---|---|
+| open call (read, tab) | 174 (288) ms | 184 (242) ms |
+| first frame with the text | 195 (317) ms | 199 (263) ms |
+| ready | 436 (555) ms | **230 (306) ms** |
+| first frame to ready | 197 (266) ms | 27 (48) ms |
+| process CPU | 380 (410) ms | **200 (220) ms** |
+
+Frames in a wrapped 10 MB file (`pagedown_frame_times`, 3 rounds
+alternating, same load), p50 per round: Page Down `ui` 0.44 / 0.46 /
+0.42 ms → 0.44 / 0.43 / 0.43 ms, pointer move 0.053 / 0.055 / 0.050 →
+0.052 / 0.052 / 0.051 ms, typing 1.20 / 1.60 / 0.72 → 0.73 / 0.78 /
+0.82 ms (an earlier run at load 8, with main's binary wrongly linked
+to the new `text3-core` but this view: typing 0.62–0.63 ms both):
+unchanged within the noise.
+
+Files whose lines mostly wrap (long paragraphs at a narrow width) are
+not faster: their time is `wrap_line` itself.
+
+## Settling only what can differ, later in large files (2026-12-05, #577)
+The syntax worker analysed every incremental result again from scratch
+300 ms after the last edit, to replace results that Tree-sitter's
+incremental parse got differently. Now a result counts as settled unless
+a layer has a syntax error, an untrusted grammar, or is a Markdown inline
+layer updated from an older tree since its last fresh parse (#594's
+emphasis quirk; small inline layers are parsed from scratch, #576). The
+check walks every layer: 0.12 ms at 2 MiB of Markdown
+(`bench_may_differ`).
+
+Which grammars are trusted comes from the release stress test, which now
+covers all 29 Tree-sitter grammars and asserts that every result counted
+as settled has the colours and folds of a fresh analysis (20 seeds × 300
+random edits each). Results with other colours or folds:
+
+| Grammar | Checked | Other colours or folds |
+|---|---|---|
+| PowerShell | 2780 | 24 (same trees) |
+| R | 2262 | 4 (same trees, or the highlight region unlike a full one) |
+| Diff | 4441 | 6 |
+| Tsx | 1307 | 2 (and 2 trees unlike a fresh parse, cause not yet known) |
+| JavaScript | 1696 | 38, all from known Tree-sitter quirks: its comment quirk can move the end of a fold, and a new one (a `<!--` line kept as a comment where a fresh parse finds an error, after a chain of edits; reproduced with Tree-sitter alone) |
+| Markdown | 4154 | 0 (6 emphasis quirks, all flagged) |
+| the other 23 | 900–4290 each | 0 |
+
+Those five grammars are untrusted: their results are always settled, as
+before. PowerShell, R, Diff and Tsx are tracked in #626, and the stress
+test tolerates their differences. JavaScript is not tolerated: the test
+still fails on any JavaScript difference that is not one of its known
+quirks. Results that still need settling wait 2 s a MiB (300 ms to 10 s).
+After real frees of 1 MiB or more of text's analyses (a tab closed, an
+analysis evicted, trees dropped for settling, a failed analysis; not an
+incremental replacement, which shares most trees) the worker gives
+memory back when idle, at most once per 30 s: `malloc_trim` on Linux
+(glibc); macOS's footprint already drops on free.
+
+Headless, release, base = #586 (bd15b0c), runs alternating. CPU used
+during a typing pause after five keystrokes (`bench_settle_cpu`, Apple
+M5, two runs each):
+
+| Document | 1 s pause | 3 s pause | 6 s pause |
+|---|---|---|---|
+| Markdown 2 MiB | 790–800 → 0–10 ms | 1010–1100 → 0 ms | 1010–1050 → 0 ms |
+| Markdown 256 KiB | 170 → 0 ms | 150–170 → 0 ms | 140–170 → 0 ms |
+| Rust 1 MiB | 130–170 → 0 ms | 120 → 0 ms | 120–150 → 0 ms |
+
+Typing (`bench_one_char_edit`, 8 alternating runs, load 6–14): within
+the noise of the machine; the two quietest rounds, base → branch:
+Markdown 2 MiB 72.2 / 73.2 → 73.6 / 71.2 ms, 512 KiB 15.2 / 16.1 → 16.1 /
+16.7 ms, Rust 1 MiB 12.5 / 13.4 → 13.1 / 12.5 ms, JSON 3.05 → 3.05 ms.
+The keystroke after a 1.2 s pause in 2 MiB of Markdown: 332–2496 →
+62–138 ms (6 runs), no settle in its way.
+
+Ubuntu 24.04 VM (aarch64, UTM), RSS, two runs each (identical):
+
+| Case | Base | Branch |
+|---|---|---|
+| One 2 MiB Markdown tab | 381.4 MiB | 381.4 MiB |
+| Three 2 MiB Markdown tabs (two evicted), at once | 621.7 MiB | 619.5 MiB |
+| The same, 35 s later | 621 MiB | 453 MiB |
+| After typing 20 characters into 2 MiB of Markdown | 507.4 MiB | 494.3 MiB |
+| The same, 12 s later | 507.4 MiB | 494.3 MiB |
+
+The three-tab case gives memory back once the second eviction's trim is
+due (30 s after the first); typing frees no whole analyses, so nothing is
+trimmed there, and the 13 MiB is the settle pass not run. macOS RSS is
+unchanged by design (freed pages stay in RSS there, not in the
+footprint).
+
+## Why four grammars' incremental results differed (2026-12-06, #626)
+The release stress test's cases for PowerShell, R, Diff and Tsx, replayed
+with Tree-sitter alone and compared node by node with bounds (`to_sexp`
+hides unnamed nodes and bounds): R was our re-highlighting (a change
+reaching over several statements did not widen to them; fixed, R trusted
+again), the others are Tree-sitter's (PowerShell and Diff: node bounds,
+Tsx: JavaScript's comment placement) and stay always settled. All 29
+grammars now pass the stress test with no tolerance for unexplained
+differences. The wider re-highlight costs nothing measurable
+(`bench_one_char_edit`, 6 alternating runs, load 2–4, edit median, base
+= #621 d28aaee → branch): Markdown 2 MiB 64.7 → 65.1 ms, 512 KiB 13.3 →
+13.3 ms, HTML 512 KiB 2.44 → 2.44 ms, PHP 512 KiB 5.49 → 5.77 ms (the
+runs alternate between 5.49 and 5.77 on both).
+
+Follow-up (2026-12-06, #626): the PowerShell, Diff and Tsx cases,
+minimised to 6–58 bytes, all need a syntax error that a later edit fixes
+(Tree-sitter keeps what its error recovery built). Those grammars are now
+settled only after a syntax error, until a fresh parse; JavaScript stays
+always settled. CPU in a typing pause after five keystrokes
+(`bench_settle_cpu` with temporary 512 KiB cases, base = #634 9003d55,
+Apple M5, load 5–14, 1/3/6 s pauses, two runs each): PowerShell 100–110 →
+0 ms, Diff 60–80 → 0–10 ms; Tsx 80–100 → 30–120 ms because that
+benchmark's keystroke lands in JSX and makes a syntax error (settled on
+both). Typing (`bench_one_char_edit`, same runs, edit median, base →
+branch): JSON 512 KiB 3.36 → 3.05 ms, Markdown 2 MiB 71.1 → 67.0 ms,
+HTML 2.74 → 2.77 ms, PHP 6.09 → 5.50 ms, PowerShell 5.48 → 5.18 ms; a
+third pair of runs at load 55–63 (other builds) was dropped. The
+keystroke after a pause (12 per language, load 25–65) was within the
+noise of that load.
+
+Review of #661: the first version kept every grammar settled after a
+fixed syntax error. `bench_settle_cpu` now has typo cases (a `(` at the
+start of a line typed and deleted twice). CPU per pause at 1/3/6 s, two
+runs each, load 3–15, main (fa02ec0) / first version / fixed: Rust 1 MiB
+typo 0 / 0–150 / 0 ms, Python 512 KiB typo 0 / 90–110 / 0 ms,
+PowerShell 512 KiB letters 80–100 / 0 / 0–10 ms, PowerShell typo
+60–100 / 70–100 / 70–100 ms (settled after the error on all three), Tsx
+512 KiB typo 70–110 on all three, Markdown and Rust letters 0–10 on all
+three. The lingering mark is now kept only for PowerShell, Diff and Tsx.
+
+## Large Markdown in chunks without trees (2026-12-06, #575)
+Markdown from 256 KiB is analysed in chunks of about 8 KiB (at most
+32 KiB) that start where a block starts at the top level, and keeps no
+syntax trees; an edit parses the chunks it reaches again (design in
+`crates/text3-language/src/chunked.rs`). Base = the #634 branch
+(6d6dcb7, with #586 and #621), branch = it with this change; release,
+Apple M5, both builds side by side and run in turns.
+
+Memory, `source_memory` (one tab, source only, idle; heap identical in
+every run, RSS three and two runs):
+
+| Case | Heap MiB | RSS MiB |
+|---|---|---|
+| 2 MiB .md | 214.7 → 25.8 (26.0 after the review fixes) | 380.6–381.1 → 63.5–64.8 |
+| 512 KiB .md | 56.6 → 8.8 | 129.4 → 48.9–49.1 |
+| 2 MiB .md after typing 20 characters (`outline_memory`) | 218.3 → 23.8 | 518.7 → 101.6 |
+
+Typing (`syntax::bench::bench_one_char_edit`, median of 30 edits per
+run, six runs each in turns, load 3–18; median of the runs, ms): Markdown
+2 MiB 69.1 → 7.3 (p95 of the runs' medians 100 → 8), 512 KiB 14.6 →
+4.8; first analysis unchanged (about 1000 and 280 ms). In the language
+crate (`chunked::tests::bench_markdown_chunks`, whole document with
+trees against chunks, three runs, edit median ms): 128 KiB 3.0 → 3.8
+(not chunked in the app: below 256 KiB), 256 KiB 6.0 → 3.9, 512 KiB
+13.6 → 4.0, 2 MiB 65 → 5.3; first analysis equal. Pasting 1.1 MiB into
+1 MiB (`bench_paste_half_markdown`, three runs, median): 657–870 →
+536–583 ms. Settling after a pause (`bench_settle_cpu`): 0 ms at 2 MiB
+on both (chunked results equal a fresh analysis, nothing to settle).
+
+The chunk size: at 32 KiB an edit took about 16 ms and at 16 KiB
+about 8–11 ms, slower than the whole document with trees at 256 KiB
+(6 ms); 8 KiB is faster than it from 256 KiB up. A document keeps its
+trees, as smaller Markdown does, when a chunk cannot be made: a stretch
+longer than 32 KiB with no place a block may start (a long list or
+table; found by a byte scan before any parsing, so it costs nothing),
+a chunk that would still grow past 32 KiB (a fence left open while
+typing), or a syntax error in a chunk (Tree-sitter's recovery can end a
+heading's section well before the error; a missing line break at the
+very end is not one). It goes back to chunks at its next analysis from
+scratch (usually the worker settling after the pause). The repository's
+own docs concatenated (390 KB) are analysed in chunks; with docs/STATUS.md
+(an 87 KB list) they keep their trees.
+
+Colours and folds equal a fresh analysis of the whole document:
+- the release stress test runs every third Markdown seed in 48-byte
+  chunks (every other one of those with a 160-byte limit, so it switches
+  to trees and back) and checks every chunked result against the whole
+  document (920 chunked results, all equal;
+  `stress_incremental_equals_fresh`);
+- 34 adversarial documents (setext headings, the seven HTML block kinds,
+  link reference definitions, lazy and list continuation, indented and
+  tab code, fences with headings inside or left open, tables,
+  footnotes, YAML and TOML front matter, a thematic break first,
+  `$$`, CRLF, emphasis over blank lines, indented headings after a list,
+  no final line break), each and all together, at 1- to 512-byte
+  targets (`adversarial_documents_in_tiny_chunks`);
+- an edit fuzz builds documents from pieces of those and makes 1500
+  random edits (pieces in and out, characters, the final line break
+  removed), comparing each chunked result with the whole document
+  (`edit_fuzz_in_tiny_chunks`; a one-off run of 75 000 edits: 73 356
+  chunked results, all equal).
+
+Heading sections, which reach over chunks, are folded from the heading
+list: levels, whether a heading is indented (the section before it then
+ends on its line), and where a section is seen to end inside its chunk
+(`markdown_sections_from_headings_equal_the_section_nodes`).
+
+Left for #575: a document that falls back to trees returns to chunks
+only at its next analysis from scratch; long lists and tables are not
+cut (a list's fold reaches over its items); front matter left open keeps
+the whole document one chunk.
+
+## Typing after an open `(` in 1 MiB of code (2026-12-06, #692)
+
+Typing `(` and 20 more characters right before a function in the middle
+of 1 MiB of code leaves the `(` open. In JavaScript inside one function
+(`(function () { … })();`) Tree-sitter's error recovery then nests the
+rest of the file in one chain about 14 000 levels deep (Rust: 7800).
+Tree-sitter's own parse stays at 0.1–0.25 s a key (Rust 0.4–0.5 s);
+what took seconds were two walks whose every step costs time with the
+depth: `Tree::changed_ranges` between the old and the new tree (10–43 s
+a key, measured with Tree-sitter alone) and `TreeCursor::depth`, called
+for every node in the fold walk (3.8 s). The folds now keep their
+ancestors' rows themselves, and a tree nested deeper than 1000 levels
+along the path through the middle of each node (2 µs to find out in 1
+MiB of ordinary code) is compared with the old one by `cover_changes`
+instead of Tree-sitter (see `layers.rs`).
+
+`text3-language` `bench_typing_after_open_paren` (release, Rust 1.100.0,
+macOS 27.2, Apple M5, main 84d732dc against the branch, one run each;
+21 keys, median / slowest / total):
+
+| Case | main | branch |
+|---|---|---|
+| JavaScript inside one function | 264 ms / 30.0 s / 142.9 s | 169 ms / 238 ms / 3.3 s |
+| JavaScript | 120 / 223 ms / 2.4 s | 96 / 144 ms / 1.7 s |
+| TypeScript (inside one function) | 82 / 150 ms / 2.0 s | 47 / 110 ms / 1.4 s |
+| C | 10 / 273 ms / 1.7 s | 7 / 202 ms / 1.4 s |
+| Rust | 1870 / 2242 ms / 39.7 s | 423 / 468 ms / 8.9 s |
+| Python | 307 / 356 ms / 5.4 s | 270 / 309 ms / 4.7 s |
+
+What is left in JavaScript, Rust and Python is Tree-sitter's parse in the
+error state, on the syntax worker; a newer key interrupts it, and the
+`(` closed or a pause brings the colours back. A time limit for the
+parse was not added: it would leave the colours as they were until the
+pause anyway, and the tree could not be updated from a parse given up.
+
+Not changed: the release stress test gives the same counts for every
+grammar as main; the same random edits with every tree compared by
+`cover_changes` (`stress_own_change_cover_equals_fresh`, 20 seeds of 300
+edits in 29 grammars) give a full highlight's and, where the trees
+equal, a fresh analysis's colours and folds; `long_edit_fuzz` (with #682
+merged in locally) seeds 1–3 at 1000 rounds pass.
+
+## Syntax errors in large Markdown (2026-12-06, part of #647)
+Until now one syntax error in any chunk sent a whole large Markdown file
+back to full syntax trees until its next analysis from scratch. Typing
+common Markdown one character at a time (tables, inline code, emphasis,
+links, HTML, fences, lists, quotes, setext headings, link references,
+footnotes, math) makes errors in one place only: in a table's data row
+while it is typed. The chunk now keeps an error that sits in a data row
+of a table in the document or a heading's section. Every other error
+still keeps the trees. That includes an error in the document or a
+section (a broken table), in a table's header or delimiter row (the
+table can then run on over blank lines and take in what follows), and
+in a table inside a list item or quote (#678 review). Tree-sitter's
+recovery from those depends on the text around them: it can take in the
+rest of the document or pop finished sections, in 21 of 20 000 random
+documents making the root an error node. A design that parsed the rest
+of the document from such a chunk on with trees failed the edit fuzz on
+section folds (branch `md-errors-tail-attempt`, follow-up #680).
+
+`chunked::tests::bench_markdown_syntax_error`: 2 MiB of Markdown, text
+typed one character at a time into the middle, each version analysed
+from the one before. Heap held with the analysis (`/usr/bin/heap`),
+release, Apple M5, main 27f8186 and the branch in turns, load 10–14:
+
+| Typed | main | branch |
+|---|---|---|
+| a table (48 keys) | 83.1 ms median, 1007 ms max; heap 14.9 → 199.6 MiB | 6.3 ms median, 7.0 ms max; heap 14.9 → 16.9 MiB |
+| a broken table (19 keys) | 253.4 ms median; heap → 163.7 MiB | 238.3 ms median; heap → 164.1 MiB (unchanged, trees) |
+
+The edit fuzz now counts chunked results with syntax errors, and its
+long version is reproducible: `TEXT3_FUZZ_SEED=<n> TEXT3_FUZZ_ROUNDS=3000
+cargo test --release -p text3-language --lib long_edit_fuzz -- --ignored
+--nocapture` (docs/TESTING.md). Seeds 1 to 10, 3000 rounds of 25 edits
+each: 69 379–69 944 results in chunks per seed, 4 734–5 098 of them with
+syntax errors, all equal to the whole document for nine seeds. Seed 8
+stopped at a bug that was already on main (#682, fixed since): no syntax
+error in the Markdown, but code injected into a fence parsed differently
+in a chunk. Tree-sitter counts the text before a tree's first token (its
+padding, bytes and lines from the start of the text) in what recovering
+from a syntax error costs. So one injected line of C, `lazy`, became a
+`type_identifier` after 21 lines of a document and an `identifier`
+after 5 lines or in a chunk. An injected layer parsed from scratch is
+now parsed as if it began the text (`incremental::parse`). Then its
+tree is moved to its place with an edit that grows only that padding.
+Its colours no longer depend on where it starts: not in a chunk, and
+not after an edit before it changes its line.
+
+The fuzz found two older bugs, both fixed:
+- A heading section in a section inside a block quote was left out of
+  the folds.
+- Front matter opened by an indented ` ---` was not recognised, so a
+  chunk could end inside it.
+
+Front matter is now recognised exactly as tree-sitter-md's scanner does
+it: up to three spaces, exactly `---` or `+++`, and a closer of exactly
+three at column 0. The first chunk's parse still confirms it. A first
+version of this change also took `----`, `-----`, `++++`, or a tab or
+four spaces before `---`, which would have kept such files on full trees
+(#678 review).
+
+## Syntax errors in the document, large Markdown (2026-12-06, #680)
+#678 kept a table row's syntax error in its chunk. A syntax error in the
+document itself (a broken table, for example) still sent a large
+Markdown file back to full syntax trees until its next analysis from
+scratch. No chunk boundary near such an error can be shown to equal the
+whole-document analysis: Tree-sitter's recovery takes in the rest of the
+text, pops finished sections, or makes the root an error node. Keeping
+trees only from the erroring chunk to the end of the text was tried
+(branch `md-errors-tail-attempt`) and failed the fuzz on section folds.
+
+What this change does instead, so the guarantee is the one untrusted
+grammars already have (#577):
+- **While typing:** an edit is analysed in chunks as usual and the
+  result is flagged (`may_differ_from_fresh`, `Chunked::approximate`).
+  Chunks end at any place a block may start, so an error that takes in
+  the rest of the text does not make one chunk of it.
+- **When typing pauses:** the worker settles flagged results. The
+  analysis from scratch of such a document is that of the whole
+  document (`Highlighter::whole`). Its trees are dropped as soon as its
+  spans and folds are taken, and its chunks are cut where the whole
+  tree has a block at the top level.
+
+`chunked::tests::bench_markdown_syntax_error`: 2 MiB of Markdown, text
+typed one character at a time into the middle, each version analysed
+from the one before. Heap held with the analysis; release, Apple M5:
+
+| Typed | main / #678 | this change |
+|---|---|---|
+| a broken table (15 keys) | 253 ms a key; heap → 164 MiB | 6.0–6.4 ms a key; heap 17.1 MiB |
+| then settled from scratch | (trees kept) | 3.0 s (the chunk pass up to the error, then the whole parse); heap after 10.2 MiB |
+| a table (48 keys) | 6.1–6.3 ms; 16.9 MiB | 6.0 ms; 16.9 MiB, not flagged |
+
+The whole document's trees exist only while settling, then they are
+freed (on Linux given back with `malloc_trim`, #577). Typing in a
+document without such an error is unchanged.
+
+Fuzz: `long_edit_fuzz`, seeds 1 to 12, 3000 rounds of 25 edits each:
+75 000 results in chunks per seed (9 359–10 612 with syntax errors,
+12 718–14 842 flagged). Every result is equal to the whole document's
+analysis, or flagged with its settled analysis from scratch equal to it.
+The release stress test passes (920 chunked Markdown results).
+
+## A fenced block too large for a chunk (2026-12-06, #716)
+
+A fenced block larger than a chunk (32 KiB) sent a large Markdown
+document back to full trees: at every key the block grammar parsed the
+fence again (150 ms at 1 MiB, little reuse inside a fence) and folded
+its tree (22 ms), on top of the fence's language. Such a block is now a
+chunk of its own: the block grammar parses that chunk without the
+block's content, the content is parsed by its language as the whole
+document's injection would, and both trees are kept; a key in the
+content parses only the content again, a key elsewhere in that chunk
+takes the content's tree and colours over.
+
+`text3-language` `chunked::tests::bench_typing_in_large_fence` (60
+characters typed in the middle of a 1 MiB fence, or before it, in
+`# Title / text / fence / text`; release, Rust 1.100.0, macOS 27.2,
+Apple M5, base = #704's branch 77f87441, one run each, load 8–12, so the
+base's numbers are noisy; median per key / total / first analysis /
+heap held with the analysis):
+
+| Case | base (trees) | branch (fence chunk) |
+|---|---|---|
+| JavaScript, in the fence | 1683 ms / 126 s / 1534 ms / 118.8 MiB | 11.5 ms / 1.3 s / 196 ms / 52.5 MiB |
+| JavaScript, before it | 72 ms / 4.8 s / 1005 ms / 118.7 MiB | 9.1 ms / 0.6 s / 170 ms / 52.4 MiB |
+| Rust, in the fence | 1047 ms / 84 s / 3043 ms / 124.1 MiB | 69 ms / 11.5 s / 133 ms / 53.9 MiB |
+| Rust, before it | 23 ms / 1.7 s / 415 ms / 124.1 MiB | 10.4 ms / 0.7 s / 188 ms / 53.8 MiB |
+
+The typed line is not valid Rust at item level; what is left in the Rust
+fence is Rust's own error recovery (#692 territory). Large Markdown
+without such a fence is unchanged: `bench_markdown_syntax_error` (2 MiB,
+two runs each in turns) holds 14.9 MiB of heap on both, peaks 16.9 /
+17.1 / 17.4 MiB on both, typing medians within noise (7.1–10.6 against
+7.8–9.0 ms for a table); `bench_markdown_chunks` likewise.
+
+Equality with the whole document: the edit fuzz (`long_edit_fuzz`) now
+limits blocks to 160 bytes in every other round and seeds a large fence
+(Rust, Python, JavaScript with backtick lines inside); seeds 1–12 at
+1000 rounds pass, each with about 4400–5000 results holding a fence
+chunk. Two things it found are in the code: a fence inside front matter
+whose closing line is in the content (now not taken), and the content's
+first line edited at the very start of the content. The release stress
+test passes as before (Markdown: 4549 checked, 994 in chunks).
+
+## Typing in large embedded code (2026-12-06, #685)
+
+Typing 60 characters (`let typed = compute(alpha, beta) + 42; // …`)
+on a new line in the middle of 1 MiB of JavaScript embedded in another
+language re-highlighted the whole embedded block at every key: the edit
+lies inside one node of the outer grammar (HTML `raw_text`, Markdown
+`code_fence_content`, PHP `text`), and the region was widened to that
+node and its parent, and again to any highlighted node reaching past it
+(a fenced block's `@text.literal`). Now an edit is widened to its nodes
+only where a highlight pattern tests the text of a node touching it
+(`#eq?`, `#match?`, `#any-of?`; the kinds are read from each grammar's
+query when it is compiled), and a layer whose tree did not change in
+structure is not widened by its highlighted nodes. Results stay those of
+a full highlight of the same trees.
+
+`text3-language` `bench_typing_in_injected` (release, Rust 1.100.0,
+macOS 27.2, Apple M5, main abc454e3 against the branch, two runs each in
+turns, load 2–4; median / slowest key in ms, bytes highlighted again per
+key, median):
+
+| Case | main | branch |
+|---|---|---|
+| HTML, 1 MiB `<script>` | 84.7–85.1 / 185, 1 048 674 B | 12.9–13.7 / 147–151, 107 B |
+| Markdown, 1 MiB fence (trees, too large for a chunk) | 357.8–358.0 / 557, 1 048 666 B | 203.9–207.7 / 558–561, 117 B |
+| PHP, 1 MiB `<script>` | 89.4–89.6 / 188, 1 048 691 B | 16.8–17.3 / 150–160, 107 B |
+| the same JavaScript alone | 10.3–10.5 / 143 | 10.2–10.4 / 145–149 |
+
+The slowest keys are those of the JavaScript itself (an open `(` makes the
+rest of the file an error for one key, half of it highlighted again; in
+the fence one key still highlights all of it, as every key did before).
+The Markdown time left is Tree-sitter's block grammar parsing the edit
+(150 ms: it reuses little of a 1 MiB fence, 234 000 nodes) and the folds
+of that tree (22 ms), not highlighting. Typing into a comment inside one
+1 MiB JavaScript function: 85 → 10 ms a key (comments are not tested by
+text). Compiling all 30 grammar configurations on the grammar thread:
+153.9 → 156.4–157.1 ms (+2 %, off the first frame).
+
+Not changed: the release stress test gives the same counts for every
+grammar (checked, trees unlike a fresh parse, known quirks), with a few
+more partial results (JSON 507 → 514, YAML 1940 → 1978, XML 1160 → 1165,
+INI 4277 → 4278); `long_edit_fuzz` (with #682 merged in locally) seeds
+1–3 at 1000 rounds pass. Still slow and not in this change: typing into
+one 1 MiB JavaScript function highlights all of it again after edits that
+change the structure (the parent of the changed node is the function
+body), and while a `(` is open Tree-sitter's own reparse takes 5–24 s a
+key (the same on main).
+
+## Windows CI: the one-paint tail of ui time (2026-12-06, #343)
+On windows-latest runners with the faster WARP (Direct3D's software
+adapter at 11-17 ms per frame; about 20 % of jobs) `ui_ms_p95` of the
+scroll, Page Down and word-typing workloads is about one paint above its
+p50; on the slower WARP runners (150-220 ms per frame) and on
+windows-11-arm it is not. Data: the `workloads-windows-*` artifacts of
+the 72 `ci.yml` pushes on main from 2026-12-04 08:00 to 2026-12-06 UTC
+(143 jobs, 3 runs each, 100 stepped frames per run), with the UI
+thread's CPU time per frame (`ui_cpu_ms`, #524). Job medians:
+
+| Workload | Runner | ui_ms_p95 | ui_cpu_ms_p95 |
+|---|---|---|---|
+| scroll-50mb | faster WARP (13 jobs) | 10.5 | 2.4 |
+| | slower WARP (58) | 2.2 | 2.1 |
+| | windows-11-arm (72) | 1.9 | 1.9 |
+| pagedown-10mb | faster WARP | 11.1 | 2.5 |
+| | slower WARP | 2.3 | 2.2 |
+| type-4mb-rs | faster WARP | 12.8 | 3.4 |
+| | slower WARP | 3.1 | 2.9 |
+| type-50mb | faster WARP | 27.9 | 21.0 |
+| | slower WARP | 20.6 | 20.4 |
+
+- **Not extra work.** The UI thread's CPU time in the same span is
+  the same on both kinds of runner (2.4 against 2.1 ms); in a tail run
+  `ui_ms_p95 − ui_cpu_ms_p95` is 8-9 ms, about one paint.
+- **Not later frames.** In the tail runs `frame_ms_p95` is 0.9-3.5 ms
+  above `frame_ms_p50` (medians), not 8-10 ms: the time moves from
+  painting into `ui`, the frame does not reach the screen later.
+- **Not the timer.** The extra time follows the job's paint time
+  (8-21 ms), not the 15.6 ms timer tick (QA pass of 2026-12-04 in #343).
+- **Cause:** WARP draws the previous frame on worker threads after
+  `Present` returns; on these 4-vCPU runners it is fast enough to still
+  be drawing while the next frame's `ui` runs, and the UI thread waits
+  for a CPU (or for the renderer) meanwhile. A PC with a GPU does not
+  draw on the CPU; a PC without one sees the same frame rate either way.
+  Neither a product change nor a looser limit is called for.
+- **Measurement fix:** the Windows budgets add `ui_cpu_ms_p95` limits,
+  about 1.5x the highest job median on any Windows runner (type-50mb 37,
+  type-4mb-rs 6, scroll-50mb 5, pagedown-10mb 5 ms), which catch more
+  app work that the one-paint `ui_ms_p95` limits (70, 30, 30, 24, from
+  #338, unchanged) would hide. All 143 jobs pass them, the highest at
+  66 % of its limit.
+
+## Damage-limited frames without a GPU (2026-12-07, #742, #743, #744, #741)
+Ubuntu 24.04 ARM64 UTM VM (4 vCPU) on an Apple M5, Xvfb 1280×900 +
+openbox, Mesa 25.2.8 llvmpipe (LLVM 20, no GPU), 1000 × 700 window,
+release builds of main 2bef74e and of the branch, side by side.
+Method as #733 (`scripts/bench/editors.py`, alternating editors per
+round, 3 runs); CPU time per key from `/proc/<pid>/stat` while 40 keys
+(30 Page Downs) are sent 150 ms apart with xdotool; frame times from an
+experiment-only traced build (`T3X_TRACE`, not shipped). Host load 2–4
+(other agents).
+
+**Where the time went (main).** egui draws four frames per key: the
+key press (with the character), the key release, and the frame egui
+asks for after each frame with input. llvmpipe rasterised each one
+whole: 4–5 ms warm, 7–10 ms for the first frame after the window has
+been idle (the four llvmpipe threads and their vCPUs wake up), and the
+typed key's first frame took 9.5 ms from the start of `ui` to the end
+of the swap. Overdraw is low (all triangles together 1.34 × the window
+area); the fragments are simply rasterised on the CPU. Turning egui's
+dithering off, `LP_PERF` flags and fewer llvmpipe threads did not help
+(1 thread: Page Down's first frame 30 ms instead of 14).
+
+**What changed.** Each frame's triangles are hashed into 32 px tiles
+(`text3_app::damage`); with the back buffer's age known, only changed
+tiles are cleared and drawn (patched eframe, `vendor/README.md`). GLX
+under Xvfb reports age 0 (unknown), EGL reports 1, so Linux asks for EGL
+first. An off-screen copy of the frame (FBO, GLX) was tried instead and
+rejected: 56 ms CPU per key against 25 with EGL, and an extra window-
+sized buffer. The editor area is no longer filled (the window is cleared
+with the canvas colour), and spelling underlines follow the key typed in
+the same frame (they were drawn a character off for one frame, which in
+the 10 MB log redrew 61 % of the window twice per key).
+
+| Per key | main | branch |
+|---|---|---|
+| Typing, 2000 lines: Text³ CPU | 84 ms | 14 ms |
+| Typing, 10 MB: Text³ CPU | 106 ms | 16 ms |
+| Page Down, 10 MB: Text³ CPU | 109 ms | 30 ms |
+| Xvfb CPU (typing / Page Down) | 3 / 3 ms | 8 / 6 ms |
+| Typing: first frame, `ui` start to swap end (median) | 9.5 ms | 2.6 ms |
+| Page Down: first frame (median) | 14 ms | 11.6 ms |
+| Idle 9 s | 0 | 0 |
+
+Xvfb works more because EGL's software path sends the whole frame with
+`XPutImage` without shared memory; the sum still falls from 87 to 22 ms
+per typed key. `TEXT3_RENDERER=wgpu` (lavapipe) on main: 98 ms per
+typed key, 116 per Page Down, heavier than OpenGL either way.
+
+Key to screen (`editors.py`, median / p95, 120 keys or 90 Page Downs):
+
+| Workload | main | branch | Mousepad | Kate |
+|---|---|---|---|---|
+| Typing, 2000 lines | 19.3 / 27.5 | **11.7 / 18.0** | 8.2 / 13.2 | 9.4 / 14.6 |
+| Typing, 10 MB | 22.4 / 29.2 | **13.6 / 19.6** | 7.8 / 13.1 | 8.0 / 12.5 |
+| Page Down, 10 MB | 23.9 / 34.8 | 22.8 / 27.9 | 10.8 / 17.9 | 11.7 / 16.5 |
+| Start, window (ms) / RSS | 127 / 145 MiB | 127 / 146 MiB | 152 / 119 MiB | 282 / 116 MiB |
+
+A typed key now spends about 2.4 ms from the XTEST event to the start of
+the frame, 3.4 ms in the frame and 4.4 ms from the end of the swap to the
+benchmark's screen read (median of 35 keys, timestamps on one clock); the
+GTK and Qt editors take 8–9 ms for all of it. Still behind (third in
+typing among these four, Page Down unchanged): a Page Down redraws most
+of the window, which llvmpipe rasterises in 6–7 ms after idle, and the
+whole frame goes to the X server on every swap. Presenting only the
+changed rectangles (`EGL_KHR_swap_buffers_with_damage`) would cut the
+latter but needs a full present after an uncovered window (X11 without a
+compositor), which eframe cannot tell from other redraws yet. On a
+desktop with a GPU none of these costs exist (not measured here: no
+Linux desktop with a GPU was available).
+
+**Correctness.** Screenshots of main and the branch after the same
+scripted steps (typing, Return/Backspace, selection, Page Down, find bar,
+File menu, scrolling, a window covering and uncovering the editor, a
+10 MB file paged and typed in) are identical pixel for pixel, except one
+step where xdotool typed different text (characters outside the keymap).
+EGL without a vendor library falls back to GLX and draws.
+
+**After review (2026-12-07).** The hook is installed only for a software
+rasteriser (`GL_RENDERER` llvmpipe/softpipe/swrast), not with
+`TEXT3_GL_DAMAGE=0`; GLX stays first and only an X11 system without a DRM
+render node is drawn through EGL (`TEXT3_GL_API=glx` keeps GLX). Making
+the window again through EGL after GLX had found llvmpipe was tried
+first: glutin's EGL then failed to start in the same process and fell
+back to GLX, so damage tracking stayed off (age 0). Same VM, release
+builds of main 968b406 and the branch:
+
+| Per key, Text³ CPU (Xvfb) | main | branch | branch, `TEXT3_GL_DAMAGE=0` | branch, `TEXT3_GL_API=glx` |
+|---|---|---|---|---|
+| Typing, 2000 lines | 87 (3) ms | 12 (7) ms | 41 (3) ms | 43 (3) ms |
+| Typing, 10 MB | 95 (2) ms | 16 (6) ms | | |
+| Page Down, 10 MB | 96 (3) ms | 30 (5) ms | | |
+
+Without damage tracking a typed key still costs about half of main's,
+from the unfilled editor area and the underline fix. First frame
+(traced build, median): typing 1.2 ms, typing in 10 MB 4.0 ms, Page Down
+10.5 ms. Tile hashing per frame: median 0.06 ms (typing, 1000 × 700),
+0.26–0.28 ms (10 MB file); at 3840 × 2100 0.17 ms typing and 0.46 ms
+Page Down (max 1.1 ms), where a typed key costs 12 ms CPU against 365 ms
+on main (Xvfb 31 against 7 ms: EGL sends the whole 4K frame).
+
+| Key to screen (median / p95) | main | branch | Mousepad | Kate |
+|---|---|---|---|---|
+| Typing, 2000 lines | 17.2 / 24.4 | **10.8 / 16.2** | 7.2 / 13.2 | 7.3 / 11.9 |
+| Typing, 10 MB | 19.8 / 25.5 | **10.6 / 16.1** | 7.3 / 12.5 | 7.1 / 12.0 |
+| Page Down, 10 MB | 21.1 / 30.3 | 19.3 / 25.6 | 8.8 / 15.0 | 9.7 / 15.1 |
+| Start, window / RSS | 109 ms / 143 MiB | 104 ms / 145 MiB | 127 ms / 119 MiB | 248 ms / 116 MiB |
+
+CI now runs `scripts/ci/damage-screens.sh` in the Linux workloads job: 15
+captures of a scripted session with and without damage tracking under
+Xvfb/llvmpipe, compared pixel for pixel (identical on the first run).
+Xvfb's EGL always reports buffer age 1, so CI exercises only that age:
+older back buffers (age 2 and more) and the invalidation after texture
+writes (in this frame, in another viewport's or an immediate viewport's)
+are covered by the unit tests in `text3_app::damage` only. The render-node
+rule also leaves out systems that draw in software but expose a DRM
+device: VMs with a 2D-only virtual GPU (virtio-gpu without virgl,
+VirtualBox or VMware with 3D off) and VNC/RDP servers keep GLX and whole
+frames.
+
+## A block too large for a chunk, large Markdown (2026-12-07, #647)
+A Markdown block larger than a chunk (32 KiB) with no place inside where
+a block starts at the top level (a long list, table, quote or HTML
+block, or a fence left open while typing) made the whole document keep
+its syntax trees, about 80 MiB of heap per MiB of Markdown. Such a block
+is now a chunk of its own: analysed as a document of its own, with the
+line after it as every chunk is, and its trees kept; the rest of the
+document stays in chunks without trees. An edit in it updates it from its
+trees. Fenced blocks have their own kind of chunk (#716).
+
+`chunked::tests::bench_typing_in_large_block`: 1 MiB of headings and
+paragraphs, a 256 KiB list or table, 1 MiB more; 17 characters typed in
+the middle of the block, or before it, each version analysed from the
+one before. Release, Apple M5, the #728 head (bd245f74) and this change
+in turns, load 5–15:
+
+| Case | #728: median / slowest / heap held | this change |
+|---|---|---|
+| list, in the block | 124.1 / 222.9 ms / 183.0 MiB | **10.7** / 18.2 ms / **29.6 MiB** |
+| list, before it | 131.4 / 236.7 ms / 184.0 MiB | 5.1 / 10.7 ms / 29.6 MiB |
+| table, in the block | 107.3 / 228.8 ms / 178.7 MiB | **4.8** / 9.3 ms / **22.6 MiB** |
+| table, before it | 99.5 / 218.6 ms / 177.7 MiB | 4.8 / 6.1 ms / 22.6 MiB |
+
+The first analysis takes the same time (0.90–1.0 s). `bench_markdown_syntax_error`
+is unchanged (6.1–6.2 ms a key; broken table settled in 1.3 s, heap then
+12.2 MiB). `long_edit_fuzz`, 16 seeds of 3000 rounds (7, 0x2545f4914f6cdd1d,
+0xdeadbeef, 0xae9940244c0ed75c, 1–3 and 9 random): every one of the 75 000
+results per seed is in chunks (before, about a fifth kept whole-document
+trees), equal to the whole document's analysis or flagged and equal once
+settled.
+
+## Big injected blocks: the fence path and the cap (2026-12-07, #693)
+What #693 left after #715 (a large text highlights at most 32 KiB each
+way of an edit) and #728 (a fenced block larger than a chunk is a chunk
+of its own): typing a line of code with brackets
+(`  if (alpha(beta) > 2) { gamma[delta] = { k: 1 }; }`, 52 keys) in the
+middle of 1 MiB of JavaScript, plain or fenced in Markdown. Release,
+Apple M5, the second of two runs of each build shown (main's first runs
+were up to twice as slow in total; the other builds' within 30 %; the
+plain small-function row one run each, except this change's); median /
+p90 / slowest key, total for the 52 keys:
+
+| Case | main | #715 | #728 | #715 + #728 | + this change |
+|---|---|---|---|---|---|
+| JS, one 1 MiB function | 27 / 152 / 264 ms, 3.0 s | 25 / 87 / 191 ms, 2.0 s | 22 / 148 / 255 ms, 2.7 s | 22 / 83 / 188 ms, 1.9 s | 22 / 86 / 193 ms, 1.9 s |
+| JS, 1 MiB of small functions | 11 / 120 / 4037 ms, 17.6 s | – | – | 12 / 99 / 126 ms, 1.7 s | 10 / 95 / 123 ms, 1.6 s |
+| Markdown, 1 MiB fence of small functions | 313 / 482 / 8309 ms, 34.8 s | 192 / 262 / 299 ms, 10.4 s | 11 / 120 / 4032 ms, 17.5 s | 11 / 123 / 3959 ms, 17.4 s | **10 / 95 / 123 ms, 1.6 s** |
+| Markdown, 1 MiB fence of one function | 210 / 465 / 609 ms, 15.6 s | 207 / 257 / 376 ms, 11.4 s | 21 / 149 / 254 ms, 2.7 s | 22 / 147 / 255 ms, 2.7 s | **20 / 81 / 187 ms, 1.8 s** |
+
+The four slow keys (`k: 1 ` after `{ gamma[delta] = {`) are not the
+parse: JavaScript's error recovery makes the rest of the text a change,
+and highlighting those 450 KB took 4 s per key. #715's cap stops that in
+plain JavaScript, but #728's fence path highlighted the content's changes
+without it. Now it takes the same cap, and a capped fence counts as
+possibly different from an analysis from scratch until settled. Test:
+`a_large_fence_is_highlighted_only_around_the_edit` (fails without the
+cap).
+
+## Typing on macOS: the status bar a refresh behind (2026-12-07, #737)
+`scripts/bench/editors.py --only type` showed Text³'s typing runs on the
+LG 60 Hz display in two states (run medians 17.7 against 24.5 and 27.6 ms
+in #733). The state is the harness's noise floor, not presenting: before
+the keys, editors.py takes the largest change between the window's idle
+frames as noise and counts a key only when a frame differs from the
+window before the key by more than that plus half of it (`noise +
+max(48, noise / 2)` bytes). In Text³'s window the system title
+bar (and the edge just below it) changes by ±1 in each channel about once
+a second while nothing is drawn (ScreenCaptureKit, 6,300 pixels at 2x,
+no frame from Text³): noise 8,632 bytes, against 270–310 for TextEdit.
+In a run whose noise window catches that flicker the threshold rises above
+the change of one typed character, and a key counts only when a later
+frame adds to it. That later frame was the status bar: egui lays panels
+out before the central area, so the bar was drawn before the editor took
+the key, and Ln/Col (and the request for new counts) followed with the
+next frame, which D44 holds for a refresh. Traced (#492 patch plus a mark
+per frame): key frame 2–4 ms after the key is posted, the held frame
+presented about 21 ms after it, then the key-up (posted with the key, but taken
+only after the held frame: the UI thread sleeps through D44's wait), then
+two or three frames for the counts.
+
+Change: the bar's row is taken before the editor and its segments drawn
+after it (`status_slot` and `status_fill` in shell.rs), so a key's frame
+shows the text and the new caret position together. Same work per frame.
+
+What this does and does not speed up: the typed character was drawn as
+early on main, in the key's own frame 2–4 ms after the key was posted,
+and its time from key to screen is unchanged. The real gain is that the
+status bar no longer lags the text by a refresh. The editors.py numbers
+below move mostly because the harness now counts a key at its first
+frame (the bar changes with the character, so that frame's change passes
+the raised threshold), where before it often waited for the bar's frame;
+main's run without the noise (14.4 ms) shows what main measures when the
+threshold is not raised. So the branch against TextEdit (16.3 against
+16.7 ms) is not a typing win, and these numbers do not go into the
+comparison table until the harness leaves the title bar out of its
+noise floor (#750) and the comparison is run again.
+
+editors.py, release builds of main (2bef74e) and the branch in the same
+rounds (`--candidate`), TextEdit as reference, 5 runs × 40 keys each,
+Apple M5, LG HDR 4K at 60 Hz, owner idle ≥ 3 min before each batch:
+
+| `type` (2000-line file) | median | p95 | keys ≥ 25 ms | run medians |
+|---|---|---|---|---|
+| main | 20.7 ms | 41.2 ms | 83 of 200 | 14.4 (noise 0), 21.5, 27.2, 26.5, 25.0 |
+| branch | **16.3 ms** | 28.2 ms | 17 of 200 | 16.5, 16.4, 18.4, 15.8, 13.9 |
+| TextEdit | 16.7 ms | 22.5 ms | 1 of 200 | 16.8, 18.4, 16.0, 15.2, 15.9 |
+
+| `type-10mb` (10 runs each) | median | p95 | keys ≥ 25 ms | run medians |
+|---|---|---|---|---|
+| main | 17.7 ms | 25.5 ms | 26 of 400 | 16.0, 19.2, 17.6, 15.1, 13.5 (noise 0), 18.4, 18.8, 18.6, 19.0, 18.9 |
+| branch | 18.0 ms | 28.1 ms | 51 of 400 | 17.6, 18.8, 19.1, 14.0, 17.7, 14.8 (noise 0), 18.5, 17.9, 18.9, 19.1 |
+| TextEdit | 17.4 ms | 24.3 ms | 13 of 400 | 15.0–18.5 |
+| VS Code (5 runs) | 16.4 ms | 29.9 ms | 37 of 192 (8 missed) | 15.1–18.1 |
+
+The 10 MB file has no word count in the status bar (over 8 MiB, counted
+on demand), so only the column moves into the key's frame; its typing is
+unchanged within run-to-run spread (the branch had more keys a refresh
+late, 0–9 per run (median 5.5) against 0–6 (median 2.5), with the same
+run medians; no cause found, accepted for now and tracked to win back in
+#752,
+and the frame's own work is the same: headless `pagedown_frame_times`,
+typing `ui` p50 0.625–0.634 ms on main and 0.627–0.636 ms on the branch,
+three alternating runs). Headless `workloads.py` typing (`type-1mb`,
+`type-10mb`, `type-4mb-rs`, `type-50mb`, alternating) moved by up to
+±25 % between batches of the same build, with frame times in the two
+display states (8 or 16.7 ms), so it does not resolve a difference this
+small.
+
+What is left: the word and character counts still come a refresh after
+the key (worked out off the UI thread, #512); counting them in the key's
+frame needs an incremental count (only the edited lines, #749). The
+title-bar flicker is the system's; the harness would measure every
+editor alike if its noise floor left the title bar out (#750). A key
+that arrives while the UI thread sleeps through D44's hold waits for it
+(up to a refresh); a wait that input can end would remove that (#751;
+not measured here: editors.py waits for a still window before each
+key). The type-10mb tail: #752.
+
+## Word and character counts in the key's frame (2026-12-07, #749)
+After #748 the status bar's Ln/Col came with the key, but its word and
+character counts were worked out by the background thread for every key
+(a full count: 0.84 ms for a 60 KB file, 14.9 ms for 1 MB on an Apple
+M5) and shown in the frame after, which D44 holds for a refresh. Now a
+document's counts are updated in the key's frame from the last counts:
+its counts are the sum of its lines', so the lines the edits since the
+counted revision changed (`Document::edits_since`; from the line holding
+the first edited character to the line holding the last, in whichever of
+the two texts they reach further, so a CR joined to or split from an LF
+is in them) are subtracted as they were and added as they are. The
+limit is 4 KiB of such lines before and after the edit each (so at most
+8 KiB read); a larger change, typing in a longer line, encodings whose
+size does not add up part by part (ISO-2022-JP) and texts with a
+character the encoding lacks are counted in the background as before.
+Checked against a full count by unit tests, a property test (any edits,
+several between two counts, every line break, CRLF joined and split,
+combining marks, emoji, CJK) and a real document driven through the
+counter (column edit, undo, redo, grouped undo, more edits than the log
+keeps, a large paste, CRLF).
+
+Headless (`typing_with_counts_frame_times`, release, 200 keys per file
+typed at the start of its first line, the window left to settle between
+keys, a busy thread holding the clock the same for every key; #748
+against this change, three alternating runs). `ui` of the key's frame,
+p50, lowest of the three runs (in brackets the three runs; single runs
+still land in a slower clock state now and then):
+
+| File | #748 | #749 |
+|---|---|---|
+| 60 KB, 30-byte lines | 0.086 (0.086–0.214) ms | 0.106 (0.106–0.293) ms |
+| 1 MB, 30-byte lines | 0.149 (0.149–0.330) ms | 0.152 (0.152–0.405) ms |
+| 60 KB, 2 KB lines | 0.281 (0.281–0.296) ms | 0.342 (0.342–0.850) ms |
+| 55 KB, 3.8 KB lines | 0.384 (0.384–0.911) ms | 0.509 (0.509–1.205) ms |
+| 54 KB, 8 KB lines | 0.323 (0.323–0.785) ms | 0.323 (0.323–0.344) ms |
+| full count per key in the background | 0.68–0.84 ms (60 KB), 14.9 ms (1 MB) | only for the 8 KB lines |
+
+So the key's frame grows by the count update and the new label's layout,
+which before came in the following frame: +0.02 ms with short lines and
+up to +0.13 ms (+33 %) with lines just under the 4 KiB limit, the worst
+case; with longer lines it counts in the background as #748 did. In
+return the background recount per key (0.7–0.8 ms for 60 KB, 15 ms for
+1 MB) is gone wherever the key's frame counts. An earlier version
+counted up to 16 KiB and one more line each side: the review measured
++0.31 ms at 5 KB lines, hence the 4 KiB limit.
+
+editors.py (`--only type`, #748 and this change as release bundles in the
+same rounds, TextEdit as reference, 5 runs × 40 keys, Apple M5, LG HDR 4K
+at 60 Hz, owner idle ≥ 3 min, alone on the Mac under the shared GUI
+benchmark lock; measured before the review changes above, which leave
+this file's 30-byte lines counted in the key's frame as before). Two
+earlier attempts were discarded: one overlapped QA's #750 run (both typed
+into windows at once), and one was stopped by its own watchdog when
+QA's runner started during it.
+
+| `type` | median | p95 | keys ≥ 25 ms | run medians |
+|---|---|---|---|---|
+| #748 | 16.3 ms | 22.4 ms | 8 of 200 | 15.9 (noise 0), 16.9, 16.4, 15.1, 15.0 |
+| #749 | 15.7 ms | 20.3 ms | 1 of 200 | 15.3, 16.5, 16.1, 16.5, 14.4 |
+| TextEdit | 16.5 ms | 20.3 ms | 0 of 200 | 16.8, 14.6, 16.5, 17.1, 13.0 |
+
+As for #748, this is not faster typing: the character is drawn in the
+key's frame either way. With the counts in that frame too, the frame
+changes enough to pass the threshold the title-bar noise raises (#750),
+so the harness's late keys fall from 8 to 1 of 200. Not for the
+comparison table until #750 changes the method and the comparison is run
+again.
+
+## Typing in a 10 MB file: the line-ending scan in the key's frame (2026-12-07, #752)
+#748 drew the status bar after the editor. On the 10 MB file of
+`editors.py --only type-10mb` that left more keys a refresh late (26 → 51
+of 400, p95 25.5 → 28.1 ms) with the frame's own work unchanged headless
+when keys come every frame. The cause is the status bar's line-ending
+style: it was found by scanning the whole text whenever the revision
+changed (about 0.5 ms for 10 MB on an Apple M5 at full clock, more at a
+low one). Before #748 the bar was drawn before the editor took the key,
+so that scan ran in the frame after the key's; since #748 it runs in the
+key's own frame, before it is presented.
+
+Change: the editor keeps how many LF, CRLF and CR breaks the text has
+(`LineEndingCounts`) with the text they were counted in, and after an
+edit counts only the lines it changed again (`stats::changed_lines` from
+`Document::edits_since`, as for the word count, #749), up to 64 KiB of
+them; a larger change counts the whole text once, and the counts of a
+file are taken while it is read. A property test checks the counts and the style against a
+full scan after random edits with every kind of break.
+
+Headless (`typing_with_counts_frame_times`, release, 200 keys typed at
+the start of the first line, the window left to settle between keys, a
+busy thread holding the clock; #749 against this change, three
+alternating runs), `ui` of the key's frame, p50 (the three runs):
+
+| File | #749 | #752 |
+|---|---|---|
+| 10 MB, 30-byte lines | 0.582, 1.653, 1.577 ms | 0.169, 0.555, 0.460 ms |
+| 1 MB, 30-byte lines | 0.136, 0.418, 0.422 ms | 0.127, 0.308, 0.311 ms |
+| 60 KB, 30-byte lines | 0.087, 0.283, 0.296 ms | 0.122, 0.278, 0.285 ms |
+
+(The runs came in two clock states, the first fast and the other two
+about three times slower, in both builds alike.) Files of long lines are
+unchanged within run-to-run spread. In the 60 KB file the first run was
+slower on #752 (0.087 → 0.122 ms); the other two were the same within
+0.01 ms.
+
+Counting the breaks of a whole text (`LineEndingCounts::of`, counting
+'\n' 64 bytes at a time) takes 0.54–0.57 ms for 10 MB and 5.6 ms for 109 MB,
+against 0.39–0.40 and 4.1–4.3 ms for the scan it replaces (#762 review, release,
+Apple M5). The count is now taken while a file is read, so the first
+edit after opening counts only its lines; a text not read from a file,
+a change over 64 KiB and an edit older than the document's log count
+the whole text once, about 1.4 times the old scan. Opening adds the
+difference: about 1.4 ms per 100 MB.
+
+editors.py (`--only type-10mb`, #749 and this change as release bundles
+in the same rounds, TextEdit as reference, 5 runs × 40 keys, Apple M5,
+LG HDR 4K at 60 Hz, owner idle ≥ 3 min, under the shared GUI lock; one
+earlier attempt was stopped by its own watchdog when another agent's
+waiting runner restarted and was discarded):
+
+| `type-10mb` | median | p95 | keys ≥ 25 ms | run medians |
+|---|---|---|---|---|
+| #749 | 18.6 ms | 27.4 ms | 23 of 200 | 17.8, 18.7, 18.4, 17.2 (noise 0), 20.0 |
+| #752 | 17.6 ms | 26.4 ms | 18 of 200 | 16.0, 19.0, 17.8, 18.4, 17.3 |
+| TextEdit | 17.4 ms | 24.7 ms | 8 of 200 | 17.1, 17.8, 16.8, 18.0, 18.2 |
+
+The key's frame is shorter, but on screen the difference is within the
+spread of five runs (late keys per run 1–7 against 1–5). Main before
+#748 had 26 of 400 (two batches). One batch only: GUI runs were paused
+for QA's #750 table run; a second batch would tell more.
+## Markdown preview after opening: fewer measuring frames (2026-12-07, #766)
+After a Markdown file opens in Split, the preview measures the heights
+of the blocks below the view for the scroll bar, 3 ms a frame, asking
+for the next frame at once: at 2 MiB (55 529 blocks) 115–133 frames over
+1.2–1.4 s, each drawn and presented with nothing new on screen but the
+scroll bar. Frames without input that draw the same model as the frame
+before now measure for 8 ms (`IDLE_MEASURE_BUDGET`); frames with input,
+and the first frame of a new model, keep 3 ms.
+
+`preview_open_times` (release, Apple M5, 3 alternating runs, each size
+in a fresh harness), after the preview is shown, until the window asks
+for no frame right away; frames paced as in the app (no input: one per
+8.3 ms at most). CPU is the UI thread's (`ThreadCpuClock`): the bench
+used to count frame pacing's sleep as frame time.
+
+| Size | main: frames, CPU, idle after | #766 |
+|---|---|---|
+| 64 KiB | 5, 8–9 ms, 50–54 ms | 3–4, 1–5 ms, 29–37 ms |
+| 256 KiB | 16–17, 43–50 ms, 169–183 ms | 6–7, 33–44 ms, 47–53 ms |
+| 1 MiB | 58–63, 183–205 ms, 623–664 ms | 23–31, 176–234 ms, 190–263 ms |
+| 2 MiB | 115–133, 369–445 ms, 1.23–1.39 s | 45–55, 362–450 ms, 0.38–0.47 s |
+
+The measuring work is the same (about 7 µs a block); it takes about a
+third of the frames and the window is idle about three times sooner.
+Cost: those frames take up to 9 ms of the UI thread instead of 4 ms, so
+a key pressed in the first half second after opening a large document
+waits up to 8 ms; the frames while the parse is still running are
+measured the same way (slowest 9.3–11 ms against 4.2–5.0 ms on main).
+The preview is drawn by the same code (only when blocks out of view are
+measured changes), and it is shown at the same time (88–92 ms after
+opening 2 MiB on both).
+
+The opening frame: 2.1–4.5 ms of CPU from the second document on in a
+process, 7–13 ms for the first (one-off costs). The 13–15 ms in #766
+were the bench's wall time, which included frame pacing's sleep of up to
+8.3 ms (its frames carried no input). The one-off part is left.
+
 ## Earlier informal observations
 Single runs, not baselines:
 - 2026-11-29, system interface font and CJK font (#185, branch
@@ -853,3 +2841,57 @@ Single runs, not baselines:
   to `grep -ci`).
 
  See TESTING.md for budgets. Record commit, release profile, toolchain, OS, hardware, dataset generator seed, file size/encoding, run count, cold/warm method, median/p95, peak RSS, failures and raw results path. Workloads: startup empty, 1 MB text, 100 MB log, 100k lines typing, regex search, Markdown preview, 100 tabs restore, 10 GB log P1. Use synthetic data. Report baseline and regression threshold before optimization.
+
+## Extended editor workloads (#783)
+
+`scripts/bench/editors.py` adds the following opt-in selections (also included
+in its default full set). They use the existing alternating editor order,
+fresh scratch profiles, window geometry and external observation method.
+No measurements from these workloads have been published with this change.
+
+- `open-long-line`: open exactly 5 MiB of valid, minified, single-line JSON.
+  The `long-json-v1` generator writes our own ASCII payload; no downloaded
+  fixture. Window and CPU-ready times and memory use the existing open method.
+- `type-long-line-end`: Ctrl+End / Cmd+Down before 40 `m` keys.
+  `scroll-long-line-end`: the same position before 30 Page Up keys. Both use
+  the #750 content-area observation, median/p95 and missed-key accounting.
+  Each editor keeps its default wrapping. An unwrapped single line may not
+  scroll vertically; no visible response remains a missed key, never a zero
+  latency. The end shortcut is sent but caret position is not semantically
+  verified; the shared screen observer measures visible response only.
+- `find-100mb`: generated log, caret at start, Ctrl/Cmd+F, 300 ms to show the
+  find bar, Ctrl/Cmd+A to replace its query, type `timeout`, then Enter. Timing
+  starts immediately before Find. `find_quiet_ms` ends when the existing
+  one-second CPU-quiet rule is observed after query submission, bounded by
+  180 s. This is an **activity proxy**, including query entry and the quiet
+  observation; it does not prove that the find bar opened, a match was shown
+  or counting finished. `find_first_match_ms` and `find_count_ms` are null with
+  explicit unavailable reasons on every current backend: there is no shared
+  semantic observer. Repaint timing is not substituted for either metric.
+- `idle-60s`: open the 10 MiB log, wait for CPU-ready, prepare/focus the window,
+  wait `--settle` (default 5 s), then take process CPU counters before and after
+  60 s without input. `idle_elapsed_s` records the actual interval, including
+  foreground-check and counter-read overhead. CPU seconds
+  sum user and system time, across the same detected editor processes at both
+  endpoints. Linux uses `/proc/PID/stat` and Windows GetProcessTimes; macOS
+  uses the existing helper's proc_pid_rusage. PID/start identities catch
+  process replacement. Failed reads, empty/changed process sets or decreasing
+  counters yield unavailable, not zero. Short-lived children between samples
+  are excluded; endpoint accounting is not whole-lifetime process accounting.
+  All backends check foreground focus before input and during idle once per
+  second; brief focus changes between checks may not be detected.
+  macOS also records **interrupt wakeups** (`ri_interrupt_wkups`) over that
+  interval. This is not all scheduler wakeups or a power measurement.
+  Linux/Windows wakeups are explicitly unavailable: context switches and CPU
+  time are never labelled wakeups.
+
+Raw records, summaries and conditional report tables retain unavailable
+reasons and failures. Only measured values get numeric cells; new rows do not
+alter the historical scoreboard or its rankings. Old result files and
+`report.py --check` remain valid. Before an authorized GUI run, inspect the
+plan without starting editors or accessing a display:
+
+```sh
+python3 scripts/bench/editors.py --dry-run --only open-long-line type-long-line-end scroll-long-line-end find-100mb idle-60s
+python3 -m unittest discover -s scripts/bench -p 'test_*.py'
+```

@@ -1,0 +1,2 @@
+## Status
+- text3-platform's PDF readers for the print tests (pdf_title, pdf_text, pdf_text_box and PdfTextBox) sit behind a `test-support` feature that only text3-app's dev-dependency turns on, so they are no longer part of the library's API in normal or release builds (#544). The release binary had already dropped them through link-time optimization: no PDFKit strings in either, size equal within 32 bytes (41,108,384 → 41,108,352 bytes, macOS arm64). `cargo test --workspace` still builds and runs tests/print_pdf.rs with them.

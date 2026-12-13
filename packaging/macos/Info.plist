@@ -7,6 +7,8 @@
   <key>CFBundleIdentifier</key><string>io.github.zanttux.sanain</string>
   <!-- Kept from earlier versions so upgrades keep Launch Services and privacy grants (docs/COMPATIBILITY.md). -->
   <key>CFBundleExecutable</key><string>text3</string>
+  <!-- Resources/Assets.car: the layered icon on macOS 26, its flattened images before; text3.icns is the fallback. -->
+  <key>CFBundleIconName</key><string>Text3</string>
   <key>CFBundleIconFile</key><string>text3</string>
   <key>CFBundlePackageType</key><string>APPL</string>
   <key>CFBundleShortVersionString</key><string>@VERSION@</string>
@@ -40,5 +42,10 @@
   <key>LSMinimumSystemVersion</key><string>11.0</string>
   <key>NSHighResolutionCapable</key><true/>
   <key>NSSupportsAutomaticGraphicsSwitching</key><true/>
+  <!-- Shown when the print panel first looks for network printers (#540).
+       Localized from `macos-local-network-usage` in locales/*/main.ftl into
+       <code>.lproj/InfoPlist.strings by scripts/macos-bundle.sh; this
+       English text must match locales/en-US (tested). -->
+  <key>NSLocalNetworkUsageDescription</key><string>Lets the print dialog find printers on your local network. Text³ uses this for nothing else.</string>
 </dict>
 </plist>

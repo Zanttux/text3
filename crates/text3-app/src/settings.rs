@@ -192,9 +192,26 @@ pub struct Settings {
     pub project_folder: Option<PathBuf>,
     /// The folder sidebar is shown.
     pub sidebar_open: bool,
+    /// ‹ › at the left of the tab strip scroll it by one tab while the
+    /// tabs overflow (#550; off by default).
+    pub tab_scroll_arrows: bool,
     /// Spell check language as the engine names it ("en_US", "fi");
     /// `None` matches the interface language.
     pub spelling_language: Option<String>,
+    /// The toolbar row above the tabs is shown (#548; off by default).
+    pub toolbar_visible: bool,
+    /// The toolbar's items ([`crate::toolbar`]); `None` is the default
+    /// set, so a changed default reaches people who never customised it.
+    pub toolbar_items: Option<Vec<String>>,
+    pub toolbar_appearance: crate::toolbar::Appearance,
+    /// The print dialog's Text³ options as last left there (#468); not in
+    /// the Settings window.
+    pub print: text3_platform::print::PrintOptions,
+    /// The one-time "Go to Anything moved" notice is done (shown, or not
+    /// needed). False for a settings file from before Mod+P printed, and
+    /// on platforms where it does not print yet, so new installs see it
+    /// only where Ctrl+P moves under them (#468).
+    pub goto_moved_notice: bool,
 }
 
 impl Default for Settings {
@@ -221,7 +238,15 @@ impl Default for Settings {
             updates_asked: false,
             project_folder: None,
             sidebar_open: false,
+            tab_scroll_arrows: false,
             spelling_language: None,
+            toolbar_visible: false,
+            toolbar_items: None,
+            toolbar_appearance: Default::default(),
+            print: text3_platform::print::PrintOptions::default(),
+            // Only where Mod+P prints: a fresh install on a platform that
+            // cannot print yet still learns of the move when it can.
+            goto_moved_notice: text3_platform::print::available(),
         }
     }
 }
@@ -300,8 +325,45 @@ impl Settings {
         if self.sidebar_open {
             out.push_str("sidebar_open=true\n");
         }
+        if self.tab_scroll_arrows {
+            out.push_str("tab_scroll_arrows=true\n");
+        }
         if let Some(l) = &self.spelling_language {
             out.push_str(&format!("spelling_language={l}\n"));
+        }
+        if self.toolbar_visible {
+            out.push_str("toolbar_visible=true\n");
+        }
+        if let Some(items) = &self.toolbar_items {
+            out.push_str(&format!(
+                "toolbar_items={}\n",
+                crate::toolbar::encode(items)
+            ));
+        }
+        use crate::toolbar::Display;
+        match self.toolbar_appearance.display {
+            Display::Icons => {}
+            Display::IconsAndText => out.push_str("toolbar_display=icons-text\n"),
+            Display::Text => out.push_str("toolbar_display=text\n"),
+        }
+        if self.toolbar_appearance.large {
+            out.push_str("toolbar_large=true\n");
+        }
+        for (action, icon) in &self.toolbar_appearance.icons {
+            out.push_str(&format!("toolbar_icon={action}:{icon}\n"));
+        }
+        let p = self.print;
+        for (key, on) in [
+            ("print_line_numbers", p.line_numbers),
+            ("print_syntax_colors", p.syntax_colors),
+            ("print_header_footer", p.header_footer),
+        ] {
+            if !on {
+                out.push_str(&format!("{key}=false\n"));
+            }
+        }
+        if self.goto_moved_notice {
+            out.push_str("goto_moved_notice=1\n");
         }
         out.push_str(&self.keymap.encode());
         out
@@ -314,7 +376,11 @@ impl Settings {
         if !matches!(lines.next()?.trim(), HEADER | LEGACY_HEADER) {
             return None;
         }
-        let mut s = Settings::default();
+        let mut s = Settings {
+            // A file without the key was written before Mod+P printed.
+            goto_moved_notice: false,
+            ..Settings::default()
+        };
         // `update_channel` wins over the earlier `check_updates`, in
         // whichever order they appear.
         let mut channel = None;
@@ -370,9 +436,25 @@ impl Settings {
                     s.project_folder = Some(PathBuf::from(v))
                 }
                 "sidebar_open" => s.sidebar_open = v.parse().unwrap_or(false),
+                "tab_scroll_arrows" => s.tab_scroll_arrows = v.parse().unwrap_or(false),
+                "print_line_numbers" => s.print.line_numbers = v.parse().unwrap_or(true),
+                "print_syntax_colors" => s.print.syntax_colors = v.parse().unwrap_or(true),
+                "print_header_footer" => s.print.header_footer = v.parse().unwrap_or(true),
+                "goto_moved_notice" => s.goto_moved_notice = !v.is_empty(),
                 "spelling_language" if !v.is_empty() && v.len() <= 35 => {
                     s.spelling_language = Some(v.to_owned())
                 }
+                "toolbar_visible" => s.toolbar_visible = v.parse().unwrap_or(false),
+                "toolbar_display" => {
+                    s.toolbar_appearance.display = match v {
+                        "icons-text" => crate::toolbar::Display::IconsAndText,
+                        "text" => crate::toolbar::Display::Text,
+                        _ => crate::toolbar::Display::Icons,
+                    }
+                }
+                "toolbar_large" => s.toolbar_appearance.large = v.parse().unwrap_or(false),
+                "toolbar_icon" => s.toolbar_appearance.read_icon(v),
+                "toolbar_items" => s.toolbar_items = Some(crate::toolbar::parse(v)),
                 other => {
                     s.keymap.read_line(other, v);
                 }
@@ -415,6 +497,24 @@ impl Settings {
 
 #[cfg(test)]
 mod tests {
+
+    /// #468: the print options round-trip, and the Go to Anything notice
+    /// is due only for a settings file written before Mod+P printed.
+    #[test]
+    fn print_options_and_goto_notice() {
+        let fresh = Settings::default();
+        assert_eq!(fresh.goto_moved_notice, text3_platform::print::available());
+        assert_eq!(Settings::decode(&fresh.encode()), Some(fresh.clone()));
+        let old = Settings::decode(&format!("{HEADER}\nfont_size=14\n")).unwrap();
+        assert!(!old.goto_moved_notice);
+        assert_eq!(old.print, text3_platform::print::PrintOptions::default());
+        let mut s = fresh;
+        s.print.syntax_colors = false;
+        s.print.header_footer = false;
+        let back = Settings::decode(&s.encode()).unwrap();
+        assert_eq!(back.print, s.print);
+        assert_eq!(back.goto_moved_notice, s.goto_moved_notice);
+    }
 
     #[test]
     fn portable_marker() {
@@ -544,7 +644,18 @@ mod tests {
             updates_asked: true,
             project_folder: Some(PathBuf::from("/home/me/project")),
             sidebar_open: true,
+            tab_scroll_arrows: true,
             spelling_language: Some("en_GB".into()),
+            toolbar_visible: true,
+            toolbar_items: Some(vec!["file.save".into(), "|".into(), "future.cmd".into()]),
+            toolbar_appearance: Default::default(),
+            print: text3_platform::print::PrintOptions {
+                line_numbers: false,
+                syntax_colors: true,
+                header_footer: false,
+                preview: false,
+            },
+            goto_moved_notice: true,
         };
         assert_eq!(Settings::decode(&s.encode()), Some(s.clone()));
         let hc = Settings {
@@ -594,6 +705,28 @@ mod tests {
         assert!(!Settings::decode(&off.encode()).unwrap().suggest_words);
     }
 
+    /// Tab scroll arrows (#550): off by default and for settings written
+    /// before the setting existed, not written while off; on is kept.
+    #[test]
+    fn tab_scroll_arrows_default_off_and_persist_on() {
+        assert!(!Settings::default().tab_scroll_arrows);
+        assert!(!Settings::default().encode().contains("tab_scroll_arrows"));
+        assert!(
+            !Settings::decode("text3-settings 1\n")
+                .unwrap()
+                .tab_scroll_arrows
+        );
+        let on = Settings {
+            tab_scroll_arrows: true,
+            ..Settings::default()
+        };
+        assert!(on.encode().contains("tab_scroll_arrows=true\n"));
+        assert!(Settings::decode(&on.encode()).unwrap().tab_scroll_arrows);
+        let dir = tempfile::tempdir().unwrap();
+        on.save(dir.path()).unwrap();
+        assert!(Settings::load(dir.path()).tab_scroll_arrows);
+    }
+
     /// Earlier versions' check box becomes the Stable channel (#295); the
     /// new key wins, and earlier versions still read their own key.
     #[test]
@@ -635,6 +768,65 @@ mod tests {
         );
         assert!(!read("").updates_asked);
         assert!(read("updates_asked=true\n").updates_asked);
+    }
+
+    /// The toolbar (#548): hidden and the default set unless saved;
+    /// an emptied list stays empty, unknown ids survive a save.
+    #[test]
+    fn toolbar_settings_default_and_round_trip() {
+        let d = Settings::default();
+        assert!(!d.toolbar_visible);
+        assert_eq!(d.toolbar_items, None);
+        let text = d.encode();
+        assert!(!text.contains("toolbar"), "{text}");
+        let read = |t: &str| Settings::decode(&format!("text3-settings 1\n{t}")).unwrap();
+        let s = read("toolbar_visible=true\ntoolbar_items=edit.undo,|,from.newer-version\n");
+        assert!(s.toolbar_visible);
+        assert_eq!(
+            s.toolbar_items.as_deref(),
+            Some(
+                &[
+                    "edit.undo".to_owned(),
+                    "|".into(),
+                    "from.newer-version".into()
+                ][..]
+            )
+        );
+        assert!(
+            s.encode()
+                .contains("\ntoolbar_items=edit.undo,|,from.newer-version\n")
+        );
+        let empty = read("toolbar_items=\n");
+        assert_eq!(empty.toolbar_items, Some(Vec::new()));
+        assert_eq!(Settings::decode(&empty.encode()), Some(empty));
+        assert!(!read("toolbar_visible=maybe\n").toolbar_visible);
+    }
+
+    #[test]
+    fn toolbar_appearance_round_trip_and_invalid_input() {
+        use crate::toolbar::Display;
+        let mut s = Settings::default();
+        let encoded = s.encode();
+        assert!(!encoded.contains("toolbar_display="));
+        assert!(!encoded.contains("toolbar_large="));
+        assert!(!encoded.contains("toolbar_icon="));
+        for display in [Display::Icons, Display::IconsAndText, Display::Text] {
+            s.toolbar_appearance.display = display;
+            s.toolbar_appearance.large = true;
+            s.toolbar_appearance.read_icon("file.new:file.save");
+            s.toolbar_appearance.read_icon("future.action:future.icon");
+            assert_eq!(Settings::decode(&s.encode()), Some(s.clone()));
+        }
+        s.toolbar_appearance.icons.remove("file.new");
+        assert!(
+            !Settings::decode(&s.encode())
+                .unwrap()
+                .toolbar_appearance
+                .icons
+                .contains_key("file.new")
+        );
+        let invalid = Settings::decode("text3-settings 1\ntoolbar_display=invalid\ntoolbar_large=maybe\ntoolbar_icon=|:file.save\ntoolbar_icon=file.new:/tmp/image.png\ntoolbar_icon=missing-pair\n").unwrap();
+        assert_eq!(invalid.toolbar_appearance, Default::default());
     }
 
     #[test]

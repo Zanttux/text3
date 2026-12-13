@@ -1,0 +1,98 @@
+#!/bin/sh
+# Damage-limited frames (#742) draw what whole frames draw: the same
+# scripted session with them (default) and without (TEXT3_GL_DAMAGE=0),
+# window captured after each step, every capture compared pixel for pixel.
+# Linux under Xvfb with Mesa's software rasteriser (llvmpipe), which is
+# where Text³ uses them; checks that the first run draws through EGL (the
+# back buffer's age is known there) and the second through GLX.
+#
+# Usage: scripts/ci/damage-screens.sh TEXT3_BINARY OUT_DIR
+# Needs: xvfb-run, openbox, xdotool, xlogo (x11-apps), ImageMagick.
+set -eu
+BIN=$(realpath "$1")
+OUT=$2
+mkdir -p "$OUT"
+DOC="$OUT/sample.txt"
+i=1
+: > "$DOC"
+while [ $i -le 400 ]; do
+  printf 'line %d: the quick brown fox jumps over the lazy dog, teh misspelt word\n' $i >> "$DOC"
+  i=$((i + 1))
+done
+# Steps: xdotool words (commas for spaces); S:name captures the window.
+STEPS="S:s00 type,hello S:s01 key,Return key,BackSpace key,BackSpace S:s02
+key,shift+Right key,shift+Right key,shift+Right S:s03 key,Next key,Next S:s04
+key,Up type,xy S:s05 key,ctrl+f type,the S:s06 key,Escape S:s07 cover S:s08
+key,ctrl+End S:s09 key,Prior type,abc S:s10 key,ctrl+Home cover S:s11
+key,alt+f S:s12 key,Escape S:s13 type,qwertyuiopasdfghjkl S:s14"
+
+session() { # NAME ENV...
+  name=$1; shift
+  dir="$OUT/$name"; mkdir -p "$dir"
+  home=$(mktemp -d)
+  mkdir -p "$home/c"
+  printf 'text3-settings 1\ncheck_updates=false\ndefault_apps_asked=true\nupdates_asked=true\n' > "$home/c/settings"
+  cp "$DOC" "$home/sample.txt"
+  xvfb-run -a -s "-screen 0 1280x900x24" sh -s "$dir" "$home" "$BIN" "$STEPS" "$@" <<'INNER'
+dir=$1 home=$2 bin=$3 steps=$4; shift 4
+openbox >/dev/null 2>&1 &
+sleep 1
+env HOME="$home" TEXT3_CONFIG_DIR="$home/c" TEXT3_RECOVERY_DIR="$home/r" \
+  TEXT3_NO_SESSION=1 TEXT3_LOCALE=en-US "$@" "$bin" "$home/sample.txt" \
+  >"$dir/stdout.txt" 2>"$dir/stderr.txt" &
+app=$!
+w=""
+for _ in $(seq 1 120); do
+  w=$(xdotool search --onlyvisible --name sample.txt 2>/dev/null | tail -1) || true
+  [ -n "$w" ] && break
+  sleep 0.5
+done
+if [ -z "$w" ]; then
+  echo "no window after 60 s ($dir)"
+  pgrep -a text3 || echo "text3 is not running"
+  for q in $(pgrep text3); do
+    echo "pid $q: $(cat /proc/$q/wchan 2>/dev/null) $(grep -o 'lib\(EGL\|GLX\)_mesa[a-z_]*' /proc/$q/maps | sort -u | tr '\n' ' ')"
+  done
+  xwininfo -root -tree | grep -i -e text3 -e sample || true
+  cat "$dir/stderr.txt"
+  kill $app 2>/dev/null
+  exit 1
+fi
+p=$(xdotool getwindowpid "$w")
+grep -o 'lib\(EGL\|GLX\)_mesa[a-z_]*\.so' "/proc/$p/maps" | sort -u > "$dir/gl.txt" || true
+xdotool windowsize "$w" 1000 700
+xdotool windowmove "$w" 100 100
+xdotool windowactivate --sync "$w"
+sleep 1.5
+xdotool key --window "$w" ctrl+Home
+sleep 1
+for s in $steps; do
+  case $s in
+    S:*) sleep 0.6; import -window "$w" "$dir/${s#S:}.png" ;;
+    cover) xlogo -geometry 500x300+250+250 & c=$!; sleep 1; kill $c; sleep 0.5 ;;
+    *) xdotool $(echo "$s" | tr ',' ' '); sleep 0.1 ;;
+  esac
+done
+kill "$p"
+INNER
+  rm -rf "$home"
+}
+
+session damage env
+session whole env TEXT3_GL_DAMAGE=0
+
+rc=0
+grep -q libEGL_mesa "$OUT/damage/gl.txt" || { echo "damage run: not drawn through EGL ($(cat "$OUT/damage/gl.txt"))"; rc=1; }
+grep -q libGLX_mesa "$OUT/whole/gl.txt" || { echo "whole run: not drawn through GLX ($(cat "$OUT/whole/gl.txt"))"; rc=1; }
+n=0
+for a in "$OUT"/whole/s*.png; do
+  b="$OUT/damage/$(basename "$a")"
+  n=$((n + 1))
+  if [ ! -f "$b" ]; then echo "missing $b"; rc=1; continue; fi
+  d=$(compare -metric AE "$a" "$b" "$OUT/diff-$(basename "$a")" 2>&1 || true)
+  d=${d%% *} # ImageMagick 7 prints "N (normalized)"
+  if [ "$d" != 0 ]; then echo "$(basename "$a"): $d pixels differ"; rc=1; else rm -f "$OUT/diff-$(basename "$a")"; fi
+done
+[ "$n" -ge 15 ] || { echo "only $n captures"; rc=1; }
+[ $rc = 0 ] && echo "damage-limited frames: $n captures identical to whole frames"
+exit $rc

@@ -30,21 +30,41 @@ jobs:
       - run: cargo fmt --all -- --check
       - run: cargo clippy --workspace --all-targets --locked -- -D warnings
       - run: cargo test --workspace --locked
+      # The store builds (#689): the Mac App Store app and the Microsoft
+      # Store MSIX are built with `--features store`, which hides and
+      # gates code (#687). Only text3-app has the feature, so this rebuilds
+      # text3-app alone; Linux has no store build.
+      - name: text3-app tests, store build
+        if: runner.os != 'Linux'
+        run: cargo test -p text3-app --locked --features store
+      # The X11 test of hide_window (#616) needs an X server; without one
+      # it skips, so here TEXT3_REQUIRE_X11 makes a skip fail.
+      - name: X11 window test (Xvfb)
+        if: runner.os == 'Linux'
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends xvfb xauth libx11-6 libx11-xcb1
+          TEXT3_REQUIRE_X11=1 xvfb-run -a cargo test -p text3-platform --locked unmap -- --nocapture
       # Each library crate also builds on its own, without Cargo features
-      # unified in from other workspace members (#483). One cargo call per
-      # crate on purpose; all failures are reported, then the step fails.
+      # unified in from other workspace members (#483), and is linted that
+      # way with -D warnings (#658): code used only under a feature another
+      # member turns on (such as a test-support feature) must not warn when
+      # the feature is off. One cargo call per crate on purpose; all
+      # failures are reported, then the step fails.
       # text3-app is skipped here because it is already built on its own
       # by the disk-full drill below (`cargo test -p text3-app --test
       # disk_full`, all three OS) and by the workloads job's
-      # `cargo build --release -p text3-app`; keep those -p builds.
-      - name: per-crate check
+      # `cargo build --release -p text3-app`; keep those -p builds. No
+      # other member depends on text3-app, so the workspace clippy above
+      # already lints it with only its own features.
+      - name: per-crate clippy
         shell: bash
         run: |
           rc=0
           for dir in crates/*/; do
             crate=$(basename "$dir")
             [ "$crate" = text3-app ] && continue
-            cargo check -p "$crate" --all-targets --locked || { echo "::error::$crate does not build on its own"; rc=1; }
+            cargo clippy -p "$crate" --all-targets --locked -- -D warnings || { echo "::error::$crate does not build or lint cleanly on its own"; rc=1; }
           done
           exit $rc
       # Disk-full drill (crates/text3-app/tests/disk_full.rs) on a real
@@ -57,6 +77,38 @@ jobs:
           sudo chown "$(id -u):$(id -g)" /mnt/text3-full
           TEXT3_FULL_DIR=/mnt/text3-full cargo test -p text3-app --test disk_full --locked -- --nocapture
           sudo umount /mnt/text3-full
+      # Linux printing through GTK 3 (#538): the print path into PDFs under
+      # Xvfb, page counts and text checked with poppler; a missing GTK or
+      # display fails the step (TEXT3_REQUIRE_GTK=1) instead of skipping.
+      - name: print to PDF (GTK 3, Xvfb)
+        if: runner.os == 'Linux'
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends xvfb xauth poppler-utils libgtk-3-0t64 fonts-droid-fallback
+          TEXT3_REQUIRE_GTK=1 xvfb-run -a cargo test -p text3-app --test print_pdf --locked -- --nocapture
+      # Linux on Wayland (#637): the window is exported for the GTK
+      # dialogs' parent (xdg-foreign v1). Headless weston has no
+      # xdg-foreign (nothing is exported, no protocol error); headless
+      # mutter has it and must export (TEXT3_REQUIRE_XDG_FOREIGN=1). A
+      # compositor that does not start fails the step
+      # (TEXT3_REQUIRE_WAYLAND=1) instead of skipping. The same run checks
+      # that hide_window unmaps a toplevel on both compositors (#656).
+      - name: Wayland window export and hide (headless weston and mutter)
+        if: runner.os == 'Linux'
+        run: |
+          sudo apt-get install -y --no-install-recommends weston mutter dbus-daemon
+          export XDG_RUNTIME_DIR="$RUNNER_TEMP/xdg"
+          mkdir -m 700 -p "$XDG_RUNTIME_DIR"
+          wait_for() { for _ in $(seq 100); do [ -S "$XDG_RUNTIME_DIR/$1" ] && return 0; sleep 0.1; done; echo "::error::$1 did not start"; return 1; }
+          test_wayland() { cargo test -p text3-platform --locked -- the_window_is_exported_once wayland_window_is_unmapped --nocapture; }
+          cargo test -p text3-platform --locked --no-run
+          weston --backend=headless --socket=text3-weston &
+          weston=$!
+          wait_for text3-weston
+          WAYLAND_DISPLAY=text3-weston TEXT3_REQUIRE_WAYLAND=1 test_wayland
+          kill "$weston"
+          export -f wait_for test_wayland
+          dbus-run-session -- bash -c 'mutter --headless --wayland --no-x11 --virtual-monitor 1280x800 --wayland-display text3-mutter & m=$!; wait_for text3-mutter && WAYLAND_DISPLAY=text3-mutter TEXT3_REQUIRE_WAYLAND=1 TEXT3_REQUIRE_XDG_FOREIGN=1 test_wayland; r=$?; kill $m; exit $r'
       - name: disk-full drill (2 MiB HFS+ image)
         if: runner.os == 'macOS'
         run: |
@@ -132,6 +184,19 @@ jobs:
       - name: workloads (Linux, Xvfb)
         if: runner.os == 'Linux'
         run: xvfb-run -a -s "-screen 0 1280x1024x24" python3 scripts/bench/workloads.py --quick --runs 3 --no-build --check bench/budgets.json --json target/workloads.json
+      # Damage-limited frames (#742) draw what whole frames draw: a
+      # scripted session with and without them, every capture compared.
+      - name: damage-limited frames (Linux, Xvfb, llvmpipe)
+        if: runner.os == 'Linux'
+        run: |
+          sudo apt-get install -y --no-install-recommends openbox xdotool x11-apps imagemagick
+          scripts/ci/damage-screens.sh target/release/text3 target/damage-screens
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        if: failure() && runner.os == 'Linux'
+        with:
+          name: damage-screens
+          path: target/damage-screens
+          if-no-files-found: ignore
       - name: workloads
         if: runner.os != 'Linux'
         run: ${{ runner.os == 'Windows' && 'python' || 'python3' }} scripts/bench/workloads.py --quick --runs 3 --no-build --check bench/budgets.json --json target/workloads.json
@@ -162,6 +227,14 @@ jobs:
       # (#490).
       - name: bench script tests
         run: python3 -m unittest discover -s scripts/bench -p 'test_*.py'
+      # The performance page, its row notes and every result built from
+      # parts are what report.py and compose.py write (#733).
+      - name: performance page and composed results are current
+        run: |
+          python3 scripts/bench/report.py --check
+          for m in bench/results/parts/*/manifest.json; do
+            python3 scripts/bench/compose.py "$m" --check
+          done
       # Script tests: change fragments (#487), packaging (#513).
       - name: script tests
         run: python3 -m unittest discover -s scripts -p 'test_*.py'

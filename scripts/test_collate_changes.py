@@ -121,7 +121,7 @@ class ParseTests(unittest.TestCase):
 
 
 class ReleaseTests(unittest.TestCase):
-    """Release mode (no --check) on a temporary copy of the repository files."""
+    """Release mode (--write) on a temporary copy of the repository files."""
 
     def setUp(self):
         tmp = tempfile.TemporaryDirectory()
@@ -133,10 +133,12 @@ class ReleaseTests(unittest.TestCase):
         (self.root / "CHANGELOG.md").write_text(CHANGELOG, encoding="utf-8")
         (self.root / "docs" / "STATUS.md").write_text(STATUS, encoding="utf-8")
 
-    def run_collate(self, *fragments, check=False):
+    def run_collate(self, *fragments, check=False, args=None):
         for name, text in fragments:
             (self.root / "changelog.d" / name).write_text(text, encoding="utf-8")
-        argv = ["collate-changes.py"] + (["--check"] if check else [])
+        if args is None:
+            args = ["--check"] if check else ["--write"]
+        argv = ["collate-changes.py"] + args
         out = io.StringIO()
         with mock.patch.object(collate, "ROOT", self.root), \
                 mock.patch.object(collate, "FRAGMENTS", self.root / "changelog.d"), \
@@ -144,6 +146,55 @@ class ReleaseTests(unittest.TestCase):
                 contextlib.redirect_stdout(out):
             collate.main()
         return out.getvalue()
+
+    def assert_untouched(self, *names):
+        self.assertEqual(self.read("CHANGELOG.md"), CHANGELOG)
+        self.assertEqual(self.read("docs/STATUS.md"), STATUS)
+        self.assertEqual(self.fragments_left(), ["README.md", *names])
+
+    def run_refused(self, args):
+        """Runs with `args`, which must end in usage (exit status 0 for
+        --help, 2 for an error) without touching any file (#696)."""
+        err = io.StringIO()
+        with contextlib.redirect_stderr(err), self.assertRaises(SystemExit) as exit_:
+            self.run_collate(("a.md", NORMAL), args=args)
+        self.assert_untouched("a.md")
+        return exit_.exception.code, err.getvalue()
+
+    def test_help_changes_nothing(self):
+        for flag in ("--help", "-h"):
+            with self.subTest(flag=flag):
+                out = io.StringIO()
+                with contextlib.redirect_stdout(out):
+                    code, _ = self.run_refused([flag])
+                self.assertEqual(code, 0)
+
+    def test_help_prints_usage(self):
+        out = io.StringIO()
+        with contextlib.redirect_stdout(out), self.assertRaises(SystemExit):
+            collate.main(["--help"])
+        self.assertIn("usage: collate-changes.py", out.getvalue())
+        for flag in ("--check", "--dry-run", "--write"):
+            self.assertIn(flag, out.getvalue())
+
+    def test_no_mode_changes_nothing(self):
+        code, err = self.run_refused([])
+        self.assertEqual(code, 2)
+        self.assertIn("--write", err)
+
+    def test_unknown_arguments_change_nothing(self):
+        for args in (["--bogus"], ["--write", "extra"], ["--writ"], ["--dry"], ["-w"],
+                     ["--check", "--write"], ["--dry-run", "--write"]):
+            with self.subTest(args=args):
+                code, _ = self.run_refused(args)
+                self.assertEqual(code, 2)
+
+    def test_dry_run_lists_and_changes_nothing(self):
+        out = self.run_collate(("a.md", NORMAL), ("b.md", STATUS_ONLY), args=["--dry-run"])
+        self.assertIn("a.md: Fixed", out)
+        self.assertIn("b.md: Status only", out)
+        self.assertIn("would collate 2 fragments", out)
+        self.assert_untouched("a.md", "b.md")
 
     def read(self, rel):
         return (self.root / rel).read_text(encoding="utf-8")

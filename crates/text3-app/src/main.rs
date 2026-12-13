@@ -16,6 +16,7 @@ mod find;
 mod floating;
 mod focus;
 mod folderpanel;
+mod icons;
 mod imagecache;
 mod logview;
 mod mdparse;
@@ -28,6 +29,7 @@ mod sidebar;
 mod structured;
 mod theme;
 mod themes;
+mod toolbarview;
 mod view;
 mod wordlist;
 
@@ -35,7 +37,7 @@ use std::path::PathBuf;
 
 use text3_app::session::Session;
 use text3_app::settings::Settings;
-use text3_app::workspace::Workspace;
+use text3_app::workspace::{Preload, Workspace};
 use text3_i18n::Localizer;
 use text3_io::recovery::RecoveryStore;
 
@@ -69,11 +71,20 @@ fn main() -> eframe::Result {
         .unwrap_or_default()
         .into_iter()
         .partition(|p| shell::Shell::is_large(p));
+    // Files named to edit, for the system's recent documents (#722);
+    // not the --diff sides.
+    let named = paths.clone();
     // Both sides of --diff open as tabs (so either can be edited).
     if let Some((l, r)) = &diff {
         paths.push(r.clone());
         paths.push(l.clone());
     }
+    // The files load on a thread of their own while settings, recovery,
+    // the window and its renderer are made; the app takes them when it is
+    // built (#312). Not in the Mac App Store build: its file access comes
+    // back with the bookmarks below, so they load when the app is built.
+    // The Microsoft Store MSIX has no sandbox and preloads (#687).
+    let preload = Preload::start(paths.clone(), text3_app::MAC_STORE);
 
     // First start after the update from an earlier version: copy its folders (once, never
     // overwriting, old folders untouched; text3_app::migrate). Only when
@@ -86,19 +97,35 @@ fn main() -> eframe::Result {
     };
 
     let settings_dir = Settings::default_dir();
+    // Where a Windows OpenGL fallback is remembered (see below).
+    let renderer_file = settings_dir.as_ref().map(|d| d.join("renderer"));
+    let chosen_renderer = renderer(renderer_file.as_deref());
+    // Windows: the OpenGL driver loads on a helper thread while this one
+    // reads the settings, opens the files and creates the window (#554);
+    // a no-op elsewhere.
+    let warm = warm_gl(
+        cli.is_some(),
+        !matches!(chosen_renderer, eframe::Renderer::Wgpu),
+        text3_app::migrate::var("GL_WARM").as_deref(),
+    );
+    if warm {
+        text3_platform::warm_opengl(text3_app::startprobe::mark);
+    }
     let settings = settings_dir
         .as_deref()
         .map(Settings::load)
         .unwrap_or_default();
     text3_app::startprobe::mark("settings");
 
-    // Language: TEXT3_LOCALE (or its earlier name), then the user's choice,
-    // then the system.
-    let requested: Vec<String> = text3_app::migrate::var("LOCALE")
-        .into_iter()
-        .chain(settings.locale.clone())
-        .chain(sys_locale::get_locales())
-        .collect();
+    // Language: macOS `-AppleLanguages` on the command line, then
+    // TEXT3_LOCALE (or its earlier name), then the user's choice, then the
+    // system. The first two last for this run only (#611).
+    let requested = text3_app::cli::requested_languages(
+        cli,
+        text3_app::migrate::var("LOCALE"),
+        settings.locale.clone(),
+        sys_locale::get_locales(),
+    );
     let refs: Vec<&str> = requested.iter().map(String::as_str).collect();
     let l10n = match Localizer::new(&refs) {
         Ok(l) => l,
@@ -226,7 +253,8 @@ fn main() -> eframe::Result {
         .and_then(|s| s.list().ok())
         .map(|l| l.into_iter().filter_map(Result::ok).collect())
         .unwrap_or_default();
-    let (mut workspace, load_errors, restored) = Workspace::startup(store, snapshots, &paths);
+    // The files named are added below, once the window exists.
+    let (mut workspace, mut load_errors, restored) = Workspace::startup(store, snapshots, &[]);
     if !paths.is_empty() || !large.is_empty() {
         text3_app::startprobe::expect_text();
     }
@@ -262,8 +290,6 @@ fn main() -> eframe::Result {
     text3_platform::prepare_open_documents();
     text3_app::startprobe::mark("files");
 
-    // Where a Windows OpenGL fallback is remembered (see below).
-    let renderer_file = settings_dir.as_ref().map(|d| d.join("renderer"));
     let mut viewport = eframe::egui::ViewportBuilder::default()
         .with_title("Text³")
         .with_app_id("text3")
@@ -283,7 +309,7 @@ fn main() -> eframe::Result {
         }
     }
     let options = eframe::NativeOptions {
-        renderer: renderer(renderer_file.as_deref()),
+        renderer: chosen_renderer,
         viewport,
         // Installed below with the interface language (#185).
         system_font_fallback: false,
@@ -301,17 +327,46 @@ fn main() -> eframe::Result {
         },
         ..Default::default()
     };
+    // Windows: winit builds its keyboard-layout table (10 ms in the VM)
+    // while the main thread waits for the OpenGL driver, instead of when
+    // the window is shown with the first frame (#554); `keys_table` marks
+    // it. Keys held down at that moment get release events, which egui
+    // ignores. Done once the app is being built.
+    let warm_keys = warm.then(|| text3_platform::warm_keyboard_layout(text3_app::startprobe::mark));
+    text3_app::startprobe::mark("options");
+    // Linux and the BSDs under X11 without a DRM render node (Mesa can
+    // only draw in software there): OpenGL through EGL, which tells the
+    // back buffer's age (damage-limited frames, #742); GLX otherwise, and
+    // always with TEXT3_GL_API=glx.
+    #[cfg(all(unix, not(target_vendor = "apple")))]
+    let damage = matches!(chosen_renderer, eframe::Renderer::Glow)
+        && damage_wanted(text3_app::migrate::var("GL_DAMAGE").as_deref());
+    #[cfg(all(unix, not(target_vendor = "apple")))]
+    eframe::glow_damage::set_egl_for_software(
+        damage && text3_app::migrate::var("GL_API").as_deref() != Some("glx"),
+    );
     let result = eframe::run_native(
         "Text³",
         options,
         Box::new(move |cc| {
+            if let Some(keys) = warm_keys {
+                keys.done();
+            }
             // Before the shell (and its workload driver) is made.
             if text3_app::benchprobe::config().is_some() {
                 text3_app::benchprobe::set_renderer(renderer_description(cc));
             }
             // eframe has created the window and the renderer.
             text3_app::startprobe::mark("window");
+            #[cfg(all(unix, not(target_vendor = "apple")))]
+            if damage
+                && let Some(gl) = &cc.gl
+                && eframe::glow_damage::is_software(&eframe::glow_damage::renderer(gl))
+            {
+                damage_limited_frames();
+            }
             theme::install(&cc.egui_ctx);
+            load_errors.extend(workspace.open_preloaded(preload));
             // Missing glyphs (CJK in a document, other scripts) come from the
             // system's fonts, picked for the interface language: Japanese
             // forms for a Japanese interface, not the system locale's.
@@ -339,11 +394,27 @@ fn main() -> eframe::Result {
             shell.set_window_start(start, saved_window, others == 0);
             shell.reveal_restored_carets();
             shell.show_restore_notes();
+            // The chosen theme before the first frame: the window is
+            // cleared with its canvas colour (`clear_color`), which wgpu
+            // reads after the frame, so frame 0 is drawn in it.
+            shell.apply_theme(&cc.egui_ctx);
             shell.start_editor_font(&cc.egui_ctx);
             shell.start_user_languages(&cc.egui_ctx);
             let wake = cc.egui_ctx.clone();
             text3_platform::on_opened_files(move || wake.request_repaint());
+            // SIGTERM/SIGHUP quit as an outside quit (Unix, #616).
+            let wake = cc.egui_ctx.clone();
+            text3_platform::on_terminate(move || wake.request_repaint());
             shell.init_recent();
+            // Portable mode, benchmarks and runs with their own
+            // configuration folder (scripts, test machines) leave no trace
+            // in the system's recent documents (#722).
+            if text3_app::settings::portable_root().is_none()
+                && text3_app::benchprobe::config().is_none()
+                && text3_app::migrate::var_os("CONFIG_DIR").is_none()
+            {
+                shell.share_recent_with_system(&named);
+            }
             if migrated > 0 {
                 shell.notify(shell.tr("migration-copied"));
             }
@@ -358,7 +429,8 @@ fn main() -> eframe::Result {
             shell.auto_update_check(&cc.egui_ctx);
             shell.offer_default_apps();
             text3_app::startprobe::mark("app");
-            Ok(Box::new(shell))
+            // On Windows also reachable at the end of the session (#603).
+            Ok(shell::end_session::app(shell))
         }),
     );
     #[cfg(not(target_os = "macos"))]
@@ -435,6 +507,38 @@ fn place_window(
     shifted
 }
 
+/// Damage-limited frames unless `TEXT3_GL_DAMAGE=0` (exactly `0`): to
+/// compare with whole frames, and a way out should a driver keep the back
+/// buffer differently than it says.
+#[cfg_attr(not(all(unix, not(target_vendor = "apple"))), allow(dead_code))]
+fn damage_wanted(switch: Option<&str>) -> bool {
+    switch != Some("0")
+}
+
+/// OpenGL draws only what changed since the frame in the back buffer
+/// (#742): without a GPU, Mesa's software rasteriser drew the whole window
+/// for every frame, four a key. Only with a software rasteriser (llvmpipe,
+/// softpipe, swrast; on Linux and the BSDs): a GPU draws a whole frame in
+/// well under a millisecond, the tile hashes would only add CPU time.
+/// Needs the back buffer's age (EGL, or GLX with the extension); without
+/// it each frame is drawn whole as before.
+#[cfg(all(unix, not(target_vendor = "apple")))]
+fn damage_limited_frames() {
+    let mut damage = text3_app::damage::Damage::default();
+    eframe::glow_damage::set_hook(Some(Box::new(move |f| {
+        damage.frame(&text3_app::damage::Frame {
+            viewport: f.viewport_id,
+            size_px: f.size_px,
+            pixels_per_point: f.pixels_per_point,
+            clear_color: f.clear_color,
+            primitives: f.primitives,
+            texture_updates: f.texture_updates,
+            writes_elsewhere: f.writes_elsewhere,
+            buffer_age: f.buffer_age,
+        })
+    })));
+}
+
 /// An OpenGL error from starting the glow renderer.
 #[cfg(not(target_os = "macos"))]
 fn gl_failed(e: &eframe::Error) -> bool {
@@ -449,6 +553,15 @@ fn gl_failed(e: &eframe::Error) -> bool {
 #[cfg_attr(target_os = "macos", allow(dead_code))]
 fn glow_fallback(gl_failed: bool, forced: Option<&str>) -> bool {
     gl_failed && forced.is_none()
+}
+
+/// Load the OpenGL driver ahead and, while it loads, winit's keyboard
+/// tables (Windows, #554): only when the editor starts and draws with
+/// OpenGL, and not with `TEXT3_GL_WARM=0` (to compare start-up times with
+/// and without them; only exactly `0`). The keyboard tables wait for
+/// glutin's helper window, which only the OpenGL renderer makes.
+fn warm_gl(starts_editor: bool, glow: bool, switch: Option<&str>) -> bool {
+    starts_editor && glow && switch != Some("0")
 }
 
 /// `--default-apps[=groups]`: prints the outcome, returns the exit code.
@@ -554,7 +667,8 @@ fn shell_registration(l10n: &Localizer, register: bool) -> i32 {
     }
 }
 
-/// Window and taskbar icon (packaging/icons, rendered from assets/brand/text3-mascot.svg).
+/// Window and taskbar icon: the T³ tile (packaging/icons/text3-256.png, drawn by
+/// scripts/make-icons.py).
 /// Inside Text³.app the Dock already shows the bundle's icon (sharper
 /// than this 256 px one); the empty icon tells eframe to leave it alone,
 /// which also saves decoding the PNG and a 2 MB Dock image. On Windows
@@ -659,12 +773,45 @@ fn remembered(version: &str) -> String {
 
 #[cfg(test)]
 mod renderer_tests {
-    use super::{glow_fallback, remembered};
+    use super::{damage_wanted, glow_fallback, remembered, warm_gl};
 
     #[test]
     fn a_remembered_fallback_belongs_to_one_version() {
         assert_eq!(remembered("0.2.2"), "wgpu 0.2.2\n");
         assert_ne!(remembered("0.2.2"), remembered("0.2.3"));
+    }
+
+    #[test]
+    fn opengl_driver_loads_ahead_only_for_an_opengl_editor() {
+        assert!(warm_gl(true, true, None));
+        assert!(warm_gl(true, true, Some("1")));
+        // TEXT3_GL_WARM=0 compares start-up without it.
+        assert!(!warm_gl(true, true, Some("0")));
+        // wgpu (remembered fallback, TEXT3_RENDERER=wgpu) has no use for it.
+        assert!(!warm_gl(true, false, None));
+        // --help, --register and the other commands start no window.
+        assert!(!warm_gl(false, true, None));
+    }
+
+    /// #742: damage-limited frames unless TEXT3_GL_DAMAGE is exactly 0,
+    /// and only for software rasterisers.
+    #[test]
+    fn damage_limited_frames_are_for_software_opengl() {
+        assert!(damage_wanted(None));
+        assert!(damage_wanted(Some("1")));
+        assert!(!damage_wanted(Some("0")));
+        #[cfg(not(target_os = "macos"))]
+        {
+            use eframe::glow_damage::is_software;
+            assert!(is_software("llvmpipe (LLVM 20.1.2, 128 bits)"));
+            assert!(is_software("softpipe"));
+            assert!(is_software("Software Rasterizer"));
+            assert!(!is_software("Mesa Intel(R) UHD Graphics 620 (KBL GT2)"));
+            assert!(!is_software("NVIDIA GeForce RTX 3060/PCIe/SSE2"));
+            assert!(!is_software(
+                "AMD Radeon RX 6600 (radeonsi, navi23, LLVM 17.0.6, DRM 3.54)"
+            ));
+        }
     }
 
     #[test]

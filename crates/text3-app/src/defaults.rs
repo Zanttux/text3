@@ -24,6 +24,9 @@ pub const MAC_BUNDLE_ID: &str = "io.github.zanttux.sanain";
 
 /// Windows ProgID for documents Text³ opens.
 pub const WINDOWS_PROGID: &str = "Text3.Document";
+/// Resource id of the document icon in text3.exe (packaging/windows/text3.rc);
+/// the ProgID's `DefaultIcon` names it as `"exe",-2`.
+pub const WINDOWS_DOCUMENT_ICON_ID: u16 = 2;
 /// Windows capabilities key (HKCU) listed in `RegisteredApplications`.
 pub const WINDOWS_CAPABILITIES: &str = r"Software\Text3\Capabilities";
 /// Value name in `RegisteredApplications`; also the Settings deep link.
@@ -425,7 +428,8 @@ pub fn windows_reg_commands(exe: &str, register: bool) -> Vec<Vec<String>> {
         return cmds;
     }
     let command = format!("\"{exe}\" \"%1\"");
-    let icon = format!("\"{exe}\",0");
+    // A negative index is a resource id: the document icon, not the program's.
+    let icon = format!("\"{exe}\",-{WINDOWS_DOCUMENT_ICON_ID}");
     let mut cmds = vec![
         s(&["add", &progid, "/ve", "/d", "Text document", "/f"]),
         s(&[
@@ -594,6 +598,25 @@ mod tests {
         assert_eq!(
             windows_settings_uri(),
             "ms-settings:defaultapps?registeredAppUser=Text3"
+        );
+    }
+
+    /// Files Text³ opens by default show the document icon (resource 2
+    /// in packaging/windows/text3.rc), not the program icon (#725).
+    #[test]
+    fn windows_file_icon_is_the_document_resource() {
+        let exe = r"C:\Apps\Text3\text3.exe";
+        let add = windows_reg_commands(exe, true);
+        let icon = add
+            .iter()
+            .find(|c| c[1] == format!(r"HKCU\Software\Classes\{WINDOWS_PROGID}\DefaultIcon"))
+            .unwrap();
+        assert_eq!(icon[4], format!("\"{exe}\",-{WINDOWS_DOCUMENT_ICON_ID}"));
+        let rc = include_str!("../../../packaging/windows/text3.rc");
+        assert!(
+            rc.lines().any(|l| l.trim()
+                == format!("{WINDOWS_DOCUMENT_ICON_ID} ICON \"../icons/text3-document.ico\"")),
+            "text3.rc embeds the document icon as resource {WINDOWS_DOCUMENT_ICON_ID}"
         );
     }
 

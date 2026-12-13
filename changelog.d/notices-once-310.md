@@ -1,0 +1,5 @@
+### Changed
+- Packages: the third-party license notices that come with Text³ give each license text once, with the components it applies to, instead of once per component. Text³ takes 3 MB less space on disk on every platform; all license texts are unchanged.
+
+## Status
+- Binary size, third look (#310, part): fresh breakdown of main `0f833f8` on all three platforms in docs/PERFORMANCE.md "Binary size" (macOS 41.17, Windows 46.93, Linux 49.19 MB; Tree-sitter tables 23.1 of macOS's 25.9 MB read-only data). No safe build setting is left: duplicate versions come from dependencies, identical code folding is already on. scripts/third-party-notices.py dedupes license texts (293 different of 729): THIRD_PARTY_NOTICES.md 3.91 → 0.92 MB, installed size −3 MB per platform, binary unchanged. Proposals for the 20 % (each trades something) listed there: parse tables stored deflated and inflated on a language's first use (about −21 MB, about 2 ms per language, heap instead of file pages, needs patched grammar builds), egui fonts deflated, `panic = "abort"`, system TLS.

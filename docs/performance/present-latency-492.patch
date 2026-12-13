@@ -4,8 +4,12 @@
 # wgpu-hal 30.0.2 (copy each from ~/.cargo/registry/src/*/ into <VENDOR>/,
 # then `patch -p1 -d <VENDOR> < part1`). With TEXT3X_TRACE=<file> they
 # append "<CLOCK_UPTIME_RAW ns> <tag>" lines: frame and present marks,
-# "hal_present <n>", "shown <n> <presentedTime ns>" (0 = never shown, from
-# -[MTLDrawable addPresentedHandler:]) and "gpu <start> <end>".
+# "hal_present <n>", "shown <n> <presentedTime ns>" (from
+# -[MTLDrawable addPresentedHandler:]; the line's time is the handler call)
+# and "gpu <start> <end>". presentedTime 0 does NOT mean "never shown":
+# after about a second without a frame the first drawables reach the
+# screen with presentedTime 0 (#674). Each line is one write(2), so the
+# two writers (egui-wgpu and wgpu-hal) no longer interleave mid-line.
 #
 # Part 2 patches the Text³ tree (main b147e47): [patch.crates-io] to the
 # vendored crates (replace <VENDOR>), and experiment switches read from the
@@ -24,8 +28,11 @@
 # the branch (2) on macOS.
 #
 # Runs: scripts/bench/workloads.py --quick --only <workload> --runs 1
-# --binary <built text3> with the variables above; analysis joins each
-# "inject" mark with the first later present that reached the screen.
+# --binary <built text3> with the variables above. Analysis:
+# scripts/bench/present_trace.py <trace> joins each "inject" mark (or each
+# key "post" of a driver log, --drive) with the first later drawable that
+# has a screen time, and keeps presentedTime rows ("timed") apart from
+# rows timed by the handler call ("untimed", #674; docs/TESTING.md).
 #
 # ===== Part 1: vendored crates =====
 diff -ru a/eframe-0.37.0/src/native/run.rs b/eframe-0.37.0/src/native/run.rs
@@ -124,7 +131,7 @@ diff -ru a/egui-wgpu-0.37.0/src/lib.rs b/egui-wgpu-0.37.0/src/lib.rs
 +    pub fn mark(tag: &str) {
 +        if let Some(f) = out() {
 +            let t = now_ns();
-+            let _ = writeln!(f.lock().unwrap(), "{t} {tag}");
++            let _ = f.lock().unwrap().write_all(format!("{t} {tag}\n").as_bytes());
 +        }
 +    }
 +}
@@ -219,7 +226,7 @@ diff -ru a/wgpu-hal-30.0.2/src/metal/mod.rs b/wgpu-hal-30.0.2/src/metal/mod.rs
 +    pub fn mark(tag: &str) {
 +        if let Some(f) = out() {
 +            let t = unsafe { clock_gettime_nsec_np(8) };
-+            let _ = writeln!(f.lock().unwrap(), "{t} {tag}");
++            let _ = f.lock().unwrap().write_all(format!("{t} {tag}\n").as_bytes());
 +        }
 +    }
  }

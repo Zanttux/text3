@@ -1,19 +1,35 @@
-<img src="assets/brand/text3-lockup.svg" alt="Text³" width="360">
+<p align="center">
+  <img src="assets/brand/text3-icon-tile.svg" alt="Text³ — T³ mark" width="128">
+</p>
+<p align="center">Text³ is a native, open-source text editor for everyday text, code and Markdown.</p>
+
+<p align="center">
+  <a href="https://github.com/Zanttux/text3/releases/latest"><img src="https://img.shields.io/badge/Download-Windows-333333?style=for-the-badge&amp;labelColor=333333" alt="Download Text³ for Windows"></a>
+  <a href="https://github.com/Zanttux/text3/releases/latest"><img src="https://img.shields.io/badge/Download-macOS%20Apple%20silicon-333333?style=for-the-badge&amp;labelColor=333333" alt="Download Text³ for macOS Apple silicon"></a>
+  <a href="https://github.com/Zanttux/text3/releases/latest"><img src="https://img.shields.io/badge/Download-Linux-333333?style=for-the-badge&amp;labelColor=333333" alt="Download Text³ for Linux"></a>
+</p>
+<p align="center">
+  <a href="https://github.com/Zanttux/text3/actions/workflows/ci.yml"><img src="https://github.com/Zanttux/text3/actions/workflows/ci.yml/badge.svg?branch=main" alt="CI on main"></a>
+  <a href="https://github.com/Zanttux/text3/releases"><img src="https://img.shields.io/github/v/release/Zanttux/text3?include_prereleases&amp;sort=semver&amp;color=333333&amp;labelColor=333333" alt="Latest release, including pre-releases"></a>
+  <a href="LICENSE"><img src="https://img.shields.io/badge/licence-MPL--2.0-333333?labelColor=333333" alt="Licence: Mozilla Public License 2.0"></a>
+  <a href="https://github.com/Zanttux/text3/stargazers"><img src="https://img.shields.io/github/stars/Zanttux/text3?style=flat&amp;color=333333&amp;labelColor=333333" alt="GitHub stars"></a>
+</p>
 
 # Text³
 
-Text³ ("Text Cubed") is a native, open-source text editor
-for everyday text, code, configuration files, Markdown and data, written in
-Rust for Windows, macOS and Linux. Website: https://zanttux.github.io/text3/
+Text³ is pronounced “Text Cubed”. Written in Rust for Windows, macOS and Linux.
+[Website](https://zanttux.github.io/text3/).
 
 ![Text³ in the dark theme: Markdown source on the left, the preview with a Mermaid sequence diagram on the right](docs/screenshots/markdown.webp)
 
-> **Status: pre-alpha (0.2.4).** Unsigned development builds for macOS,
-> Windows and Linux are published automatically as the
-> [nightly pre-release](https://github.com/Zanttux/text3/releases/tag/nightly)
-> (macOS builds are signed and notarized; Windows may show a SmartScreen
-> warning until Windows signing is in place). Tested by hand on macOS and Windows 11; Linux is
-> built and tested in CI but not yet tried interactively.
+> **Status: pre-alpha.** Download the latest release,
+> [0.2.4](https://github.com/Zanttux/text3/releases/tag/v0.2.4), or the
+> [nightly build](https://github.com/Zanttux/text3/releases/tag/nightly)
+> made automatically from every change. macOS builds are signed with a
+> Developer ID and notarized by Apple; Windows and Linux builds are not
+> signed yet (Windows SmartScreen may warn). Tested by hand on macOS and
+> Windows 11; Linux is built and tested in CI but not yet tried
+> interactively.
 
 ## Fast and light
 
@@ -38,9 +54,13 @@ from the latest runs. Method, machines, versions and all numbers:
   and line operations, undo/redo, keyboard macros (also run many times
   in one undo step), word wrap, code
   folding, Go to Line and Go to Heading, command palette
-  (Cmd/Ctrl+Shift+P), Goto Anything (Cmd/Ctrl+P: open a file from the
+  (Cmd/Ctrl+Shift+P), Goto Anything (Cmd/Ctrl+T, where Cmd/Ctrl+P prints; Ctrl+P on Linux until it can print: open a file from the
   tabs, recent files or the current folder by a few letters, or jump to
   `:line`, `@symbol` or `#text`).
+- **Print and Export as PDF** (macOS, Windows, and Linux with GTK 3): File › Print…
+  through the system print dialog, and File › Export as PDF… through the
+  system save dialog, with line numbers, syntax colours, the file name and
+  page numbers; long lines wrap at the page width.
 - **Find:** find and replace with regular expressions, a preview before
   Replace All, search across a folder, and Replace in Files (after a
   confirmation; open files change in their tab, the others keep their

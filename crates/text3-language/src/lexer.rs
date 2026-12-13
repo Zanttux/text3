@@ -160,7 +160,7 @@ pub(crate) fn lex(
     while l.pos < source.len() {
         if l.pos >= next_check {
             next_check = l.pos + CANCEL_EVERY;
-            if cancel.is_some_and(|c| c.load(Ordering::Relaxed) != 0) {
+            if cancel.is_some_and(|c| c.load(Ordering::Acquire) != 0) {
                 return Err(HighlightError::Cancelled);
             }
         }

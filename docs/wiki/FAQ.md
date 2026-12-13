@@ -7,6 +7,17 @@ under the Mozilla Public License 2.0. If Text³ is useful to you, you can
 support it through [GitHub Sponsors](https://github.com/sponsors/Zanttux);
 sponsors get no special influence over the project.
 
+## Why do the store versions cost 4.99 € when the GitHub downloads are free?
+
+The Mac App Store and Microsoft Store versions are a way to support
+Text³ if you like to buy through a store. Each costs 4.99 € (or the
+store's nearest price in other currencies), once, with no in-app
+purchases. They have exactly the same features as the free downloads
+on GitHub; the only differences are that the store installs and
+updates them, so they have no update check of their own (see
+[[Settings]]). Neither store listing is live yet; both are coming. The
+free downloads stay free (see [[Install]]).
+
 ## Does Text³ collect data or need an account?
 
 No. Text³ works offline, has no accounts, ads or telemetry, and your
@@ -21,6 +32,20 @@ privacy policy is in
 Windows 10 and 11 (x64), macOS 11 or later on Apple Silicon, and Linux
 on x86-64. See [[Install]]. Every change is built and tested
 automatically on all three.
+
+## Why does Windows warn about the download?
+
+The Windows downloads from GitHub are not signed yet. Signing for
+open-source projects is offered by the SignPath Foundation, which
+declined Text³ for now because the project is still new; the project
+will apply again later. Until then Windows SmartScreen may show
+"Windows protected your PC" the first time you run the installer.
+Choose **More info**, then **Run anyway**. The Microsoft Store version,
+once it is listed, is signed by Microsoft through the store.
+
+The macOS downloads are signed with an Apple Developer ID and notarized
+by Apple, so macOS opens them without a warning. See [[Install]] and
+[[Troubleshooting]].
 
 ## Why not VS Code, Notepad++, Sublime Text or Zed?
 

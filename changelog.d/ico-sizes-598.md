@@ -1,0 +1,5 @@
+### Changed
+- Windows: at 175 % scale the title bar and taskbar, and at 250 % and 300 % the taskbar, show an app icon image drawn for that size instead of a stretched neighbour.
+
+## Status
+- More .ico sizes (#598, from the #597 review). `scripts/make-icons.py` `ICO_SIZES` adds 28 (175 % title bar), 42 (175 % taskbar since #597), 60 and 72 px (taskbar at 250/300 %; Windows' `LoadImageW` stretches the nearest frame, so 72 would be the 64 px one blown up). Bands: `FACE_MAX` = 28 (face, small ink marks left out, as 16 to 24) and `SMALL` = 42 (head, heavier ink, plate edge to edge, as 30 to 40); 60/72 px are the bust as drawn. Candidates for 28 (face, head with or without heavier ink) and 42 (bust, head) in the PR's zoom sheet for the designer. `text3.ico` 139 639 -> 186 983 B (+47 KB in the executable, about +7 KB in the LZMA installer, +10 KB in the zip; the download budget is not near). `check-windows-icon.py` now asks for the four sizes too; new tests for the crop of each size and for the check's sizes being in `ICO_SIZES`. Stacked on #583.

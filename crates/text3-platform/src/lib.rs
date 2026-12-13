@@ -19,29 +19,69 @@
 //! - Windows: [`keep_title_bar_theme`] keeps the native title bar dark or
 //!   light as Text³ draws itself, also after system setting changes
 //!   (#341); [`repaint_caption`] repaints its caption buttons once the
-//!   window is shown; [`debug_title_bar`] reports its state to a file.
+//!   window is shown; [`debug_title_bar`] reports its state to a file;
+//!   [`on_end_session`] runs work when the Windows session ends (#603).
 //! - Windows and macOS: [`work_areas`] lists the monitors' work areas, to
 //!   keep the window on a connected screen (#342, #421).
+//! - macOS: [`trim_drawables_when_idle`] frees the window's spare Metal
+//!   drawable while another app is active or the window is hidden (#326),
+//!   and in front once after start-up and after a long idle (#526).
 //! - Windows: [`place_window`] puts the window back at its saved place
 //!   before it is shown (#421); [`window_monitor_scale`] gives the scale
 //!   of the monitor there, for the second-instance shift (#448).
 //! - Windows: [`use_program_icons`] gives the window the program's own
-//!   icons at the sizes for its DPI (#529); [`program_icon_embedded`]
+//!   icons at the sizes for its DPI (#529), the big one at the taskbar
+//!   button's size (#585); [`program_icon_embedded`]
 //!   tells whether the executable has them.
 //! - All systems: [`ThreadCpuClock`] reads the calling thread's CPU time,
 //!   for the workload bench only (#524).
+//! - All systems: [`hide_window`] hides the main window before an exit
+//!   that waits for writes (#604; X11 and Wayland: #616).
+//! - Windows: [`warm_opengl`] loads the OpenGL driver on a helper thread
+//!   while the main thread starts (#554); [`warm_keyboard_layout`] has
+//!   the window library build its keyboard-layout table while the main
+//!   thread waits for that driver, not on the first frame.
+//! - All systems: [`note_recent_documents`] adds files the user opened or saved
+//!   to the system's recent documents: the Dock menu (macOS), the Jump
+//!   List (Windows), `recently-used.xbel` (Linux) (#722);
+//!   [`finish_recent_documents`] waits for them at exit.
 
 use std::path::PathBuf;
 use std::sync::Mutex;
 
+#[cfg(target_os = "macos")]
+mod drawables;
+mod free_memory;
+pub use free_memory::release_free_memory;
+#[cfg(windows)]
+mod gl_warm;
+// The decision is plain Rust and tested everywhere; the monitor is macOS.
+#[cfg_attr(not(target_os = "macos"), allow(dead_code))]
+mod keyfast;
+#[cfg(windows)]
+pub use gl_warm::warm_opengl;
+#[cfg(windows)]
+mod keys_warm;
+#[cfg(windows)]
+pub use keys_warm::{KeyboardWarm, warm_keyboard_layout};
+pub mod print;
+mod recent_documents;
+#[cfg(unix)]
+#[cfg_attr(target_os = "macos", allow(dead_code))]
+mod xbel;
+pub use recent_documents::{finish as finish_recent_documents, note as note_recent_documents};
 #[cfg(any(test, all(windows, target_pointer_width = "64")))]
 mod report_file;
+#[cfg(unix)]
+mod signals;
 mod thread_cpu;
 #[cfg(all(windows, target_pointer_width = "64"))]
 mod title_bar;
 pub use thread_cpu::ThreadCpuClock;
 #[cfg(all(windows, target_pointer_width = "64"))]
-pub use title_bar::{debug_title_bar, keep_title_bar_theme, repaint_caption};
+pub use title_bar::{debug_title_bar, keep_title_bar_theme, on_end_session, repaint_caption};
+#[cfg(all(unix, not(target_os = "macos")))]
+mod unmap;
 #[cfg(any(test, all(windows, target_pointer_width = "64")))]
 mod window_icon;
 #[cfg(all(windows, target_pointer_width = "64"))]
@@ -60,6 +100,29 @@ pub fn program_icon_embedded() -> bool {
 #[cfg(not(all(windows, target_pointer_width = "64")))]
 pub fn use_program_icons(_hwnd: isize) -> bool {
     false
+}
+
+/// Only Windows loads its OpenGL driver ahead (#554): nothing to do.
+#[cfg(not(windows))]
+pub fn warm_opengl(_note: fn(&'static str)) {}
+
+/// Only Windows builds the keyboard-layout table ahead (#554).
+#[cfg(not(windows))]
+#[derive(Debug)]
+#[must_use = "the same as on Windows, where dropping it removes a hook"]
+pub struct KeyboardWarm(());
+
+#[cfg(not(windows))]
+impl KeyboardWarm {
+    /// Nothing to remove here.
+    pub fn done(self) {}
+}
+
+/// Only Windows builds the keyboard-layout table ahead (#554): nothing to
+/// do.
+#[cfg(not(windows))]
+pub fn warm_keyboard_layout(_note: fn(&'static str)) -> KeyboardWarm {
+    KeyboardWarm(())
 }
 
 /// What [`repaint_caption`] did (Windows).
@@ -87,6 +150,11 @@ pub fn repaint_caption(_hwnd: isize, _now: std::time::Instant) -> CaptionRepaint
 /// 32-bit Windows (not shipped): no title bar report.
 #[cfg(all(windows, not(target_pointer_width = "64")))]
 pub fn debug_title_bar(_path: PathBuf, _note: &str) {}
+
+/// 32-bit Windows (not shipped): the window procedure is not wrapped, so
+/// the end of the session is left to the periodic checkpoints.
+#[cfg(all(windows, not(target_pointer_width = "64")))]
+pub fn on_end_session(_work: impl FnMut(bool, &dyn Fn(&str)) + 'static) {}
 
 static OPENED: Mutex<Vec<PathBuf>> = Mutex::new(Vec::new());
 static WAKE: Mutex<Option<Box<dyn Fn() + Send>>> = Mutex::new(None);
@@ -437,6 +505,243 @@ pub fn high_contrast_is_light() -> Option<bool> {
     None
 }
 
+/// macOS: call on every frame the window draws. Once no further call has
+/// come for `idle` and another app is active (or the window is minimized or
+/// covered), the drawable that waits in the window's Metal layer for the
+/// next frame is freed; the one on screen stays, so nothing visible changes
+/// (#326). While the window is in front this happens after 4 s with no
+/// frame during start-up (until the first such pause or the first frame
+/// with `input`: keys, clicks, scrolling; not pointer moves or focus
+/// changes), and after 30 s with no frame later on (#526). The window's
+/// next frame (when it is shown or focused again, or the next key) makes
+/// a new one. Saves width × height × 4 bytes of the window's content
+/// in pixels: 10 MiB for a window of 960 × 712 pt (content 960 × 680) on a
+/// 2× display. `setup` is called once, on the first frame, and gives the
+/// window's content NSView as an address (only compared with the windows'
+/// views, never used; 0 when unknown, then every window of the app counts)
+/// and the function that asks the app for one more frame. That frame is
+/// asked for once, a second after the window is back in use, so the window
+/// server lets go of the drawable that was on screen before. Does nothing
+/// off the main thread or on other systems.
+pub fn trim_drawables_when_idle(
+    idle: std::time::Duration,
+    input: bool,
+    setup: impl FnOnce() -> (usize, Box<dyn Fn()>),
+) {
+    #[cfg(target_os = "macos")]
+    drawables::frame_drawn(idle, input, setup);
+    #[cfg(not(target_os = "macos"))]
+    let _ = (idle, input, setup);
+}
+
+/// macOS: key downs that no menu item can take (no ⌘ or ⌃, fn only on a
+/// navigation key, not one of the menu's own key equivalents, not while
+/// text is being composed) go straight to the editor window, skipping
+/// AppKit's menu key-equivalent search, which re-populates the Window
+/// menu on every key, about 3 ms on an Apple M5 (#649). `window` is the
+/// editor window (its content NSView's address is only compared, never
+/// used); an unknown window only re-reads the menu. Call on the main
+/// thread after the menu is built and after every rebuild (the menu's
+/// key equivalents are read then). Does nothing elsewhere.
+pub fn skip_menu_search_for_plain_keys(window: NativeWindow) {
+    #[cfg(target_os = "macos")]
+    keyfast::install(match window.0 {
+        WindowKind::Handle(content_view) => content_view,
+        _ => 0,
+    });
+    #[cfg(not(target_os = "macos"))]
+    let _ = window;
+}
+
+/// Text³'s main window as the system knows it, made once from the window
+/// library's borrowed handles ([`Self::new`]) and used for
+/// [`hide_window`], [`skip_menu_search_for_plain_keys`] and as the owner
+/// of the print and save dialogs (`print::Job::window`, #667). The
+/// addresses inside are never read here, only handed back to the system
+/// library they came from (or, on macOS, compared), and only while that
+/// window lives.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
+pub struct NativeWindow(WindowKind);
+
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
+enum WindowKind {
+    /// Not known: nothing is done, and dialogs have no owner.
+    #[default]
+    Unknown,
+    /// The HWND on Windows, the content NSView's address on macOS (only
+    /// compared with the app's windows, never dereferenced).
+    #[cfg_attr(all(unix, not(target_os = "macos")), allow(dead_code))]
+    Handle(usize),
+    /// An X11 window: its id, and Xlib's `Display *` (0 when the window
+    /// library lent an XCB connection or no display: the window can then
+    /// own a dialog but is not hidden).
+    #[cfg_attr(not(all(unix, not(target_os = "macos"))), allow(dead_code))]
+    X11 {
+        display: usize,
+        window: std::ffi::c_ulong,
+    },
+    /// A Wayland window: the `wl_display *` and its `wl_surface *` (an
+    /// xdg_toplevel).
+    #[cfg_attr(not(all(unix, not(target_os = "macos"))), allow(dead_code))]
+    Wayland { display: usize, surface: usize },
+}
+
+impl NativeWindow {
+    /// The window and display the window library lends (e.g. eframe's
+    /// `Frame::window_handle` and `display_handle`).
+    pub fn new(
+        window: raw_window_handle::WindowHandle<'_>,
+        display: raw_window_handle::DisplayHandle<'_>,
+    ) -> Self {
+        use raw_window_handle::{RawDisplayHandle, RawWindowHandle};
+        Self(match (window.as_raw(), display.as_raw()) {
+            (RawWindowHandle::Win32(h), _) => WindowKind::Handle(h.hwnd.get() as usize),
+            (RawWindowHandle::AppKit(h), _) => WindowKind::Handle(h.ns_view.as_ptr() as usize),
+            (RawWindowHandle::Xlib(w), d) if w.window != 0 => WindowKind::X11 {
+                display: match d {
+                    RawDisplayHandle::Xlib(d) => d.display.map_or(0, |p| p.as_ptr() as usize),
+                    _ => 0,
+                },
+                window: w.window,
+            },
+            (RawWindowHandle::Xcb(w), _) => WindowKind::X11 {
+                display: 0,
+                window: std::ffi::c_ulong::from(w.window.get()),
+            },
+            (RawWindowHandle::Wayland(w), RawDisplayHandle::Wayland(d)) => WindowKind::Wayland {
+                display: d.display.as_ptr() as usize,
+                surface: w.surface.as_ptr() as usize,
+            },
+            _ => WindowKind::Unknown,
+        })
+    }
+
+    /// The Win32 `HWND`, if this is one.
+    #[cfg(windows)]
+    pub(crate) fn hwnd(self) -> Option<isize> {
+        match self.0 {
+            WindowKind::Handle(h) if h != 0 => Some(h as isize),
+            _ => None,
+        }
+    }
+}
+
+/// Hide Text³'s main window at once, before an exit that may wait for
+/// writes (#604): no frozen, "Not Responding" or beachballing window stays
+/// on screen while the process finishes. Windows: `ShowWindow(SW_HIDE)`;
+/// macOS: `orderOut:`; X11: an UnmapWindow request through XCB; Wayland:
+/// a null buffer committed to the surface (#616). Does nothing for an
+/// unknown window, a window of another kind than the system's, or off the
+/// main thread (macOS).
+///
+/// `window` may only be given while the window it was made from still
+/// exists: its display connection and surface are used as they are (on
+/// X11 and Wayland nothing can check them). Text³ calls this in
+/// `on_exit`, which eframe runs before it drops its windows.
+pub fn hide_window(window: NativeWindow) {
+    #[cfg(all(unix, not(target_os = "macos")))]
+    unmap::hide(window.0);
+    #[cfg(not(any(unix, windows)))]
+    let _ = window;
+    #[cfg(any(windows, target_os = "macos"))]
+    let WindowKind::Handle(window) = window.0 else {
+        return;
+    };
+    #[cfg(any(windows, target_os = "macos"))]
+    if window == 0 {
+        return;
+    }
+    #[cfg(windows)]
+    {
+        use windows_sys::Win32::System::Threading::GetCurrentProcessId;
+        use windows_sys::Win32::UI::WindowsAndMessaging::{
+            GetWindowThreadProcessId, SW_HIDE, ShowWindow,
+        };
+        let hwnd = window as windows_sys::Win32::Foundation::HWND;
+        // SAFETY: both only take a window handle (a stale one makes them
+        // fail, never touch memory) and write the owner's process id into
+        // `pid`. A handle reused by another process's window is left
+        // alone.
+        #[allow(unsafe_code)]
+        unsafe {
+            let mut pid = 0u32;
+            if GetWindowThreadProcessId(hwnd, &mut pid) != 0 && pid == GetCurrentProcessId() {
+                ShowWindow(hwnd, SW_HIDE);
+            }
+        }
+    }
+    #[cfg(target_os = "macos")]
+    hide_macos_window(window);
+}
+
+#[cfg(target_os = "macos")]
+fn hide_macos_window(content_view: usize) {
+    use objc2::msg_send;
+    use objc2::rc::Retained;
+    use objc2::runtime::{AnyClass, AnyObject};
+    use objc2_foundation::NSArray;
+    if objc2::MainThreadMarker::new().is_none() {
+        return;
+    }
+    let Some(app_cls) = AnyClass::get(c"NSApplication") else {
+        return;
+    };
+    // SAFETY: `+[NSApplication sharedApplication]` returns the app object
+    // and `windows` its NSArray of NSWindow, on the main thread (checked).
+    #[allow(unsafe_code)]
+    let windows: Option<Retained<NSArray<AnyObject>>> = unsafe {
+        let app: Option<Retained<AnyObject>> = msg_send![app_cls, sharedApplication];
+        match app {
+            Some(app) => msg_send![&*app, windows],
+            None => return,
+        }
+    };
+    for window in windows.iter().flat_map(|w| w.iter()) {
+        // SAFETY: `contentView` is an NSView (or nil) on the main thread.
+        #[allow(unsafe_code)]
+        let view: Option<Retained<AnyObject>> = unsafe { msg_send![&*window, contentView] };
+        if view.is_some_and(|v| std::ptr::from_ref::<AnyObject>(&v) as usize == content_view) {
+            // SAFETY: `orderOut:` takes a sender (nil) and hides the
+            // window, on the main thread.
+            #[allow(unsafe_code)]
+            unsafe {
+                let nil: Option<&AnyObject> = None;
+                let _: () = msg_send![&*window, orderOut: nil];
+            }
+        }
+    }
+}
+
+/// Unix: from now on, SIGTERM and SIGHUP do not end the process at once
+/// but are noted ([`terminate_requested`]) and `wake` is called on a
+/// thread of its own, so the app can quit as for any outside quit: hide
+/// the window, then do its exit work (#616). A second one of the same
+/// signal ends the process as before. Returns whether the handlers are
+/// in place; only the first call installs them. Elsewhere: false.
+pub fn on_terminate(wake: impl Fn() + Send + 'static) -> bool {
+    #[cfg(unix)]
+    {
+        signals::install(Box::new(wake))
+    }
+    #[cfg(not(unix))]
+    {
+        let _ = wake;
+        false
+    }
+}
+
+/// Whether SIGTERM or SIGHUP asked Text³ to quit (see [`on_terminate`]).
+pub fn terminate_requested() -> bool {
+    #[cfg(unix)]
+    {
+        signals::requested()
+    }
+    #[cfg(not(unix))]
+    {
+        false
+    }
+}
+
 /// The work area of every monitor (the screen without the taskbar, Dock
 /// or menu bar), as `[left, top, right, bottom]` in the coordinates the
 /// window library places windows in (#342, #421):
@@ -457,6 +762,81 @@ pub fn work_areas() -> Vec<[f64; 4]> {
     #[cfg(not(any(windows, target_os = "macos")))]
     {
         Vec::new()
+    }
+}
+
+/// Whether the user has given input (a key, a click, the pointer, the
+/// wheel) since `since`, for work on the UI thread that should stop when
+/// input waits (#766). macOS: the last input event of the login session
+/// (`CGEventSourceSecondsSinceLastEventType`; input to another app counts
+/// too, which only stops the work early). Windows: input messages waiting
+/// in the calling thread's queue (`GetQueueStatus`), whatever `since`.
+/// `None` where it cannot be told cheaply (Linux: winit owns the X11 or
+/// Wayland connection), so callers keep to short steps. A call takes
+/// about 40 µs on macOS (an Apple M5).
+pub fn input_since(since: std::time::Instant) -> Option<bool> {
+    #[cfg(target_os = "macos")]
+    {
+        use objc2_core_graphics::{CGEventSource, CGEventSourceStateID, CGEventType};
+        // kCGAnyInputEventType.
+        let secs = CGEventSource::seconds_since_last_event_type(
+            CGEventSourceStateID::CombinedSessionState,
+            CGEventType(u32::MAX),
+        );
+        Some(secs < since.elapsed().as_secs_f64())
+    }
+    #[cfg(windows)]
+    {
+        use windows_sys::Win32::UI::WindowsAndMessaging::{GetQueueStatus, QS_INPUT};
+        let _ = since;
+        // SAFETY: GetQueueStatus only reads the calling thread's message
+        // queue state; it takes and returns plain integers.
+        #[allow(unsafe_code)]
+        let status = unsafe { GetQueueStatus(QS_INPUT) };
+        // The high word: the kinds of message in the queue now.
+        Some(status >> 16 != 0)
+    }
+    #[cfg(not(any(target_os = "macos", windows)))]
+    {
+        let _ = since;
+        None
+    }
+}
+
+/// Wait up to `max` on the main thread, ending as soon as the user presses
+/// a key or a mouse button or scrolls; the input is left for the event loop
+/// to deliver. `true` when such input came. macOS: one wait in AppKit's
+/// event queue (`nextEventMatchingMask:untilDate:inMode:dequeue:NO`) in a
+/// run-loop mode of its own, so no other run-loop work runs meanwhile;
+/// elsewhere, and off the main thread, a plain sleep (#751).
+pub fn wait_for_input(max: std::time::Duration) -> bool {
+    #[cfg(target_os = "macos")]
+    if let Some(mtm) = objc2::MainThreadMarker::new() {
+        return input_wait::wait(mtm, max);
+    }
+    std::thread::sleep(max);
+    false
+}
+
+#[cfg(target_os = "macos")]
+mod input_wait {
+    use objc2::MainThreadMarker;
+    use objc2_app_kit::{NSApplication, NSEventMask};
+    use objc2_foundation::{NSDate, NSString};
+
+    pub(super) fn wait(mtm: MainThreadMarker, max: std::time::Duration) -> bool {
+        let app = NSApplication::sharedApplication(mtm);
+        let until = NSDate::dateWithTimeIntervalSinceNow(max.as_secs_f64());
+        // A mode only this wait runs in: AppKit adds its event source to
+        // it; winit's observers and timers stay on the common modes.
+        let mode = NSString::from_str("Text3InputWait");
+        let mask = NSEventMask::KeyDown
+            | NSEventMask::LeftMouseDown
+            | NSEventMask::RightMouseDown
+            | NSEventMask::OtherMouseDown
+            | NSEventMask::ScrollWheel;
+        app.nextEventMatchingMask_untilDate_inMode_dequeue(mask, Some(&until), &mode, false)
+            .is_some()
     }
 }
 
@@ -948,6 +1328,23 @@ mod launch_services {
     }
 }
 
+/// Whether the menu command being handled now was chosen with its
+/// keyboard shortcut rather than clicked (macOS: the event AppKit is
+/// handling is a key press). False elsewhere and outside AppKit.
+pub fn menu_chosen_by_key() -> bool {
+    #[cfg(target_os = "macos")]
+    {
+        let Some(mtm) = objc2::MainThreadMarker::new() else {
+            return false;
+        };
+        objc2_app_kit::NSApplication::sharedApplication(mtm)
+            .currentEvent()
+            .is_some_and(|e| e.r#type() == objc2_app_kit::NSEventType::KeyDown)
+    }
+    #[cfg(not(target_os = "macos"))]
+    false
+}
+
 #[cfg(target_os = "macos")]
 mod macos {
     use objc2::rc::Retained;
@@ -1387,6 +1784,26 @@ pub mod registry {
         imp::key_exists(key)
     }
 
+    /// Tell the shell that file associations changed
+    /// (`SHChangeNotify(SHCNE_ASSOCCHANGED)`), so Explorer shows the new
+    /// file icons and Open with entries at once instead of after a
+    /// restart (#725). Does nothing on other systems.
+    pub fn associations_changed() {
+        #[cfg(windows)]
+        #[allow(unsafe_code)]
+        // SAFETY: SHCNE_ASSOCCHANGED with SHCNF_IDLIST takes no items; both
+        // item pointers must be null, as they are.
+        unsafe {
+            use windows_sys::Win32::UI::Shell::{SHCNE_ASSOCCHANGED, SHCNF_IDLIST, SHChangeNotify};
+            SHChangeNotify(
+                SHCNE_ASSOCCHANGED as i32,
+                SHCNF_IDLIST,
+                std::ptr::null(),
+                std::ptr::null(),
+            );
+        }
+    }
+
     #[cfg(windows)]
     mod imp {
         use super::Value;
@@ -1627,6 +2044,32 @@ mod tests {
     use super::*;
     use std::path::Path;
 
+    /// The Windows keyboard warm-up (keys_warm.rs, #554) relies on
+    /// glutin 0.32's helper window class "WglDummy Window" and winit
+    /// 0.30's window class "Window Class", and on winit building its
+    /// keyboard table on `WM_KILLFOCUS`. Runs everywhere, so any CI job
+    /// stops an upgrade that has not re-checked those.
+    #[test]
+    fn keyboard_warm_up_matches_the_locked_winit_and_glutin() {
+        // Without carriage returns, for a checkout with CRLF line ends.
+        let lock = include_str!("../../../Cargo.lock").replace('\r', "");
+        let versions = |name: &str| -> Vec<&str> {
+            let entry = format!("name = \"{name}\"\nversion = \"");
+            lock.match_indices(&entry)
+                .filter_map(|(at, _)| lock[at + entry.len()..].split('"').next())
+                .collect()
+        };
+        for (name, series) in [("winit", "0.30."), ("glutin", "0.32.")] {
+            let found = versions(name);
+            assert!(
+                !found.is_empty() && found.iter().all(|v| v.starts_with(series)),
+                "{name} is {found:?}, not {series}x: re-check \
+                 crates/text3-platform/src/keys_warm.rs (class names and \
+                 WM_KILLFOCUS handling), then update this test"
+            );
+        }
+    }
+
     #[cfg(not(windows))]
     #[test]
     fn parent_console_is_noop() {
@@ -1652,6 +2095,15 @@ mod tests {
         // Off the main thread, as tests run, AppKit is not asked.
         assert_eq!(refresh_rate_at([10.0, 10.0]), None);
         assert_eq!(refresh_rate_at([f64::NAN, 0.0]), None);
+    }
+
+    /// Off the main thread (tests run there), and on other systems, the
+    /// wait for input is a plain sleep of the full time (#751).
+    #[test]
+    fn waiting_for_input_off_the_main_thread_sleeps() {
+        let t = std::time::Instant::now();
+        assert!(!wait_for_input(std::time::Duration::from_millis(20)));
+        assert!(t.elapsed() >= std::time::Duration::from_millis(20));
     }
 
     /// #448: the call path works for a window on a monitor. The test

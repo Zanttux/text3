@@ -23,11 +23,27 @@ app="target/$profile/Text³.app"
 rm -rf "$app"
 mkdir -p "$app/Contents/MacOS" "$app/Contents/Resources"
 cp "target/$profile/text3" "$app/Contents/MacOS/text3"
-cp packaging/icons/text3.icns packaging/icons/text3-document.icns "$app/Contents/Resources/"
+# Icons (docs/BRAND.md): Assets.car holds the icon (CFBundleIconName Text3,
+# compiled from packaging/macos/Text3.icon by scripts/make-icons.py): the
+# layered icon on macOS 26 and its flattened images on earlier systems;
+# text3.icns (CFBundleIconFile) is the fallback.
+cp packaging/icons/text3.icns packaging/icons/text3-document.icns packaging/macos/Assets.car "$app/Contents/Resources/"
 # Bundled editor fonts with their licences (#176), loaded only when chosen.
 rm -rf "$app/Contents/Resources/fonts"
 cp -R assets/fonts "$app/Contents/Resources/fonts"
 sed "s/@VERSION@/$version/g" packaging/macos/Info.plist > "$app/Contents/Info.plist"
+# Localized Info.plist strings (#540): for each language the bundle
+# declares, the local-network purpose string from locales/<code>/main.ftl.
+codes=$(sed -n 's/.*<key>CFBundleLocalizations<\/key><array>\(.*\)<\/array>.*/\1/p' packaging/macos/Info.plist | sed 's/<\/string><string>/ /g; s/<string>//; s/<\/string>//')
+for code in $codes; do
+  dir="locales/$(echo "$code" | tr _ -)"
+  [ -d "$dir" ] || dir=$(ls -d "locales/$code"-* 2>/dev/null | head -1)
+  text=$(sed -n 's/^macos-local-network-usage = //p' "$dir/main.ftl" | sed 's/\\/\\\\/g; s/"/\\"/g')
+  if [ -z "$text" ]; then echo "macos-bundle.sh: no macos-local-network-usage for $code" >&2; exit 1; fi
+  mkdir -p "$app/Contents/Resources/$code.lproj"
+  printf '"NSLocalNetworkUsageDescription" = "%s";\n' "$text" > "$app/Contents/Resources/$code.lproj/InfoPlist.strings"
+  plutil -lint -s "$app/Contents/Resources/$code.lproj/InfoPlist.strings"
+done
 # Seal the whole bundle with an ad-hoc signature. The linker signs only the
 # executable; a downloaded (quarantined) bundle whose signature does not
 # cover Info.plist and Resources is reported as "damaged" by Gatekeeper

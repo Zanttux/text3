@@ -51,6 +51,9 @@ pub enum EditError {
     },
     #[error("range start {start} is after its end {end}")]
     InvertedRange { start: usize, end: usize },
+    /// The document takes no edits for now ([`crate::Document::set_read_only`]).
+    #[error("the document is read-only")]
+    ReadOnly,
 }
 
 impl Transaction {

@@ -22,6 +22,16 @@ is driven and measured from outside, the same way, with no in-app probe:
                  mac-helper.swift, with their display times); 40 keys per
                  run at the start of the 2000-line and the 10 MB file
   pagedown-10mb  the same with Page Down, 30 presses through the 10 MB file
+  open-long-line / type-long-line-end / scroll-long-line-end
+                 5 MiB single-line JSON: open, 40 keys at end, 30 Page Up
+                 keys from end (default wrapping; missed keys retained)
+  find-100mb     find "timeout": CPU-quiet activity proxy; first-match and
+                 count-completion timings explicitly unavailable
+  idle-60s       60 s after opening 10 MiB and settling: endpoint CPU seconds,
+                 macOS interrupt wakeups; unavailable elsewhere
+
+--dry-run prints a plan without discovering editors or touching the display.
+Extended methods and limitations: docs/BENCHMARKS.md (#783).
 
 Typing and Page Down run in a 1000 × 700 window, focused, the caret moved
 to the start with Ctrl+Home. Before the first key the window is watched
@@ -29,6 +39,22 @@ until it shows at most two images for 0.7 s (the caret on and off, any
 animation over): their difference is the noise floor, and only a larger
 change counts as the response. Before
 each key the window must be still for 30 ms; keys are 120–190 ms apart.
+Since #750 only the window's content area is compared, by the same rule
+for every editor on a platform (docs/BENCHMARKS.md): without the title
+bar (Linux and Windows grab the client area, which still has bars an
+editor draws itself; macOS leaves out the rows of a titled window's
+title bar, NSWindow.frameRect, 32 pt on macOS 27) and without every byte
+that changed while the window was idle for IDLE_S after it settled. The
+limit is noise + max(48, noise/2), noise being the largest idle change of
+the content area (unmasked); a key counts at the first frame whose
+content change is over the limit (Typometer's first change). The frames
+are recorded until the window settles (SETTLE_S without a new frame) for
+diagnostics: the settled change, its time, timeouts, and the first frame
+with at least half of the settled change (half_latency_ms, not ranked).
+A run fails if more than MASK_LIMIT of its content area was left out.
+The comparison before #750 (whole grab, largest idle change in 0.7 s as
+the noise floor) is recorded on the same frames (full_*), for comparison
+only.
 
 Every launch gets a fresh scratch profile (Linux: HOME and XDG folders,
 its own D-Bus session; Windows: Text³'s TEXT3_* folders, Notepad++
@@ -79,6 +105,11 @@ WORKLOADS = {
     "type": ("small", "keys", 3, {"key": "m", "count": 40}),
     "type-10mb": (10 * MIB, "keys", 3, {"key": "m", "count": 40}),
     "pagedown-10mb": (10 * MIB, "keys", 3, {"key": "pagedown", "count": 30}),
+    "open-long-line": ("json", "open", 5, {}),
+    "type-long-line-end": ("json", "keys", 3, {"key": "m", "count": 40, "end": True}),
+    "scroll-long-line-end": ("json", "keys", 3, {"key": "pageup", "count": 30, "end": True}),
+    "find-100mb": (100 * MIB, "find", 3, {}),
+    "idle-60s": (10 * MIB, "idle", 3, {}),
 }
 
 QUIET_S = 1.0  # idle for this long = finished
@@ -91,8 +122,121 @@ KEY_TIMEOUT_S = 2.0
 WIN_W, WIN_H = 1000, 700
 
 
+def long_line_dataset(data, size=5 * MIB):
+    """Our own deterministic minified JSON fixture: one line, exactly size bytes."""
+    data.mkdir(parents=True, exist_ok=True)
+    path = data / f"long-json-v1-{size}.json"
+    prefix, suffix = b'{"payload":"', b'"}'
+    if size < len(prefix) + len(suffix):
+        raise ValueError("JSON size too small")
+    # Rewrite: never trust a stale or edited cache as benchmark input.
+    with path.open("wb") as f:
+        f.write(prefix)
+        remaining = size - len(prefix) - len(suffix)
+        block = b"abcdefghijklmnopqrstuvwxyz0123456789" * 1024
+        while remaining:
+            part = block[:remaining]
+            f.write(part)
+            remaining -= len(part)
+        f.write(suffix)
+    return path
+
+
+def idle_measurement(be, run, seconds=60):
+    """Endpoint CPU counter delta; reject process churn or failed counter reads.
+
+    Processes which start and exit between endpoints cannot be observed. This
+    is an endpoint estimate, not lifetime accounting of short-lived children.
+    """
+    out = {"idle_cpu_s": None, "idle_interrupt_wakeups": None,
+           "unavailable": {"idle_interrupt_wakeups": "no comparable wakeup counter in these backends"},
+           "idle_cpu_scope": "same editor processes at both endpoints; transient children excluded"}
+    try:
+        if hasattr(be, "focused") and not be.focused():
+            raise ValueError("editor lost focus before idle observation")
+        before = be.cpu_snapshot(run)
+        wake_before = getattr(be, "interrupt_wakeups", None)
+        began = now()
+        remaining = seconds
+        while remaining > 0:
+            interval = min(1.0, remaining)
+            time.sleep(interval)
+            remaining -= interval
+            if hasattr(be, "focused") and not be.focused():
+                raise ValueError("editor lost focus during idle observation")
+        after = be.cpu_snapshot(run)
+        wake_after = getattr(be, "interrupt_wakeups", None)
+        out["idle_elapsed_s"] = now() - began
+        if hasattr(be, "focused") and not be.focused():
+            raise ValueError("editor lost focus during idle observation")
+        if not before or before.keys() != after.keys():
+            raise ValueError("editor process set changed or empty")
+        deltas = [after[p] - value for p, value in before.items()]
+        if any(d < 0 for d in deltas):
+            raise ValueError("CPU counter decreased")
+        out["idle_cpu_s"] = sum(deltas)
+        if wake_before is not None and wake_after is not None:
+            delta = wake_after - wake_before
+            if delta < 0:
+                out["unavailable"]["idle_interrupt_wakeups"] = "wakeup counter decreased"
+            else:
+                out["idle_interrupt_wakeups"] = delta
+                del out["unavailable"]["idle_interrupt_wakeups"]
+    except (OSError, ValueError, KeyError) as exc:
+        out["unavailable"]["idle_cpu_s"] = str(exc)
+    return out
+
+
+def find_measurement(be, run):
+    """Drive the find bar; CPU quiet is only an activity proxy, not a result."""
+    began = now()
+    be.ctrl_f()
+    time.sleep(0.3)
+    be.ctrl_a()
+    for key in "timeout":
+        be.key(key)
+    be.key("enter")
+    query_run = {**run, "t0": now()}
+    out = {"find_query": "timeout", "find_first_match_ms": None,
+           "find_count_ms": None, "find_quiet_ms": None,
+           "unavailable": {"find_first_match_ms": "no semantic match observer",
+                           "find_count_ms": "no semantic count-completion observer"}}
+    try:
+        initial = be.cpu_snapshot(run)
+        if not initial:
+            raise ValueError("editor process set empty")
+
+        def strict_cpu(_run):
+            if not be.focused():
+                raise FocusLost
+            sample = be.cpu_snapshot(run)
+            if sample.keys() != initial.keys() or any(sample[p] < initial[p] for p in initial):
+                raise ValueError("editor process set changed or CPU counter decreased")
+            return sum(sample.values())
+
+        from types import SimpleNamespace
+        quiet = wait_quiet(SimpleNamespace(cpu_s=strict_cpu), query_run, OPEN_TIMEOUT_S)
+    except (OSError, ValueError, KeyError) as exc:
+        out["error"] = "find CPU observation failed: " + str(exc)
+        return out
+    if quiet is None:
+        out["error"] = "find CPU quiet timeout"
+    else:
+        out["find_quiet_ms"] = (now() - began) * 1000
+    return out
+
+
 def now():
     return time.perf_counter()
+
+
+def load_average():
+    """1, 5 and 15 minute load averages (None on Windows): recorded with
+    each workload so a busy machine shows in the results (#733)."""
+    try:
+        return [round(x, 2) for x in os.getloadavg()]
+    except (AttributeError, OSError):
+        return None
 
 
 def diff_bytes(a, b):
@@ -260,6 +404,13 @@ class X11:
                 out.add(int(p))
         return out
 
+    def cpu_snapshot(self, run):
+        out = {}
+        for pid in self.pids(run):
+            fields = Path(f"/proc/{pid}/stat").read_text().rsplit(")", 1)[1].split()
+            out[(pid, fields[19])] = (int(fields[11]) + int(fields[12])) / self.tck
+        return out
+
     def cpu_s(self, run):
         total = 0
         for p in self.pids(run):
@@ -327,6 +478,7 @@ class X11:
         win.raise_window()
         self.d.sync()
         time.sleep(0.3)
+        self._focus_win = win.id
         win.set_input_focus(self.X.RevertToParent, self.X.CurrentTime)
         self.d.sync()
         time.sleep(0.2)
@@ -342,15 +494,44 @@ class X11:
     def _code(self, keysym):
         return self.d.keysym_to_keycode(self.XK.string_to_keysym(keysym))
 
+    def focused(self):
+        try:
+            win = self.d.get_input_focus().focus
+            for _ in range(32):
+                if win.id == self._focus_win:
+                    return True
+                if win.id == self.root.id:
+                    break
+                win = win.query_tree().parent
+        except Exception:
+            return False
+        return False
+
     def key(self, key):
-        sym = {"m": "m", "pagedown": "Next"}[key]
+        if not self.focused():
+            raise FocusLost
+        sym = {"pagedown": "Next", "pageup": "Prior", "enter": "Return"}.get(key, key)
         code = self._code(sym)
         self.xtest.fake_input(self.d, self.X.KeyPress, code)
         self.xtest.fake_input(self.d, self.X.KeyRelease, code)
         self.d.sync()
 
     def ctrl_home(self):
-        ctrl, home = self._code("Control_L"), self._code("Home")
+        self._ctrl("Home")
+
+    def ctrl_end(self):
+        self._ctrl("End")
+
+    def ctrl_f(self):
+        self._ctrl("f")
+
+    def ctrl_a(self):
+        self._ctrl("a")
+
+    def _ctrl(self, key):
+        if not self.focused():
+            raise FocusLost
+        ctrl, home = self._code("Control_L"), self._code(key)
         for kind, code in ((self.X.KeyPress, ctrl), (self.X.KeyPress, home),
                            (self.X.KeyRelease, home), (self.X.KeyRelease, ctrl)):
             self.xtest.fake_input(self.d, kind, code)
@@ -552,6 +733,22 @@ class Win32:
         run["pids"] |= out
         return out
 
+    def cpu_snapshot(self, run):
+        out = {}
+        for pid in self.tree(run):
+            handle = self._open(pid)
+            if not handle:
+                raise OSError("cannot read editor CPU counter")
+            try:
+                ft = [self.wt.FILETIME() for _ in range(4)]
+                if not self.k.GetProcessTimes(handle, *[self.c.byref(f) for f in ft]):
+                    raise OSError("cannot read editor CPU counter")
+                values = [(f.dwHighDateTime << 32) | f.dwLowDateTime for f in ft]
+                out[(pid, values[0])] = sum(values[2:]) / 1e7
+            finally:
+                self.k.CloseHandle(handle)
+        return out
+
     def cpu_s(self, run):
         c, wt = self.c, self.wt
         total = 0
@@ -695,11 +892,25 @@ class Win32:
         # another one, and never count its silence as a missed key.
         if not self.focused():
             raise FocusLost
-        self._tap({"m": 0x4D, "pagedown": 0x22}[key])
+        self._tap({"pagedown": 0x22, "pageup": 0x21, "enter": 0x0D}.get(key, ord(key.upper()) if len(key) == 1 else 0))
 
     def ctrl_home(self):
+        self._ctrl(0x24)
+
+    def ctrl_end(self):
+        self._ctrl(0x23)
+
+    def ctrl_f(self):
+        self._ctrl(0x46)
+
+    def ctrl_a(self):
+        self._ctrl(0x41)
+
+    def _ctrl(self, key):
+        if not self.focused():
+            raise FocusLost
         self.u.keybd_event(0x11, 0, 0, 0)
-        self._tap(0x24)
+        self._tap(key)
         self.u.keybd_event(0x11, 0, 2, 0)
 
     def describe(self):
@@ -720,6 +931,9 @@ class Mac:
                         str(Path(__file__).with_name("mac-helper.swift"))], check=True)
         self.h = subprocess.Popen([str(helper)], stdin=subprocess.PIPE,
                                   stdout=subprocess.PIPE, text=True, bufsize=1)
+        # Title bar rows left out of the comparison (#750).
+        self.top = round(self.call("titlebar")["pt"])
+        self.extra = {}
 
     def call(self, line):
         self.h.stdin.write(line + "\n")
@@ -837,19 +1051,56 @@ class Mac:
             pass
 
     def prepare(self, win):
+        self._focus_pid = win["pid"]
         w = self.call(f"prepare {win['pid']} {win['name']}")
         if "error" in w:
             w = win
         return (w["x"], w["y"], w["w"], w["h"], w["id"])
 
     def latencies(self, rect, key, count):
-        r = self.call(f"keys {rect[4]} {key} {count}")
+        r = self.call(f"keys {rect[4]} {key} {count} {self.top}")
+        if r.get("error") == "focus lost":
+            raise FocusLost
         if "error" in r:
+            self.extra = {}
             return [], count, 0
+        self.extra = {k: r[k] for k in ("top", "masked", "content_bytes", "hit_bytes",
+                                        "final_bytes", "settled_ms", "timeouts", "limit",
+                                        "half_latency_ms", "limit_rule", "mask_skipped",
+                                        "full_latency_ms", "full_missed", "full_late",
+                                        "full_noise")}
         return r["latency_ms"], r["missed"], r["noise"]
 
     def ctrl_home(self):
-        self.call("key cmdup")
+        self.key("cmdup")
+
+    def ctrl_end(self):
+        self.key("cmddown")
+
+    def ctrl_f(self):
+        self.key("cmdf")
+
+    def ctrl_a(self):
+        self.key("cmda")
+
+    def focused(self):
+        return self.call("frontpid") == self._focus_pid
+
+    def key(self, key):
+        if not self.focused():
+            raise FocusLost
+        self.call("key " + key)
+
+    def cpu_snapshot(self, run):
+        out = {}
+        self.interrupt_wakeups = 0
+        for pid in self.pids(run):
+            usage = self.call(f"usage {pid}")
+            if usage.get("read_count") != 1:
+                raise OSError("cannot read editor CPU counter")
+            out[(pid, usage["start_ticks"])] = usage["cpu_s"]
+            self.interrupt_wakeups += usage["interrupt_wakeups"]
+        return out
 
     def describe(self):
         out = subprocess.run(["system_profiler", "SPDisplaysDataType"], capture_output=True,
@@ -897,10 +1148,16 @@ def wait_quiet(be, run, timeout):
     return None
 
 
+IDLE_S = 2.0  # idle observation for the content-area mask (#750)
+MASK_LIMIT = 0.01  # a key run fails if more of its content area changed while idle
+NONZERO = bytes([0] + [255] * 255)  # bytes.translate: changed byte -> 0xFF
+
+
 def settle_screen(be, rect, timeout=6.0):
     """Wait until the window shows at most two images over 0.7 s (the caret
     on and off; animations such as fading scroll bars have ended). Returns
-    the difference between those two images: the noise floor."""
+    the difference between those two images (the noise floor before #750)
+    and the images."""
     end = now() + timeout
     while True:
         imgs = []
@@ -911,7 +1168,41 @@ def settle_screen(be, rect, timeout=6.0):
                 imgs.append(img)
             time.sleep(0.02)
         if len(imgs) <= 2 or now() > end:
-            return max((diff_bytes(imgs[0], b) for b in imgs[1:]), default=0)
+            return max((diff_bytes(imgs[0], b) for b in imgs[1:]), default=0), imgs
+
+
+def changed(a, b):
+    """0xFF for each byte that differs between two equal-length images, as
+    an int (bit masks over whole windows are fast as Python ints)."""
+    x = (int.from_bytes(a, "little") ^ int.from_bytes(b, "little")).to_bytes(len(a), "little")
+    return int.from_bytes(x.translate(NONZERO), "little")
+
+
+def idle_mask(be, rect, imgs, seconds=IDLE_S):
+    """Every byte that changed while the window was idle (#750), and the
+    largest idle change of the content area (the noise floor)."""
+    first, mask, most = imgs[0], 0, 0
+    for img in imgs[1:]:
+        mask |= changed(first, img)
+        most = max(most, diff_bytes(first, img))
+    end = now() + seconds
+    while now() < end:
+        img = be.grab(rect)
+        mask |= changed(first, img)
+        if len(img) == len(first):
+            most = max(most, diff_bytes(first, img))
+        time.sleep(0.02)
+    return mask, most
+
+
+def masked_diff(a, b, keep):
+    """Differing bytes outside the idle mask (`keep` = its complement)."""
+    if a == b:
+        return 0
+    if len(a) != len(b):
+        return len(a)
+    x = (changed(a, b) & keep).to_bytes(len(a), "little")
+    return len(x) - x.count(0)
 
 
 def wait_still(be, rect, timeout=1.0):
@@ -926,26 +1217,106 @@ def wait_still(be, rect, timeout=1.0):
     return img
 
 
+SETTLE_S = 0.15  # settled: no new image for this long after a change over the limit
+
+
+def response(seen, limit, full_limit):
+    """The response to one key from the images after it (#750, docs/
+    BENCHMARKS.md): seen = [(time, content change, whole-grab change)].
+    Returns (time of the first image whose content change is over `limit`
+    (Typometer's first change; this is what is ranked), its bytes, the
+    settled (last) image's change, the settled time, the first image over
+    `limit` with at least half of the settled change (a diagnostic, not
+    ranked), the first whole-grab image over full_limit (the method before
+    #750))."""
+    final = seen[-1][1] if seen else 0
+    first = next((x for x in seen if x[1] > limit), None)
+    half = next((x[0] for x in seen if x[1] > limit and 2 * x[1] >= final), None)
+    full = next((x[0] for x in seen if x[2] > full_limit), None)
+    return ((first[0] if first else None), (first[1] if first else 0), final,
+            (seen[-1][0] if seen else None), half, full)
+
+
+WATCH_BATCH = 32  # images held before they are compared and dropped (memory)
+
+
+def watch_key(be, rect, base, t0, keep, threshold):
+    """Images after a key until the window settles: changed by more than
+    the threshold, then the same image for SETTLE_S (at most
+    KEY_TIMEOUT_S). Only (time, image) is kept while waiting, so every
+    grab takes the same time; at most WATCH_BATCH images are held, then
+    they are compared and dropped (a window that animates for 2 s would
+    otherwise hold hundreds of grabs). Returns ([(time, content change,
+    whole-grab change)], settled?, mask skips)."""
+    pending, last, last_change, seen, skipped = [], base, t0, [], 0
+
+    def compare():
+        nonlocal skipped
+        for ti, im in pending:
+            if len(im) != len(base):
+                skipped += 1
+            seen.append((ti, masked_diff(im, base, keep), diff_bytes(im, base)))
+        pending.clear()
+
+    while now() - t0 <= KEY_TIMEOUT_S:
+        img = be.grab(rect)
+        t = now()
+        if img != last:
+            pending.append((t, img))
+            last, last_change = img, t
+            if len(pending) >= WATCH_BATCH:
+                compare()
+        elif (pending or seen) and t - last_change >= SETTLE_S:
+            compare()
+            if any(x[1] > threshold for x in seen):
+                return seen, True, skipped
+            last_change = t  # only small changes so far: keep waiting
+        time.sleep(0.0005)
+    compare()
+    return seen, False, skipped
+
+
 def key_latencies(be, rect, key, count):
-    noise = settle_screen(be, rect)
+    """Content area (#750) and, for comparison, the method before it, on
+    the same keys: (latencies, missed, noise, extra)."""
+    full_noise, imgs = settle_screen(be, rect)
+    full_threshold = full_noise + max(48, full_noise // 2)
+    mask, noise = idle_mask(be, rect, imgs)
+    keep = ((1 << (8 * len(imgs[0]))) - 1) ^ mask
     threshold = noise + max(48, noise // 2)
-    lat, missed = [], 0
+    lat, missed, hit_bytes, final_bytes, half_lat, settled_lat = [], 0, [], [], [], []
+    timeouts, skipped = 0, 0
+    full_lat, full_missed, full_late = [], 0, 0
     for i in range(count):
         time.sleep(0.12 + (i % 5) * 0.017)
         base = wait_still(be, rect)
         t0 = now()
         be.key(key)
-        while True:
-            img = be.grab(rect)
-            t = now()  # before comparing: a full diff of a window takes ms
-            if img != base and diff_bytes(img, base) > threshold:
-                lat.append(round((t - t0) * 1000, 2))
-                break
-            if now() - t0 > KEY_TIMEOUT_S:
-                missed += 1
-                break
-            time.sleep(0.0005)
-    return lat, missed, noise
+        seen, settled, skips = watch_key(be, rect, base, t0, keep, threshold)
+        skipped += skips
+        timeouts += not settled
+        hit, nbytes, final, last, half, full = response(seen, threshold, full_threshold)
+        ms = lambda t: round((t - t0) * 1000, 2)
+        if hit is None:
+            missed += 1
+        else:
+            lat.append(ms(hit))
+            hit_bytes.append(nbytes)
+            final_bytes.append(final)
+            half_lat.append(ms(half) if half is not None else None)
+            settled_lat.append(ms(last))
+        if full is not None and (hit is None or full <= hit):
+            full_lat.append(ms(full))
+        elif hit is not None:
+            full_late += 1
+        else:
+            full_missed += 1
+    extra = {"top": 0, "masked": bin(mask).count("1") // 8, "content_bytes": len(imgs[0]),
+             "hit_bytes": hit_bytes, "final_bytes": final_bytes, "settled_ms": settled_lat,
+             "timeouts": timeouts, "limit": threshold, "half_latency_ms": half_lat, "limit_rule": "idle-content",
+             "mask_skipped": skipped, "full_latency_ms": full_lat, "full_missed": full_missed,
+             "full_late": full_late, "full_noise": full_noise}
+    return lat, missed, noise, extra
 
 
 def measure(be, ed, file, kind, extra, settle, profile_seed):
@@ -981,21 +1352,38 @@ def measure(be, ed, file, kind, extra, settle, profile_seed):
         if kind == "open":
             time.sleep(1)
             out.update(be.memory(run))
+            marks = start_marks(profile / PROBE)
+            if marks:
+                out["marks_ms"] = marks
+            return out, profile
+        if kind == "idle":
+            be.prepare(win)
+            time.sleep(settle)
+            out.update(idle_measurement(be, run))
             return out, profile
         be.find(run, name)
         rect = be.prepare(win)
-        be.ctrl_home()
-        time.sleep(0.3)
-        wait_quiet_after(be, run)
         try:
+            be.ctrl_end() if extra.get("end") else be.ctrl_home()
+            time.sleep(0.3)
+            wait_quiet_after(be, run)
+            if kind == "find":
+                out.update(find_measurement(be, run))
+                return out, profile
             if hasattr(be, "latencies"):
                 lat, missed, noise = be.latencies(rect, extra["key"], extra["count"])
+                more = be.extra
             else:
-                lat, missed, noise = key_latencies(be, rect, extra["key"], extra["count"])
+                lat, missed, noise, more = key_latencies(be, rect, extra["key"], extra["count"])
         except FocusLost:
             out["error"] = "another window took the keyboard"
             return out, profile
         out.update(latency_ms=lat, missed=missed, noise=noise, rect=list(rect))
+        out.update(more)
+        if more.get("content_bytes") and more["masked"] > MASK_LIMIT * more["content_bytes"]:
+            # More than a little of the window kept changing while idle: the
+            # content area is not a fair comparison (docs/BENCHMARKS.md).
+            out["error"] = "idle changes over 1 % of the content area"
         if missed * 2 > extra["count"]:
             # Most keys changed nothing on screen: the measurement failed
             # (keys went elsewhere, or the grab saw something else), and
@@ -1062,19 +1450,41 @@ def summarize(kind, runs):
     errors = sorted({r["error"] for r in runs if "error" in r})
     if errors:
         s["errors"] = errors
+    unavailable = {}
+    for r in runs:
+        for key, reason in r.get("unavailable", {}).items():
+            unavailable.setdefault(key, set()).add(reason)
+    if unavailable:
+        s["unavailable"] = {key: "; ".join(sorted(reasons)) for key, reasons in unavailable.items()}
     if not ok:
         return s
     s["window_ms_median"] = med([r["window_ms"] for r in ok])
     s["window_ms_p95"] = nearest_rank([r["window_ms"] for r in ok], 0.95)
-    if kind == "open":
+    if kind in ("open", "idle", "find"):
         s["ready_ms_median"] = med([r["ready_ms"] for r in ok])
         s["ready_ms_p95"] = nearest_rank([r["ready_ms"] for r in ok], 0.95)
+    for key in ("idle_cpu_s", "idle_elapsed_s", "idle_interrupt_wakeups", "find_quiet_ms",
+                "find_first_match_ms", "find_count_ms"):
+        if any(key in r for r in ok):
+            values = [r[key] for r in ok if r.get(key) is not None]
+            s[key + "_median"] = statistics.median(values) if values else None
+            s[key + "_p95"] = nearest_rank(values, 0.95)
     if kind == "keys":
         lat = [x for r in ok for x in r["latency_ms"]]
         s["latency_ms_median"] = med(lat)
         s["latency_ms_p95"] = nearest_rank(lat, 0.95)
         s["keys"] = len(lat)
         s["missed"] = sum(r["missed"] for r in ok)
+        s["timeouts"] = sum(r.get("timeouts", 0) for r in ok)
+        if any("limit" in r for r in ok):  # per run: the noise and the limit it gave
+            s["noise_runs"] = [r.get("noise") for r in ok]
+            s["limit_runs"] = [r.get("limit") for r in ok]
+        full = [x for r in ok for x in r.get("full_latency_ms", [])]
+        if full:  # the whole-window comparison (before #750), for comparison only
+            s["full_latency_ms_median"] = med(full)
+            s["full_latency_ms_p95"] = nearest_rank(full, 0.95)
+            s["full_missed"] = sum(r.get("full_missed", 0) for r in ok)
+            s["full_late"] = sum(r.get("full_late", 0) for r in ok)
     for k in ("rss_mib", "footprint_mib", "ws_mib", "private_mib"):
         if any(k in r for r in ok):
             s[k + "_median"] = med([r.get(k) for r in ok])
@@ -1100,6 +1510,9 @@ def markdown(result):
              f"{result['date']}. Method: scripts/bench/editors.py.", ""]
     apps = [e["app"] for e in result["editors"]]
     titles = {
+        "open-long-line": "Open 5 MiB single-line JSON",
+        "type-long-line-end": "Typing at end of 5 MiB single-line JSON",
+        "scroll-long-line-end": "Page Up from end of 5 MiB single-line JSON",
         "start": "Start with a 2000-line file",
         "open-10mb": "Open a 10 MB file",
         "open-100mb": "Open a 100 MB file",
@@ -1109,9 +1522,11 @@ def markdown(result):
     }
     for wl, data in result["workloads"].items():
         kind = WORKLOADS[wl][1]
-        title = titles[wl]
+        title = titles.get(wl, wl)
         if kind == "start" and "settle_s" in result:
             title += f", memory {result['settle_s']:g} s after the window"
+        if kind in ("idle", "find"):
+            continue  # Render these together once, with their method limitations below.
         lines += [f"### {title}", ""]
         if kind == "start":
             head = ["Editor", "Window, median / p95"] + [t for _, t in mem_cols]
@@ -1146,6 +1561,10 @@ def markdown(result):
             if marks:
                 lines += [f"{app} inside, median ms since its main(): " + ", ".join(
                     f"{k} {fmt(v)}" for k, v in marks.items()) + ".", ""]
+    from report import extended_editors_section
+    extended = {wl: data for wl, data in result["workloads"].items()
+                if WORKLOADS[wl][1] in ("idle", "find")}
+    lines += extended_editors_section({**result, "workloads": extended})
     lines += ["| Editor | Version | Size |", "|---|---|---|"]
     for e in result["editors"]:
         lines.append(f"| {e['app']} | {e['version']} | {fmt(e['size_mib'], ' MiB')} "
@@ -1180,7 +1599,16 @@ def main():
     ap.add_argument("--note", help="describe the machine (docs/PERFORMANCE.md)")
     ap.add_argument("--commit", help="Text³ commit measured")
     ap.add_argument("--shots", type=Path, help="save the window after each key run here")
+    ap.add_argument("--dry-run", action="store_true", help="print plan without GUI or editor discovery")
     a = ap.parse_args()
+    if a.runs is not None and a.runs < 1:
+        ap.error("--runs must be positive")
+    if a.settle < 0:
+        ap.error("--settle must be nonnegative")
+    if a.dry_run:
+        print(json.dumps({"kind": "editors-plan", "measured": False,
+                          "workloads": {name: WORKLOADS[name] for name in a.only or WORKLOADS}}, indent=2))
+        return
     global SHOTS
     SHOTS = a.shots
 
@@ -1227,8 +1655,9 @@ def main():
     }
     for wl in names:
         spec, kind, runs, extra = WORKLOADS[wl]
-        file = small if spec == "small" else dataset(a.data, spec)
+        file = small if spec == "small" else long_line_dataset(a.data) if spec == "json" else dataset(a.data, spec)
         raw = {e["app"]: [] for e in editors}
+        load_before, began = load_average(), time.time()
         for r in range(a.runs or runs):
             order = editors if r % 2 == 0 else list(reversed(editors))
             for ed in order:
@@ -1243,6 +1672,9 @@ def main():
         result["workloads"][wl] = {
             app: {"summary": summarize(kind, rs), "raw": rs} for app, rs in raw.items()
         }
+        # Wall-clock times too: a VM's host load can be matched to them.
+        result.setdefault("load", {})[wl] = {"before": load_before, "after": load_average(),
+                                             "start": round(began), "end": round(time.time())}
         if a.json:  # keep what is done if a later workload breaks
             a.json.parent.mkdir(parents=True, exist_ok=True)
             a.json.write_text(json.dumps(result, indent=1, ensure_ascii=False) + "\n",

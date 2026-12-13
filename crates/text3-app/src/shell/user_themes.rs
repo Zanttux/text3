@@ -201,20 +201,33 @@ mod tests {
             // In `update`'s order.
             shell.poll_themes();
             shell.settings_window(&ctx);
-            // Not `apply_theme`: its palette override is global, shared
-            // by tests running at once.
-            if let Some(key) = shell.theme_to_apply(&ctx) {
-                shell.applied_theme = Some(key);
-            }
+            // The palette override is per test thread in tests (#571).
+            shell.apply_theme(&ctx);
         });
         out.textures_delta.clear();
     }
 
-    /// The canvas of the theme applied.
-    fn drawn(s: &Shell) -> Option<egui::Color32> {
+    /// The canvas of the theme applied, checked against the palette the
+    /// window draws with (`None`: a Text³ theme is drawn).
+    fn drawn(ctx: &egui::Context, s: &Shell) -> Option<egui::Color32> {
         let applied = s.applied_theme.as_ref()?;
         assert_eq!(applied.1, s.settings.color_theme, "the choice is applied");
-        s.chosen_palette().map(|p| p.canvas)
+        let canvas = s.chosen_palette().map(|p| p.canvas);
+        let painted = *crate::theme::palette(ctx);
+        match canvas {
+            Some(c) => assert_eq!(painted.canvas, c, "the palette drawn"),
+            None => assert!(
+                [
+                    crate::theme::LIGHT,
+                    crate::theme::DARK,
+                    crate::theme::HIGH_CONTRAST,
+                    crate::theme::LIGHT_HIGH_CONTRAST,
+                ]
+                .contains(&painted),
+                "a Text³ theme is drawn"
+            ),
+        }
+        canvas
     }
 
     /// Frames until the folder's read is used (it runs on its own
@@ -243,7 +256,7 @@ mod tests {
         assert!(!s.themes.is_loading(), "nor in the background at start");
         assert_eq!(s.themes.list.len(), BUNDLED.len() + 1);
         assert_eq!(
-            drawn(&s),
+            drawn(&ctx, &s),
             Some(egui::Color32::from_rgb(0x00, 0x11, 0x22)),
             "Ocean is drawn"
         );
@@ -292,7 +305,7 @@ mod tests {
         assert_eq!(s.themes.errors[0].file(), "broken.theme");
         assert_eq!(folder_reads(), reads, "read on its own thread");
         assert_eq!(
-            drawn(&s),
+            drawn(&ctx, &s),
             Some(egui::Color32::from_rgb(0x00, 0x11, 0x22)),
             "Ocean stays"
         );
@@ -313,7 +326,7 @@ mod tests {
         run(&ctx, &mut s);
         run_until_read(&ctx, &mut s);
         assert_eq!(
-            drawn(&s),
+            drawn(&ctx, &s),
             Some(egui::Color32::from_rgb(0x33, 0x44, 0x55)),
             "the edited theme is applied again"
         );
@@ -369,14 +382,14 @@ mod tests {
         let mut s = shell_in(d.path(), Some("user:later"));
         let reads = folder_reads();
         run(&ctx, &mut s);
-        assert_eq!(drawn(&s), None, "the plain theme meanwhile");
+        assert_eq!(drawn(&ctx, &s), None, "the plain theme meanwhile");
         assert!(
             s.themes.is_loading(),
             "the folder is read in the background"
         );
         run_until_read(&ctx, &mut s);
         assert_eq!(folder_reads(), reads, "not on this thread");
-        assert_eq!(drawn(&s), None, "still missing");
+        assert_eq!(drawn(&ctx, &s), None, "still missing");
 
         std::fs::write(
             d.path().join("themes/later.theme"),
@@ -386,7 +399,10 @@ mod tests {
         s.reload_themes();
         assert_eq!(s.applied_theme, None, "applied again once found");
         run(&ctx, &mut s);
-        assert_eq!(drawn(&s), Some(egui::Color32::from_rgb(0x10, 0x20, 0x30)));
+        assert_eq!(
+            drawn(&ctx, &s),
+            Some(egui::Color32::from_rgb(0x10, 0x20, 0x30))
+        );
     }
 
     /// Linux: a file name that is not UTF-8 cannot be opened by its id
@@ -409,7 +425,10 @@ mod tests {
         run(&ctx, &mut s);
         assert!(s.themes.is_loading());
         run_until_read(&ctx, &mut s);
-        assert_eq!(drawn(&s), Some(egui::Color32::from_rgb(0x40, 0x50, 0x60)));
+        assert_eq!(
+            drawn(&ctx, &s),
+            Some(egui::Color32::from_rgb(0x40, 0x50, 0x60))
+        );
     }
 
     /// The chosen theme stays drawn when the folder is read although its
@@ -432,12 +451,12 @@ mod tests {
         let mut s = shell_in(d.path(), Some(&format!("user:{last}")));
         run(&ctx, &mut s);
         let canvas = Some(egui::Color32::from_rgb(0x12, 0x34, 0x56));
-        assert_eq!(drawn(&s), canvas);
+        assert_eq!(drawn(&ctx, &s), canvas);
         s.settings_open = true;
         s.settings_tab = SettingsTab::Appearance;
         run(&ctx, &mut s);
         run_until_read(&ctx, &mut s);
-        assert_eq!(drawn(&s), canvas, "kept after the read");
+        assert_eq!(drawn(&ctx, &s), canvas, "kept after the read");
         let files: Vec<&str> = s.themes.errors.iter().map(|e| e.file()).collect();
         assert_eq!(files, [format!("t{:03}.theme", themes::MAX_FILES)]);
     }
@@ -458,12 +477,12 @@ mod tests {
         let mut s = shell_in(d.path(), Some("user:ocean"));
         run(&ctx, &mut s);
         let canvas = Some(egui::Color32::from_rgb(0x00, 0x11, 0x22));
-        assert_eq!(drawn(&s), canvas);
+        assert_eq!(drawn(&ctx, &s), canvas);
         s.settings_open = true;
         s.settings_tab = SettingsTab::Appearance;
         run(&ctx, &mut s);
         run_until_read(&ctx, &mut s);
-        assert_eq!(drawn(&s), canvas, "kept after the read");
+        assert_eq!(drawn(&ctx, &s), canvas, "kept after the read");
         let users: Vec<&str> = s
             .themes
             .list

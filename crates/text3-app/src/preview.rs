@@ -32,6 +32,57 @@ pub struct Style<'a> {
     /// Changes when something else that sizes blocks changes: the
     /// interface language (the image notes) and the installed fonts.
     pub generation: u64,
+    /// Laid out for paper (#532), not for the screen.
+    pub print: Option<Print>,
+}
+
+/// How the preview differs on paper (G1 on #532): code blocks wrap,
+/// links print their address after the text, tables fit the width, notes
+/// about images are boxed, and nothing scrolls or reacts to the pointer.
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub struct Print {
+    /// Code blocks in syntax colours (else the text colour).
+    pub syntax: bool,
+    /// The page's text height: no image is drawn taller (also in a list
+    /// or a quote, which may break across pages around it).
+    pub max_height: f32,
+}
+
+thread_local! {
+    /// While printing: the link targets of each text drawn, by its galley,
+    /// so the page can make them clickable.
+    static PRINT_LINKS: std::cell::RefCell<PrintLinks> =
+        const { std::cell::RefCell::new(Vec::new()) };
+    /// While printing: the galleys of code blocks (#702 review: marked
+    /// where they are made, not guessed from their fonts).
+    static PRINT_CODE: std::cell::RefCell<Vec<Arc<egui::Galley>>> =
+        const { std::cell::RefCell::new(Vec::new()) };
+    /// While printing: the vertical span of each row of the last table
+    /// drawn, the header first, so pages break between rows (#532).
+    static TABLE_ROWS: std::cell::RefCell<Vec<egui::Rangef>> =
+        const { std::cell::RefCell::new(Vec::new()) };
+}
+
+/// The link targets recorded while printing since the last call.
+pub fn take_print_links() -> PrintLinks {
+    PRINT_LINKS.with(|l| std::mem::take(&mut *l.borrow_mut()))
+}
+
+/// The rows of the last table drawn for paper, header first.
+pub fn take_table_rows() -> Vec<egui::Rangef> {
+    TABLE_ROWS.with(|r| std::mem::take(&mut *r.borrow_mut()))
+}
+
+/// The galleys of code blocks drawn for paper since the last call (their
+/// wrapped lines hang, #670).
+pub fn take_print_code() -> Vec<Arc<egui::Galley>> {
+    PRINT_CODE.with(|c| std::mem::take(&mut *c.borrow_mut()))
+}
+
+fn record_links(galley: &Arc<egui::Galley>, links: Links) {
+    if !links.is_empty() {
+        PRINT_LINKS.with(|l| l.borrow_mut().push((galley.clone(), links)));
+    }
 }
 
 /// What the user did in the preview this frame.
@@ -43,11 +94,42 @@ pub enum Event {
 }
 
 /// Byte ranges in a layout job's text that belong to a link target.
-type Links = Vec<(Range<usize>, String)>;
+pub type Links = Vec<(Range<usize>, String)>;
 
-/// Time a frame may spend measuring blocks below the view, so the
-/// scroll bar settles soon after opening without a long frame (#387).
+/// The link targets of each text drawn for paper, by its galley.
+pub type PrintLinks = Vec<(Arc<egui::Galley>, Links)>;
+
+/// Time a frame with input may spend measuring blocks below the view, so
+/// the scroll bar settles soon after opening without a long frame (#387).
 const MEASURE_BUDGET: std::time::Duration = std::time::Duration::from_millis(3);
+
+/// The same for a frame without input (#766), for about a 120 Hz refresh:
+/// after a 2 MiB document opens, the measuring then takes a third of the
+/// frames, each drawn and presented for nothing but the scroll bar, and
+/// the window is idle sooner. Such a frame stops as soon as input waits
+/// ([`INPUT_CHECK`]), so a key is not held up by it; where the system
+/// cannot tell (Linux), frames keep to [`MEASURE_BUDGET`].
+const IDLE_MEASURE_BUDGET: std::time::Duration = std::time::Duration::from_millis(8);
+
+/// How often a frame measuring for [`IDLE_MEASURE_BUDGET`] looks whether
+/// input waits (`text3_platform::input_since`, about 40 µs a look on
+/// macOS): a key arriving meanwhile is held up by at most about this.
+const INPUT_CHECK: std::time::Duration = std::time::Duration::from_micros(750);
+
+/// Whether input has arrived since `since` (see
+/// `text3_platform::input_since`); in tests, as [`tests::INPUT_AFTER_LOOKS`] says
+/// when a test sets it.
+fn input_waiting(since: std::time::Instant) -> Option<bool> {
+    #[cfg(test)]
+    if let Some(after) = tests::INPUT_AFTER_LOOKS.with(std::cell::Cell::get) {
+        let looks = tests::LOOKS.with(|l| {
+            l.set(l.get() + 1);
+            l.get()
+        });
+        return Some(looks > after);
+    }
+    text3_platform::input_since(since)
+}
 
 /// Heights of a preview's top-level blocks as last laid out, so a frame
 /// lays out only the blocks in view (#387): laying out every block took
@@ -119,6 +201,10 @@ pub struct Layout {
     texts: Option<Arc<Spoken>>,
     /// Accessibility was on when the preview was last shown.
     speaks: bool,
+    /// The frame (egui's count) and the time spent measuring in it: egui
+    /// may run a frame's pass twice (a new model's first frame does), and
+    /// the budget is per frame (#573).
+    spent: (u64, std::time::Duration),
 }
 
 /// At most this many blocks, and this many bytes of text, are one screen
@@ -233,6 +319,25 @@ pub fn digest(blocks: &[Block], spoken: bool) -> Digest {
             .filter(|&i| any_block(&blocks[i], &has_link))
             .collect(),
     }
+}
+
+/// The languages of the code blocks in `blocks` that get syntax colours,
+/// each once, in the order they first appear.
+pub fn code_langs(blocks: &[Block]) -> Vec<text3_language::Lang> {
+    let langs = std::cell::RefCell::new(Vec::new());
+    for b in blocks {
+        any_block(b, &|b| {
+            if let BlockKind::Code { lang, text } = &b.kind
+                && text.len() <= HIGHLIGHT_MAX
+                && let Some(l) = text3_language::Lang::from_fence(lang)
+                && !langs.borrow().contains(&l)
+            {
+                langs.borrow_mut().push(l);
+            }
+            false
+        });
+    }
+    langs.into_inner()
 }
 
 impl Layout {
@@ -361,6 +466,12 @@ impl Layout {
         self.texts.as_deref().map(|s| s.text.as_str())
     }
 
+    /// The time spent measuring in the last frame, and that frame (tests).
+    #[cfg(test)]
+    pub fn spent(&self) -> (u64, std::time::Duration) {
+        self.spent
+    }
+
     /// Every block has been measured (tests).
     #[cfg(test)]
     pub fn measured(&self) -> bool {
@@ -401,6 +512,25 @@ impl Layout {
         self.tops.push(y);
         self.dirty = false;
     }
+}
+
+/// Block `a` of `old` in `new` (both lists of block hashes), when the edit
+/// between them left it alone: before the first block that differs, or
+/// after the last one (shifted by the number of blocks added or removed).
+fn same_block(old: &[u64], new: &[u64], a: usize) -> Option<usize> {
+    let before = old.iter().zip(new).take_while(|(o, n)| o == n).count();
+    if a < before {
+        return Some(a);
+    }
+    // (The suffix may overlap the prefix where equal blocks repeat: block
+    // `a` is then equal to the one it maps to all the same.)
+    let after = old
+        .iter()
+        .rev()
+        .zip(new.iter().rev())
+        .take_while(|(o, n)| o == n)
+        .count();
+    (a < old.len() && a >= old.len() - after).then(|| a + new.len() - old.len())
 }
 
 fn block_hash(b: &Block) -> u64 {
@@ -689,7 +819,9 @@ fn block_id(ui: &egui::Ui, i: usize) -> egui::Id {
 /// top when `scroll` is true. `anchor` scrolls to the heading with that
 /// slug.
 ///
-/// No frame measures more than the view and [`MEASURE_BUDGET`] (#387): a
+/// No frame measures more than the view and [`MEASURE_BUDGET`] (#387), or
+/// [`IDLE_MEASURE_BUDGET`] in a frame without input that draws the same
+/// model as the frame before (#766): a
 /// scroll target, a link reached by Tab and the end are placed by the
 /// heights known so far (estimates for blocks not measured yet), and what
 /// the view shows then stays in place on screen while the blocks above it
@@ -718,24 +850,37 @@ pub fn show(
     // heights above it change (a new width, measuring in the background).
     let same = std::sync::Weak::ptr_eq(&layout.blocks, &Arc::downgrade(blocks))
         && layout.tops.len() == n + 1;
-    if !same {
-        layout.carry = 0.0;
-    }
-    let carry = layout.carry;
+    // The blocks last drawn, if they were laid out (a new model's are not
+    // the same blocks, but most of them are equal).
+    let drawn_n = layout.tops.len().saturating_sub(1);
+    // `tops` is only ever made for the digest's blocks.
+    debug_assert!(drawn_n == 0 || layout.digest.hashes.len() == drawn_n);
+    let had = drawn_n > 0 && layout.digest.hashes.len() == drawn_n;
+    let carry = if same || had { layout.carry } else { 0.0 };
     // Where the end was drawn.
     let total_before = layout.tops.last().copied().unwrap_or(0.0) - carry;
     // The kept block is the first that starts in view (else the last one
     // starting above it), so the block above it may grow upwards; with
-    // where it was drawn.
+    // where it was drawn. After an edit, the same block of the new model
+    // (an edit above the view changes heights there, not what the view
+    // shows), unless the edit changed that block.
     let pin = layout.pin.take().filter(|&e| e < n);
-    let kept = (same && n > 0).then(|| {
+    let kept = if same && n > 0 {
         let a = pin.unwrap_or_else(|| {
             layout.tops[..n]
                 .partition_point(|&top| top - carry < viewport.min.y)
                 .min(n - 1)
         });
-        (a, layout.tops[a] - carry)
-    });
+        Some((a, layout.tops[a] - carry))
+    } else if had && n > 0 {
+        let a = layout.tops[..drawn_n]
+            .partition_point(|&top| top - carry < viewport.min.y)
+            .min(drawn_n - 1);
+        same_block(&layout.digest.hashes, &digest.hashes, a).map(|b| (b, layout.tops[a] - carry))
+    } else {
+        None
+    };
+    layout.carry = carry;
     // While the width keeps changing (a window or divider drag), blocks
     // are measured once it stops, not again each frame.
     let resizing = layout.prepare(blocks, digest, layout_key(ui, st, width)) && same;
@@ -893,10 +1038,40 @@ pub fn show(
         layout.laid_out += 1;
         layout.record(i, h, settled);
     }
-    // Then the other blocks, for the scroll bar, a few at a time.
+    // Then the other blocks, for the scroll bar, a few at a time: within
+    // what is left of this frame's budget.
+    let frame = ui.ctx().cumulative_frame_nr();
+    if layout.spent.0 != frame {
+        layout.spent = (frame, std::time::Duration::ZERO);
+    }
+    // Not the frame that first draws a model: it lays out the view too.
+    // Input that came just before this frame (not in it, as it has none)
+    // counts as waiting.
     let start = std::time::Instant::now();
+    let since = start
+        .checked_sub(std::time::Duration::from_millis(2))
+        .unwrap_or(start);
+    let quiet = same
+        && ui
+            .ctx()
+            .input(|i| i.events.is_empty() && !i.pointer.any_down())
+        && input_waiting(since) == Some(false);
+    let budget = if quiet {
+        IDLE_MEASURE_BUDGET
+    } else {
+        MEASURE_BUDGET
+    }
+    .saturating_sub(layout.spent.1);
+    let mut checked = start;
     let mut i = layout.next;
-    while !resizing && !placing && i < n && start.elapsed() < MEASURE_BUDGET {
+    while !resizing && !placing && i < n && start.elapsed() < budget {
+        // A long measuring frame gives way to input at once (#766).
+        if quiet && checked.elapsed() >= INPUT_CHECK {
+            if input_waiting(since) != Some(false) {
+                break;
+            }
+            checked = std::time::Instant::now();
+        }
         if drawn.contains(&i) {
             i = drawn.end;
             continue;
@@ -904,6 +1079,7 @@ pub fn show(
         layout.ensure(ui, blocks, st, i);
         i += 1;
     }
+    layout.spent.1 += start.elapsed();
     layout.retop(blocks, st.size, stride);
     if layout.next < n {
         ui.ctx().request_repaint();
@@ -1086,6 +1262,11 @@ pub fn slug(text: &str) -> String {
         .collect()
 }
 
+/// One top-level block as the preview draws it (printing, #532).
+pub fn print_block(ui: &mut egui::Ui, b: &Block, st: &Style<'_>) {
+    block(ui, b, st, 0, &mut None);
+}
+
 /// Show block `b`. Returns the screen span of its first line of text when
 /// it starts with one (a paragraph or heading), for a task box to centre
 /// on (#460).
@@ -1190,6 +1371,11 @@ fn block(
                 });
             }
         }
+        BlockKind::Table {
+            aligns,
+            header,
+            rows,
+        } if st.print.is_some() => print_table(ui, aligns, header, rows, st),
         BlockKind::Table {
             aligns,
             header,
@@ -1400,6 +1586,10 @@ fn text(
     let (pos, galley, response) = label.layout_in_ui(ui);
     ui.painter().galley(pos, galley.clone(), color);
     let line = first_line(pos.y, &galley);
+    if st.print.is_some() {
+        record_links(&galley, links);
+        return line;
+    }
     let Some(pointer) = response.hover_pos() else {
         return line;
     };
@@ -1451,7 +1641,12 @@ fn image(ui: &mut egui::Ui, url: &str, alt: &str, st: &Style<'_>, ev: &mut Optio
     use crate::imagecache::ImageView;
     match (st.image)(url) {
         ImageView::Ready(tex, natural) => {
-            let size = image_size(natural, ui.ctx().pixels_per_point(), ui.available_width());
+            let mut size = image_size(natural, ui.ctx().pixels_per_point(), ui.available_width());
+            if let Some(p) = st.print
+                && size.y > p.max_height
+            {
+                size *= p.max_height / size.y;
+            }
             let mut img = egui::Image::new((tex.id(), size));
             if !alt.is_empty() {
                 img = img.alt_text(alt);
@@ -1460,6 +1655,24 @@ fn image(ui: &mut egui::Ui, url: &str, alt: &str, st: &Style<'_>, ev: &mut Optio
         }
         ImageView::Loading => {
             ui.spinner();
+        }
+        view @ (ImageView::Ask(_) | ImageView::Note(_)) if st.print.is_some() => {
+            // On paper: the note in a box where the image would be.
+            let id = match view {
+                ImageView::Note(id) => id,
+                _ => "image-outside",
+            };
+            let label = if alt.is_empty() { url } else { alt };
+            egui::Frame::NONE
+                .stroke(Stroke::new(1.0, st.p.border))
+                .inner_margin(egui::Margin::same(8))
+                .show(ui, |ui| {
+                    ui.label(
+                        RichText::new(format!("[{label}] {}", (st.untranslated)(id)))
+                            .color(st.p.muted)
+                            .italics(),
+                    );
+                });
         }
         ImageView::Ask(folder) => {
             let label = if alt.is_empty() { url } else { alt };
@@ -1506,19 +1719,33 @@ thread_local! {
         std::cell::RefCell::new(std::collections::HashMap::new());
 }
 
-fn spans_for(lang: text3_language::Lang, code: &str) -> std::rc::Rc<Vec<text3_language::Span>> {
+/// `code`'s syntax colours, once its language's grammar is compiled: that
+/// takes 10 to 60 ms, so it is done on the grammar thread (#573), and
+/// `ctx` repaints once it is. Until then the block is drawn in the text
+/// colour, the same size.
+fn spans_for(
+    ctx: &egui::Context,
+    lang: text3_language::Lang,
+    code: &str,
+    keep: bool,
+) -> Option<std::rc::Rc<Vec<text3_language::Span>>> {
     use std::hash::{Hash, Hasher};
     let mut h = std::collections::hash_map::DefaultHasher::new();
     code.hash(&mut h);
     let key = (lang, h.finish());
     if let Some(s) = SPANS.with(|c| c.borrow().get(&key).cloned()) {
-        return s;
+        return Some(s);
     }
-    let spans = std::rc::Rc::new(
-        HIGHLIGHTER
-            .with(|hl| hl.borrow_mut().highlight(lang, code.as_bytes(), None))
-            .unwrap_or_default(),
-    );
+    let ctx = ctx.clone();
+    let spans = std::rc::Rc::new(HIGHLIGHTER.with(|hl| {
+        hl.borrow_mut()
+            .highlight_loaded(lang, code.as_bytes(), move || ctx.request_repaint())
+    })?);
+    // Printing does not keep its spans: on the UI thread (the print
+    // panel's preview) they would push the preview's own out.
+    if !keep {
+        return Some(spans);
+    }
     SPANS.with(|c| {
         let mut c = c.borrow_mut();
         if c.len() > 512 {
@@ -1526,7 +1753,7 @@ fn spans_for(lang: text3_language::Lang, code: &str) -> std::rc::Rc<Vec<text3_la
         }
         c.insert(key, spans.clone());
     });
-    spans
+    Some(spans)
 }
 
 /// Colour `code` as `lang`: plain text between spans, palette colours on them.
@@ -1570,16 +1797,49 @@ fn code_frame_lang(ui: &mut egui::Ui, code: &str, lang: &str, st: &Style<'_>) {
     else {
         return code_frame(ui, code, st);
     };
-    let spans = spans_for(l, code);
-    let job = highlighted_job(code, &spans, FontId::monospace(st.size * 0.92), st.p);
-    code_box(
-        ui,
-        code.len(),
-        |ui| {
-            ui.add(egui::Label::new(job).wrap_mode(egui::TextWrapMode::Extend));
-        },
-        st,
-    );
+    if st.print.is_some_and(|p| !p.syntax) {
+        return code_frame(ui, code, st);
+    }
+    let spans = spans_for(ui.ctx(), l, code, st.print.is_none());
+    let spans = spans.as_deref().map_or(&[][..], Vec::as_slice);
+    let job = highlighted_job(code, spans, FontId::monospace(code_size(st)), st.p);
+    code_box(ui, code.len(), |ui| code_label(ui, job.into(), st), st);
+}
+
+/// A code block's text: on paper laid out here, so its galley is known
+/// to the page (#670).
+fn code_label(ui: &mut egui::Ui, text: egui::WidgetText, st: &Style<'_>) {
+    let label = egui::Label::new(text).wrap_mode(code_wrap(st));
+    if st.print.is_none() {
+        ui.add(label);
+        return;
+    }
+    let (pos, galley, _) = label.layout_in_ui(ui);
+    ui.painter().galley(pos, galley.clone(), st.p.text);
+    PRINT_CODE.with(|c| c.borrow_mut().push(galley));
+}
+
+/// How far a wrapped code line continues indented on paper, in the code's
+/// em (G1 on #666, #670): about two characters.
+pub const CODE_HANG_EM: f32 = 1.2;
+
+/// Code text size: a little smaller than the text, 9.5 pt next to 11 pt
+/// on paper (G1 on #532).
+fn code_size(st: &Style<'_>) -> f32 {
+    if st.print.is_some() {
+        st.size * 9.5 / 11.0
+    } else {
+        st.size * 0.92
+    }
+}
+
+/// Code scrolls sideways on screen and wraps on paper (G1 on #532).
+fn code_wrap(st: &Style<'_>) -> egui::TextWrapMode {
+    if st.print.is_some() {
+        egui::TextWrapMode::Wrap
+    } else {
+        egui::TextWrapMode::Extend
+    }
 }
 
 fn code_box(ui: &mut egui::Ui, salt: usize, add: impl FnOnce(&mut egui::Ui), st: &Style<'_>) {
@@ -1590,22 +1850,26 @@ fn code_box(ui: &mut egui::Ui, salt: usize, add: impl FnOnce(&mut egui::Ui), st:
         .inner_margin(egui::Margin::same(8))
         .show(ui, |ui| {
             ui.set_width(ui.available_width());
-            egui::ScrollArea::horizontal().id_salt(salt).show(ui, add);
+            if st.print.is_some() {
+                // Narrower by the hanging indent its wrapped lines continue
+                // at (the page moves those rows right, #670).
+                let width = ui.available_width();
+                let hang = CODE_HANG_EM * code_size(st);
+                ui.scope(|ui| {
+                    ui.set_max_width((width - hang).max(width / 2.0));
+                    add(ui);
+                });
+            } else {
+                egui::ScrollArea::horizontal().id_salt(salt).show(ui, add);
+            }
         });
 }
 
 fn code_frame(ui: &mut egui::Ui, code: &str, st: &Style<'_>) {
     let text = RichText::new(code)
-        .font(FontId::monospace(st.size * 0.92))
+        .font(FontId::monospace(code_size(st)))
         .color(st.p.text);
-    code_box(
-        ui,
-        code.len(),
-        |ui| {
-            ui.add(egui::Label::new(text).wrap_mode(egui::TextWrapMode::Extend));
-        },
-        st,
-    );
+    code_box(ui, code.len(), |ui| code_label(ui, text.into(), st), st);
 }
 
 /// A laid-out diagram.
@@ -4018,6 +4282,19 @@ fn append(
                 f.strikethrough = Stroke::new(1.0, fmt.color);
                 append(j, links, link, c, st, &f, strong, depth + 1);
             }
+            Inline::Link { url, children } if st.print.is_some() => {
+                // On paper: underlined in the text's ink, and an address
+                // that is not the text follows it (G1 on #532).
+                let mut f = fmt.clone();
+                f.underline = Stroke::new(0.75, fmt.color);
+                append(j, links, Some(url), children, st, &f, strong, depth + 1);
+                if let Some(shown) = printed_url(url, children) {
+                    let mut f = fmt.clone();
+                    f.color = p.muted;
+                    f.font_id.size = fmt.font_id.size * 0.85;
+                    push(j, links, &format!(" ({shown})"), f);
+                }
+            }
             Inline::Link { url, children } => {
                 let mut f = fmt.clone();
                 f.color = p.accent;
@@ -4051,8 +4328,193 @@ fn body(p: &Palette) -> Color32 {
     p.text.lerp_to_gamma(p.muted, 0.3)
 }
 
+/// The address a printed link shows after its text: an absolute web or
+/// mail address that the text does not already say (G1 on #532).
+fn printed_url(url: &str, children: &[Inline]) -> Option<String> {
+    let lower = url.to_ascii_lowercase();
+    let shown = if lower.starts_with("http://") || lower.starts_with("https://") {
+        url
+    } else if lower.starts_with("mailto:") {
+        &url[7..]
+    } else {
+        return None;
+    };
+    let text = text3_markdown::inline_text(children);
+    let bare = |s: &str| {
+        s.trim()
+            .trim_start_matches("https://")
+            .trim_start_matches("http://")
+            .trim_start_matches("mailto:")
+            .trim_end_matches('/')
+            .to_owned()
+    };
+    (bare(&text) != bare(shown)).then(|| shown.to_owned())
+}
+
+/// A table on paper (G1 on #532): cell text wraps and the columns share
+/// the width by their content; a table still too wide is drawn smaller,
+/// down to 60 %, and beyond that its right-most columns are left out and
+/// each row ends in "…". The header row has a light fill and each row a
+/// rule below it. Each row's span is recorded for page breaks.
+fn print_table(
+    ui: &mut egui::Ui,
+    aligns: &[Align],
+    header: &[Vec<Inline>],
+    rows: &[Vec<Vec<Inline>>],
+    st: &Style<'_>,
+) {
+    let p = st.p;
+    let n = rows
+        .iter()
+        .map(Vec::len)
+        .chain([header.len()])
+        .max()
+        .unwrap_or(0);
+    if n == 0 {
+        return;
+    }
+    let size = st.size;
+    let gap = size * 0.8;
+    let avail = ui.available_width().max(1.0);
+    let cells = || std::iter::once((header, true)).chain(rows.iter().map(|r| (&r[..], false)));
+    // Natural width (one line) and narrowest width (the longest word) of
+    // each column, at full size.
+    let mut natural = vec![0.0_f32; n];
+    let mut narrow = vec![0.0_f32; n];
+    for (row, strong) in cells() {
+        for (c, inl) in row.iter().enumerate() {
+            let (job, _) = job(inl, st, size, body(p), strong);
+            let words = job.text.clone();
+            let g = ui.painter().layout_job(job);
+            natural[c] = natural[c].max(g.size().x);
+            for w in words.split_whitespace() {
+                let font = FontId::proportional(size);
+                let gw = ui.painter().layout_no_wrap(w.to_owned(), font, p.text);
+                narrow[c] = narrow[c].max(gw.size().x);
+            }
+        }
+    }
+    let narrow: Vec<f32> = narrow
+        .iter()
+        .zip(&natural)
+        .map(|(a, b)| a.min(*b))
+        .collect();
+    let space = |k: usize| avail - gap * k.saturating_sub(1) as f32;
+    let (sum_nat, sum_min) = (natural.iter().sum::<f32>(), narrow.iter().sum::<f32>());
+    let ellipsis = ui
+        .painter()
+        .layout_no_wrap("…".to_owned(), FontId::proportional(size), p.muted)
+        .size()
+        .x;
+    // Columns shown, the scale they are drawn at, and their widths.
+    let (shown, scale, widths) = if sum_nat <= space(n) {
+        (n, 1.0, natural.clone())
+    } else if sum_min <= space(n) {
+        let extra = space(n) - sum_min;
+        let want = (sum_nat - sum_min).max(f32::EPSILON);
+        let w = narrow
+            .iter()
+            .zip(&natural)
+            .map(|(a, b)| a + extra * (b - a) / want)
+            .collect();
+        (n, 1.0, w)
+    } else if sum_min * 0.6 <= space(n) {
+        let scale = space(n) / sum_min;
+        (n, scale, narrow.iter().map(|w| w * scale).collect())
+    } else {
+        // Scaled to 60 %, as many columns as fit beside the "…".
+        let scale = 0.6;
+        let room = avail - (gap + ellipsis) * scale;
+        let mut used = 0.0;
+        let mut k = 0;
+        while k < n && used + (narrow[k] + if k > 0 { gap } else { 0.0 }) * scale <= room {
+            used += (narrow[k] + if k > 0 { gap } else { 0.0 }) * scale;
+            k += 1;
+        }
+        let k = k.max(1);
+        let mut w: Vec<f32> = narrow[..k].iter().map(|w| w * scale).collect();
+        // One column wider than the page even so: it is the page's width
+        // (its longest word breaks).
+        if let Some(first) = w.first_mut() {
+            *first = first.min(if k < n { room } else { avail }).max(1.0);
+        }
+        (k, scale, w)
+    };
+    let size = size * scale;
+    let gap = gap * scale;
+    let pad = (size * 0.3).round();
+    // A hair of room, so a word measured at full size never wraps when
+    // drawn smaller.
+    let widths: Vec<f32> = widths.iter().map(|w| w + 0.5).collect();
+    let total = widths.iter().sum::<f32>() + gap * (shown - 1) as f32;
+    let cut = shown < n;
+    let total = if cut {
+        total + gap + ellipsis * scale
+    } else {
+        total
+    };
+    let mut spans = Vec::new();
+    for (row, strong) in cells() {
+        let mut galleys = Vec::new();
+        for (c, width) in widths.iter().enumerate() {
+            let Some(inl) = row.get(c) else {
+                galleys.push(None);
+                continue;
+            };
+            let colour = if strong { p.text } else { body(p) };
+            let (mut job, links) = job(inl, st, size, colour, strong);
+            job.wrap.max_width = *width;
+            let g = ui.painter().layout_job(job);
+            galleys.push(Some((g, links)));
+        }
+        let text_h = galleys
+            .iter()
+            .flatten()
+            .map(|(g, _)| g.size().y)
+            .fold(size, f32::max);
+        let (rect, _) =
+            ui.allocate_exact_size(egui::vec2(total, text_h + 2.0 * pad), Sense::hover());
+        let painter = ui.painter();
+        if strong {
+            painter.rect_filled(rect, 0.0, p.surface);
+        }
+        painter.hline(
+            rect.x_range(),
+            rect.bottom() - 0.5,
+            Stroke::new(1.0, p.border),
+        );
+        let mut x = rect.left();
+        for (c, cell) in galleys.into_iter().enumerate() {
+            if let Some((g, links)) = cell {
+                let free = widths[c] - g.size().x;
+                let dx = match aligns.get(c) {
+                    Some(Align::Right) => free,
+                    Some(Align::Center) => free / 2.0,
+                    _ => 0.0,
+                };
+                let pos = egui::pos2(x + dx.max(0.0), rect.top() + pad);
+                painter.galley(pos, g.clone(), p.text);
+                record_links(&g, links);
+            }
+            x += widths[c] + gap;
+        }
+        if cut {
+            let font = FontId::proportional(size);
+            painter.text(
+                egui::pos2(x, rect.top() + pad),
+                egui::Align2::LEFT_TOP,
+                "…",
+                font,
+                p.muted,
+            );
+        }
+        spans.push(rect.y_range());
+    }
+    TABLE_ROWS.with(|r| *r.borrow_mut() = spans);
+}
+
 #[cfg(test)]
-mod tests {
+pub(crate) mod tests {
     use eframe::egui;
 
     /// Lay out `md` as the preview does at text `size` in a pane `width`
@@ -4080,6 +4542,7 @@ mod tests {
             format: &format,
             image: &image,
             generation: 0,
+            print: None,
         };
         let ctx = egui::Context::default();
         if accesskit {
@@ -4209,6 +4672,13 @@ mod tests {
     }
 
     thread_local! {
+        /// Input "arrives" after this many looks (#766), counted in
+        /// [`LOOKS`]; `None`: the system says.
+        pub(crate) static INPUT_AFTER_LOOKS: std::cell::Cell<Option<usize>> =
+            const { std::cell::Cell::new(None) };
+        /// Looks for input made while [`INPUT_AFTER_LOOKS`] is set.
+        pub(crate) static LOOKS: std::cell::Cell<usize> =
+            const { std::cell::Cell::new(0) };
         /// How many lists measured their task boxes (#460).
         pub(super) static TASK_BOX_MEASURES: std::cell::Cell<usize> =
             const { std::cell::Cell::new(0) };
@@ -4727,13 +5197,41 @@ mod tests {
     fn code_block_colours() {
         let p = crate::theme::DARK;
         let code = "fn main() { let s = \"ä\"; }";
-        let spans = super::spans_for(text3_language::Lang::Rust, code);
+        let ctx = egui::Context::default();
+        // The grammar is compiled in the background (#573).
+        let start = std::time::Instant::now();
+        let spans = loop {
+            if let Some(s) = super::spans_for(&ctx, text3_language::Lang::Rust, code, true) {
+                break s;
+            }
+            assert!(start.elapsed().as_secs() < 30, "never coloured");
+            std::thread::sleep(std::time::Duration::from_millis(2));
+        };
         assert!(!spans.is_empty());
-        let job = super::highlighted_job(code, &spans, super::FontId::monospace(12.0), &p);
+        let font = super::FontId::monospace(12.0);
+        let job = super::highlighted_job(code, &spans, font.clone(), &p);
         assert_eq!(job.text, code, "text unchanged");
         let colours: std::collections::HashSet<_> =
             job.sections.iter().map(|s| s.format.color).collect();
         assert!(colours.len() >= 3, "keyword, string and plain text differ");
+        // Drawn before its colours are in, the block has the same size:
+        // nothing moves when they arrive (#573).
+        let code = "fn main() {\n    let s = \"ä\"; // note\n    s.len()\n}";
+        let spans = loop {
+            if let Some(s) = super::spans_for(&ctx, text3_language::Lang::Rust, code, true) {
+                break s;
+            }
+            std::thread::sleep(std::time::Duration::from_millis(2));
+        };
+        let mut out = ctx.run_ui(egui::RawInput::default(), |ui| {
+            let painter = ui.painter();
+            let plain = painter.layout_job(super::highlighted_job(code, &[], font.clone(), &p));
+            let coloured =
+                painter.layout_job(super::highlighted_job(code, &spans, font.clone(), &p));
+            assert_eq!(plain.size(), coloured.size());
+            assert_eq!(plain.rows.len(), coloured.rows.len());
+        });
+        out.textures_delta.clear();
     }
     #[test]
     fn mermaid_notes_exist_in_every_locale() {
@@ -4753,6 +5251,33 @@ mod tests {
         }
         assert_eq!(seen, 26);
     }
+
+    /// A block an edit left alone is found in the new model; an edited
+    /// one is not (#387).
+    #[test]
+    fn same_block_across_an_edit() {
+        use super::same_block;
+        let old = [1, 2, 3, 4, 5];
+        // Block 1 edited: blocks before stay, blocks after stay.
+        let edited = [1, 9, 3, 4, 5];
+        assert_eq!(same_block(&old, &edited, 0), Some(0));
+        assert_eq!(same_block(&old, &edited, 1), None);
+        assert_eq!(same_block(&old, &edited, 3), Some(3));
+        // Two blocks inserted above, one removed.
+        let grown = [1, 7, 8, 2, 3, 4, 5];
+        assert_eq!(same_block(&old, &grown, 3), Some(5));
+        assert_eq!(same_block(&old, &grown, 0), Some(0));
+        let shrunk = [1, 3, 4, 5];
+        assert_eq!(same_block(&old, &shrunk, 4), Some(3));
+        assert_eq!(same_block(&old, &shrunk, 1), None);
+        // Unchanged, emptied, and equal neighbours.
+        assert_eq!(same_block(&old, &old, 4), Some(4));
+        assert_eq!(same_block(&old, &[], 2), None);
+        assert_eq!(same_block(&[6, 6, 6], &[6, 6, 6, 6], 2), Some(2));
+        assert_eq!(same_block(&[6, 6, 6, 6], &[6, 6, 6], 3), Some(2));
+        assert_eq!(same_block(&[6, 6, 6, 6], &[6, 6, 7], 3), None);
+    }
+
     #[test]
     fn heading_slugs() {
         assert_eq!(super::slug("Getting Started!"), "getting-started");

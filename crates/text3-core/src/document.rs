@@ -1,4 +1,4 @@
-use ropey::Rope;
+use ropey::{Rope, RopeSlice};
 
 use crate::transaction::{EditError, Transaction};
 
@@ -40,54 +40,202 @@ impl LineEnding {
     /// Detect over text given in pieces (e.g. rope chunks) without
     /// joining them. Stops early once the text is known to be mixed.
     pub fn detect_chunks<'a>(chunks: impl IntoIterator<Item = &'a str>) -> Self {
-        let (mut lf, mut crlf, mut cr) = (false, false, false);
-        // A '\r' ending the previous chunk, not yet known to start "\r\n".
-        let mut pending_cr = false;
+        let mut scan = LineEndingScan::default();
         for chunk in chunks {
-            let bytes = chunk.as_bytes();
-            let mut i = 0;
-            if pending_cr && !bytes.is_empty() {
-                if bytes[0] == b'\n' {
-                    crlf = true;
-                    i = 1;
-                } else {
-                    cr = true;
-                }
-                pending_cr = false;
-            }
-            // Most chunks hold no '\r', so only '\n' can be in them: two
-            // memchr scans instead of a byte loop (the status bar asks
-            // after every keystroke, #206).
-            if !bytes[i..].contains(&b'\r') {
-                lf = lf || bytes[i..].contains(&b'\n');
-                i = bytes.len();
-            }
-            while i < bytes.len() {
-                match bytes[i] {
-                    b'\r' if i + 1 == bytes.len() => pending_cr = true,
-                    b'\r' if bytes[i + 1] == b'\n' => {
-                        crlf = true;
-                        i += 1;
-                    }
-                    b'\r' => cr = true,
-                    b'\n' => lf = true,
-                    _ => {}
-                }
-                i += 1;
-            }
-            if u8::from(lf) + u8::from(crlf) + u8::from(cr) > 1 {
+            scan.feed(chunk);
+            if scan.mixed() {
                 return Self::Mixed;
             }
         }
-        cr |= pending_cr;
-        match (lf, crlf, cr) {
-            (false, false, false) => Self::None,
-            (true, false, false) => Self::Lf,
-            (false, true, false) => Self::CrLf,
-            (false, false, true) => Self::Cr,
-            _ => Self::Mixed,
+        scan.finish()
+    }
+}
+
+/// [`LineEnding::detect_chunks`] one piece at a time, for text that passes
+/// by once, such as a file being read (#312): the same answer for the same
+/// text, however it is cut into pieces.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
+pub struct LineEndingScan {
+    lf: bool,
+    crlf: bool,
+    cr: bool,
+    /// A '\r' ending the previous piece, not yet known to start "\r\n".
+    pending_cr: bool,
+}
+
+impl LineEndingScan {
+    /// Read the next piece of the text.
+    pub fn feed(&mut self, chunk: &str) {
+        if self.mixed() {
+            return;
+        }
+        let bytes = chunk.as_bytes();
+        let mut i = 0;
+        if self.pending_cr && !bytes.is_empty() {
+            if bytes[0] == b'\n' {
+                self.crlf = true;
+                i = 1;
+            } else {
+                self.cr = true;
+            }
+            self.pending_cr = false;
+        }
+        // Most chunks hold no '\r', so only '\n' can be in them: two
+        // memchr scans instead of a byte loop (the status bar asks
+        // after every keystroke, #206).
+        if !bytes[i..].contains(&b'\r') {
+            self.lf = self.lf || bytes[i..].contains(&b'\n');
+            return;
+        }
+        while i < bytes.len() {
+            match bytes[i] {
+                b'\r' if i + 1 == bytes.len() => self.pending_cr = true,
+                b'\r' if bytes[i + 1] == b'\n' => {
+                    self.crlf = true;
+                    i += 1;
+                }
+                b'\r' => self.cr = true,
+                b'\n' => self.lf = true,
+                _ => {}
+            }
+            i += 1;
         }
     }
+
+    /// More than one style was seen: nothing later changes the answer.
+    pub fn mixed(&self) -> bool {
+        u8::from(self.lf) + u8::from(self.crlf) + u8::from(self.cr) > 1
+    }
+
+    /// The style of the whole text read.
+    pub fn finish(self) -> LineEnding {
+        let cr = self.cr || self.pending_cr;
+        match (self.lf, self.crlf, cr) {
+            (false, false, false) => LineEnding::None,
+            (true, false, false) => LineEnding::Lf,
+            (false, true, false) => LineEnding::CrLf,
+            (false, false, true) => LineEnding::Cr,
+            _ => LineEnding::Mixed,
+        }
+    }
+}
+
+/// How many line breaks of each kind a text has (#752): kept for the
+/// status bar's line-ending style, so an edit is accounted for by counting
+/// the lines it changed again instead of scanning the whole text.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
+pub struct LineEndingCounts {
+    pub lf: u64,
+    pub crlf: u64,
+    pub cr: u64,
+}
+
+impl LineEndingCounts {
+    /// The breaks in `text`, a whole number of lines (or a whole text):
+    /// a CR at the very end counts as a CR.
+    pub fn of(text: RopeSlice<'_>) -> Self {
+        let mut counter = LineEndingCounter::default();
+        for chunk in text.chunks() {
+            counter.feed(chunk);
+        }
+        counter.finish()
+    }
+
+    /// The style these breaks make: as [`LineEnding::detect`] of the text.
+    pub fn style(&self) -> LineEnding {
+        match (self.lf > 0, self.crlf > 0, self.cr > 0) {
+            (false, false, false) => LineEnding::None,
+            (true, false, false) => LineEnding::Lf,
+            (false, true, false) => LineEnding::CrLf,
+            (false, false, true) => LineEnding::Cr,
+            _ => LineEnding::Mixed,
+        }
+    }
+
+    /// These counts of `before`, for `after`, counting only the `changed`
+    /// lines again (whole lines, so a CR and an LF never part at their
+    /// edges; [`crate::stats::changed_lines`]).
+    pub fn update(self, before: &Rope, after: &Rope, changed: &crate::stats::Changed) -> Self {
+        let old = Self::of(crate::stats::lines_slice(before, changed.old.clone()));
+        let new = Self::of(crate::stats::lines_slice(after, changed.new.clone()));
+        debug_assert!(
+            self.lf >= old.lf && self.crlf >= old.crlf && self.cr >= old.cr,
+            "counts {self:?} are not of `before`"
+        );
+        let apply = |total: u64, minus: u64, plus: u64| total.saturating_sub(minus) + plus;
+        Self {
+            lf: apply(self.lf, old.lf, new.lf),
+            crlf: apply(self.crlf, old.crlf, new.crlf),
+            cr: apply(self.cr, old.cr, new.cr),
+        }
+    }
+}
+
+/// [`LineEndingCounts`] of a text given in pieces (rope chunks, or a file
+/// as it is read), however it is cut: a CR ending one piece is matched
+/// with an LF starting the next.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
+pub struct LineEndingCounter {
+    counts: LineEndingCounts,
+    pending_cr: bool,
+}
+
+impl LineEndingCounter {
+    /// Count the next piece of the text.
+    pub fn feed(&mut self, chunk: &str) {
+        let n = &mut self.counts;
+        let bytes = chunk.as_bytes();
+        let mut i = 0;
+        if self.pending_cr && !bytes.is_empty() {
+            if bytes[0] == b'\n' {
+                n.crlf += 1;
+                i = 1;
+            } else {
+                n.cr += 1;
+            }
+            self.pending_cr = false;
+        }
+        let rest = &bytes[i..];
+        // Most pieces hold no '\r': count the '\n's alone, 64 bytes at a
+        // time into a byte (at most 64 fits), which compiles to vector
+        // code (#762 review: about as fast as the `contains` scan it
+        // replaced, four times faster than counting one at a time).
+        if !rest.contains(&b'\r') {
+            n.lf += count_lf(rest);
+            return;
+        }
+        while i < bytes.len() {
+            match bytes[i] {
+                b'\r' if i + 1 == bytes.len() => self.pending_cr = true,
+                b'\r' if bytes[i + 1] == b'\n' => {
+                    n.crlf += 1;
+                    i += 1;
+                }
+                b'\r' => n.cr += 1,
+                b'\n' => n.lf += 1,
+                _ => {}
+            }
+            i += 1;
+        }
+    }
+
+    /// The counts of the whole text fed; a CR at its very end is a CR.
+    pub fn finish(self) -> LineEndingCounts {
+        let mut n = self.counts;
+        n.cr += u64::from(self.pending_cr);
+        n
+    }
+}
+
+/// How many '\n' bytes `bytes` holds.
+fn count_lf(bytes: &[u8]) -> u64 {
+    let (blocks, tail) = bytes.as_chunks::<64>();
+    let mut n: u64 = blocks
+        .iter()
+        .map(|b| u64::from(b.iter().fold(0u8, |a, &x| a + u8::from(x == b'\n'))))
+        .sum();
+    n += tail.iter().filter(|&&b| b == b'\n').count() as u64;
+    n
 }
 
 #[derive(Debug, Clone)]
@@ -111,6 +259,8 @@ pub struct Document {
     /// [`LOG_BYTES`].
     log: std::collections::VecDeque<(Revision, Vec<Transaction>)>,
     log_bytes: usize,
+    /// No edits, undo or redo while set ([`Document::set_read_only`]).
+    read_only: bool,
 }
 
 /// At most this many recent edits are kept for [`Document::map_since`].
@@ -136,6 +286,7 @@ impl Document {
             saved: None,
             log: std::collections::VecDeque::new(),
             log_bytes: 0,
+            read_only: false,
         }
     }
 
@@ -191,10 +342,24 @@ impl Document {
         !self.redo.is_empty()
     }
 
+    /// Take no edits, undo or redo until set back (Text³ is quitting and
+    /// has kept this text for the next start, #604): [`Self::apply`]
+    /// fails with [`EditError::ReadOnly`], undo and redo do nothing.
+    pub fn set_read_only(&mut self, read_only: bool) {
+        self.read_only = read_only;
+    }
+
+    pub fn is_read_only(&self) -> bool {
+        self.read_only
+    }
+
     /// Apply `tx` as one undoable step. Empty transactions are ignored.
     pub fn apply(&mut self, tx: &Transaction) -> Result<(), EditError> {
         if tx.is_empty() {
             return Ok(());
+        }
+        if self.read_only {
+            return Err(EditError::ReadOnly);
         }
         let inverse = tx.apply(&mut self.rope)?;
         let id = self.next_id;
@@ -204,6 +369,26 @@ impl Document {
         self.bump();
         self.record(vec![tx.clone()]);
         Ok(())
+    }
+
+    /// The history entry of the last edit made or redone (`None` before any
+    /// or when everything is undone), for [`Document::is_applied`].
+    pub fn last_edit(&self) -> Option<u64> {
+        self.undo.last().map(|(id, _)| *id)
+    }
+
+    /// Whether history entry `edit` (from [`Document::last_edit`]) is in
+    /// the text (`Some(true)`) or undone (`Some(false)`); `None` once it
+    /// is gone from the history (an edit after undoing it, or grouped).
+    pub fn is_applied(&self, edit: u64) -> Option<bool> {
+        // Undo entries are in the order of their ids.
+        if self.undo.binary_search_by_key(&edit, |(id, _)| *id).is_ok() {
+            Some(true)
+        } else if self.redo.iter().any(|(id, _)| *id == edit) {
+            Some(false)
+        } else {
+            None
+        }
     }
 
     /// Number of undo entries, to pass to [`Document::merge_undo_since`].
@@ -244,6 +429,9 @@ impl Document {
     }
 
     fn step(&mut self, redo: bool) -> Option<Vec<usize>> {
+        if self.read_only {
+            return None;
+        }
         let (from, to) = if redo {
             (&mut self.redo, &mut self.undo)
         } else {
@@ -308,6 +496,24 @@ impl Document {
         true
     }
 
+    /// How many bytes of text the edits since revision `since` put in,
+    /// without collecting them: a cheap bound to check before
+    /// [`Self::edits_since`]. `None` as there.
+    pub fn inserted_bytes_since(&self, since: Revision) -> Option<usize> {
+        if since == self.revision {
+            return Some(0);
+        }
+        let first = self.log.iter().position(|(r, _)| r.0 == since.0 + 1)?;
+        Some(
+            self.log
+                .iter()
+                .skip(first)
+                .flat_map(|(_, txs)| txs.iter())
+                .map(Transaction::text_len)
+                .sum(),
+        )
+    }
+
     /// The edits made since revision `since`, in order, each as the char
     /// range it replaced (in the text as it was then) and the number of
     /// chars it put there. `None` when those edits are no longer known
@@ -337,6 +543,64 @@ impl Document {
 mod tests {
     use super::*;
     use crate::Change;
+
+    /// #762 review: the counter gives the same counts however the text
+    /// is cut into pieces (a CR ending one piece and an LF starting the
+    /// next are one CRLF), and counts '\n' right across 64-byte blocks.
+    #[test]
+    fn line_ending_counts_in_pieces_equal_the_whole() {
+        let text = "a\nb\r\nc\rd\r\r\n\n".repeat(37) + &"x\n".repeat(100) + "\r";
+        let whole = {
+            let mut c = LineEndingCounter::default();
+            c.feed(&text);
+            c.finish()
+        };
+        assert_eq!(whole.lf, 37 * 2 + 100);
+        assert_eq!(whole.crlf, 37 * 2);
+        assert_eq!(whole.cr, 37 * 2 + 1);
+        for cut in [1, 2, 3, 63, 64, 65, 200] {
+            let mut c = LineEndingCounter::default();
+            let bytes = text.as_bytes();
+            for piece in bytes.chunks(cut) {
+                c.feed(std::str::from_utf8(piece).unwrap());
+            }
+            assert_eq!(c.finish(), whole, "pieces of {cut}");
+        }
+        assert_eq!(LineEndingCounts::of(Rope::from_str(&text).slice(..)), whole);
+    }
+
+    /// #312: the line-ending scan of a file read piece by piece gives what
+    /// detecting over the whole text gives, wherever the pieces are cut
+    /// (also between a '\r' and its '\n').
+    #[test]
+    fn a_scan_in_pieces_detects_as_the_whole_text() {
+        let parts = ["a", "\n", "\r\n", "\r", "é", "bc"];
+        let mut seed = 0x9e37_79b9_7f4a_7c15u64;
+        let mut next = || {
+            seed ^= seed << 13;
+            seed ^= seed >> 7;
+            seed ^= seed << 17;
+            seed
+        };
+        for _ in 0..3000 {
+            let text: String = (0..next() % 12)
+                .map(|_| parts[(next() % parts.len() as u64) as usize])
+                .collect();
+            let mut scan = LineEndingScan::default();
+            let mut rest = text.as_str();
+            while !rest.is_empty() {
+                let mut cut = 1 + (next() % 3) as usize;
+                while !rest.is_char_boundary(cut.min(rest.len())) {
+                    cut += 1;
+                }
+                let (piece, after) = rest.split_at(cut.min(rest.len()));
+                scan.feed(piece);
+                scan.feed("");
+                rest = after;
+            }
+            assert_eq!(scan.finish(), LineEnding::detect(&text), "{text:?}");
+        }
+    }
 
     #[test]
     fn positions_follow_edits_undo_and_redo() {
@@ -561,6 +825,34 @@ mod tests {
         assert!(!doc.is_dirty());
     }
 
+    /// An edit's history entry is applied, undone, or gone once a new
+    /// edit replaces the redo history (#568).
+    #[test]
+    fn edits_are_applied_undone_or_gone() {
+        let mut doc = Document::from_saved_text("a");
+        assert_eq!(doc.last_edit(), None);
+        doc.apply(&Transaction::single(Change::insert(1, "b")))
+            .unwrap();
+        let first = doc.last_edit().unwrap();
+        doc.apply(&Transaction::single(Change::insert(2, "c")))
+            .unwrap();
+        let second = doc.last_edit().unwrap();
+        assert_ne!(first, second);
+        assert_eq!(doc.is_applied(first), Some(true));
+        doc.undo();
+        assert_eq!(doc.is_applied(second), Some(false));
+        assert_eq!(doc.is_applied(first), Some(true));
+        doc.undo();
+        assert_eq!(doc.is_applied(first), Some(false));
+        doc.redo();
+        assert_eq!(doc.is_applied(first), Some(true));
+        assert_eq!(doc.last_edit(), Some(first));
+        doc.apply(&Transaction::single(Change::insert(0, "x")))
+            .unwrap();
+        assert_eq!(doc.is_applied(second), None, "redo history replaced");
+        assert_eq!(doc.is_applied(first), Some(true));
+    }
+
     #[test]
     fn unreachable_save_point_stays_dirty() {
         let mut doc = Document::from_saved_text("a");
@@ -595,6 +887,23 @@ mod tests {
         assert_eq!(doc.text(), "a\r\n🙂xé\r\n");
         doc.undo();
         assert_eq!(doc.text(), "a\r\n🙂é\r\n");
+    }
+
+    #[test]
+    fn read_only_takes_no_edit_undo_or_redo() {
+        let mut d = Document::new();
+        let mut tx = Transaction::new();
+        tx.push(Change::insert(0, "ab"));
+        d.apply(&tx).unwrap();
+        let rev = d.revision();
+        d.set_read_only(true);
+        assert_eq!(d.apply(&tx), Err(EditError::ReadOnly));
+        assert!(!d.undo());
+        assert_eq!(d.undo_carets(), None);
+        assert_eq!((d.text().as_str(), d.revision()), ("ab", rev));
+        d.set_read_only(false);
+        assert!(d.undo());
+        assert_eq!(d.text(), "");
     }
 
     #[test]

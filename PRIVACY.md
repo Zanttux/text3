@@ -29,6 +29,12 @@ check, for the newest Text³ release or, with Nightly builds, the
 you or your files is sent. Text³ does not download or install anything by
 itself. GitHub's privacy policy applies to that request.
 
+Printing (File › Print…) goes through your system's print dialog. Text³
+sends nothing itself; the system may look for printers on your network
+and sends the job to the printer you pick. On macOS the first print asks
+"Allow Text³ to find devices on local networks?"; "Don't Allow" keeps
+USB and already-added printers working.
+
 ## What Text³ keeps on your computer
 
 - **Settings** (`settings`), your themes, spell check words, macros and
@@ -44,6 +50,19 @@ itself. GitHub's privacy policy applies to that request.
 - **File access** (Mac App Store version only): the sandbox lets Text³
   open only files and folders you chose, so it keeps a record of them
   (`bookmarks` in the settings folder) to reopen them after a restart.
+- **System recent documents**: files you open or save are also
+  added to the system's list of recent files. On macOS that is the list
+  macOS keeps for Text³, which the Dock menu shows; macOS keeps as many as its recent items setting allows;
+  Apple menu › Recent Items › Clear Menu clears them. On Windows they go
+  to the recent files Windows keeps: the Jump List's Recent and File
+  Explorer's Recent (Home), unless "Show recently opened items in Start,
+  Jump Lists and File Explorer" is off. Right-click an item in the Jump
+  List to remove it; File Explorer › Options › Clear clears them all.
+  On Linux they go to the desktop's recent files
+  (`~/.local/share/recently-used.xbel`), unless File History is off in
+  GNOME's Privacy settings (or `gtk-recent-files-enabled=false` in GTK's
+  `settings.ini`); Files › Recent or Settings › Privacy › File History
+  clears them. Nothing is added in the portable copy.
 
 These are plain, unencrypted files. On macOS and Linux the recovery and
 history folders are readable only by your user account.
@@ -82,3 +101,8 @@ folders yourself once you no longer need the earlier version. Portable
 copies and the store versions skip this.
 
 GitHub and sponsor platforms have their own privacy policies.
+
+The website footer shows a ProductsBoost badge loaded from
+productsboost.com, so visitors' browsers request that image from their
+server; ProductsBoost's privacy policy applies to that request. The
+application itself never contacts it.

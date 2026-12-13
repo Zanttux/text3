@@ -15,7 +15,10 @@ below.
 
 ### File
 
-On macOS, Settings… and Quit Text³ are in the Text³ menu.
+On macOS, Settings… and Quit Text³ are in the Text³ menu. On Linux,
+File › Print… and Export as PDF… need GTK 3, which most desktops have;
+without it they are not shown and Go to Anything stays on Ctrl+P (see
+[[Print]]).
 
 | Command | Windows and Linux | macOS |
 |---|---|---|
@@ -27,6 +30,7 @@ On macOS, Settings… and Quit Text³ are in the Text³ menu.
 | Save All | `Ctrl+Alt+S` | `Cmd+Option+S` |
 | Close Tab | `Ctrl+W` | `Cmd+W` |
 | Reopen Closed Tab | `Ctrl+Shift+T` | `Cmd+Shift+T` |
+| Print… | `Ctrl+P` | `Cmd+P` |
 | Settings… | `Ctrl+,` | `Cmd+,` |
 | Quit Text³ | `Ctrl+Q` | `Cmd+Q` |
 
@@ -45,7 +49,7 @@ On macOS, Settings… and Quit Text³ are in the Text³ menu.
 | Find Previous | `Ctrl+Shift+G` | `Cmd+Shift+G` |
 | Replace… | `Ctrl+H` | `Cmd+Option+F` |
 | Find in Folder… | `Ctrl+Shift+F` | `Cmd+Shift+F` |
-| Go to Anything… | `Ctrl+P` | `Cmd+P` |
+| Go to Anything… | `Ctrl+T` | `Cmd+T` |
 | Go to Line… | `Ctrl+L` | `Cmd+L` |
 | Go to Heading… | `Ctrl+Shift+O` | `Cmd+Shift+O` |
 | Toggle Bookmark | `Ctrl+F2` | `Cmd+F2` |
@@ -89,7 +93,7 @@ Bold, Italic, Inline Code and Link work in Markdown files
 | Actual Size | `Ctrl+0` | `Cmd+0` |
 
 Focus Next Region moves the keyboard focus between the parts of the
-window: the tab bar, the editor panes, open panels such as the find bar
+window: the toolbar (when shown), the tab bar, the editor panes, open panels such as the find bar
 or the folder sidebar, and the status bar.
 
 ### Tools

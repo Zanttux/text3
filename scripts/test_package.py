@@ -78,7 +78,9 @@ class HdiutilRetryTest(unittest.TestCase):
         d = self.tmp.name
         bin_dir = os.path.join(d, "bin")
         os.mkdir(bin_dir)
-        for name, body in (("hdiutil", FAKE_HDIUTIL), ("sync", FAKE_SYNC)):
+        for name, body in (
+            ("hdiutil", FAKE_HDIUTIL), ("sync", FAKE_SYNC), ("diskutil", FAKE_DISKUTIL),
+        ):
             path = os.path.join(bin_dir, name)
             with open(path, "w") as f:
                 f.write("#!" + sys.executable + "\n" + body)
@@ -199,6 +201,24 @@ class HdiutilRetryTest(unittest.TestCase):
         package.detach_image(self.rw)
         self.assertEqual(self.detaches_follow_lookups(), [])
 
+    def test_diskutil_eject_fails_once_then_the_disk_is_gone(self):
+        # #515: the eject of /dev/disk9 fails, the next look-up finds the
+        # image gone: no second eject of that number, no exception.
+        os.environ["FAKE_DISKS"] = "9,"
+        os.environ["FAKE_EJECT_FAILS"] = "1"
+        package.detach_image(self.rw, with_diskutil=True)
+        ejects = [c for c in self.calls() if c.startswith("diskutil eject")]
+        self.assertEqual(ejects, ["diskutil eject /dev/disk9"])
+        self.assertEqual(self.sleeps, [], "looked up again before waiting")
+
+    def test_diskutil_eject_forced_when_still_attached(self):
+        os.environ["FAKE_DISKS"] = "9"
+        os.environ["FAKE_EJECT_FAILS"] = "99"
+        package.detach_image(self.rw, with_diskutil=True)
+        ejects = [c for c in self.calls() if c.startswith("diskutil eject")]
+        self.assertEqual(ejects[-1], "diskutil eject force /dev/disk9")
+        self.assertFalse(any(c.startswith("detach") for c in self.calls()), "no hdiutil detach")
+
     def test_cleanup_survives_timeouts(self):
         real_run = subprocess.run
 
@@ -218,6 +238,57 @@ class HdiutilRetryTest(unittest.TestCase):
         devices = package.hdiutil_mounts([self.rw])
         self.assertEqual(devices, ["/dev/disk9"])
         self.assertEqual(package.hdiutil_mounts([self.dmg]), [])
+
+
+# A fake `diskutil` (#515): logs each call; `eject` fails FAKE_EJECT_FAILS
+# times first; `image create from --help` lists the formats.
+FAKE_DISKUTIL = r'''
+import os, sys
+args = sys.argv[1:]
+log = os.environ["FAKE_LOG"]
+with open(log, "a") as f:
+    f.write("diskutil " + " ".join(args) + "\n")
+if args[:3] == ["image", "create", "from"] and "--help" in args:
+    print("formats: ULFO ULMO UDZO")
+    sys.exit(0)
+if args[0] == "eject":
+    state = log + ".ejects"
+    n = int(open(state).read()) if os.path.exists(state) else 0
+    open(state, "w").write(str(n + 1))
+    if n < int(os.environ.get("FAKE_EJECT_FAILS", "0")):
+        sys.stderr.write("Unmount of disk9 failed: at least one volume could not be unmounted\n")
+        sys.exit(1)
+'''
+
+
+@unittest.skipIf(os.name == "nt", "the fake commands are POSIX scripts")
+class DiskutilTest(unittest.TestCase):
+    """Choosing `diskutil image` where it exists (#515)."""
+
+    def test_found_where_it_exists_and_chosen_by_the_variable(self):
+        with tempfile.TemporaryDirectory() as d:
+            path = os.path.join(d, "diskutil")
+            with open(path, "w") as f:
+                f.write("#!" + sys.executable + "\n" + FAKE_DISKUTIL)
+            os.chmod(path, 0o755)
+            env = {"PATH": d + os.pathsep + os.environ.get("PATH", ""),
+                   "FAKE_LOG": os.path.join(d, "log")}
+            with mock.patch.dict(os.environ, env):
+                os.environ.pop("TEXT3_DMG_TOOL", None)
+                self.assertTrue(package.use_diskutil())
+                os.environ["TEXT3_DMG_TOOL"] = "hdiutil"
+                self.assertFalse(package.use_diskutil())
+                os.environ["TEXT3_DMG_TOOL"] = "diskutil"
+                self.assertTrue(package.use_diskutil())
+
+    def test_older_macos_keeps_hdiutil(self):
+        with mock.patch.dict(os.environ):
+            os.environ.pop("TEXT3_DMG_TOOL", None)
+            failed = subprocess.CompletedProcess([], 1, stdout=b"", stderr=b"Unknown verb")
+            with mock.patch.object(package, "run_quietly", return_value=failed):
+                self.assertFalse(package.use_diskutil())
+            with mock.patch.object(package, "run_quietly", return_value=None):
+                self.assertFalse(package.use_diskutil())
 
 
 class MountsParseTest(unittest.TestCase):

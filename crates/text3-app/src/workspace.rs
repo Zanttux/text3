@@ -12,7 +12,7 @@ use text3_io::recovery::{Entry, MAX_TEXT, RecoveryStore};
 use crate::Editor;
 use crate::editor::Restored;
 use crate::panes::Panes;
-use crate::recovery::{KeepError, Recovery};
+use crate::recovery::{KeepError, Recovery, SentWrite};
 use crate::session::{Session, SessionTab};
 
 /// Stable identity of a tab for the lifetime of the process.
@@ -57,6 +57,67 @@ pub struct HotExit {
     pub failed: Vec<(TabId, KeepError)>,
 }
 
+/// Hot exit's writes, sent and not all confirmed yet
+/// ([`Workspace::hot_exit_start`], #604).
+#[derive(Debug)]
+pub struct PendingHotExit {
+    deadline: Instant,
+    waiting: Vec<(TabId, SentWrite)>,
+    out: HotExit,
+}
+
+impl PendingHotExit {
+    fn done(&mut self, id: TabId, result: Result<Revision, KeepError>) {
+        match result {
+            Ok(revision) => self.out.kept.push((id, revision)),
+            Err(e) => self.out.failed.push((id, e)),
+        }
+    }
+
+    /// Whether writes are still out.
+    pub fn is_waiting(&self) -> bool {
+        !self.waiting.is_empty()
+    }
+
+    /// What was kept and what was not; final once nothing is waiting.
+    pub fn result(self) -> HotExit {
+        self.out
+    }
+}
+
+/// Files named at start-up, loaded on a thread of their own while the
+/// window and its renderer are made (#312); [`Workspace::open_preloaded`]
+/// adds them as [`Workspace::open`] would have opened them.
+#[derive(Debug)]
+pub struct Preload {
+    paths: Vec<PathBuf>,
+    job: Option<std::thread::JoinHandle<Vec<Result<Editor, LoadError>>>>,
+}
+
+impl Preload {
+    /// Start loading `paths` in order. Without a thread they are loaded
+    /// when added. The Mac App Store build (`sandboxed`) loads them there
+    /// too: its access to remembered files comes back
+    /// (`bookmarks::restore`) only after this, before they are added.
+    pub fn start(paths: Vec<PathBuf>, sandboxed: bool) -> Self {
+        let job = if !Self::on_thread(&paths, sandboxed) {
+            None
+        } else {
+            let todo = paths.clone();
+            std::thread::Builder::new()
+                .name("text3-open".into())
+                .spawn(move || todo.iter().map(|p| Editor::open(p)).collect())
+                .ok()
+        };
+        Self { paths, job }
+    }
+
+    /// Whether `paths` load on a thread of their own.
+    fn on_thread(paths: &[PathBuf], sandboxed: bool) -> bool {
+        !paths.is_empty() && !sandboxed
+    }
+}
+
 #[derive(Debug)]
 pub struct Workspace {
     tabs: Vec<Tab>,
@@ -69,6 +130,8 @@ pub struct Workspace {
     restore_notes: Vec<(TabId, Restored)>,
     /// Other instances running at start-up (sharing the recovery folder).
     others: usize,
+    /// Every tab, also one added later, takes no edits (#604).
+    read_only: bool,
 }
 
 const CLOSED_HISTORY: usize = 20;
@@ -86,6 +149,7 @@ impl Workspace {
             next_id: 1,
             restore_notes: Vec::new(),
             others: 0,
+            read_only: false,
         };
         ws.push(Editor::new(), None);
         ws
@@ -160,7 +224,8 @@ impl Workspace {
         self.store.is_some()
     }
 
-    fn push(&mut self, editor: Editor, recovery_id: Option<String>) -> usize {
+    fn push(&mut self, mut editor: Editor, recovery_id: Option<String>) -> usize {
+        editor.set_read_only(self.read_only);
         let recovery = self.store.clone().map(|s| Recovery::start(s, recovery_id));
         let id = self.next_id;
         self.next_id += 1;
@@ -229,6 +294,30 @@ impl Workspace {
         self.active
     }
 
+    /// Add the files of `preload` in order (waiting for them), each as
+    /// [`Self::open`] would: a file already open is switched to. Returns
+    /// the files that could not be opened.
+    pub fn open_preloaded(&mut self, preload: Preload) -> Vec<(PathBuf, LoadError)> {
+        let loaded = preload.job.and_then(|job| job.join().ok());
+        let mut loaded = loaded.into_iter().flatten();
+        let mut errors = Vec::new();
+        for path in preload.paths {
+            let opened = match (self.find(&path), loaded.next()) {
+                (Some(i), _) => {
+                    self.active = i;
+                    Ok(i)
+                }
+                (None, Some(editor)) => editor.map(|ed| self.add(ed, None)),
+                // No thread, or it failed: load here.
+                (None, None) => self.open(&path),
+            };
+            if let Err(e) = opened {
+                errors.push((path, e));
+            }
+        }
+        errors
+    }
+
     /// Open `path` in a tab, or switch to it if it is already open.
     pub fn open(&mut self, path: &Path) -> Result<usize, LoadError> {
         if let Some(i) = self.find(path) {
@@ -247,7 +336,8 @@ impl Workspace {
         path: &Path,
         encoding: text3_io::TextEncoding,
     ) -> Result<usize, LoadError> {
-        let ed = Editor::open_as(path, encoding)?;
+        let mut ed = Editor::open_as(path, encoding)?;
+        ed.set_read_only(self.read_only);
         match self.find(path) {
             Some(i) => {
                 self.tabs[i].editor = ed;
@@ -416,26 +506,117 @@ impl Workspace {
         (soonest, error)
     }
 
+    /// Queue a checkpoint now for every tab with unsaved changes not yet
+    /// queued at its revision, without waiting for the writes: before a
+    /// native dialog stops the frames (and [`Self::tick`]) for as long as
+    /// it is open (#606). Returns how many were queued.
+    pub fn checkpoint_now(&mut self) -> usize {
+        let mut queued = 0;
+        for tab in &mut self.tabs {
+            if let Some(r) = &mut tab.recovery
+                && r.checkpoint_now(&tab.editor)
+            {
+                queued += 1;
+            }
+        }
+        queued
+    }
+
     /// Write every tab with unsaved changes to the recovery store now and
-    /// wait for each write (hot exit), giving up on a tab after `limit`.
+    /// wait for the writes (hot exit), giving up after `limit` in all.
     /// Texts over `max_len` bytes are not written. Nothing is closed or
     /// removed: kept tabs stay as they are until the process exits.
     pub fn hot_exit(&mut self, max_len: usize, limit: Duration) -> HotExit {
-        let mut out = HotExit::default();
+        self.hot_exit_by(max_len, Instant::now() + limit)
+    }
+
+    /// [`Self::hot_exit`], waiting for nothing past `deadline`. Every tab's
+    /// text is sent to its writer first and the writes are waited for
+    /// after, so the tabs are written side by side and one that does not
+    /// answer cannot use up the others' time (#603).
+    pub fn hot_exit_by(&mut self, max_len: usize, deadline: Instant) -> HotExit {
+        let mut pending = self.hot_exit_start(max_len, deadline);
+        for (id, write) in std::mem::take(&mut pending.waiting) {
+            let revision = write.revision();
+            let result = match self.tab_by_id_mut(id).and_then(|t| t.recovery.as_mut()) {
+                Some(r) => r.confirm(write, deadline),
+                None => continue, // closed meanwhile: nothing to keep
+            };
+            pending.done(id, result.map(|()| revision));
+        }
+        pending.out
+    }
+
+    /// Start hot exit without waiting (#604): every tab with unsaved
+    /// changes is sent to its writer; [`Self::hot_exit_poll`] collects
+    /// the results until `deadline`.
+    pub fn hot_exit_start(&mut self, max_len: usize, deadline: Instant) -> PendingHotExit {
+        let mut pending = PendingHotExit {
+            deadline,
+            waiting: Vec::new(),
+            out: HotExit::default(),
+        };
         for tab in &mut self.tabs {
             if !tab.editor.document().is_dirty() {
                 continue;
             }
             let result = match &mut tab.recovery {
-                Some(r) => r.write_now(&tab.editor, max_len, limit),
+                Some(r) => r.send_now(&tab.editor, max_len),
                 None => Err(KeepError::Failed("recovery is off".into())),
             };
             match result {
-                Ok(()) => out.kept.push((tab.id, tab.editor.document().revision())),
-                Err(e) => out.failed.push((tab.id, e)),
+                Ok(Some(write)) => pending.waiting.push((tab.id, write)),
+                Ok(None) => pending
+                    .out
+                    .kept
+                    .push((tab.id, tab.editor.document().revision())),
+                Err(e) => pending.out.failed.push((tab.id, e)),
             }
         }
-        out
+        pending
+    }
+
+    /// Collect the hot-exit writes that have finished, without waiting;
+    /// those still out at the deadline count as failed. Whether every
+    /// write is accounted for ([`PendingHotExit::result`] is final then).
+    pub fn hot_exit_poll(&mut self, pending: &mut PendingHotExit, now: Instant) -> bool {
+        let late = now >= pending.deadline;
+        for (id, write) in std::mem::take(&mut pending.waiting) {
+            let Some(r) = self.tab_by_id_mut(id).and_then(|t| t.recovery.as_mut()) else {
+                continue; // closed meanwhile: nothing to keep
+            };
+            match r.poll(&write) {
+                Some(result) => pending.done(id, result.map(|()| write.revision())),
+                None if late => pending.done(id, Err(KeepError::Failed("timed out".into()))),
+                None => pending.waiting.push((id, write)),
+            }
+        }
+        pending.waiting.is_empty()
+    }
+
+    fn tab_by_id_mut(&mut self, id: TabId) -> Option<&mut Tab> {
+        self.tabs.iter_mut().find(|t| t.id == id)
+    }
+
+    /// Tests: hold every tab's recovery writer until the returned senders
+    /// send or are dropped (a disk that does not answer). Not in release
+    /// builds.
+    #[cfg(any(test, debug_assertions))]
+    #[doc(hidden)]
+    pub fn stall_recovery(&self) -> Vec<std::sync::mpsc::Sender<()>> {
+        self.tabs
+            .iter()
+            .filter_map(|t| t.recovery.as_ref().map(Recovery::stall))
+            .collect()
+    }
+
+    /// Make every tab read-only, or editable again (#604: while a quit
+    /// waits for the texts it keeps). Tabs added meanwhile follow.
+    pub fn set_read_only(&mut self, read_only: bool) {
+        self.read_only = read_only;
+        for tab in &mut self.tabs {
+            tab.editor.set_read_only(read_only);
+        }
     }
 
     /// How many other instances were running when this one started (each
@@ -587,12 +768,24 @@ impl Workspace {
 
     /// Wait for pending checkpoint I/O; call before exiting.
     pub fn flush(&self) {
+        self.flush_by(None);
+    }
+
+    /// [`Self::flush`], waiting for nothing past `until` (#603).
+    pub fn flush_by(&self, until: Option<Instant>) {
         for tab in &self.tabs {
             if let Some(r) = &tab.recovery {
-                r.flush(Duration::from_secs(2));
+                r.flush(left(Duration::from_secs(2), until));
             }
         }
     }
+}
+
+/// `limit`, or less when `until` comes sooner.
+fn left(limit: Duration, until: Option<Instant>) -> Duration {
+    until.map_or(limit, |u| {
+        limit.min(u.saturating_duration_since(Instant::now()))
+    })
 }
 
 #[cfg(test)]
@@ -746,6 +939,197 @@ mod tests {
         assert_eq!(ws.session(Some(&split)).layout, None);
     }
 
+    /// Tabs as the user sees them: file, text, encoding, fingerprint and
+    /// line ending, and which one is active.
+    #[allow(clippy::type_complexity)]
+    fn opened_view(
+        ws: &Workspace,
+    ) -> (
+        Vec<(
+            Option<PathBuf>,
+            String,
+            text3_io::TextEncoding,
+            Option<text3_io::Fingerprint>,
+            text3_core::LineEnding,
+        )>,
+        usize,
+    ) {
+        let tabs = ws
+            .tabs()
+            .iter()
+            .map(|t| {
+                let ed = &t.editor;
+                (
+                    ed.file().map(|f| f.path.clone()),
+                    ed.document().text(),
+                    ed.encoding(),
+                    ed.file().map(|f| f.fingerprint().clone()),
+                    ed.line_ending(),
+                )
+            })
+            .collect();
+        (tabs, ws.active_index())
+    }
+
+    fn error_names(e: &[(PathBuf, LoadError)]) -> Vec<(PathBuf, String)> {
+        e.iter().map(|(p, e)| (p.clone(), e.to_string())).collect()
+    }
+
+    /// Files loaded on their own thread at start-up (#312), or on the UI
+    /// thread when there is none (the store build), end up as `startup`
+    /// opening them in turn would leave them: the same tabs in the same
+    /// order, the last one active, a file named twice opened once, and
+    /// the same errors.
+    #[test]
+    fn preloaded_files_open_like_files_opened_at_startup() {
+        let dir = tempfile::tempdir().unwrap();
+        let a = dir.path().join("a.txt");
+        let b = dir.path().join("b.txt");
+        fs::write(&a, "alpha\r\nbeta\r\n").unwrap();
+        fs::write(&b, b"\xEF\xBB\xBFbeta\n").unwrap();
+        let missing = dir.path().join("missing.txt");
+        let bad = dir.path().join("bad.txt");
+        fs::write(&bad, b"\xEF\xBB\xBFok \xFF").unwrap();
+        let paths = vec![a.clone(), missing, b.clone(), bad, a.clone()];
+        let (want, want_errors, _) = Workspace::startup(None, Vec::new(), &paths);
+        for sandboxed in [false, true] {
+            let preload = Preload::start(paths.clone(), sandboxed);
+            assert_eq!(preload.job.is_some(), !sandboxed);
+            let (mut ws, errors, _) = Workspace::startup(None, Vec::new(), &[]);
+            assert!(errors.is_empty());
+            let got_errors = ws.open_preloaded(preload);
+            assert_eq!(
+                opened_view(&ws),
+                opened_view(&want),
+                "sandboxed {sandboxed}"
+            );
+            assert_eq!(ws.active_index(), 0, "the file named last (a) is active");
+            assert_eq!(error_names(&got_errors), error_names(&want_errors));
+            assert_eq!(got_errors.len(), 2);
+        }
+        // Nothing named: nothing loaded, the untitled tab stays.
+        let (mut empty, _, _) = Workspace::startup(None, Vec::new(), &[]);
+        assert!(
+            empty
+                .open_preloaded(Preload::start(Vec::new(), false))
+                .is_empty()
+        );
+        assert_eq!(empty.len(), 1);
+    }
+
+    /// Files named at start-up load on a thread except in the Mac App
+    /// Store build (`sandboxed`), which waits for its file access to come
+    /// back (bookmarks); the Microsoft Store MSIX preloads too (#687).
+    #[test]
+    fn preload_thread_only_outside_the_mac_app_store_and_with_files() {
+        let some = vec![PathBuf::from("a.txt")];
+        assert!(Preload::on_thread(&some, false));
+        assert!(!Preload::on_thread(&some, true));
+        assert!(!Preload::on_thread(&[], false));
+        assert!(!Preload::on_thread(&[], true));
+        assert!(Preload::start(Vec::new(), false).job.is_none());
+    }
+
+    /// A file with unsaved text in a recovery snapshot, also named on the
+    /// command line: one tab, the snapshot's text, active, as without the
+    /// preload.
+    #[test]
+    fn preloaded_file_with_a_recovered_tab_keeps_the_unsaved_text() {
+        use text3_io::recovery::Snapshot;
+        let dir = tempfile::tempdir().unwrap();
+        let a = dir.path().join("a.txt");
+        fs::write(&a, "on disk\r\n").unwrap();
+        let base = Editor::open(&a)
+            .unwrap()
+            .file()
+            .unwrap()
+            .fingerprint()
+            .clone();
+        let store_dir = dir.path().join("r");
+        let snapshots = |store: &RecoveryStore| -> Vec<Entry> {
+            store
+                .list()
+                .unwrap()
+                .into_iter()
+                .filter_map(Result::ok)
+                .collect()
+        };
+        let write = |store: &RecoveryStore| {
+            let s = Snapshot {
+                path: Some(a.clone()),
+                encoding: text3_io::TextEncoding::Utf8,
+                text: "unsaved\r\nedit\r\n".into(),
+                base: Some(base.clone()),
+            };
+            store.write("one", &s).unwrap();
+        };
+        let store = RecoveryStore::open(&store_dir).unwrap();
+        write(&store);
+        let (want, _, restored) = Workspace::startup(
+            Some(store.clone()),
+            snapshots(&store),
+            std::slice::from_ref(&a),
+        );
+        assert_eq!(restored, 1);
+        let want_view = opened_view(&want);
+        drop(want);
+        for sandboxed in [false, true] {
+            let store = RecoveryStore::open(&store_dir).unwrap();
+            for e in snapshots(&store) {
+                let _ = store.remove_if_unchanged(&e);
+            }
+            write(&store);
+            let preload = Preload::start(vec![a.clone()], sandboxed);
+            let (mut ws, _, restored) =
+                Workspace::startup(Some(store.clone()), snapshots(&store), &[]);
+            assert_eq!(restored, 1);
+            assert!(ws.open_preloaded(preload).is_empty());
+            assert_eq!(ws.len(), 1);
+            assert_eq!(ws.tabs()[0].editor.document().text(), "unsaved\r\nedit\r\n");
+            assert!(ws.tabs()[0].editor.document().is_dirty());
+            assert_eq!(opened_view(&ws), want_view, "sandboxed {sandboxed}");
+        }
+    }
+
+    /// Before a native dialog (#606): every tab with unsaved changes not
+    /// yet written at its revision is queued at once, without waiting for
+    /// the interval; clean tabs and tabs already queued are not.
+    #[test]
+    fn checkpoint_now_queues_only_unwritten_dirty_tabs() {
+        let dir = tempfile::tempdir().unwrap();
+        let store = RecoveryStore::open(dir.path().join("r")).unwrap();
+        let clean = dir.path().join("clean.txt");
+        fs::write(&clean, "as is\r\n").unwrap();
+        let mut ws = Workspace::new(Some(store.clone()));
+        ws.active_mut()
+            .editor
+            .execute(Command::Insert("typed just now".into()));
+        ws.open(&clean).unwrap();
+        assert_eq!(ws.checkpoint_now(), 1, "the untitled tab, not the file");
+        assert_eq!(ws.checkpoint_now(), 0, "already queued at this revision");
+        ws.flush();
+        let list: Vec<_> = store.list().unwrap().into_iter().flatten().collect();
+        assert_eq!(list.len(), 1);
+        assert_eq!(list[0].snapshot.text, "typed just now");
+        ws.activate(0);
+        ws.active_mut().editor.execute(Command::Insert("!".into()));
+        assert_eq!(ws.checkpoint_now(), 1, "edited again: queued again");
+        ws.activate(1);
+        ws.active_mut().editor.execute(Command::Insert("x".into()));
+        assert_eq!(ws.checkpoint_now(), 1, "the file tab once edited");
+        ws.flush();
+        let mut texts: Vec<_> = store
+            .list()
+            .unwrap()
+            .into_iter()
+            .flatten()
+            .map(|e| e.snapshot.text)
+            .collect();
+        texts.sort();
+        assert_eq!(texts, ["typed just now!", "xas is\r\n"]);
+        assert_eq!(fs::read(&clean).unwrap(), b"as is\r\n", "file untouched");
+    }
+
     #[test]
     fn startup_restores_every_snapshot_as_a_tab() {
         use text3_io::TextEncoding;
@@ -815,6 +1199,94 @@ mod tests {
     }
 
     const WAIT: Duration = Duration::from_secs(10);
+
+    /// Two unsaved tabs, each with its own recovery writer.
+    fn two_unsaved(store: &RecoveryStore) -> Workspace {
+        let mut ws = Workspace::new(Some(store.clone()));
+        ws.active_mut()
+            .editor
+            .execute(Command::Insert("one".into()));
+        ws.new_tab();
+        ws.active_mut()
+            .editor
+            .execute(Command::Insert("two".into()));
+        ws
+    }
+
+    fn stall_all(ws: &Workspace) -> Vec<std::sync::mpsc::Sender<()>> {
+        ws.stall_recovery()
+    }
+
+    /// Writers that do not answer (a stuck disk) keep hot exit and the
+    /// flush no longer than their deadline, for all tabs together (#603).
+    /// Eight stuck tabs and a 200 ms deadline: a deadline per tab would
+    /// take at least 1.6 s, one for all about 200 ms. The limit is half
+    /// way, 800 ms, so 600 ms of runner delay cannot fail it (#701: it
+    /// was 390 ms for two tabs, 190 ms of slack).
+    #[test]
+    fn hot_exit_and_flush_end_by_the_deadline_with_stuck_writers() {
+        const TABS: u32 = 8;
+        const DEADLINE: Duration = Duration::from_millis(200);
+        let limit = DEADLINE * TABS / 2;
+        let dir = tempfile::tempdir().unwrap();
+        let store = RecoveryStore::open(dir.path().join("r")).unwrap();
+        let mut ws = Workspace::new(Some(store.clone()));
+        for i in 0..TABS {
+            if i > 0 {
+                ws.new_tab();
+            }
+            ws.active_mut()
+                .editor
+                .execute(Command::Insert(format!("tab {i}")));
+        }
+        let held = stall_all(&ws);
+        assert_eq!(held.len(), TABS as usize, "every tab's writer is stuck");
+        let start = Instant::now();
+        let r = ws.hot_exit_by(usize::MAX, start + DEADLINE);
+        let took = start.elapsed();
+        assert!(r.kept.is_empty());
+        assert_eq!(r.failed.len(), TABS as usize);
+        // One deadline for all: not 200 ms per tab.
+        assert!(took < limit, "{took:?}");
+        let start = Instant::now();
+        ws.flush_by(Some(start + DEADLINE));
+        let took = start.elapsed();
+        assert!(took < limit, "{took:?}");
+    }
+
+    /// Every tab's text is sent before hot exit waits: writers that answer
+    /// only after a while are all confirmed within the one wait.
+    #[test]
+    fn hot_exit_writes_tabs_side_by_side() {
+        let dir = tempfile::tempdir().unwrap();
+        let store = RecoveryStore::open(dir.path().join("r")).unwrap();
+        let mut ws = two_unsaved(&store);
+        let held = stall_all(&ws);
+        std::thread::spawn(move || {
+            std::thread::sleep(Duration::from_millis(100));
+            drop(held);
+        });
+        let r = ws.hot_exit(usize::MAX, WAIT);
+        assert!(r.failed.is_empty(), "{:?}", r.failed);
+        assert_eq!(r.kept.len(), 2);
+        let mut texts: Vec<_> = snapshots(&store)
+            .into_iter()
+            .map(|e| e.snapshot.text)
+            .collect();
+        texts.sort();
+        assert_eq!(texts, ["one", "two"]);
+    }
+
+    /// A wait at the end of the session never goes past its end (#603).
+    #[test]
+    fn waits_end_by_the_deadline() {
+        assert_eq!(left(WAIT, None), WAIT);
+        let past = Instant::now();
+        std::thread::sleep(Duration::from_millis(2));
+        assert_eq!(left(WAIT, Some(past)), Duration::ZERO);
+        let soon = left(WAIT, Some(Instant::now() + Duration::from_secs(1)));
+        assert!(soon <= Duration::from_secs(1) && soon > Duration::ZERO);
+    }
 
     /// Quit with hot exit, then start again: untitled and edited tabs come
     /// back with their text, still unsaved, in order, with the selection,

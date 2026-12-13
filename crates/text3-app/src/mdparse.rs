@@ -233,6 +233,10 @@ fn run(
                 blocks: Arc::new(blocks),
             }
         };
+        let blocks = match &content {
+            Content::Model { blocks, .. } => Some(blocks.clone()),
+            Content::Outline(_) => None,
+        };
         let parsed = Parsed {
             tab: job.tab,
             revision: job.revision,
@@ -242,6 +246,12 @@ fn run(
             return;
         }
         wake();
+        // Then the code blocks' grammars, compiled on the grammar thread
+        // (once per language and process, #573), so the preview colours
+        // them soon; it draws them in the text colour until then.
+        if let Some(blocks) = blocks {
+            text3_language::prepare(&crate::preview::code_langs(&blocks));
+        }
     }
 }
 
@@ -283,6 +293,29 @@ mod tests {
             matches!(&got[0].content, Content::Outline(o) if o == &[(1, "Title".to_owned(), 1)])
         );
         assert_eq!(woken.load(Ordering::Relaxed), 2);
+    }
+
+    /// A model's code blocks' grammars, and those their injections name
+    /// (HTML: JavaScript and CSS), are compiled on the grammar thread once
+    /// the model is sent, without a highlighter asking (#573). Checked
+    /// through `compiled` only; another test in this binary compiling Zig
+    /// or HTML first would let it pass without the worker, never fail it.
+    #[test]
+    fn model_code_grammars_are_compiled_after_the_model() {
+        let p = MdParser::start(|| {}).unwrap();
+        let md = "# Code\n\n> - ```zig\n>   const x: u8 = 1;\n>   ```\n\n```html\n<p>x</p>\n```\n";
+        assert!(p.submit(1, Revision(1), md.into(), false));
+        wait(&p);
+        let start = Instant::now();
+        while !(text3_language::compiled(text3_language::Lang::Zig)
+            && text3_language::compiled(text3_language::Lang::Html))
+        {
+            assert!(start.elapsed() < Duration::from_secs(30), "not compiled");
+            thread::sleep(Duration::from_millis(5));
+        }
+        for l in [text3_language::Lang::JavaScript, text3_language::Lang::Css] {
+            assert!(text3_language::compiled(l), "{l:?} not compiled");
+        }
     }
 
     /// While accessibility is on, models come with their blocks' screen

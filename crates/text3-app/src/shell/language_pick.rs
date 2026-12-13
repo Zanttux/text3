@@ -230,7 +230,7 @@ mod tests {
             let shell = &mut self.shell;
             let mut out = self.ctx.run_ui(input, |ui| {
                 let ctx = ui.ctx().clone();
-                egui::Panel::bottom("status").show(ui, |ui| shell.status_bar(ui));
+                shell.status_panel(ui);
                 if shell.palette.open && shell.palette.mode != Mode::Commands {
                     shell.goto_palette(&ctx);
                 }
@@ -388,8 +388,9 @@ mod tests {
         expected[0] = "Detect automatically  Python".to_owned();
         assert_eq!(names, expected);
         h.key(egui::Key::Escape);
-        // The menu, top to bottom above the status bar.
-        let lang = h.shell.focus.last.status[2];
+        // The menu, top to bottom above the status bar; the language is
+        // the last stop (#549).
+        let lang = *h.shell.focus.last.status.last().unwrap();
         let bar_top = h.ctx.read_response(lang).unwrap().rect.min.y as f64;
         let nodes = h.click(lang);
         let mut items: Vec<&Node> = nodes
@@ -563,7 +564,7 @@ mod tests {
         let name = last.name().to_owned();
         h.shell.choose_language(id, Some(Some(last)));
         h.frame(Vec::new());
-        let lang = h.shell.focus.last.status[2];
+        let lang = *h.shell.focus.last.status.last().unwrap();
         let bar_top = h.ctx.read_response(lang).unwrap().rect.min.y as f64;
         let nodes = h.click(lang);
         let in_menu = |label: &str| {

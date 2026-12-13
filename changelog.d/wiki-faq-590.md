@@ -1,0 +1,2 @@
+## Status
+- Wiki FAQ (#590, from #366): two new entries in docs/wiki/FAQ.md: why the Mac App Store and Microsoft Store versions cost 4.99 € while the GitHub downloads are free (D31, D40: one price, no in-app purchases, same features; no store link while neither listing is live), and why the Windows download is unsigned (SignPath Foundation declined for now; store build signed by Microsoft) with the SmartScreen steps, plus macOS Developer ID signing and notarization. The owner's Windows PC editor comparison is left out until #555 merges.

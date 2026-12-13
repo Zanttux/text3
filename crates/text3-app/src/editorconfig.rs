@@ -31,6 +31,24 @@ impl Indent {
     pub fn is_empty(self) -> bool {
         self.tabs.is_none() && self.size.is_none()
     }
+
+    /// This configuration with what it leaves open taken from the file's
+    /// own indentation (#563): `.editorconfig` first, then the guess, then
+    /// (later, by the caller) the editor settings. A guessed width only
+    /// applies when the file indents with spaces.
+    pub fn or_guess(self, guess: Option<text3_core::indent::IndentGuess>) -> Indent {
+        use text3_core::indent::IndentGuess;
+        let tabs = self.tabs.or(match guess {
+            Some(IndentGuess::Tabs) => Some(true),
+            Some(IndentGuess::Spaces(_)) => Some(false),
+            None => None,
+        });
+        let size = match (tabs, guess) {
+            (Some(false), Some(IndentGuess::Spaces(w))) => self.size.or(w),
+            _ => self.size,
+        };
+        Indent { tabs, size }
+    }
 }
 
 /// Match an EditorConfig section glob against a path relative to the
@@ -160,6 +178,44 @@ pub fn indent_for(path: &Path) -> Indent {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use text3_core::indent::IndentGuess;
+
+    #[test]
+    fn editorconfig_comes_before_the_guess() {
+        let none = Indent::default();
+        let spaces2 = Some(IndentGuess::Spaces(Some(2)));
+        let ind = |tabs, size| Indent { tabs, size };
+        // Nothing configured: the guess.
+        assert_eq!(none.or_guess(spaces2), ind(Some(false), Some(2)));
+        assert_eq!(
+            none.or_guess(Some(IndentGuess::Tabs)),
+            ind(Some(true), None)
+        );
+        assert_eq!(
+            none.or_guess(Some(IndentGuess::Spaces(None))),
+            ind(Some(false), None)
+        );
+        assert_eq!(none.or_guess(None), none);
+        // Configured tabs: a guessed space width does not apply.
+        assert_eq!(
+            ind(Some(true), None).or_guess(spaces2),
+            ind(Some(true), None)
+        );
+        // Configured spaces without a size: the guessed width.
+        assert_eq!(
+            ind(Some(false), None).or_guess(spaces2),
+            ind(Some(false), Some(2))
+        );
+        // Configured size wins over the guessed one.
+        assert_eq!(
+            ind(None, Some(4)).or_guess(spaces2),
+            ind(Some(false), Some(4))
+        );
+        assert_eq!(
+            ind(None, Some(4)).or_guess(Some(IndentGuess::Tabs)),
+            ind(Some(true), Some(4))
+        );
+    }
 
     #[test]
     fn globs() {

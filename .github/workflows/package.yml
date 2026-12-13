@@ -57,8 +57,13 @@ jobs:
         with:
           persist-credentials: false
       - run: rustup toolchain install
+      # hdiutil until a signed, notarized and laid-out DMG made with
+      # `diskutil image` has been checked (#515); package.py logs the tool.
       - run: ${{ matrix.python }} scripts/package.py
-      # The installer and text3.exe carry the icon, small sizes as bitmaps (#313).
+        env:
+          TEXT3_DMG_TOOL: hdiutil
+      # The installer and text3.exe carry the icon, small sizes as bitmaps
+      # (#313); text3.exe also its application manifest (#533).
       - if: matrix.os == 'windows-latest'
         shell: bash
         run: ${{ matrix.python }} scripts/check-windows-icon.py target/dist/*-setup.exe target/dist/*-portable.zip
@@ -110,6 +115,14 @@ jobs:
           TEXT3_MSIX_IDENTITY_NAME: ${{ vars.TEXT3_MSIX_IDENTITY_NAME }}
           TEXT3_MSIX_PUBLISHER: ${{ vars.TEXT3_MSIX_PUBLISHER }}
           TEXT3_MSIX_PUBLISHER_DISPLAY_NAME: ${{ vars.TEXT3_MSIX_PUBLISHER_DISPLAY_NAME }}
+      # The packaged text3.exe keeps its icon and application manifest
+      # (common controls 6, DPI awareness; #533).
+      - shell: pwsh
+        run: |
+          $msix = @(Get-ChildItem target/dist/*.msix)
+          if ($msix.Count -ne 1) { Write-Error "expected one .msix in target/dist, found $($msix.Count)"; exit 1 }
+          python scripts/check-windows-icon.py $msix[0].FullName
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: text3-msix-${{ matrix.arch }}
@@ -159,6 +172,8 @@ jobs:
           echo "TEXT3_SIGN_IDENTITY=$id" >> "$GITHUB_ENV"
       - name: Build, sign, notarize and staple
         env:
+          # hdiutil until a diskutil DMG has been checked signed (#515).
+          TEXT3_DMG_TOOL: hdiutil
           TEXT3_NOTARY_KEY: ${{ runner.temp }}/notary.p8
           TEXT3_NOTARY_KEY_ID: ${{ secrets.APPLE_API_KEY_ID }}
           TEXT3_NOTARY_ISSUER: ${{ secrets.APPLE_API_ISSUER }}
@@ -290,6 +305,8 @@ jobs:
     timeout-minutes: 15
     permissions:
       contents: write
+      id-token: write
+      attestations: write
     steps:
       # CHANGELOG.md and scripts/release-notes.py for the notes.
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -310,6 +327,13 @@ jobs:
         with:
           name: text3-macos-signed
           path: dist
+      - name: Assemble release checksums
+        run: cat dist/*.sha256 > dist/SHA256SUMS
+      # Attest the exact files uploaded below, including checksums and SBOMs.
+      - name: Attest release assets
+        uses: actions/attest-build-provenance@4d101475d8b20a2381f78447822ac1eab6504dd8 # v4.2.2
+        with:
+          subject-path: dist/*
       - name: Create or replace the release
         env:
           GH_TOKEN: ${{ github.token }}
@@ -320,12 +344,14 @@ jobs:
         run: |
           set -eu
           ls -l dist
-          cat dist/*.sha256 > dist/SHA256SUMS
           header="Development build of Text³ from commit ${SHA}.
           macOS: signed with Developer ID and notarized by Apple; opens
           normally. Windows and Linux: not signed yet (Windows SmartScreen
           may warn). Checksums in SHA256SUMS; a CycloneDX SBOM (.cdx.json)
-          per platform. Machine translations are unreviewed."
+          per platform. All downloads, including Linux and Windows, carry
+          a GitHub/Sigstore build attestation. Verify with:
+          \`gh attestation verify <file> -R Zanttux/text3\`.
+          Machine translations are unreviewed."
           if [ "$REF_TYPE" = tag ]; then
             changes=$(python3 scripts/release-notes.py "$REF_NAME")
           else
