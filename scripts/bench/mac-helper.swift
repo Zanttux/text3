@@ -249,8 +249,6 @@ func selftest() -> [String: Any] {
         && contentOffset(top: 32, rowBytes: 4000, count: 2_800_000) == 128_000
         && contentOffset(top: 32, rowBytes: 4000, count: 1000) == 1000
         && contentOffset(top: 0, rowBytes: 4000, count: 1000) == 0
-        // A caret-sized frame first, then the full redraw: the redraw is the
-        // response; the first frame over the limit is the small one.
         // A caret-sized frame first, then the full redraw: the first change
         // over the limit is the hit; the half rule (diagnostic) is the redraw.
         && { let r = response([(10, 300, 300), (20, 9000, 9000), (30, 9600, 9700)],
@@ -327,7 +325,7 @@ func keys(_ wid: Int, _ key: String, _ count: Int, _ top: Int) -> [String: Any] 
     let limit = noise + max(48, noise / 2)
     let fullLimit = fullNoise + max(48, fullNoise / 2)  // the method before #750
     var lat: [Double] = [], missed = 0, hitBytes: [Int] = [], finalBytes: [Int] = []
-    var halfLat: [Double] = [], settledLat: [Double] = [], timeouts = 0
+    var halfLat: [Any] = [], settledLat: [Any] = [], timeouts = 0
     var fullLat: [Double] = [], fullMissed = 0, fullLate = 0
     for i in 0..<count {
         Thread.sleep(forTimeInterval: 0.12 + Double(i % 5) * 0.017)
@@ -369,7 +367,7 @@ func keys(_ wid: Int, _ key: String, _ count: Int, _ top: Int) -> [String: Any] 
         if !settled { timeouts += 1 }
         if let h = after(r.hit) {
             lat.append(h); hitBytes.append(r.bytes); finalBytes.append(r.final)
-            halfLat.append(after(r.half) ?? -1); settledLat.append(after(r.settled) ?? -1)
+            halfLat.append(after(r.half) ?? NSNull()); settledLat.append(after(r.settled) ?? NSNull())
         } else { missed += 1 }
         if let f = after(r.full), r.hit == nil || r.full! <= r.hit! {
             fullLat.append(f)
@@ -380,7 +378,7 @@ func keys(_ wid: Int, _ key: String, _ count: Int, _ top: Int) -> [String: Any] 
     return ["latency_ms": lat, "missed": missed, "noise": noise, "top": top, "masked": maskedBytes,
             "content_bytes": max(0, mask.count - from), "hit_bytes": hitBytes,
             "final_bytes": finalBytes, "settled_ms": settledLat, "timeouts": timeouts,
-            "half_latency_ms": halfLat, "limit_rule": "idle-content",
+            "half_latency_ms": halfLat, "limit_rule": "idle-content", "limit": limit,
             "mask_skipped": skipped,
             "full_latency_ms": fullLat, "full_missed": fullMissed, "full_late": fullLate,
             "full_noise": fullNoise]

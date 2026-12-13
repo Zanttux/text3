@@ -1065,7 +1065,7 @@ class Mac:
             self.extra = {}
             return [], count, 0
         self.extra = {k: r[k] for k in ("top", "masked", "content_bytes", "hit_bytes",
-                                        "final_bytes", "settled_ms", "timeouts",
+                                        "final_bytes", "settled_ms", "timeouts", "limit",
                                         "half_latency_ms", "limit_rule", "mask_skipped",
                                         "full_latency_ms", "full_missed", "full_late",
                                         "full_noise")}
@@ -1237,32 +1237,42 @@ def response(seen, limit, full_limit):
             (seen[-1][0] if seen else None), half, full)
 
 
+WATCH_BATCH = 32  # images held before they are compared and dropped (memory)
+
+
 def watch_key(be, rect, base, t0, keep, threshold):
     """Images after a key until the window settles: changed by more than
     the threshold, then the same image for SETTLE_S (at most
     KEY_TIMEOUT_S). Only (time, image) is kept while waiting, so every
-    grab takes the same time; the images are compared after. Returns
-    ([(time, content change, whole-grab change)], settled?, mask skips)."""
-    images, last, last_change, seen, skipped = [], base, t0, [], 0
+    grab takes the same time; at most WATCH_BATCH images are held, then
+    they are compared and dropped (a window that animates for 2 s would
+    otherwise hold hundreds of grabs). Returns ([(time, content change,
+    whole-grab change)], settled?, mask skips)."""
+    pending, last, last_change, seen, skipped = [], base, t0, [], 0
+
+    def compare():
+        nonlocal skipped
+        for ti, im in pending:
+            if len(im) != len(base):
+                skipped += 1
+            seen.append((ti, masked_diff(im, base, keep), diff_bytes(im, base)))
+        pending.clear()
+
     while now() - t0 <= KEY_TIMEOUT_S:
         img = be.grab(rect)
         t = now()
         if img != last:
-            images.append((t, img))
+            pending.append((t, img))
             last, last_change = img, t
-        elif images and t - last_change >= SETTLE_S:
-            for ti, im in images[len(seen):]:  # compare what is new
-                if len(im) != len(base):
-                    skipped += 1
-                seen.append((ti, masked_diff(im, base, keep), diff_bytes(im, base)))
+            if len(pending) >= WATCH_BATCH:
+                compare()
+        elif (pending or seen) and t - last_change >= SETTLE_S:
+            compare()
             if any(x[1] > threshold for x in seen):
                 return seen, True, skipped
             last_change = t  # only small changes so far: keep waiting
         time.sleep(0.0005)
-    for ti, im in images[len(seen):]:
-        if len(im) != len(base):
-            skipped += 1
-        seen.append((ti, masked_diff(im, base, keep), diff_bytes(im, base)))
+    compare()
     return seen, False, skipped
 
 
@@ -1293,7 +1303,7 @@ def key_latencies(be, rect, key, count):
             lat.append(ms(hit))
             hit_bytes.append(nbytes)
             final_bytes.append(final)
-            half_lat.append(ms(half) if half is not None else -1)
+            half_lat.append(ms(half) if half is not None else None)
             settled_lat.append(ms(last))
         if full is not None and (hit is None or full <= hit):
             full_lat.append(ms(full))
@@ -1303,7 +1313,7 @@ def key_latencies(be, rect, key, count):
             full_missed += 1
     extra = {"top": 0, "masked": bin(mask).count("1") // 8, "content_bytes": len(imgs[0]),
              "hit_bytes": hit_bytes, "final_bytes": final_bytes, "settled_ms": settled_lat,
-             "timeouts": timeouts, "half_latency_ms": half_lat, "limit_rule": "idle-content",
+             "timeouts": timeouts, "limit": threshold, "half_latency_ms": half_lat, "limit_rule": "idle-content",
              "mask_skipped": skipped, "full_latency_ms": full_lat, "full_missed": full_missed,
              "full_late": full_late, "full_noise": full_noise}
     return lat, missed, noise, extra
@@ -1465,6 +1475,10 @@ def summarize(kind, runs):
         s["latency_ms_p95"] = nearest_rank(lat, 0.95)
         s["keys"] = len(lat)
         s["missed"] = sum(r["missed"] for r in ok)
+        s["timeouts"] = sum(r.get("timeouts", 0) for r in ok)
+        if any("limit" in r for r in ok):  # per run: the noise and the limit it gave
+            s["noise_runs"] = [r.get("noise") for r in ok]
+            s["limit_runs"] = [r.get("limit") for r in ok]
         full = [x for r in ok for x in r.get("full_latency_ms", [])]
         if full:  # the whole-window comparison (before #750), for comparison only
             s["full_latency_ms_median"] = med(full)
