@@ -946,7 +946,13 @@ fn a_long_measuring_frame_gives_way_to_input() {
     h.frame(Vec::new());
     let looks = LOOKS.with(std::cell::Cell::get);
     assert!(!measured(&h));
-    assert_eq!(looks, 3, "stopped at the first look after input");
+    // Stops at the first look after input. Fewer looks only when a
+    // scheduler stall used up the whole 8 ms budget before it.
+    assert!(
+        looks == 3 || (looks < 3 && spent(&h) >= std::time::Duration::from_millis(8)),
+        "looks {looks}, spent {:?}",
+        spent(&h)
+    );
     // A frame with events uses the short budget and never looks.
     LOOKS.with(|l| l.set(0));
     h.frame(vec![Event::PointerMoved(egui::pos2(300.0, 400.0))]);
