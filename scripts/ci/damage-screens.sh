@@ -38,10 +38,15 @@ session() { # NAME ENV...
 dir=$1 home=$2 bin=$3 steps=$4; shift 4
 openbox >/dev/null 2>&1 &
 # Window activation needs the window manager up: wait for it to answer.
+wm=""
 for _ in $(seq 1 40); do
-  xdotool get_desktop >/dev/null 2>&1 && break
+  xdotool get_desktop >/dev/null 2>&1 && { wm=1; break; }
   sleep 0.25
 done
+if [ -z "$wm" ]; then
+  echo "setup failed: the window manager did not answer in 10 s ($dir); environment not ready"
+  exit 75
+fi
 env HOME="$home" TEXT3_CONFIG_DIR="$home/c" TEXT3_RECOVERY_DIR="$home/r" \
   TEXT3_NO_SESSION=1 TEXT3_LOCALE=en-US "$@" "$bin" "$home/sample.txt" \
   >"$dir/stdout.txt" 2>"$dir/stderr.txt" &
@@ -61,7 +66,7 @@ if [ -z "$w" ]; then
   xwininfo -root -tree | grep -i -e text3 -e sample || true
   cat "$dir/stderr.txt"
   kill $app 2>/dev/null
-  exit 75
+  exit 1
 fi
 p=$(xdotool getwindowpid "$w")
 grep -o 'lib\(EGL\|GLX\)_mesa[a-z_]*\.so' "/proc/$p/maps" | sort -u > "$dir/gl.txt" || true
@@ -73,8 +78,13 @@ xdotool windowmove "$w" 100 100
 # (exit 75), which says nothing about the drawing and is never a pixel result.
 ok=""
 for _ in 1 2 3 4 5 6 7 8 9 10; do
-  xdotool windowactivate --sync "$w" 2>/dev/null || true
-  [ "$(xdotool getactivewindow 2>/dev/null)" = "$w" ] && { ok=1; break; }
+  timeout 10 xdotool windowactivate --sync "$w" 2>/dev/null || true
+  a=$(xdotool getactivewindow 2>/dev/null) || a=""
+  # The window found may be a sub-window of the one that gets focus: the
+  # active window counts when it is that window or belongs to the same process.
+  if [ -n "$a" ] && { [ "$a" = "$w" ] || [ "$(xdotool getwindowpid "$a" 2>/dev/null)" = "$p" ]; }; then
+    ok=1; break
+  fi
   sleep 0.5
 done
 if [ -z "$ok" ]; then
@@ -106,7 +116,7 @@ run_session() {
     rc=0
     session "$@" || rc=$?
     { [ $rc = 75 ] && [ $n -lt 3 ]; } || break
-    echo "session $1: setup failed, retry $n"
+    echo "::warning::damage-screens: session $1 setup failed (attempt $n of 3), running it again"
     n=$((n + 1))
   done
   [ $rc = 0 ] || { echo "session $1: failed ($rc)"; exit 1; }
