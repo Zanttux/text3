@@ -47,15 +47,21 @@ against these before it is built.
    distraction-free mode and when empty. 28 × 24 px buttons 4 px apart
    with our own 16 px stroke icons (`icons.rs`: lines and Béziers, 1.5 px,
    2 px in high contrast, `muted` at rest, `text` on hover, checked on the
-   selection fill, 40 % when disabled); a command without an icon shows
-   its menu label (at most 160 px). Separators are 1 × 16 px `border`
+   selection fill, 40 % when disabled); every toolbar-placeable command has its own icon (#779). Separators are 1 × 16 px `border`
    lines. Too narrow: the end goes into a trailing More (⋯) menu, never a
    second row. Hover uses the shared hover shape (a `text` outline in high
    contrast). Tooltips give the label and the shortcut. Items are keymap
    command ids (`toolbar_items`, `|` separators, unknown ids kept);
    Settings › Toolbar is a list box with Move Up/Down, Remove, Add
    Command… (the palette's add mode), Add Separator and Reset to Default,
-   drag to reorder, Alt+Up/Down and Delete. A pointer click leaves the
+   drag to reorder, Alt+Up/Down and Delete. Toolbar appearance (#780):
+   the context menu and Settings › Toolbar offer Show (Icons only,
+   Icons and text, Text only) and Icon size (Small, Large). Defaults keep
+   the 16 px icons and 28 × 24 px buttons; Large draws 24 px icons in the
+   same row. Text buttons size to their labels and overflow into More.
+   The selected action in Settings has Change Icon… (only our own drawings,
+   named by command) and Reset Icon; separators have neither enabled.
+   A pointer click leaves the
    keyboard focus where it was.
    Suggestion list (#465, `wordlist.rs`): word completion's only
    caret-anchored list. At most 8 rows (50 candidates) in the editor's

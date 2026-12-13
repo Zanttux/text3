@@ -963,3 +963,92 @@ fn next_spelling_error_long_line_times() {
         next(&mut h, last + 3000, false, "previous from near the end");
     }
 }
+
+/// Typing with the word and character count on (#749): the `ui` time of
+/// each key's frame in text files of short lines (60 KB, 1 MB) and of
+/// long lines (2, 3.8 and 8 KB; the worst case of the count in the key's
+/// frame is a line just under its 4 KiB limit), 200 keys each, the
+/// window left to settle between keys (background counts, as when typing
+/// at a person's pace; a busy thread keeps the clock the same for every
+/// key), and the `ui` time of all frames each key brings
+/// (the key's and the ones until the window waits 100 ms or more). Run
+/// with `--release --ignored --nocapture`.
+#[test]
+#[ignore = "measurement; run with --release --ignored --nocapture"]
+fn typing_with_counts_frame_times() {
+    // A thread kept busy throughout, so the cores run at the same clock
+    // for every key whether or not a background count just ran.
+    let stop = std::sync::Arc::new(std::sync::atomic::AtomicBool::new(false));
+    let spinner = {
+        let stop = stop.clone();
+        std::thread::spawn(move || {
+            while !stop.load(std::sync::atomic::Ordering::Relaxed) {
+                std::hint::spin_loop();
+            }
+        })
+    };
+    // Short lines (60 KB, 1 MB and 10 MB), and paragraphs of about 2 KB,
+    // 3.8 KB (the most the key's frame counts: the typed line stays under
+    // 4 KiB) and 8 KB (over it: counted in the background), each about
+    // 60 KB. The 10 MB file is over the counts' 8 MiB, so it shows no word
+    // count, as in editors.py's type-10mb; its line-ending style is still
+    // worked out for the status bar, from the changed lines since #752.
+    let short = |lines: usize| -> String {
+        (0..lines)
+            .map(|i| format!("line {i}: the quick brown fox\n"))
+            .collect()
+    };
+    let paragraphs = |bytes: usize| -> String {
+        let words = "lorem ipsum dolor sit amet, consectetur adipiscing elit ";
+        let line = format!("{}\n", &words.repeat(bytes / words.len() + 1)[..bytes]);
+        line.repeat(60_000 / bytes)
+    };
+    let cases = [
+        ("short lines".to_owned(), short(2_000)),
+        ("short lines".to_owned(), short(34_000)),
+        ("short lines".to_owned(), short(340_000)),
+        ("2 KB lines".to_owned(), paragraphs(2_000)),
+        ("3.8 KB lines".to_owned(), paragraphs(3_800)),
+        ("8 KB lines".to_owned(), paragraphs(8_000)),
+    ];
+    for (name, text) in cases {
+        // What main's background thread does for every key: a full count.
+        let rope = ropey::Rope::from_str(&text);
+        let full: Vec<f64> = (0..20)
+            .map(|_| {
+                let t0 = Instant::now();
+                std::hint::black_box(text3_core::stats::document(&rope, &|| false));
+                t0.elapsed().as_secs_f64() * 1e3
+            })
+            .collect();
+        let kb = text.len() / 1024;
+        report(&format!("full count, {kb} KB, {name}"), full);
+        let mut h = Harness::with_file("notes.txt", &text, Settings::default());
+        let idle = std::time::Duration::from_millis(500);
+        let t = h.frame(Vec::new());
+        h.until_idle(t, idle);
+        let (mut ui, mut all) = (Vec::new(), Vec::new());
+        for i in 0..200 {
+            let c = char::from(b'a' + (i % 26) as u8);
+            let mut t = h.frame(vec![Event::Text(c.to_string())]);
+            ui.push(t.ui);
+            // The key's frame and the ones after it until the window
+            // asks for none sooner than 100 ms (the counts' frame).
+            let mut sum = t.ui;
+            let t0 = Instant::now();
+            while t.repaint < std::time::Duration::from_millis(100) && t0.elapsed() < idle {
+                std::thread::sleep(t.repaint);
+                t = h.frame(Vec::new());
+                sum += t.ui;
+            }
+            all.push(sum);
+        }
+        report(&format!("typing ui, key frame, {kb} KB, {name}"), ui);
+        report(
+            &format!("typing ui, all frames per key, {kb} KB, {name}"),
+            all,
+        );
+    }
+    stop.store(true, std::sync::atomic::Ordering::Relaxed);
+    spinner.join().unwrap();
+}

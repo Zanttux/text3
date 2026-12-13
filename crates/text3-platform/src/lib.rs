@@ -24,7 +24,8 @@
 //! - Windows and macOS: [`work_areas`] lists the monitors' work areas, to
 //!   keep the window on a connected screen (#342, #421).
 //! - macOS: [`trim_drawables_when_idle`] frees the window's spare Metal
-//!   drawable while another app is active or the window is hidden (#326).
+//!   drawable while another app is active or the window is hidden (#326),
+//!   and in front once after start-up and after a long idle (#526).
 //! - Windows: [`place_window`] puts the window back at its saved place
 //!   before it is shown (#421); [`window_monitor_scale`] gives the scale
 //!   of the monitor there, for the second-instance shift (#448).
@@ -40,8 +41,10 @@
 //!   while the main thread starts (#554); [`warm_keyboard_layout`] has
 //!   the window library build its keyboard-layout table while the main
 //!   thread waits for that driver, not on the first frame.
-//! - macOS: [`note_recent_documents`] adds files the user opened or saved
-//!   to the system's recent documents, which the Dock menu lists (#722).
+//! - All systems: [`note_recent_documents`] adds files the user opened or saved
+//!   to the system's recent documents: the Dock menu (macOS), the Jump
+//!   List (Windows), `recently-used.xbel` (Linux) (#722);
+//!   [`finish_recent_documents`] waits for them at exit.
 
 use std::path::PathBuf;
 use std::sync::Mutex;
@@ -63,7 +66,10 @@ mod keys_warm;
 pub use keys_warm::{KeyboardWarm, warm_keyboard_layout};
 pub mod print;
 mod recent_documents;
-pub use recent_documents::note as note_recent_documents;
+#[cfg(unix)]
+#[cfg_attr(target_os = "macos", allow(dead_code))]
+mod xbel;
+pub use recent_documents::{finish as finish_recent_documents, note as note_recent_documents};
 #[cfg(any(test, all(windows, target_pointer_width = "64")))]
 mod report_file;
 #[cfg(unix)]
@@ -503,8 +509,12 @@ pub fn high_contrast_is_light() -> Option<bool> {
 /// come for `idle` and another app is active (or the window is minimized or
 /// covered), the drawable that waits in the window's Metal layer for the
 /// next frame is freed; the one on screen stays, so nothing visible changes
-/// (#326). The window's next frame (when it is shown or focused again)
-/// makes a new one. Saves width × height × 4 bytes of the window's content
+/// (#326). While the window is in front this happens after 4 s with no
+/// frame during start-up (until the first such pause or the first frame
+/// with `input`: keys, clicks, scrolling; not pointer moves or focus
+/// changes), and after 30 s with no frame later on (#526). The window's
+/// next frame (when it is shown or focused again, or the next key) makes
+/// a new one. Saves width × height × 4 bytes of the window's content
 /// in pixels: 10 MiB for a window of 960 × 712 pt (content 960 × 680) on a
 /// 2× display. `setup` is called once, on the first frame, and gives the
 /// window's content NSView as an address (only compared with the windows'
@@ -515,12 +525,13 @@ pub fn high_contrast_is_light() -> Option<bool> {
 /// off the main thread or on other systems.
 pub fn trim_drawables_when_idle(
     idle: std::time::Duration,
+    input: bool,
     setup: impl FnOnce() -> (usize, Box<dyn Fn()>),
 ) {
     #[cfg(target_os = "macos")]
-    drawables::frame_drawn(idle, setup);
+    drawables::frame_drawn(idle, input, setup);
     #[cfg(not(target_os = "macos"))]
-    let _ = (idle, setup);
+    let _ = (idle, input, setup);
 }
 
 /// macOS: key downs that no menu item can take (no ⌘ or ⌃, fn only on a
