@@ -316,6 +316,18 @@ def word_view(text):
     return (WORD_X - 20, 40, w - WORD_X + 20, 220)
 
 
+def social_preview(lock):
+    """Owner's 2026-12-09 social card; original layout, existing mark intact."""
+    lw, lh = view_box(lock)
+    width = 760
+    return svg(1280, 640,
+               '<rect width="1280" height="640" fill="#F4F4F4"/>'
+               + nested(lock, (1280 - width) / 2, 176, width, width * lh / lw)
+               + '<text x="640" y="456" text-anchor="middle" '
+               'font-family="Arial, sans-serif" font-size="40" fill="#333333">'
+               'Light, fast, native text editor</text>', title="Text³")
+
+
 class Renderer:
     def __init__(self, tmp):
         self.tmp, self.bin = tmp, resvg_bin()
@@ -521,7 +533,14 @@ def icon_composer(tmp):
     if res.returncode != 0 or not os.path.exists(os.path.join(car, "Assets.car")):
         # A stale Assets.car would ship an icon that no longer matches.
         sys.exit("actool (Xcode 26 or later) failed: Assets.car not updated\n" + res.stdout + res.stderr)
-    shutil.copy(os.path.join(car, "Assets.car"), os.path.join(MACOS, "Assets.car"))
+    # actool stores the 1024 px image twice (512 pt @2x and 1024 pt @1x, #731).
+    sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+    import car_dedupe
+    with open(os.path.join(car, "Assets.car"), "rb") as f:
+        data, dropped = car_dedupe.dedupe(f.read())
+    with open(os.path.join(MACOS, "Assets.car"), "wb") as f:
+        f.write(data)
+    print(f"Assets.car: {len(data)} bytes ({dropped} duplicate bitmap(s) dropped)")
 
     ictool = "/Applications/Xcode.app/Contents/Applications/Icon Composer.app/Contents/Executables/ictool"
     if not os.path.exists(ictool):
@@ -577,9 +596,7 @@ def main():
         # dark lockup for dark themes) and social preview.
         render(lock, os.path.join(BRAND, "about-lockup.png"), 640)
         render(m["text3-lockup-dark.svg"], os.path.join(BRAND, "about-lockup-dark.png"), 640)
-        sw = 760
-        render(svg(1280, 640, f'<rect width="1280" height="640" fill="{WHITE}"/>'
-                   + nested(lock, (1280 - sw) / 2, (640 - sw * lh / lw) / 2, sw, sw * lh / lw)),
+        render(social_preview(lock),
                os.path.join(BRAND, "social-preview.png"), 1280)
 
         # Website icons.

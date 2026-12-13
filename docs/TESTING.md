@@ -246,3 +246,23 @@ The en-US set is kept in `store/msstore/en-US/screenshots/` (like
 `store/mas/en-US/`). First taken 2026-12-03 from v0.2.4
 (`text3-0.2.4-windows-aarch64.msix`, Package run 47044982417, SHA-256
 `e9e70742…24167`) on Windows 11 26H2 arm64 in UTM.
+
+### Extended editor-comparison harness (#783)
+
+Headless validation (no editor launch or desktop input):
+
+```sh
+python3 scripts/bench/editors.py --dry-run --only open-long-line type-long-line-end scroll-long-line-end find-100mb idle-60s
+python3 -m unittest discover -s scripts/bench -p 'test_*.py'
+python3 scripts/bench/report.py --check
+```
+
+The tests generate our own single-line JSON, use synthetic process counters
+and mocked input to check end positioning, find command/query order, CPU and
+interrupt-wakeup deltas, process churn, missing counters, zero versus
+unavailable, summary precision, method validation and conditional reports.
+On macOS the existing Swift helper self-test compiles and compares synthetic
+images only. None of these checks supplies benchmark measurements. Desktop
+runs still require the owner's session authorization. Workload definitions,
+find's explicitly unavailable semantic results and idle accounting limits:
+[Extended editor workloads](BENCHMARKS.md#extended-editor-workloads-783).

@@ -13,6 +13,12 @@ they come from this project and were not changed afterwards (D28, #174).
   are unsigned.
 - Linux: unsigned packages with SHA256SUMS; GPG-signed checksums later.
 
+All nightly and tagged release downloads, including Linux and Windows,
+carry a GitHub/Sigstore build attestation. Verify a downloaded file with
+`gh attestation verify <file> -R Zanttux/text3`.
+Build attestations establish provenance; they do not replace Windows
+code signing or remove SmartScreen warnings.
+
 ## What gets signed
 Only builds made by this repository's GitHub Actions workflow
 (`.github/workflows/package.yml`) from the `main` branch or a `v*` tag of

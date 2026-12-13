@@ -44,7 +44,9 @@ struct UiFonts {
     /// Korean in a Japanese or Chinese interface draws with a Korean face,
     /// kana in a Korean or Chinese one with a Japanese face, simplified
     /// Chinese characters a Japanese face lacks with a Chinese one (#703).
-    cjk_more: Vec<(&'static str, text3_app::fonts::Face)>,
+    /// With each face its measure, where it has one (see
+    /// [`text3_app::fonts::other_cjk_face`]).
+    cjk_more: Vec<CjkMore>,
 }
 
 /// Names of the faces for CJK text after the first one (`text3-cjk`), by
@@ -59,16 +61,53 @@ const CJK_MORE: [(&str, &str); 3] = [
 /// interface that has its own CJK face (none otherwise): Japanese, Korean
 /// and Simplified Chinese, as found, never another face of the first
 /// one's file (#707 review).
-fn cjk_more(locale: &str) -> Vec<(&'static str, text3_app::fonts::Face)> {
-    let Some((first, _)) = text3_app::fonts::cjk_file(locale) else {
+/// A CJK face after the first: its name, face and measure.
+type CjkMore = (
+    &'static str,
+    text3_app::fonts::Face,
+    Option<text3_app::fonts::CjkMetrics>,
+);
+
+/// `first` is the interface's own CJK face (`cjk_face(locale)`), measured
+/// once here for all the others (#719 review).
+fn cjk_more(locale: &str, first: Option<&text3_app::fonts::Face>) -> Vec<CjkMore> {
+    let (Some((file, _)), Some(face)) = (text3_app::fonts::cjk_file(locale), first) else {
         return Vec::new();
     };
-    cjk_more_languages(locale)
+    let darkness = text3_app::fonts::darkness(face);
+    let mut more: Vec<CjkMore> = cjk_more_languages(locale)
         .into_iter()
         .filter_map(|(name, l)| {
-            text3_app::fonts::other_cjk_face(l, Some(&first)).map(|f| (name, f))
+            text3_app::fonts::other_cjk_face(l, Some(&file), darkness)
+                .map(|(f, measure)| (name, f, measure))
         })
-        .collect()
+        .collect();
+    // Kana from the Japanese face, before the interface's own (#720).
+    if let Some(kana) = more
+        .iter()
+        .find(|(name, ..)| *name == "text3-cjk-ja")
+        .and_then(|(_, ja, measure)| kana_face(ja).map(|k| (CJK_KANA, k, *measure)))
+    {
+        more.push(kana);
+    }
+    more
+}
+
+/// The name of the kana-only face (see [`kana_face`]).
+pub(super) const CJK_KANA: &str = "text3-cjk-kana";
+
+/// Kana (hiragana, katakana, their marks and half-width forms; not the
+/// middle dots ・ and ･, which are punctuation, #724 review) of the
+/// Japanese face `ja`, as a font of their own, for a Korean or Chinese
+/// interface (#720): its own face has kana too, which egui would take
+/// first, and Malgun Gothic's are small and widely spaced. Put before the
+/// interface's face, it changes kana and nothing else; Hanja, punctuation
+/// and symbols stay the interface's. `None` for a face that cannot be cut
+/// (CFF outlines: the macOS faces, whose kana match).
+fn kana_face(ja: &text3_app::fonts::Face) -> Option<text3_app::fonts::Face> {
+    let kana = |c: u32| matches!(c, 0x3041..=0x3096 | 0x3099..=0x30fa | 0x30fc..=0x30ff | 0x31f0..=0x31ff | 0xff66..=0xff9f);
+    let cut = text3_app::fonts::subset::subset((*ja.0).as_ref(), ja.1, kana)?;
+    Some((std::sync::Arc::new(cut), 0))
 }
 
 /// Which of [`CJK_MORE`] follow `locale`'s own CJK face: the other
@@ -113,8 +152,11 @@ fn install_cjk(
     name: &str,
     face: &text3_app::fonts::Face,
     first: Option<&text3_app::fonts::CjkMetrics>,
+    own: Option<text3_app::fonts::CjkMetrics>,
 ) -> Option<text3_app::fonts::CjkMetrics> {
-    let measured = text3_app::fonts::cjk_metrics(face);
+    // The face's own measure, unless given (a lighter weight without 日,
+    // #718).
+    let measured = own.or_else(|| text3_app::fonts::cjk_metrics(face));
     for (family, key) in [
         (egui::FontFamily::Proportional, name.to_owned()),
         (egui::FontFamily::Monospace, mono_name(name)),
@@ -157,11 +199,16 @@ fn install_cjk(
         if let Some(list) = fonts.families.get_mut(&family) {
             // After the main face and the CJK faces already in, before the
             // built-in fallbacks.
-            let at = 1 + list
-                .iter()
-                .skip(1)
-                .take_while(|n| n.starts_with("text3-cjk"))
-                .count();
+            let at = if name == CJK_KANA {
+                // Before the first CJK face, which has kana too (#720).
+                1
+            } else {
+                1 + list
+                    .iter()
+                    .skip(1)
+                    .take_while(|n| n.starts_with("text3-cjk"))
+                    .count()
+            };
             list.insert(at.min(list.len()), key);
         }
     }
@@ -201,9 +248,9 @@ fn apply_editor_font(ctx: &egui::Context, face: Option<(Vec<u8>, u32)>, ui: &UiF
     }
     if let Some(f) = &ui.cjk {
         // The first face measured once for all the others (#709 review).
-        let measured = install_cjk(&mut fonts, "text3-cjk", f, None);
-        for (name, more) in &ui.cjk_more {
-            install_cjk(&mut fonts, name, more, measured.as_ref());
+        let measured = install_cjk(&mut fonts, "text3-cjk", f, None, None);
+        for (name, more, own) in &ui.cjk_more {
+            install_cjk(&mut fonts, name, more, measured.as_ref(), *own);
         }
     }
     ctx.set_fonts(fonts);
@@ -2489,7 +2536,7 @@ impl Shell {
         })
     }
 
-    fn apply_theme(&mut self, ctx: &egui::Context) {
+    pub(crate) fn apply_theme(&mut self, ctx: &egui::Context) {
         let Some(key) = self.theme_to_apply(ctx) else {
             return;
         };
@@ -2516,6 +2563,12 @@ impl Shell {
             });
         }
         self.applied_theme = Some(key);
+        // The window is cleared with the canvas colour (`clear_color`),
+        // which wgpu reads after this frame's `ui`: this frame clears with
+        // the new theme behind text laid out in the old one. Draw the next
+        // frame too, also when no input comes (an edited theme file, the
+        // system's contrast setting).
+        ctx.request_repaint();
     }
 
     /// The theme choice to apply, if it differs from the applied one. On
@@ -3328,6 +3381,8 @@ impl Shell {
                                     let event = toolbar_page.show(
                                         ui,
                                         &mut s.toolbar_visible,
+                                        &mut s.toolbar_appearance,
+                                        &l,
                                         &mut s.toolbar_items,
                                         &defaults,
                                         &toolbar_knows,
@@ -4712,10 +4767,13 @@ impl Shell {
     pub fn start_editor_font(&mut self, ctx: &egui::Context) {
         self.ctx = ctx.clone();
         // Before the first frame: the files are only mapped (#185).
+        let locale = self.l10n.locale();
+        let cjk = text3_app::fonts::cjk_face(&locale);
+        let cjk_more = cjk_more(&locale, cjk.as_ref());
         self.ui_fonts = UiFonts {
             ui: text3_app::fonts::ui_face(),
-            cjk: text3_app::fonts::cjk_face(&self.l10n.locale()),
-            cjk_more: cjk_more(&self.l10n.locale()),
+            cjk,
+            cjk_more,
         };
         apply_editor_font(ctx, None, &self.ui_fonts);
         if self.settings.editor_font.is_some() {
@@ -7695,8 +7753,15 @@ impl Shell {
             .show(ui, |ui| {
                 let label = |id: &str| self.t(id, &[]);
                 let state = |a| self.item_state(a);
-                (event, drawn) =
-                    bar.show(ui, &slots, &strings, &label, &state, &self.settings.keymap);
+                (event, drawn) = bar.show(
+                    ui,
+                    &self.settings.toolbar_appearance,
+                    &slots,
+                    &strings,
+                    &label,
+                    &state,
+                    &self.settings.keymap,
+                );
             });
         self.toolbar = bar;
         let drawn: crate::toolbarview::Drawn = drawn;
@@ -7722,6 +7787,11 @@ impl Shell {
                 self.settings_open = true;
                 self.settings_tab = SettingsTab::Toolbar;
                 self.settings_focus = true;
+            }
+            Some(Event::Appearance(display, large)) => {
+                self.settings.toolbar_appearance.display = display;
+                self.settings.toolbar_appearance.large = large;
+                self.save_settings();
             }
             Some(Event::Hide) => {
                 self.settings.toolbar_visible = false;
@@ -10268,6 +10338,49 @@ impl Shell {
             }
         }
     }
+
+    /// The central area: the panes, or the log, a comparison or the active
+    /// tab, or in distraction-free mode the active pane as a column.
+    fn central_area(&mut self, ui: &mut egui::Ui, focus_mode: bool) {
+        // A viewer tab (#187) fills the area; the split returns
+        // with a document tab. Distraction-free mode shows the
+        // active pane only, as a centred column.
+        if !focus_mode && !self.ws.active().viewer && self.split_area(ui) {
+            return;
+        }
+        if focus_mode {
+            let char_w = ui.fonts_mut(|f| {
+                f.glyph_width(&egui::FontId::monospace(self.settings.font_size), '0')
+            });
+            let full = ui.max_rect();
+            let w = (86.0 * char_w).min(full.width() - 48.0).max(120.0);
+            let col = egui::Rect::from_center_size(full.center(), egui::vec2(w, full.height()));
+            ui.scope_builder(egui::UiBuilder::new().max_rect(col), |ui| {
+                let id = self.ws.active().id;
+                self.pane_area(ui, id, 0);
+            });
+            return;
+        }
+        // One area: the log, a comparison or the active tab.
+        let rect = ui.max_rect();
+        let pane = Region::Pane(0);
+        self.focus.edge(ui, pane, Edge::Head);
+        let entry = if self.log_area(ui) {
+            Some(log_rows_id())
+        } else if self.compare_area(ui) {
+            None
+        } else {
+            let id = self.ws.active().id;
+            self.pane_area(ui, id, 0);
+            self.pane_entry(id, 0)
+        };
+        self.focus.edge(ui, pane, Edge::Tail);
+        self.focus.now.panes.push(crate::focus::PaneStop {
+            slot: 0,
+            entry,
+            rect,
+        });
+    }
 }
 
 impl eframe::App for Shell {
@@ -10281,6 +10394,11 @@ impl eframe::App for Shell {
     #[cfg(not(target_os = "macos"))]
     fn on_exit(&mut self, _gl: Option<&eframe::glow::Context>) {
         self.exiting();
+    }
+
+    /// The editor's canvas: the central panel is not filled (#744).
+    fn clear_color(&self, visuals: &egui::Visuals) -> [f32; 4] {
+        visuals.extreme_bg_color.to_normalized_gamma_f32()
     }
 
     /// Before every `ui`, and alone while the window is minimized or
@@ -10608,48 +10726,18 @@ impl eframe::App for Shell {
         if !focus_mode {
             self.outline_panel(ui);
         }
+        // Not filled: the window is cleared with the same colour first
+        // (`clear_color`), so the canvas is not drawn twice; without a GPU
+        // every layer is rasterised on the CPU (#744). Its colour is still
+        // the background egui sees (the scroll areas' edge fades).
+        let canvas = egui::UiBuilder::new().ui_stack_info(
+            egui::UiStackInfo::new(egui::UiKind::Frame)
+                .with_frame(egui::Frame::NONE.fill(p.canvas)),
+        );
         egui::CentralPanel::default()
-            .frame(egui::Frame::NONE.fill(p.canvas))
+            .frame(egui::Frame::NONE)
             .show(ui, |ui| {
-                // A viewer tab (#187) fills the area; the split returns
-                // with a document tab. Distraction-free mode shows the
-                // active pane only, as a centred column.
-                if !focus_mode && !self.ws.active().viewer && self.split_area(ui) {
-                    return;
-                }
-                if focus_mode {
-                    let char_w = ui.fonts_mut(|f| {
-                        f.glyph_width(&egui::FontId::monospace(self.settings.font_size), '0')
-                    });
-                    let full = ui.max_rect();
-                    let w = (86.0 * char_w).min(full.width() - 48.0).max(120.0);
-                    let col =
-                        egui::Rect::from_center_size(full.center(), egui::vec2(w, full.height()));
-                    ui.scope_builder(egui::UiBuilder::new().max_rect(col), |ui| {
-                        let id = self.ws.active().id;
-                        self.pane_area(ui, id, 0);
-                    });
-                    return;
-                }
-                // One area: the log, a comparison or the active tab.
-                let rect = ui.max_rect();
-                let pane = Region::Pane(0);
-                self.focus.edge(ui, pane, Edge::Head);
-                let entry = if self.log_area(ui) {
-                    Some(log_rows_id())
-                } else if self.compare_area(ui) {
-                    None
-                } else {
-                    let id = self.ws.active().id;
-                    self.pane_area(ui, id, 0);
-                    self.pane_entry(id, 0)
-                };
-                self.focus.edge(ui, pane, Edge::Tail);
-                self.focus.now.panes.push(crate::focus::PaneStop {
-                    slot: 0,
-                    entry,
-                    rect,
-                });
+                ui.scope_builder(canvas, |ui| self.central_area(ui, focus_mode));
             });
         // After the editor: the bar shows the caret and text this frame's
         // keys left (#737).
@@ -12682,7 +12770,7 @@ mod count_tests {
             let Some(cjk) = text3_app::fonts::cjk_face(locale) else {
                 continue;
             };
-            let more = cjk_more(locale);
+            let more = cjk_more(locale, Some(&cjk));
             if more.is_empty() {
                 continue; // No other CJK system font here.
             }
@@ -12697,17 +12785,18 @@ mod count_tests {
             out.textures_delta.clear();
             let font = egui::TextStyle::Body.resolve(&ctx.global_style());
             assert!(ctx.fonts_mut(|f| f.has_glyph(&font, c)), "{locale}: {c}");
-            // The interface's face stays first among them.
+            // The interface's face stays first among them (but for the
+            // kana-only face, #720).
             let order = ctx
                 .fonts_mut(|f| f.definitions().families[&egui::FontFamily::Proportional].clone());
             let cjk: Vec<&String> = order
                 .iter()
-                .filter(|n| n.starts_with("text3-cjk"))
+                .filter(|n| n.starts_with("text3-cjk") && n.as_str() != CJK_KANA)
                 .collect();
             assert_eq!(cjk[0], "text3-cjk", "{locale}: {order:?}");
         }
         // Not in other interfaces.
-        assert!(cjk_more("en-US").is_empty());
+        assert!(cjk_more("en-US", None).is_empty());
     }
 
     /// Each family has its own copy of the first CJK face, lowered onto
@@ -12730,7 +12819,7 @@ mod count_tests {
         if let Some(p) = fonts.families.get_mut(&egui::FontFamily::Proportional) {
             p.insert(0, "text3-ui".into());
         }
-        let _ = install_cjk(&mut fonts, "text3-cjk", &cjk, None);
+        let _ = install_cjk(&mut fonts, "text3-cjk", &cjk, None, None);
         let offset = |name: &str| fonts.font_data[name].tweak.y_offset_factor;
         let first = |family| {
             let name = fonts.families[&family][0].clone();
@@ -12754,6 +12843,51 @@ mod count_tests {
         );
     }
 
+    /// A Korean or Chinese interface takes kana from the Japanese face
+    /// (#720): a face of only its kana comes first among the CJK faces,
+    /// so the interface's face still gives Hanja and punctuation. Where
+    /// the Japanese face cannot be cut (CFF on macOS) or is the same file
+    /// (Linux), there is none.
+    #[test]
+    fn kana_come_from_the_japanese_face() {
+        use skrifa::MetadataProvider;
+        for locale in ["ko", "zh-CN"] {
+            let Some(first) = text3_app::fonts::cjk_face(locale) else {
+                continue;
+            };
+            let started = std::time::Instant::now();
+            let more = cjk_more(locale, Some(&first));
+            let took = started.elapsed();
+            let Some((_, kana, _)) = more.iter().find(|(n, ..)| *n == CJK_KANA) else {
+                continue;
+            };
+            println!(
+                "{locale}: kana face {} bytes; faces in {took:?}",
+                (*kana.0).as_ref().len()
+            );
+            let font = skrifa::FontRef::new((*kana.0).as_ref()).expect("a font");
+            let map = font.charmap();
+            assert!(
+                map.map('の').is_some() && map.map('カ').is_some(),
+                "{locale}"
+            );
+            assert!(
+                map.map('漢').is_none() && map.map('。').is_none(),
+                "{locale}"
+            );
+            let mut fonts = egui::FontDefinitions::default();
+            let measured = install_cjk(&mut fonts, "text3-cjk", &first, None, None);
+            for (name, face, own) in &more {
+                install_cjk(&mut fonts, name, face, measured.as_ref(), *own);
+            }
+            assert_eq!(fonts.families[&egui::FontFamily::Proportional][1], CJK_KANA);
+            assert_eq!(
+                fonts.families[&egui::FontFamily::Monospace][1],
+                mono_name(CJK_KANA)
+            );
+        }
+    }
+
     /// The CJK faces after the interface's own, by interface language
     /// (#707 review): a Traditional Chinese one is followed by the
     /// Simplified Chinese face as well; Simplified Chinese, Japanese and
@@ -12774,7 +12908,7 @@ mod count_tests {
         // No face of its own (macOS has no Traditional Chinese file in
         // the list): no others are mapped either.
         if text3_app::fonts::cjk_file("zh-TW").is_none() {
-            assert!(cjk_more("zh-TW").is_empty());
+            assert!(cjk_more("zh-TW", text3_app::fonts::cjk_face("zh-TW").as_ref()).is_empty());
         }
     }
 
@@ -12811,7 +12945,11 @@ mod count_tests {
             print: None,
         };
         for locale in ["ja", "ko", "zh-CN"] {
-            for (tag, more) in [("before", Vec::new()), ("after", cjk_more(locale))] {
+            let first = text3_app::fonts::cjk_face(locale);
+            for (tag, more) in [
+                ("before", Vec::new()),
+                ("after", cjk_more(locale, first.as_ref())),
+            ] {
                 let ctx = egui::Context::default();
                 let mut textures = test_render::Textures::default();
                 theme::install(&ctx);
@@ -17628,7 +17766,7 @@ mod ui_font_tests {
             let ui = UiFonts {
                 ui: text3_app::fonts::ui_face(),
                 cjk: text3_app::fonts::cjk_face(tag),
-                cjk_more: cjk_more(tag),
+                cjk_more: cjk_more(tag, text3_app::fonts::cjk_face(tag).as_ref()),
             };
             if cjk && ui.cjk.is_none() {
                 eprintln!("{tag}: skipped, no CJK system font on this machine");
@@ -19956,6 +20094,111 @@ mod tab_glyph_picture_tests {
                 }
             }
         }
+    }
+}
+
+/// #744: the window is cleared with the editor's canvas, which is not
+/// painted again; egui still sees it as the background (scroll fades).
+#[cfg(test)]
+mod canvas_tests {
+    use super::*;
+
+    fn shell() -> Shell {
+        Shell::new(
+            Workspace::new(None),
+            Localizer::new(&["en-US"]).unwrap(),
+            Vec::new(),
+            0,
+            None,
+            Settings::default(),
+            None,
+        )
+    }
+
+    #[test]
+    fn the_window_is_cleared_with_each_themes_canvas() {
+        let (_, user) =
+            crate::themes::parse("name = Ocean\ndark = true\ncanvas = #001122\ntext = #ddeeff\n")
+                .unwrap();
+        let user: &'static theme::Palette = Box::leak(Box::new(user));
+        let shell = shell();
+        for (name, p) in [
+            ("light", &theme::LIGHT),
+            ("dark", &theme::DARK),
+            ("high contrast", &theme::HIGH_CONTRAST),
+            ("light high contrast", &theme::LIGHT_HIGH_CONTRAST),
+            ("user", user),
+        ] {
+            let ctx = egui::Context::default();
+            theme::install(&ctx);
+            theme::set_override(&ctx, Some(p));
+            let visuals = ctx.global_style().visuals.clone();
+            assert_eq!(
+                eframe::App::clear_color(&shell, &visuals),
+                p.canvas.to_normalized_gamma_f32(),
+                "{name}"
+            );
+            theme::set_override(&ctx, None);
+        }
+    }
+
+    /// The Windows wrapper passes it on (it implements `App` itself).
+    #[test]
+    fn the_session_wrapper_clears_with_the_shells_colour() {
+        let ctx = egui::Context::default();
+        theme::install(&ctx);
+        theme::set_override(&ctx, Some(&theme::DARK));
+        let visuals = ctx.global_style().visuals.clone();
+        let wrapped = end_session::Shared::new_for_test(shell());
+        assert_eq!(
+            eframe::App::clear_color(&wrapped, &visuals),
+            theme::DARK.canvas.to_normalized_gamma_f32()
+        );
+        theme::set_override(&ctx, None);
+    }
+
+    /// The editor's bottom edge fades into the canvas colour although the
+    /// area is not filled (egui takes the colour from the frame stack).
+    #[test]
+    fn the_editors_scroll_fade_is_drawn_in_the_canvas_colour() {
+        let ctx = egui::Context::default();
+        theme::install(&ctx);
+        let mut shell = shell();
+        let text: String = (0..500).map(|n| format!("line {n}\n")).collect();
+        shell.editor_mut().execute(Command::Insert(text));
+        shell.editor_mut().execute(Command::PlaceCaret {
+            at: 0,
+            extend: false,
+        });
+        let canvas = theme::palette(&ctx).canvas;
+        let mut frame = eframe::Frame::_new_kittest();
+        let mut out = None;
+        for i in 0..5 {
+            let input = egui::RawInput {
+                screen_rect: Some(egui::Rect::from_min_size(
+                    egui::Pos2::ZERO,
+                    egui::vec2(900.0, 600.0),
+                )),
+                time: Some(f64::from(i) * 0.05),
+                ..Default::default()
+            };
+            let mut o = ctx.run_ui(input, |ui| eframe::App::ui(&mut shell, ui, &mut frame));
+            o.textures_delta.clear();
+            out = Some(o);
+        }
+        let faded = canvas.gamma_multiply(ctx.global_style().spacing.scroll.fade.strength);
+        let mut found = false;
+        for c in &out.unwrap().shapes {
+            if let egui::Shape::Mesh(m) = &c.shape
+                && m.vertices.iter().any(|v| v.color == faded)
+                && m.vertices
+                    .iter()
+                    .any(|v| v.color == egui::Color32::TRANSPARENT)
+            {
+                found = true;
+            }
+        }
+        assert!(found, "no fade in {faded:?}");
     }
 }
 
