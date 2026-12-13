@@ -506,21 +506,25 @@ impl Highlighter {
     /// from scratch ([`Syntax::may_differ_from_fresh`]): for a large
     /// Markdown document in chunks, the large blocks updated from their
     /// trees (#577); the result equals such an analysis and is
-    /// [`Syntax::rehighlighted`] where it was analysed again. The trees of
-    /// those parts in `syn` are freed first. `None` when only an analysis
-    /// of the whole text settles it (a document not in chunks, or with a
-    /// syntax error its chunks cannot keep, #680): then the caller
-    /// analyses it from scratch. Cancellable like [`Self::analyze`].
+    /// [`Syntax::rehighlighted`] where it was analysed again. With
+    /// `free_first`, the trees of those parts in `syn` are freed first (two
+    /// sets are not held at once; `syn` still counts as differing, and an
+    /// edit in such a part analyses it again from scratch); else `syn` is
+    /// left as it was. `None` when only an analysis of the whole text
+    /// settles it (a document not in chunks, or with a syntax error its
+    /// chunks cannot keep, #680): then the caller analyses it from
+    /// scratch. Cancellable like [`Self::analyze`].
     pub fn settle_parts(
         &mut self,
         syn: &mut Syntax,
+        free_first: bool,
         cancel: Option<&AtomicUsize>,
     ) -> Result<Option<Syntax>, HighlightError> {
         let Some(chunked) = syn.chunked.as_deref_mut() else {
             return Ok(None);
         };
         let Some(((chunked, spans, folds), region)) =
-            self.chunked_settle(chunked, &syn.spans, &syn.text, cancel)?
+            self.chunked_settle(chunked, &syn.spans, &syn.text, free_first, cancel)?
         else {
             return Ok(None);
         };

@@ -606,9 +606,10 @@ fn evict(kept: &mut HashMap<TabId, Kept>, budget: usize, shown: &HashSet<TabId>)
 
 /// Analyse `tab`'s kept text from scratch and send the result if it
 /// differs from the incremental one: in a large Markdown document in
-/// chunks, only the blocks that may differ (`Highlighter::settle_parts`,
-/// #577). From `frees_from` bytes of text the incremental trees are freed
-/// first and the fresh analysis is kept ([`SETTLE_FREES_FROM`]). Returns `None` when the receiving side is
+/// chunks, only the blocks that may differ
+/// (`Highlighter::settle_parts`, #577). From `frees_from` bytes of text
+/// the incremental trees are freed first and the fresh analysis is kept
+/// ([`SETTLE_FREES_FROM`]). Returns `None` when the receiving side is
 /// gone, else whether a result was sent and the bytes of text whose
 /// analysis was freed.
 fn settle(
@@ -625,18 +626,24 @@ fn settle(
     };
     let lang = k.syntax.lang().clone();
     let len = k.syntax.text().len();
+    let frees = len >= frees_from;
     // A large Markdown document in chunks: only the blocks that may
-    // differ, from scratch (#577; their trees are freed first). Else the
-    // whole text.
-    let parts = match highlighter.settle_parts(&mut k.syntax, Some(cancel)) {
+    // differ, from scratch (#577), their trees freed first from
+    // `frees_from` on. Else the whole text. Below it, an interrupted
+    // settling leaves the analysis as it was, so the next key in such a
+    // block still updates it from its trees.
+    let parts = match highlighter.settle_parts(&mut k.syntax, frees, Some(cancel)) {
         Ok(parts) => parts,
-        Err(HighlightError::Cancelled) => return Some((false, 0)),
+        // Freed or not, the analysis still counts as unsettled.
+        Err(HighlightError::Cancelled) => return Some((false, if frees { len } else { 0 })),
         Err(HighlightError::Failed(e)) => {
             eprintln!("text3: highlighting failed: {e}");
             None
         }
     };
-    let large = parts.is_none() && len >= frees_from;
+    // From `frees_from` on, all trees go when settling in parts did not
+    // (it may have freed some): the fresh analysis replaces the result.
+    let large = parts.is_none() && frees;
     if large {
         k.syntax.drop_trees();
     }
@@ -1363,6 +1370,19 @@ mod tests {
         let fresh = fresh(Lang::Markdown, &rope.to_string());
         assert_ne!(got[0].spans, fresh, "highlighted around the edit first");
         assert_eq!(got[1].spans, fresh);
+        // The same edit settles in parts: the block, not the document.
+        let mut hl = Highlighter::new();
+        let s0 = hl.analyze(Lang::Markdown, doc, None, None).unwrap();
+        let mut s1 = hl
+            .analyze(Lang::Markdown, rope.to_string(), Some(&s0), None)
+            .unwrap();
+        assert!(s1.may_differ_from_fresh());
+        let parts = hl
+            .settle_parts(&mut s1, false, None)
+            .unwrap()
+            .expect("settled in parts");
+        assert!(parts.rehighlighted().len() < rope.len_bytes() / 2);
+        assert_eq!(to_char_spans(parts.text(), parts.spans()), fresh);
     }
 
     #[test]
