@@ -1151,6 +1151,10 @@ impl Highlighter {
             let here = if refused && self.not_top(&mut probe, text, start, end, lenient, cancel)? {
                 Parsed::NotHere
             } else {
+                // The probe's tree (up to about twice the block) is not
+                // kept alive beside the block's own trees; it is parsed
+                // again in the rare case this place is refused too.
+                probe.tree = None;
                 self.big_piece(text, start, end, start_line, lenient, prev, cancel)?
             };
             match here {
