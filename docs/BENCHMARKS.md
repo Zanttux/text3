@@ -29,6 +29,102 @@ docs/PERFORMANCE.md. Decided before a workload's results are read:
   with a `sources` map (workload → raw file). Nothing is dropped because
   of its numbers, only by this rule.
 
+## Editor comparison: content area for key latency (#750, from 2026-12-07)
+Written before any run that counts with it. It applies to `type`,
+`type-10mb` and `pagedown-10mb` of `scripts/bench/editors.py`, the same
+way for every editor. Start-up, open and memory are unchanged. A first
+macOS attempt with an earlier draft of this method was stopped after
+review and does not count. Its files are not in the repository.
+
+**Before #750.**
+- Before the first key, the harness waited until the window showed at
+  most two different images within 0.7 s. The difference between them
+  was the noise floor.
+- A key counted at the first frame that differed from the one before
+  the key by more than `noise + max(48, noise/2)` bytes. On macOS the
+  capture is the whole window, title bar included.
+- *Asymmetry.* An editor with a blinking caret already shows two
+  images (caret on and off). So a 0.7 s window that also caught another
+  change showed three images, was rejected, and was tried again.
+  Text³'s caret does not blink. Any single change made two images,
+  which were accepted at once, so that change became its noise floor.
+- In the 2026-12-06 macOS run this gave Text³ a floor of 7,891–8,632
+  bytes in 8 of its 9 key runs. The other editors stayed at 280–452
+  bytes, their caret blink. With the high floor a typed character's
+  change was too small, and those keys counted only on a later frame.
+  The captures were not kept, only these numbers.
+
+**Probe (idle only, no keys, no latency).** Each macOS editor was
+opened as in `type`, and its window was watched for 8 s, twice. The
+data is in `bench/results/diagnostics/2026-12-07-macos-idle-rows.json`
+(helper command `idle`). 1 row = 1 pt; the title bar is 32 pt. Per row,
+the largest change from the first frame:
+- **Text³** changed in three bands:
+  - rows 0–28 (the title bar): 3,982 / 7,106 bytes, up to 492 per row;
+  - rows 31–35: 1,272 bytes;
+  - rows 676–699 (the status bar's rows): 254 bytes.
+
+  In the second round the three add up to 8,632, the old floor. No
+  caret blink shows. Whether Text³ itself redraws rows 31–35 or 676–699
+  while idle is not known yet (issue filed by the PM); this text does
+  not call them system flicker.
+- **TextEdit and VS Code** changed in title-bar rows 3–28, up to about
+  200 bytes per row, plus their caret blink.
+- **CotEditor** changed in rows 13–38, its taller title bar and
+  toolbar, plus its caret blink.
+
+**From #750 the content area counts:**
+- **Title bar.**
+  - macOS leaves out the top rows of a titled window's title bar
+    (`NSWindow.frameRect`: 32 pt on macOS 27, asked from the helper).
+    The offset is that many rows of the capture's bytes per row.
+  - X11 and Win32 already grab only the client area. That leaves out
+    the title bar the window manager or system draws, but keeps bars
+    an editor draws itself (GTK header bars, VS Code's title bar).
+  - So "title bar" does not mean the same pixels on every OS. Within
+    one platform it is the same rule for every editor.
+- **Idle changes.**
+  - After the window settles, it is watched for 2 s more. Every byte
+    that changes in that time is left out of every comparison of that
+    run: caret blink, the bands above, whatever their cause.
+  - A run is an error if more than 1 % of its content area is left out
+    this way (`masked` > 0.01 × `content_bytes`).
+  - A frame whose size differs from the mask is compared without the
+    mask and counted in `mask_skipped`.
+- **Threshold, as written in the code.**
+  - A key counts at the first frame whose content area, outside the
+    left-out bytes, differs from the frame before the key by more than
+    `noise + max(48, noise/2)`.
+  - Here `noise` is the change outside the left-out bytes between the
+    first settled frame and the frame after the 2 s watch. It is 0
+    unless the window changed in between, which makes the threshold
+    48 bytes.
+  - The bytes at the hit are recorded per key (`hit_bytes`).
+- **Old comparison, kept for reference.**
+  - The content-area hit alone ends each key's wait (at most 2 s).
+  - The comparison before #750 is recorded on the same frames only if
+    it fired by then (`full_latency_ms`). Otherwise the key counts as
+    `full_late`, or as `full_missed` when the content area saw nothing
+    either.
+  - `report.py` publishes only the content-area result.
+- **Risk.** A caret blinking at a new position, after a typed key, is
+  not left out. An editor that blinks within 120–190 ms of a key could
+  be counted early; `hit_bytes` and the old comparison show whether
+  that happens.
+
+**Checks.**
+- `report.py --check` and `compose.py` fail when one result's key runs
+  mix the two methods, or use different title-bar rows. Failed runs
+  kept in `raw` (no comparison made) do not count.
+- Each editor table in docs/PERFORMANCE.md names its method.
+- A platform's table changes only after a full re-run of every editor
+  there:
+  - macOS first;
+  - the Linux VM after the #747 decisions;
+  - Windows on the owner's PC.
+
+  Until then each platform keeps its last result, measured before #750.
+
 ## Start-up and memory (2026-11-27)
 Method: `scripts/measure-startup.py --baseline <old build>` (TESTING.md),
 release profile (thin LTO), Rust 1.100.0, macOS 27.2.1, Apple M5 MacBook
@@ -2107,6 +2203,48 @@ Fuzz: `long_edit_fuzz`, seeds 1 to 12, 3000 rounds of 25 edits each:
 analysis, or flagged with its settled analysis from scratch equal to it.
 The release stress test passes (920 chunked Markdown results).
 
+## A fenced block too large for a chunk (2026-12-06, #716)
+
+A fenced block larger than a chunk (32 KiB) sent a large Markdown
+document back to full trees: at every key the block grammar parsed the
+fence again (150 ms at 1 MiB, little reuse inside a fence) and folded
+its tree (22 ms), on top of the fence's language. Such a block is now a
+chunk of its own: the block grammar parses that chunk without the
+block's content, the content is parsed by its language as the whole
+document's injection would, and both trees are kept; a key in the
+content parses only the content again, a key elsewhere in that chunk
+takes the content's tree and colours over.
+
+`text3-language` `chunked::tests::bench_typing_in_large_fence` (60
+characters typed in the middle of a 1 MiB fence, or before it, in
+`# Title / text / fence / text`; release, Rust 1.100.0, macOS 27.2,
+Apple M5, base = #704's branch 77f87441, one run each, load 8–12, so the
+base's numbers are noisy; median per key / total / first analysis /
+heap held with the analysis):
+
+| Case | base (trees) | branch (fence chunk) |
+|---|---|---|
+| JavaScript, in the fence | 1683 ms / 126 s / 1534 ms / 118.8 MiB | 11.5 ms / 1.3 s / 196 ms / 52.5 MiB |
+| JavaScript, before it | 72 ms / 4.8 s / 1005 ms / 118.7 MiB | 9.1 ms / 0.6 s / 170 ms / 52.4 MiB |
+| Rust, in the fence | 1047 ms / 84 s / 3043 ms / 124.1 MiB | 69 ms / 11.5 s / 133 ms / 53.9 MiB |
+| Rust, before it | 23 ms / 1.7 s / 415 ms / 124.1 MiB | 10.4 ms / 0.7 s / 188 ms / 53.8 MiB |
+
+The typed line is not valid Rust at item level; what is left in the Rust
+fence is Rust's own error recovery (#692 territory). Large Markdown
+without such a fence is unchanged: `bench_markdown_syntax_error` (2 MiB,
+two runs each in turns) holds 14.9 MiB of heap on both, peaks 16.9 /
+17.1 / 17.4 MiB on both, typing medians within noise (7.1–10.6 against
+7.8–9.0 ms for a table); `bench_markdown_chunks` likewise.
+
+Equality with the whole document: the edit fuzz (`long_edit_fuzz`) now
+limits blocks to 160 bytes in every other round and seeds a large fence
+(Rust, Python, JavaScript with backtick lines inside); seeds 1–12 at
+1000 rounds pass, each with about 4400–5000 results holding a fence
+chunk. Two things it found are in the code: a fence inside front matter
+whose closing line is in the content (now not taken), and the content's
+first line edited at the very start of the content. The release stress
+test passes as before (Markdown: 4549 checked, 994 in chunks).
+
 ## Typing in large embedded code (2026-12-06, #685)
 
 Typing 60 characters (`let typed = compute(alpha, beta) + 42; // …`)
@@ -2196,6 +2334,64 @@ thread's CPU time per frame (`ui_cpu_ms`, #524). Job medians:
   app work that the one-paint `ui_ms_p95` limits (70, 30, 30, 24, from
   #338, unchanged) would hide. All 143 jobs pass them, the highest at
   66 % of its limit.
+
+## A block too large for a chunk, large Markdown (2026-12-07, #647)
+A Markdown block larger than a chunk (32 KiB) with no place inside where
+a block starts at the top level (a long list, table, quote or HTML
+block, or a fence left open while typing) made the whole document keep
+its syntax trees, about 80 MiB of heap per MiB of Markdown. Such a block
+is now a chunk of its own: analysed as a document of its own, with the
+line after it as every chunk is, and its trees kept; the rest of the
+document stays in chunks without trees. An edit in it updates it from its
+trees. Fenced blocks have their own kind of chunk (#716).
+
+`chunked::tests::bench_typing_in_large_block`: 1 MiB of headings and
+paragraphs, a 256 KiB list or table, 1 MiB more; 17 characters typed in
+the middle of the block, or before it, each version analysed from the
+one before. Release, Apple M5, the #728 head (bd245f74) and this change
+in turns, load 5–15:
+
+| Case | #728: median / slowest / heap held | this change |
+|---|---|---|
+| list, in the block | 124.1 / 222.9 ms / 183.0 MiB | **10.7** / 18.2 ms / **29.6 MiB** |
+| list, before it | 131.4 / 236.7 ms / 184.0 MiB | 5.1 / 10.7 ms / 29.6 MiB |
+| table, in the block | 107.3 / 228.8 ms / 178.7 MiB | **4.8** / 9.3 ms / **22.6 MiB** |
+| table, before it | 99.5 / 218.6 ms / 177.7 MiB | 4.8 / 6.1 ms / 22.6 MiB |
+
+The first analysis takes the same time (0.90–1.0 s). `bench_markdown_syntax_error`
+is unchanged (6.1–6.2 ms a key; broken table settled in 1.3 s, heap then
+12.2 MiB). `long_edit_fuzz`, 16 seeds of 3000 rounds (7, 0x2545f4914f6cdd1d,
+0xdeadbeef, 0xae9940244c0ed75c, 1–3 and 9 random): every one of the 75 000
+results per seed is in chunks (before, about a fifth kept whole-document
+trees), equal to the whole document's analysis or flagged and equal once
+settled.
+
+## Big injected blocks: the fence path and the cap (2026-12-07, #693)
+What #693 left after #715 (a large text highlights at most 32 KiB each
+way of an edit) and #728 (a fenced block larger than a chunk is a chunk
+of its own): typing a line of code with brackets
+(`  if (alpha(beta) > 2) { gamma[delta] = { k: 1 }; }`, 52 keys) in the
+middle of 1 MiB of JavaScript, plain or fenced in Markdown. Release,
+Apple M5, the second of two runs of each build shown (main's first runs
+were up to twice as slow in total; the other builds' within 30 %; the
+plain small-function row one run each, except this change's); median /
+p90 / slowest key, total for the 52 keys:
+
+| Case | main | #715 | #728 | #715 + #728 | + this change |
+|---|---|---|---|---|---|
+| JS, one 1 MiB function | 27 / 152 / 264 ms, 3.0 s | 25 / 87 / 191 ms, 2.0 s | 22 / 148 / 255 ms, 2.7 s | 22 / 83 / 188 ms, 1.9 s | 22 / 86 / 193 ms, 1.9 s |
+| JS, 1 MiB of small functions | 11 / 120 / 4037 ms, 17.6 s | – | – | 12 / 99 / 126 ms, 1.7 s | 10 / 95 / 123 ms, 1.6 s |
+| Markdown, 1 MiB fence of small functions | 313 / 482 / 8309 ms, 34.8 s | 192 / 262 / 299 ms, 10.4 s | 11 / 120 / 4032 ms, 17.5 s | 11 / 123 / 3959 ms, 17.4 s | **10 / 95 / 123 ms, 1.6 s** |
+| Markdown, 1 MiB fence of one function | 210 / 465 / 609 ms, 15.6 s | 207 / 257 / 376 ms, 11.4 s | 21 / 149 / 254 ms, 2.7 s | 22 / 147 / 255 ms, 2.7 s | **20 / 81 / 187 ms, 1.8 s** |
+
+The four slow keys (`k: 1 ` after `{ gamma[delta] = {`) are not the
+parse: JavaScript's error recovery makes the rest of the text a change,
+and highlighting those 450 KB took 4 s per key. #715's cap stops that in
+plain JavaScript, but #728's fence path highlighted the content's changes
+without it. Now it takes the same cap, and a capped fence counts as
+possibly different from an analysis from scratch until settled. Test:
+`a_large_fence_is_highlighted_only_around_the_edit` (fails without the
+cap).
 
 ## Typing on macOS: the status bar a refresh behind (2026-12-07, #737)
 `scripts/bench/editors.py --only type` showed Text³'s typing runs on the
@@ -2502,3 +2698,57 @@ Single runs, not baselines:
   to `grep -ci`).
 
  See TESTING.md for budgets. Record commit, release profile, toolchain, OS, hardware, dataset generator seed, file size/encoding, run count, cold/warm method, median/p95, peak RSS, failures and raw results path. Workloads: startup empty, 1 MB text, 100 MB log, 100k lines typing, regex search, Markdown preview, 100 tabs restore, 10 GB log P1. Use synthetic data. Report baseline and regression threshold before optimization.
+
+## Extended editor workloads (#783)
+
+`scripts/bench/editors.py` adds the following opt-in selections (also included
+in its default full set). They use the existing alternating editor order,
+fresh scratch profiles, window geometry and external observation method.
+No measurements from these workloads have been published with this change.
+
+- `open-long-line`: open exactly 5 MiB of valid, minified, single-line JSON.
+  The `long-json-v1` generator writes our own ASCII payload; no downloaded
+  fixture. Window and CPU-ready times and memory use the existing open method.
+- `type-long-line-end`: Ctrl+End / Cmd+Down before 40 `m` keys.
+  `scroll-long-line-end`: the same position before 30 Page Up keys. Both use
+  the #750 content-area observation, median/p95 and missed-key accounting.
+  Each editor keeps its default wrapping. An unwrapped single line may not
+  scroll vertically; no visible response remains a missed key, never a zero
+  latency. The end shortcut is sent but caret position is not semantically
+  verified; the shared screen observer measures visible response only.
+- `find-100mb`: generated log, caret at start, Ctrl/Cmd+F, 300 ms to show the
+  find bar, Ctrl/Cmd+A to replace its query, type `timeout`, then Enter. Timing
+  starts immediately before Find. `find_quiet_ms` ends when the existing
+  one-second CPU-quiet rule is observed after query submission, bounded by
+  180 s. This is an **activity proxy**, including query entry and the quiet
+  observation; it does not prove that the find bar opened, a match was shown
+  or counting finished. `find_first_match_ms` and `find_count_ms` are null with
+  explicit unavailable reasons on every current backend: there is no shared
+  semantic observer. Repaint timing is not substituted for either metric.
+- `idle-60s`: open the 10 MiB log, wait for CPU-ready, prepare/focus the window,
+  wait `--settle` (default 5 s), then take process CPU counters before and after
+  60 s without input. `idle_elapsed_s` records the actual interval, including
+  foreground-check and counter-read overhead. CPU seconds
+  sum user and system time, across the same detected editor processes at both
+  endpoints. Linux uses `/proc/PID/stat` and Windows GetProcessTimes; macOS
+  uses the existing helper's proc_pid_rusage. PID/start identities catch
+  process replacement. Failed reads, empty/changed process sets or decreasing
+  counters yield unavailable, not zero. Short-lived children between samples
+  are excluded; endpoint accounting is not whole-lifetime process accounting.
+  All backends check foreground focus before input and during idle once per
+  second; brief focus changes between checks may not be detected.
+  macOS also records **interrupt wakeups** (`ri_interrupt_wkups`) over that
+  interval. This is not all scheduler wakeups or a power measurement.
+  Linux/Windows wakeups are explicitly unavailable: context switches and CPU
+  time are never labelled wakeups.
+
+Raw records, summaries and conditional report tables retain unavailable
+reasons and failures. Only measured values get numeric cells; new rows do not
+alter the historical scoreboard or its rankings. Old result files and
+`report.py --check` remain valid. Before an authorized GUI run, inspect the
+plan without starting editors or accessing a display:
+
+```sh
+python3 scripts/bench/editors.py --dry-run --only open-long-line type-long-line-end scroll-long-line-end find-100mb idle-60s
+python3 -m unittest discover -s scripts/bench -p 'test_*.py'
+```
