@@ -86,8 +86,9 @@ def mirror(src: Path, dst: Path, dry_run: bool = False) -> tuple:
     wanted = files(src)
     check(src, wanted)
     fold_collision(src, wanted)
+    # Only kept files must not collide, and those are in `wanted`, checked
+    # above; stale clone files are removed, so they may collide.
     present = files(dst, skip_git=True) if dst.exists() else []
-    fold_collision(dst, present)
     # Names that differ only in case would overwrite and then remove the
     # same file on macOS and Windows (case-insensitive file systems).
     by_case = {rel.as_posix().lower(): rel for rel in wanted}
