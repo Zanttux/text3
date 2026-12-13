@@ -582,11 +582,13 @@ impl<'a> Reuse<'a> {
 
     /// The earlier large block chunk that started where `start` is now,
     /// unless the edit reached its first line: its analysis, to be
-    /// updated from its trees (#647).
+    /// updated from its trees (#647). Not one whose trees were freed (by
+    /// settling, #577): that is analysed from scratch.
     fn big(self, start: usize) -> Option<&'a crate::Syntax> {
         let e = self.edit;
         self.bigs
             .iter()
+            .filter(|g| g.syn.tree().is_some())
             .find(|g| {
                 // Not an edit on its first line: that may end the block
                 // (an unclosed fence closed again).
@@ -1415,6 +1417,96 @@ impl Highlighter {
         Ok(Some(((kept, spans, folds), region)))
     }
 
+    /// `prev` (of `text`) settled (#577): the chunks whose colours or
+    /// folds could differ from an analysis from scratch (large fenced or
+    /// other blocks updated from their trees) analysed again from scratch,
+    /// as an edit at their start would with nothing to reuse, and the rest
+    /// kept. Every other chunk was parsed from scratch when it last
+    /// changed, so the result is that of an analysis of the whole text
+    /// from scratch, at the cost of the blocks that may differ instead of
+    /// the document. With `free_first`, their trees in `prev` are freed
+    /// first, so two sets are not held at once; `prev` then still counts
+    /// as differing, and an edit in such a block analyses it again from
+    /// scratch. Without, `prev` is left as it was (a cancelled settling
+    /// loses nothing). Also the region analysed again. `None` when only an
+    /// analysis of the whole text settles it: an approximate result
+    /// (#680), or one that is still approximate after this.
+    pub(crate) fn chunked_settle(
+        &mut self,
+        prev: &mut Chunked,
+        prev_spans: &[Span],
+        text: &str,
+        free_first: bool,
+        cancel: Option<&AtomicUsize>,
+    ) -> Result<Option<(Analysis, Range<usize>)>, HighlightError> {
+        if prev.approximate || prev.has_error {
+            return Ok(None);
+        }
+        let mut differing: Vec<usize> = Vec::new();
+        for f in &mut prev.fences {
+            if f.may_differ() {
+                differing.push(f.start);
+                if free_first {
+                    // Still differing without its layer, until replaced.
+                    f.inherited = true;
+                    f.layer = None;
+                }
+            }
+        }
+        for g in &mut prev.bigs {
+            if g.syn.may_differ_from_fresh() {
+                differing.push(g.start);
+                if free_first {
+                    // Still differs without trees (an incremental result);
+                    // an edit no longer updates it (`Reuse::big`).
+                    std::sync::Arc::make_mut(&mut g.syn).drop_trees();
+                }
+            }
+        }
+        differing.sort_unstable();
+        let mut cur = prev.clone();
+        // Nothing of theirs to reuse: analysed from scratch.
+        for f in &mut cur.fences {
+            if differing.contains(&f.start) {
+                f.layer = None;
+            }
+        }
+        cur.bigs.retain(|g| !differing.contains(&g.start));
+        let mut spans = prev_spans.to_vec();
+        let mut done: Option<Range<usize>> = None;
+        let b = text.as_bytes();
+        for at in differing {
+            if done.as_ref().is_some_and(|d| at < d.end) {
+                continue;
+            }
+            let p = point(b, 0, 0, at);
+            let edit = InputEdit {
+                start_byte: at,
+                old_end_byte: at,
+                new_end_byte: at,
+                start_position: p,
+                old_end_position: p,
+                new_end_position: p,
+            };
+            let Some(((kept, s, _), region)) =
+                self.chunked_update(&cur, &spans, text, text, &edit, cancel)?
+            else {
+                return Ok(None);
+            };
+            cur = kept;
+            spans = s;
+            done = Some(match done {
+                Some(d) => d.start.min(region.start)..d.end.max(region.end),
+                None => region,
+            });
+        }
+        if cur.may_differ() {
+            return Ok(None);
+        }
+        let folds = cur.folds(b);
+        Ok(Some(((cur, spans, folds), done.unwrap_or(0..0))))
+    }
+
     /// An edit inside a large fenced block's content that adds no line
     /// that could close it (#716): only the content's layer is parsed
     /// again, from its tree, and highlighted where it changed. `None` when
@@ -1634,6 +1726,19 @@ impl Chunked {
 mod tests {
     use crate::{Highlighter, Lang};
 
+    /// What the syntax worker settles `syn` to once typing pauses: the
+    /// parts that may differ analysed again from scratch (#577), else the
+    /// whole text.
+    fn settle(h: &mut Highlighter, syn: &crate::Syntax) -> crate::Syntax {
+        let mut s = syn.clone();
+        match h.settle_parts(&mut s, true, None).unwrap() {
+            Some(settled) => settled,
+            None => h
+                .analyze(Lang::Markdown, syn.text().into(), None, None)
+                .unwrap(),
+        }
+    }
+
     /// Analyse `texts` one after the other in chunks of about `target`
     /// bytes, each from the one before, and check each against an
     /// analysis of the whole document.
@@ -1656,7 +1761,7 @@ mod tests {
             assert!(syn.is_chunked(), "trees for text {i}: {t:?}");
             if syn.may_differ_from_fresh() {
                 assert!(has_top_error(t) || prev.is_some(), "text {i}: {t:?}");
-                let settled = h.analyze(Lang::Markdown, (*t).into(), None, None).unwrap();
+                let settled = settle(&mut h, &syn);
                 assert!(settled.is_chunked() && !settled.may_differ_from_fresh());
                 assert_eq!(
                     settled.spans(),
@@ -1795,7 +1900,7 @@ mod tests {
             let syn = h.analyze(Lang::Markdown, t.into(), prev, None).unwrap();
             let fresh = whole.analyze(Lang::Markdown, t.into(), None, None).unwrap();
             if syn.may_differ_from_fresh() {
-                let settled = h.analyze(Lang::Markdown, t.into(), None, None).unwrap();
+                let settled = settle(h, &syn);
                 assert!(!settled.may_differ_from_fresh(), "{t:?}");
                 assert_eq!(settled.spans(), fresh.spans(), "settled spans: {t:?}");
                 assert_eq!(settled.folds(), fresh.folds(), "settled folds: {t:?}");
@@ -2057,14 +2162,15 @@ mod tests {
     /// checked against the whole document.
     #[test]
     fn edit_fuzz_in_tiny_chunks() {
-        let (chunked, with_errors, trees, approximate, fenced) =
-            edit_fuzz(0x2545_f491_4f6c_dd1d, 60);
+        let (chunked, with_errors, trees, approximate, fenced, in_parts) =
+            edit_fuzz(0x2545_f491_4f6c_dd1d, 60, Fuzz::Plain);
         // Most results are in chunks (60 × 25 in all), some with syntax
         // errors the chunks keep.
         println!(
-            "{chunked} results in chunks ({with_errors} with syntax errors, {approximate} to settle, {fenced} with a fenced block of its own), {trees} with trees"
+            "{chunked} results in chunks ({with_errors} with syntax errors, {approximate} to settle, {in_parts} of them in parts, {fenced} with a fenced block of its own), {trees} with trees"
         );
         assert!(chunked > 1000, "{chunked} results in chunks");
+        assert!(in_parts > 20, "{in_parts} results settled in parts");
         assert!(
             fenced > 20,
             "{fenced} results with a fenced block of its own"
@@ -2073,6 +2179,25 @@ mod tests {
             with_errors > 10,
             "{with_errors} chunked results with syntax errors"
         );
+    }
+
+    /// [`edit_fuzz_in_tiny_chunks`], every other edit from the result
+    /// settled in parts (#577): later edits from it are as exact.
+    #[test]
+    fn edit_fuzz_from_results_settled_in_parts() {
+        let (chunked, .., in_parts) = edit_fuzz(0x9e37_79b9_7f4a_7c15, 60, Fuzz::FromSettled);
+        assert!(chunked > 1000, "{chunked} results in chunks");
+        assert!(in_parts > 20, "{in_parts} results settled in parts");
+    }
+
+    /// [`edit_fuzz_in_tiny_chunks`], every edit after a result to settle
+    /// from that result once settling it in place freed its large blocks'
+    /// trees, and was cancelled or discarded (#577 review).
+    #[test]
+    fn edit_fuzz_after_settling_cancelled_in_place() {
+        let (chunked, .., in_parts) = edit_fuzz(0x3039, 60, Fuzz::InPlace);
+        assert!(chunked > 1000, "{chunked} results in chunks");
+        assert!(in_parts > 20, "{in_parts} results settled in parts");
     }
 
     /// A lone `\r` ends a line for Markdown: `x\r````` closes the block
@@ -2199,13 +2324,15 @@ mod tests {
     #[test]
     #[ignore = "slow; run in release"]
     fn edit_fuzz_seed_7() {
-        edit_fuzz(7, 2812);
+        edit_fuzz(7, 2812, Fuzz::Plain);
     }
 
     /// [`edit_fuzz_in_tiny_chunks`] at length, reproducibly:
     /// `TEXT3_FUZZ_SEED=<u64, 0x… or decimal> TEXT3_FUZZ_ROUNDS=<n>
     /// cargo test --release -p text3-language --lib long_edit_fuzz --
-    /// --ignored --nocapture` (docs/TESTING.md).
+    /// --ignored --nocapture` (docs/TESTING.md); `TEXT3_FUZZ_FROM_SETTLED=1`
+    /// goes on from results settled in parts, `TEXT3_FUZZ_IN_PLACE=1` from
+    /// results whose settling freed their trees ([`Fuzz::InPlace`]).
     #[test]
     #[ignore = "slow; run in release with a seed and rounds"]
     fn long_edit_fuzz() {
@@ -2219,14 +2346,41 @@ mod tests {
         };
         let seed = var("TEXT3_FUZZ_SEED", 0x2545_f491_4f6c_dd1d);
         let rounds = var("TEXT3_FUZZ_ROUNDS", 3000) as usize;
-        let (chunked, with_errors, trees, approximate, fenced) = edit_fuzz(seed, rounds);
+        let mode = if std::env::var_os("TEXT3_FUZZ_FROM_SETTLED").is_some() {
+            Fuzz::FromSettled
+        } else if std::env::var_os("TEXT3_FUZZ_IN_PLACE").is_some() {
+            Fuzz::InPlace
+        } else {
+            Fuzz::Plain
+        };
+        let (chunked, with_errors, trees, approximate, fenced, in_parts) =
+            edit_fuzz(seed, rounds, mode);
         println!(
-            "seed {seed:#x}, {rounds} rounds: {chunked} results in chunks ({with_errors} with syntax errors, {approximate} to settle, {fenced} with a fenced block of its own), {trees} with trees"
+            "seed {seed:#x}, {rounds} rounds: {chunked} results in chunks ({with_errors} with syntax errors, {approximate} to settle, {in_parts} of them in parts, {fenced} with a fenced block of its own), {trees} with trees"
         );
     }
 
-    /// Results in chunks (with syntax errors among them) and with trees.
-    fn edit_fuzz(seed: u64, rounds: usize) -> (usize, usize, usize, usize, usize) {
+    /// What [`edit_fuzz`] goes on from after a result to settle (#577).
+    #[derive(Clone, Copy, PartialEq)]
+    enum Fuzz {
+        /// The result itself, settled only in a copy.
+        Plain,
+        /// On every other step the result settled in parts, as the worker
+        /// keeps it.
+        FromSettled,
+        /// The result after settling it in parts in place, freeing its
+        /// large blocks' trees, then cancelled (every third step) or
+        /// discarded: what the worker keeps when a request interrupts it.
+        InPlace,
+    }
+
+    /// Results in chunks (with syntax errors among them) and with trees,
+    /// and how many were settled in parts ([`Fuzz`]).
+    fn edit_fuzz(
+        seed: u64,
+        rounds: usize,
+        mode: Fuzz,
+    ) -> (usize, usize, usize, usize, usize, usize) {
         // Fenced blocks larger than a chunk of the rounds that limit them
         // (#716): their content, the lines that might close them, and
         // what follows them.
@@ -2258,6 +2412,8 @@ mod tests {
         let (mut chunked, mut with_errors, mut trees, mut approximate) = (0, 0, 0, 0);
         // Results with a fenced block a chunk of its own (#716).
         let mut fenced = 0;
+        // Results settled in parts (#577).
+        let mut in_parts = 0;
         let (language, _) = Lang::Markdown.grammar().unwrap();
         let mut parser = tree_sitter::Parser::new();
         parser.set_language(&language).unwrap();
@@ -2310,7 +2466,7 @@ mod tests {
                         text.insert_str(i, chars[rng.below(chars.len())]);
                     }
                 }
-                let syn = h
+                let mut syn = h
                     .analyze(Lang::Markdown, text.clone(), prev.as_ref(), None)
                     .unwrap();
                 let fresh = whole
@@ -2323,11 +2479,20 @@ mod tests {
                 // A syntax error the chunks cannot keep keeps the trees
                 // (`Parsed::Error`) until the next analysis from scratch.
                 if syn.is_chunked() {
+                    // What the next edit starts from: on every other step
+                    // a result settled in parts, as the worker keeps it.
+                    let mut next = None;
                     // Flagged until settled with a syntax error the chunks
                     // cannot keep (#680): then the analysis from scratch
                     // equals the whole document's.
                     if syn.may_differ_from_fresh() {
-                        let settled = h.analyze(Lang::Markdown, text.clone(), None, None).unwrap();
+                        let settled = settle(&mut h, &syn);
+                        if settled.rehighlighted().len() < text.len() {
+                            in_parts += 1;
+                            if mode == Fuzz::FromSettled && step % 2 == 1 {
+                                next = Some(settled.clone());
+                            }
+                        }
                         // In chunks, unless a block is too large for one
                         // (in rounds that limit them): then with trees.
                         assert!(
@@ -2338,6 +2503,16 @@ mod tests {
                         assert_eq!(settled.spans(), fresh.spans(), "settled spans, {at}");
                         assert_eq!(settled.folds(), fresh.folds(), "settled folds, {at}");
                         approximate += 1;
+                        if mode == Fuzz::InPlace {
+                            let stop =
+                                std::sync::atomic::AtomicUsize::new(usize::from(step % 3 == 0));
+                            match h.settle_parts(&mut syn, true, Some(&stop)) {
+                                Ok(_) | Err(crate::HighlightError::Cancelled) => {}
+                                Err(e) => panic!("{e:?}, {at}"),
+                            }
+                            // Freed or not, it is still to settle.
+                            assert!(syn.may_differ_from_fresh(), "{at}");
+                        }
                     } else {
                         assert_eq!(syn.spans(), fresh.spans(), "spans, {at}");
                         assert_eq!(syn.folds(), fresh.folds(), "folds, {at}");
@@ -2347,14 +2522,14 @@ mod tests {
                     if parser.parse(&text, None).unwrap().root_node().has_error() {
                         with_errors += 1;
                     }
-                    prev = Some(syn);
+                    prev = Some(next.unwrap_or(syn));
                 } else {
                     trees += 1;
                     prev = None;
                 }
             }
         }
-        (chunked, with_errors, trees, approximate, fenced)
+        (chunked, with_errors, trees, approximate, fenced, in_parts)
     }
 
     /// The process heap in MiB from macOS's `heap` (NaN elsewhere).
@@ -2774,6 +2949,185 @@ mod tests {
         assert_eq!(near(s1.spans()), near(fresh.spans()));
         assert!(s1.may_differ_from_fresh(), "settled later");
         assert!(s1.spans() != fresh.spans(), "capped around the edit");
+        // Settled by analysing the block's chunk again (and the one
+        // before it), not the document (#577).
+        let mut s1 = s1;
+        let settled = h
+            .settle_parts(&mut s1, true, None)
+            .unwrap()
+            .expect("in parts");
+        assert_eq!(settled.spans(), fresh.spans());
+        assert_eq!(settled.folds(), fresh.folds());
+        assert!(!settled.may_differ_from_fresh());
+        assert_eq!(settled.big_chunks(), 1);
+        let region = settled.rehighlighted();
+        assert!(region.contains(&at), "{region:?}");
+        assert!(region.end < doc.len() / 2, "{region:?} of {}", doc.len());
+        // Until replaced, the result whose trees were freed still counts
+        // as differing; typing goes on from the settled one.
+        assert!(s1.may_differ_from_fresh());
+        edited.insert(at, 'x');
+        let s2 = h
+            .analyze(Lang::Markdown, edited.clone(), Some(&settled), None)
+            .unwrap();
+        let fresh = Highlighter::new()
+            .analyze(Lang::Markdown, edited, None, None)
+            .unwrap();
+        assert!(s2.may_differ_from_fresh() || s2.spans() == fresh.spans());
+    }
+
+    /// Settling cancelled after it freed a large block's trees (#577
+    /// review): later edits around and in the block analyse it from
+    /// scratch and stay exact or flagged; without freeing, the result is
+    /// left as it was.
+    #[test]
+    fn a_cancelled_settling_leaves_a_usable_result() {
+        let unit = "> fn f(x: u32) -> u32 { let y = x + 1; y * 2 } // note\n";
+        let quote = format!("> ```rust\n{}> ```\n", unit.repeat(40));
+        let filler = "# B\n\nmore *text*\n\n".repeat(150);
+        let doc = format!("# A\n\n{quote}\n{filler}");
+        let mut h = Highlighter::new();
+        h.set_markdown_chunks(0, 16, 64);
+        h.set_cap(quote.len() + 200, 100);
+        let s0 = h.analyze(Lang::Markdown, doc.clone(), None, None).unwrap();
+        let at = doc.find("> fn").unwrap() + 20 * unit.len() + 2;
+        let mut text = doc.clone();
+        text.insert_str(at, "/* ");
+        let s1 = h
+            .analyze(Lang::Markdown, text.clone(), Some(&s0), None)
+            .unwrap();
+        assert!(s1.may_differ_from_fresh());
+        let stop = std::sync::atomic::AtomicUsize::new(1);
+        // Without freeing: as it was.
+        let mut kept = s1.clone();
+        assert!(matches!(
+            h.settle_parts(&mut kept, false, Some(&stop)),
+            Err(crate::HighlightError::Cancelled)
+        ));
+        assert_eq!(kept.spans(), s1.spans());
+        assert!(kept.may_differ_from_fresh());
+        // Freeing first.
+        let mut freed = s1.clone();
+        assert!(matches!(
+            h.settle_parts(&mut freed, true, Some(&stop)),
+            Err(crate::HighlightError::Cancelled)
+        ));
+        assert!(freed.may_differ_from_fresh(), "still to settle");
+        for prev in [kept, freed] {
+            let mut t = text.clone();
+            let mut syn = prev;
+            // Before the block, on the first line after it (its chunk
+            // analysed again, its text unchanged), and in it.
+            let after = t.find("# B").unwrap();
+            for (k, edit) in [(0, "x"), (after + 1, "z"), (at + 4, "y")] {
+                t.insert_str(k, edit);
+                syn = h
+                    .analyze(Lang::Markdown, t.clone(), Some(&syn), None)
+                    .unwrap();
+                let fresh = Highlighter::new()
+                    .analyze(Lang::Markdown, t.clone(), None, None)
+                    .unwrap();
+                assert_eq!(syn.big_chunks(), 1, "{edit:?}");
+                if !syn.may_differ_from_fresh() {
+                    assert_eq!(syn.spans(), fresh.spans(), "{edit:?}");
+                }
+                let settled = settle(&mut h, &syn);
+                assert_eq!(settled.spans(), fresh.spans(), "{edit:?}");
+                assert_eq!(settled.folds(), fresh.folds(), "{edit:?}");
+            }
+        }
+    }
+
+    /// Found by the in-place fuzz (#577 review): after a cancelled
+    /// settling freed a large block's trees, an edit before the block that
+    /// analyses its chunk again with its text unchanged took the freed
+    /// analysis as one to update and failed ("parsing failed"): the tab
+    /// lost its colours.
+    #[test]
+    fn a_large_block_whose_trees_were_freed_is_analysed_from_scratch() {
+        let block = "# A\n\n````js\nconst s = `t${a}`; // ``` x\nconst s = `t${a}`; // ``` x\nconst s = `t${a}`; //- ``` x\nconst s = `t${a}`; // ``` x\nconst s = `t${a}`; // ``` x\nconst s = `t${a}`; // ``` x\nconst s = `t${a}`; // ``` x\na\n\n````\n# H\nb";
+        let head = "#\n\nd\n---\ntitle: x\nc\n\n~~~ py\ndef g(x):\n    return x  # n\n#def g(x):\n    return x  # n\nxdef g(x):\n    return x  # n\ndef g(x):\n    return x  # n\ndef g(x):\n    r    code\n\n";
+        let before = format!(
+            "#\n\n[\nc]: <>y> \"t\"\n# H\na\n\nax```\n\n\nafter\n\nc\n\n{}{block}",
+            &head[3..]
+        );
+        let after = format!("{head}{block}");
+        let mut h = Highlighter::new();
+        h.set_markdown_chunks(0, 1, 160);
+        // The JavaScript block updated from its trees: to settle (#594).
+        let first = before.replacen("//- ```", "// ```", 1);
+        let s0 = h.analyze(Lang::Markdown, first, None, None).unwrap();
+        let mut s1 = h
+            .analyze(Lang::Markdown, before.clone(), Some(&s0), None)
+            .unwrap();
+        assert_eq!(s1.big_chunks(), 1);
+        assert!(s1.may_differ_from_fresh());
+        let stop = std::sync::atomic::AtomicUsize::new(1);
+        assert!(matches!(
+            h.settle_parts(&mut s1, true, Some(&stop)),
+            Err(crate::HighlightError::Cancelled)
+        ));
+        let s2 = h
+            .analyze(Lang::Markdown, after.clone(), Some(&s1), None)
+            .unwrap();
+        let fresh = Highlighter::new()
+            .analyze(Lang::Markdown, after, None, None)
+            .unwrap();
+        let settled = settle(&mut h, &s2);
+        assert_eq!(settled.spans(), fresh.spans());
+        assert_eq!(settled.folds(), fresh.folds());
+    }
+
+    /// A large fenced block whose update was capped (#693) in a document
+    /// of many chunks is settled by analysing its chunk again from
+    /// scratch, not the whole document (#577); a JavaScript block, whose
+    /// updates are always settled (#594), too. The other large blocks
+    /// keep their trees.
+    #[test]
+    fn a_large_fence_is_settled_alone() {
+        let rust: String = (0..200)
+            .map(|i| format!("fn f{i}(x: u32) -> u32 {{ x + {i} }}\n"))
+            .collect();
+        let js: String = (0..200)
+            .map(|i| format!("const v{i} = `t${{{i}}}`; // c\n"))
+            .collect();
+        let filler = "## Part\n\nSome *text* and `code`.\n\n".repeat(300);
+        let doc = format!("{filler}```rust\n{rust}```\n\n{filler}```js\n{js}```\n\n{filler}");
+        let mut h = Highlighter::new();
+        h.set_markdown_chunks(0, 64, 256);
+        h.set_cap(0, 200);
+        let s0 = h.analyze(Lang::Markdown, doc.clone(), None, None).unwrap();
+        assert_eq!(s0.fence_chunks(), 2);
+        assert!(!s0.may_differ_from_fresh());
+        for (typed, near) in [("/* ", "fn f100("), ("let y = 1; ", "const v100")] {
+            let at = doc.find(near).unwrap();
+            let mut text = doc.clone();
+            text.insert_str(at, typed);
+            let mut s1 = h
+                .analyze(Lang::Markdown, text.clone(), Some(&s0), None)
+                .unwrap();
+            assert!(s1.may_differ_from_fresh(), "{typed:?}");
+            let fresh = Highlighter::new()
+                .analyze(Lang::Markdown, text.clone(), None, None)
+                .unwrap();
+            let settled = h
+                .settle_parts(&mut s1, true, None)
+                .unwrap()
+                .expect("in parts");
+            assert_eq!(settled.spans(), fresh.spans(), "{typed:?}");
+            assert_eq!(settled.folds(), fresh.folds(), "{typed:?}");
+            assert!(!settled.may_differ_from_fresh(), "{typed:?}");
+            assert_eq!(settled.fence_chunks(), 2, "{typed:?}");
+            let region = settled.rehighlighted();
+            assert!(region.contains(&at), "{typed:?}: {region:?}");
+            // The block's chunk and the one before it.
+            assert!(
+                region.len() < rust.len().max(js.len()) + 1024,
+                "{typed:?}: {region:?} of {}",
+                text.len()
+            );
+            assert!(s1.may_differ_from_fresh(), "until replaced");
+        }
     }
 
     /// A block that cannot be cut, with many places where a block could
@@ -2802,6 +3156,122 @@ mod tests {
                 "{} bytes analysed for {}",
                 h.big_bytes,
                 doc.len()
+            );
+        }
+    }
+
+    /// What settling costs once typing pauses in 2 MiB of Markdown
+    /// (#577), typing where the result can differ from a fresh one: an
+    /// error in a 512 KiB fenced Rust block, an open comment in it
+    /// (highlighted only around the edit), JavaScript in a fenced block,
+    /// an error in a 256 KiB list, and a broken table outside them (an
+    /// error the chunks cannot keep). For each: whether the worker settles
+    /// it, the time an analysis from scratch takes, and the time settling
+    /// in parts takes (`Highlighter::settle_parts`) and what it analyses;
+    /// then the next key from the result with its trees and with them
+    /// freed (a settling interrupted). `cargo test --release -p text3-language --lib bench_settle --
+    /// --ignored --nocapture`.
+    #[test]
+    #[ignore = "benchmark; run in release"]
+    fn bench_settle() {
+        let mut filler = String::new();
+        let mut i = 0;
+        while filler.len() < 640 << 10 {
+            filler.push_str(&format!(
+                "## Section {i}\n\nSome *emphasis*, **strong** and `code {i}`.\n\n- item\n\n```rust\nfn f{i}() {{}}\n```\n\n"
+            ));
+            i += 1;
+        }
+        let (mut rust, mut js, mut list) = (String::new(), String::new(), String::new());
+        while rust.len() < 512 << 10 {
+            rust.push_str(&format!("let x{i} = f({i}); // note {i}\n"));
+            js.push_str(&format!("const x{i} = f({i}); // note {i}\n"));
+            list.push_str(&format!("- item {i} with *emphasis* and `code {i}`\n"));
+            i += 1;
+        }
+        list.truncate(256 << 10);
+        list.truncate(list.rfind('\n').unwrap() + 1);
+        let fence = |lang: &str, code: &str| format!("{filler}```{lang}\n{code}```\n\n{filler}");
+        let in_block = |doc: &str| {
+            let mid = doc.len() / 2;
+            mid + doc[mid..].find('\n').unwrap() + 1
+        };
+        let rust_doc = fence("rust", &rust);
+        let list_doc = format!("{filler}{list}\n{filler}{filler}");
+        let cases = [
+            (
+                "error in a Rust fence",
+                rust_doc.clone(),
+                in_block(&rust_doc),
+                "let = ;",
+            ),
+            (
+                "comment opened in a Rust fence",
+                rust_doc.clone(),
+                in_block(&rust_doc),
+                "/* ",
+            ),
+            (
+                "JavaScript fence",
+                fence("js", &js),
+                in_block(&fence("js", &js)),
+                "let y = 1;",
+            ),
+            (
+                "error in a list",
+                list_doc.clone(),
+                in_block(&list_doc),
+                "| a |\n|--\n",
+            ),
+            (
+                "broken table",
+                rust_doc.clone(),
+                40,
+                "\n\n| `y |\n|--\n**b\n",
+            ),
+        ];
+        for (name, doc, at, typed) in &cases {
+            let mut h = Highlighter::new();
+            let mut syn = h.analyze(Lang::Markdown, doc.clone(), None, None).unwrap();
+            let mut text = doc.clone();
+            for (k, c) in typed.char_indices() {
+                text.insert(at + k, c);
+                syn = h
+                    .analyze(Lang::Markdown, text.clone(), Some(&syn), None)
+                    .unwrap();
+            }
+            let flagged = syn.may_differ_from_fresh();
+            let t = std::time::Instant::now();
+            let fresh = h.analyze(Lang::Markdown, text.clone(), None, None).unwrap();
+            let whole = t.elapsed().as_secs_f64() * 1e3;
+            let kept = syn.clone();
+            let t = std::time::Instant::now();
+            let parts = h.settle_parts(&mut syn, true, None).unwrap();
+            let in_parts = t.elapsed().as_secs_f64() * 1e3;
+            let region = parts.as_ref().map_or(0, |p| p.rehighlighted().len());
+            // The next key after a settling interrupted with the trees kept
+            // (below `SETTLE_FREES_FROM`) and freed (from it on).
+            let mut next = text.clone();
+            next.insert(*at, 'x');
+            let mut key = |prev: &crate::Syntax| {
+                let t = std::time::Instant::now();
+                h.analyze(Lang::Markdown, next.clone(), Some(prev), None)
+                    .unwrap();
+                t.elapsed().as_secs_f64() * 1e3
+            };
+            let (key_kept, key_freed) = (key(&kept), key(&syn));
+            assert!(
+                parts
+                    .as_ref()
+                    .is_none_or(|p| p.spans() == fresh.spans() && p.folds() == fresh.folds())
+            );
+            println!(
+                "{name}: {} KiB, fences {}, large blocks {}; flagged {flagged}, from scratch {whole:.0} ms; in parts {} ({} KiB) {in_parts:.0} ms; next key {key_kept:.0} ms, trees freed {key_freed:.0} ms",
+                doc.len() >> 10,
+                fresh.fence_chunks(),
+                fresh.big_chunks(),
+                parts.is_some(),
+                region >> 10,
             );
         }
     }

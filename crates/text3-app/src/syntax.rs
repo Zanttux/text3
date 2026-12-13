@@ -11,7 +11,8 @@
 //! snapshot (see [`Highlighter::analyze`]). An incremental result can
 //! differ from a fresh one in broken or ambiguous code, so once no request
 //! has come for [`SETTLE_AFTER`], the worker analyses such a document
-//! again from scratch and sends that result under the same revision if it
+//! again from scratch (a large Markdown document in chunks only where it
+//! may differ, #577) and sends that result under the same revision if it
 //! differs. When it does not, the incremental state is kept: Tree-sitter
 //! updates an incrementally parsed tree faster than a fresh one (about
 //! 50 ms against 10 ms for the first keystroke in 500 KB of Markdown).
@@ -604,8 +605,10 @@ fn evict(kept: &mut HashMap<TabId, Kept>, budget: usize, shown: &HashSet<TabId>)
 }
 
 /// Analyse `tab`'s kept text from scratch and send the result if it
-/// differs from the incremental one. From `frees_from` bytes of text the
-/// incremental trees are freed first and the fresh analysis is kept
+/// differs from the incremental one: in a large Markdown document in
+/// chunks, only the blocks that may differ
+/// (`Highlighter::settle_parts`, #577). From `frees_from` bytes of text
+/// the incremental trees are freed first and the fresh analysis is kept
 /// ([`SETTLE_FREES_FROM`]). Returns `None` when the receiving side is
 /// gone, else whether a result was sent and the bytes of text whose
 /// analysis was freed.
@@ -623,12 +626,36 @@ fn settle(
     };
     let lang = k.syntax.lang().clone();
     let len = k.syntax.text().len();
-    let large = len >= frees_from;
+    let frees = len >= frees_from;
+    // A large Markdown document in chunks: only the blocks that may
+    // differ, from scratch (#577), their trees freed first from
+    // `frees_from` on. Else the whole text. Below it, an interrupted
+    // settling leaves the analysis as it was, so the next key in such a
+    // block still updates it from its trees.
+    let parts = match highlighter.settle_parts(&mut k.syntax, frees, Some(cancel)) {
+        Ok(parts) => parts,
+        // Freed or not, the analysis still counts as unsettled.
+        Err(HighlightError::Cancelled) => return Some((false, if frees { len } else { 0 })),
+        Err(HighlightError::Failed(e)) => {
+            eprintln!("text3: highlighting failed: {e}");
+            None
+        }
+    };
+    // From `frees_from` on, all trees go when settling in parts did not
+    // (it may have freed some): the fresh analysis replaces the result.
+    let large = parts.is_none() && frees;
     if large {
         k.syntax.drop_trees();
     }
+    // The text whose analysis is freed: the parts analysed again, else
+    // the incremental one.
+    let gone = parts.as_ref().map_or(len, |p| p.rehighlighted().len());
+    let analysed = match parts {
+        Some(p) => Ok(p),
+        None => analyze(highlighter, lang, k.syntax.text().to_owned(), None, cancel),
+    };
     let mut sent = false;
-    match analyze(highlighter, lang, k.syntax.text().to_owned(), None, cancel) {
+    match analysed {
         Ok(fresh) => {
             if fresh.spans() != k.syntax.spans() || fresh.folds() != k.syntax.folds() {
                 let result = Highlighted {
@@ -660,7 +687,7 @@ fn settle(
             }
             k.settled = true;
             // One of the two analyses was freed.
-            Some((sent, len))
+            Some((sent, gone))
         }
         // A request came in; it is served first (from scratch when the
         // trees were freed) and settling starts over.
@@ -1305,6 +1332,57 @@ mod tests {
         w.forget(1);
         w.submit(1, Revision(rev + 1), Lang::Rust, rope.clone());
         assert_eq!(wait(&mut w).spans, fresh(Lang::Rust, &rope.to_string()));
+    }
+
+    /// A large Markdown document in chunks is settled where it may differ
+    /// (#577): a comment opened at the top of a large fenced block is
+    /// highlighted only around the edit at first (#693), and the settled
+    /// result, analysing the block again, has the colours of a fresh one.
+    #[test]
+    fn a_large_markdown_document_settles_its_large_block() {
+        let mut w = SyntaxWorker::start(|| {});
+        let mut doc = String::new();
+        let mut i = 0;
+        while doc.len() < 200 << 10 {
+            doc.push_str(&format!("## Part {i}\n\nSome *text* and `code {i}`.\n\n"));
+            i += 1;
+        }
+        doc.push_str("```rust\n");
+        while doc.len() < 300 << 10 {
+            doc.push_str(&format!("fn f{i}(x: u32) -> u32 {{ x + {i} }}\n"));
+            i += 1;
+        }
+        doc.push_str("```\n\nThe end.\n");
+        let mut rope = ropey::Rope::from_str(&doc);
+        w.submit(1, Revision(1), Lang::Markdown, rope.clone());
+        wait(&mut w);
+        let at = rope.byte_to_char(doc.find("```rust\n").unwrap() + 8);
+        rope.insert(at, "/* ");
+        w.submit(1, Revision(2), Lang::Markdown, rope.clone());
+        // The first result and the settled one, however late this polls.
+        let mut got = Vec::new();
+        let t = Instant::now();
+        while got.len() < 2 {
+            got.extend(w.poll().into_iter().filter(|h| h.revision == Revision(2)));
+            assert!(t.elapsed() < Duration::from_secs(10), "no settled result");
+            thread::sleep(Duration::from_millis(5));
+        }
+        let fresh = fresh(Lang::Markdown, &rope.to_string());
+        assert_ne!(got[0].spans, fresh, "highlighted around the edit first");
+        assert_eq!(got[1].spans, fresh);
+        // The same edit settles in parts: the block, not the document.
+        let mut hl = Highlighter::new();
+        let s0 = hl.analyze(Lang::Markdown, doc, None, None).unwrap();
+        let mut s1 = hl
+            .analyze(Lang::Markdown, rope.to_string(), Some(&s0), None)
+            .unwrap();
+        assert!(s1.may_differ_from_fresh());
+        let parts = hl
+            .settle_parts(&mut s1, false, None)
+            .unwrap()
+            .expect("settled in parts");
+        assert!(parts.rehighlighted().len() < rope.len_bytes() / 2);
+        assert_eq!(to_char_spans(parts.text(), parts.spans()), fresh);
     }
 
     #[test]
