@@ -13981,13 +13981,14 @@ mod page_key_tests {
         for _ in 0..3 {
             update = preview_frame(&mut shell, &ctx, &mut time, Vec::new());
         }
-        // The real end is flush with the view's bottom; the view kept at
-        // whole pixels (above) can be half a pixel short of it when the
-        // content's height has half a pixel in it, and text snaps to a
-        // pixel: a pixel at most, never the rest of what was measured.
+        // The real end is flush with the view's bottom. At 5 or more
+        // blocks a frame the last line ends 1 px higher than while
+        // measuring (364.5 -> 363.5): a known shift, #819. Remove this
+        // allowance when #819 is fixed; any other shift fails.
         let late = lowest_text(&update);
+        let allowed = if per_frame >= 5 { 1.0 } else { 0.0 };
         assert!(
-            (early - late).abs() <= 1.0,
+            (0.0..=allowed).contains(&(early - late)),
             "stopped short of the end, {per_frame} a frame: {early} not {late}"
         );
     }
