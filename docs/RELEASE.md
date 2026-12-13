@@ -32,6 +32,16 @@ Release steps:
    Store job) but the release was published, run the Website workflow by
    hand (Actions › Website › Run workflow) so the site links it.
 
+## Release cadence
+
+Owner visibility decision, 2026-12-09: publish a pre-release every Friday
+when main has user-visible changes and CI is green. If either condition
+is missing, wait until both are met. The next planned pre-release is
+**v0.2.5 on 2026-12-11**, subject to those checks.
+
+This cadence is for versioned pre-releases; the automatic nightly builds
+continue under D23. Follow the release steps above for each version.
+
 ## Distribution
 Candidate targets: Windows x64/ARM64, macOS Apple Silicon/Intel, Linux x64.
 Advertise only tested targets. Windows installer and portable build; macOS
@@ -84,6 +94,12 @@ docs/APP_STORE.md); a manual run of the workflow only validates it.
 
 CI builds releases from tagged commits with the lockfile and produces
 checksums, SBOM, notices and release notes. The owner approves publishing.
+All nightly and tagged release downloads, including Linux and Windows,
+carry a GitHub/Sigstore build attestation. Verify with
+`gh attestation verify <file> -R Zanttux/text3`.
+The push-only `publish` job attests every release asset after assembling
+`SHA256SUMS` and before uploading; only that job has `id-token: write`
+and `attestations: write` (owner approval 2026-12-08, #781).
 Updates: Text³ can check GitHub for a newer release, or with the Nightly
 builds channel for a newer `nightly` (manual, or once a day if the user
 opts in; D38) and links to the release page. It never
@@ -119,6 +135,17 @@ What the package is:
   `%LOCALAPPDATA%\Packages\<family>\LocalState` (`settings::package_root`),
   not under `%APPDATA%`: Windows would redirect those writes into a hidden
   per-package copy that Explorer does not show. Uninstalling removes them.
+- No file sandbox otherwise: Save, Save As and Export as PDF write where
+  the user chooses, as the unpackaged build does (#687). One exception:
+  new files Text³ creates under `%APPDATA%` or `%LOCALAPPDATA%` (outside
+  `LocalState`) are redirected into the package's private copy, but
+  only for Text³; the print spooler, which writes Export as PDF's
+  partial file on Windows, runs outside the package and writes to the
+  real folder. An export into such a folder is untested; it may fail
+  (the old file stays) and leave a hidden `.text3-partial` file there,
+  or succeed if Windows merges the real and private views. Saving is
+  not affected beyond the redirection itself. Documents rarely live
+  there.
 
 What only the owner can supply (Partner Center account, annual fee):
 1. Reserve the app name in Partner Center (Apps and games › New product ›

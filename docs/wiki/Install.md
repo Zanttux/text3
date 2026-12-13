@@ -113,7 +113,9 @@ Text³ does not update itself. To learn about new versions:
 
 - Choose **File › Check for Updates…** (on macOS,
   **Text³ › Check for Updates…**). Text³ asks GitHub whether a newer
-  release exists and links to it.
+  release exists and links to it. The Mac App Store and Microsoft Store
+  versions do not have this command or the setting below: the store
+  updates them.
 - Or choose Stable releases or Nightly builds in
   **Settings › General › Check for updates** for a daily check. It is
   off by default.

@@ -309,9 +309,12 @@ fn bold_paths(text: &str) -> Vec<Vec<String>> {
         .collect()
 }
 
+/// Paths are checked against the regular build's menus: the wiki also
+/// names items a store build hides (File › Check for Updates…) and says
+/// so where it does (#689).
 #[test]
 fn wiki_menu_and_settings_paths_exist() {
-    let menus: Vec<(String, Vec<Item>)> = top_level()
+    let menus: Vec<(String, Vec<Item>)> = top_level_for(false)
         .into_iter()
         .map(|(id, items)| (t(id), items))
         .collect();

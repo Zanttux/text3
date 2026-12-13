@@ -18,6 +18,16 @@ REPO = Path(__file__).resolve().parents[2]
 RESULTS = REPO / "bench" / "results"
 OUT = REPO / "docs" / "PERFORMANCE.md"
 CHARTS = REPO / "docs" / "performance"
+# Hand-written reasons why Text³ is not in the top two of a scoreboard row
+# (#734), each tied to the result file it was written for:
+# {"linux": {"result": "<file in bench/results>", "rows": {"Typing latency":
+# {"short": "<one line for the scoreboard>", "note": "<PERFORMANCE.md>"}}}}.
+# --check fails when a row ranked third or lower has no note, a note was
+# written for an older result, or a platform or row name is unknown.
+ROW_NOTES = CHARTS / "row-notes.json"
+# Scoreboard ranks (G1 review, #745): rank 1 an ochre disc with an ink
+# numeral (BRAND.md tokens, 7.0:1), rank 2 a dark ochre ring.
+OCHRE, INK, OCHRE_DARK = "#E5A13B", "#25251F", "#865410"
 
 def write(path, text):
     """UTF-8 with LF line endings on every system, so a run on Windows
@@ -243,11 +253,228 @@ def gpu_name(e):
     return None
 
 
+def row_notes():
+    try:
+        return json.loads(ROW_NOTES.read_text(encoding="utf-8"))
+    except FileNotFoundError:
+        return {}
+
+
+def ordinal(n):
+    return f"{n}{'th' if 10 <= n % 100 <= 20 else {1: 'st', 2: 'nd', 3: 'rd'}.get(n % 10, 'th')}"
+
+
+def note_for(plat, label, result_file):
+    """(short, note, date written for when that is not `result_file`) or None."""
+    entry = row_notes().get(plat) or {}
+    row = (entry.get("rows") or {}).get(label)
+    if not row:
+        return None
+    written = entry.get("result")
+    return row.get("short"), row.get("note"), \
+        (None if written == result_file else (written or "?")[:10])
+
+
+def behind_rows(e):
+    """[(row label, rank, n, Text³'s value, unit, (best app, value), note)]
+    for the scoreboard rows where Text³ ranks third or lower; note is
+    (short, text, stale date) or None."""
+    plat = e["platform"]
+    title = EDITOR_TITLES[plat]
+    cells = score_cells({plat: e}, None).get(title, (None, None, {}))[2]
+    out = []
+    for label, *_rest in SCORE_ROWS:
+        c = cells.get(label)
+        if c and c[0] >= 3:
+            rank, n, v, unit, best = c
+            out.append((label, rank, n, v, unit, best, note_for(plat, label, e.get("_file"))))
+    return out
+
+
+def note_problems(editors):
+    """Why docs/performance/row-notes.json does not fit the latest results:
+    unknown platform or row names, missing fields, notes written for an
+    older result, rows ranked third or lower without a note, notes for rows
+    now first or second."""
+    notes, labels, bad = row_notes(), [r[0] for r in SCORE_ROWS], []
+    for plat, entry in notes.items():
+        if plat not in EDITOR_TITLES:
+            bad.append(f"unknown platform {plat!r}")
+            continue
+        if not isinstance(entry, dict) or "result" not in entry or "rows" not in entry:
+            bad.append(f"{plat}: needs \"result\" and \"rows\"")
+            continue
+        for label, row in entry["rows"].items():
+            if label not in labels:
+                bad.append(f"{plat}: unknown row {label!r}")
+            elif not (isinstance(row, dict) and row.get("short") and row.get("note")):
+                bad.append(f"{plat}, {label}: needs \"short\" and \"note\"")
+        e = editors.get(plat)
+        if e and entry["result"] != e["_file"]:
+            bad.append(f"{plat}: notes written for {entry['result']}, latest result is "
+                       f"{e['_file']}")
+    for plat, e in editors.items():
+        behind = {r[0] for r in behind_rows(e)}
+        for label in sorted(behind, key=labels.index):
+            if not note_for(plat, label, e["_file"]):
+                bad.append(f"{plat}, {label}: ranked third or lower without a reason")
+        rows = ((notes.get(plat) or {}).get("rows") or {})
+        for label in rows:
+            if label in labels and label not in behind:
+                bad.append(f"{plat}, {label}: now first or second; remove its note")
+    return bad
+
+
+KEY_WORKLOADS = ("type", "type-10mb", "pagedown-10mb", "type-long-line-end", "scroll-long-line-end")
+
+
+def key_methods(e):
+    """The screen comparisons a result's key runs used: {(content area?,
+    title-bar rows left out)}; more than one is a mixed table (#750)."""
+    return {("masked" in r, r.get("top"), r.get("limit_rule")) for wl in KEY_WORKLOADS
+            for app in e["workloads"].get(wl, {}).values() for r in app.get("raw", [])
+            if measured_keys(r)}
+
+
+def measured_keys(r):
+    """A key run that compared frames: failed runs kept in `raw` (focus
+    lost, a helper error) carry no method and do not count."""
+    return "latency_ms" in r and ("masked" in r or "error" not in r)
+
+
+NOISE_RATIO = 4  # runs of one editor whose limits differ by more than this disagree
+
+
+def key_limit(r):
+    """The limit a key run used: recorded, else computed from its noise."""
+    if r.get("limit") is not None:
+        return r["limit"]
+    n = r.get("noise")
+    return None if n is None else n + max(48, n // 2)
+
+
+def key_row_warnings(e):
+    """Key rows whose numbers rest on shaky ground (#750): runs of one editor
+    whose idle noise (so the limit) disagree by more than NOISE_RATIO, and
+    rows whose median leaves out keys that were missed or never settled
+    (survivorship). Warnings, not failures: old results do not record all."""
+    out = []
+    for wl in KEY_WORKLOADS:
+        for app, a in e["workloads"].get(wl, {}).items():
+            runs = [r for r in a.get("raw", []) if measured_keys(r)]
+            limits = [(r.get("noise"), key_limit(r)) for r in runs if key_limit(r) is not None]
+            if limits and max(l for _, l in limits) > NOISE_RATIO * min(l for _, l in limits):
+                out.append(f"{wl}, {app}: idle noise per run {[n for n, _ in limits]} gives limits "
+                           f"{[l for _, l in limits]}; the runs are not comparable")
+            missed = sum(r.get("missed", 0) for r in runs)
+            timeouts = sum(r.get("timeouts", 0) for r in runs)
+            if missed or timeouts:
+                out.append(f"{wl}, {app}: the median leaves out {missed} missed keys "
+                           f"({timeouts} never settled)")
+    return out
+
+
+def key_warnings():
+    """key_row_warnings over every committed editors result."""
+    out = []
+    for f in sorted(RESULTS.glob("*.json")):
+        e = json.loads(f.read_text(encoding="utf-8"))
+        if e.get("kind") == "editors":
+            out += [f"{f.name}: {w}" for w in key_row_warnings(e)]
+    return out
+
+
+def method_problems():
+    """Results whose key workloads mix screen comparisons (#750)."""
+    bad = []
+    for f in sorted(RESULTS.glob("*.json")):
+        e = json.loads(f.read_text(encoding="utf-8"))
+        if e.get("kind") == "editors" and len(key_methods(e)) > 1:
+            bad.append(f"{f.name}: key runs mix screen comparisons {sorted(key_methods(e), key=str)}")
+    return bad
+
+
+def key_method(e):
+    """Which screen comparison the result's key latencies used (#750)."""
+    runs = [r for wl in KEY_WORKLOADS
+            for app in e["workloads"].get(wl, {}).values() for r in app.get("raw", [])]
+    if any(r.get("limit_rule") == "idle-content" for r in runs):
+        return ("Key latency compares the content area only (docs/BENCHMARKS.md, #750): "
+                "the window without its title bar and without the bytes that changed "
+                "while it was idle; a key counts at the first frame that changed more "
+                "than the largest idle change of the content area allows.")
+    if any("masked" in r for r in runs):
+        return ("Key latency compares the content area only (docs/BENCHMARKS.md, #750): "
+                "the window without its title bar and without the bytes that changed "
+                "while it was idle.")
+    if runs:
+        return ("Key latency compares the whole grab against the largest idle change "
+                "in 0.7 s, the method before #750 (docs/BENCHMARKS.md).")
+    return ""
+
+
 def measured_build(e):
     """Text³'s commit, or its version when the commit was not recorded."""
     if e.get("commit"):
         return f"Text³ commit `{e['commit']}`"
     return f"Text³ {e['version']} (commit not recorded)" if e.get("version") else "Text³ commit `?`"
+
+
+# Extra comparisons are emitted only when present; historical publications stay unchanged.
+EXTENDED_ROWS = (
+    ("open-long-line", "Open 5 MiB single-line JSON: CPU ready", "ready_ms", "ms"),
+    ("type-long-line-end", "Type at end of 5 MiB single-line JSON", "latency_ms", "ms"),
+    ("scroll-long-line-end", "Page Up from end of 5 MiB single-line JSON", "latency_ms", "ms"),
+    ("find-100mb", "Find 100 MB: first match", "find_first_match_ms", "ms"),
+    ("find-100mb", "Find 100 MB: count complete", "find_count_ms", "ms"),
+    ("find-100mb", "Find 100 MB: CPU quiet proxy (includes quiet observation)", "find_quiet_ms", "ms"),
+    ("idle-60s", "Idle after open: CPU seconds", "idle_cpu_s", "s"),
+    ("idle-60s", "Idle after open: actual elapsed", "idle_elapsed_s", "s"),
+    ("idle-60s", "Idle after open: interrupt wakeups", "idle_interrupt_wakeups", "wakeups"),
+)
+
+
+def extended_editors_section(e):
+    workloads = e["workloads"]
+    if not any(wl in workloads for wl, *_ in EXTENDED_ROWS):
+        return []
+    md = ["", "### Long lines, find and idle", "",
+          "5 MiB minified JSON; default editor wrapping. Page Up begins at the end "
+          "(an unwrapped line may produce no visible scroll). Find types `timeout` "
+          "in the find bar: CPU quiet does not prove a match or a completed count. "
+          "Idle observes 60 s after opening the 10 MiB log and settling; endpoint "
+          "CPU counters exclude children that start and exit between samples. "
+          "Unavailable metrics are not zero and receive no rank.", "",
+          "| Workload | Editor | Median / p95 |", "|---|---|---|"]
+    for wl, label, key, unit in EXTENDED_ROWS:
+        if wl not in workloads:
+            continue
+        for editor in e["editors"]:
+            app = editor["app"]
+            summary = workloads[wl].get(app, {}).get("summary", {})
+            value = summary.get(key + "_median")
+            reason = summary.get("unavailable", {}).get(key)
+            if value is not None:
+                value = f"{value:.3f} {unit}"
+                p95 = summary.get(key + "_p95")
+                if p95 is not None:
+                    value += f" / {p95:.3f} {unit}"
+                if reason:
+                    value += f"; some runs unavailable: {reason}"
+            elif reason:
+                value = "unavailable: " + reason
+            elif summary.get("errors"):
+                value = "failed: " + "; ".join(summary["errors"])
+            else:
+                value = "unavailable: " + (reason or "not measured")
+            if summary.get("failed"):
+                value += f" ({summary['failed']} of {summary['runs']} failed)"
+            if summary.get("missed"):
+                value += f" ({summary['missed']} keys not seen)"
+            if summary.get("timeouts"):
+                value += f" ({summary['timeouts']} keys never settled)"
+            md.append(f"| {label} | {app} | {value} |")
+    return md + [""]
 
 
 def editors_section(e, charts_dir):
@@ -276,6 +503,10 @@ def editors_section(e, charts_dir):
             v += f" / {num(x[f'{key}_p95'], unit)}"
         if x.get("failed"):
             v += f" ({x['failed']} of {x['runs']} failed)"
+        if x.get("missed"):
+            v += f" ({x['missed']} of {x['missed'] + x.get('keys', 0)} keys not seen)"
+        if x.get("timeouts"):
+            v += f" ({x['timeouts']} keys never settled)"
         return v
 
     mem = "ws_mib" if plat == "windows" else "rss_mib"
@@ -295,7 +526,12 @@ def editors_section(e, charts_dir):
         "Typometer does), at the start of the file in a 1000 × 700 window; "
         "median / p95 over every key. Files: a 2000-line text file and generated "
         f"ASCII log files. Memory: {mem_name} one second after the editor has "
-        "finished loading the file.",
+        "finished loading the file. Text³ alone is also started with "
+        "`TEXT3_MEASURE_STARTUP`, which writes its own start-up marks to a file and "
+        "asks for one more frame after the first to learn when that was shown; every "
+        "time here is measured from outside, as for the other editors. A key that "
+        "never changed the window within 2 s is counted as not seen and left out "
+        f"of the latency. {key_method(e)}",
         "",
     ]
     charts = [
@@ -324,6 +560,7 @@ def editors_section(e, charts_dir):
             f"| {cell('type-10mb', a, 'latency_ms', p95=True)} "
             f"| {cell('pagedown-10mb', a, 'latency_ms', p95=True)} |"
         )
+    md += extended_editors_section(e)
     md += ["", "| Editor | Version | Size on disk |", "|---|---|---|"]
     for x in e["editors"]:
         md.append(f"| {x['app']} | {x['version']} | {x['size_mib']:,.1f} MiB ({x['size_note']}) |")
@@ -331,6 +568,29 @@ def editors_section(e, charts_dir):
         md += ["", "Not installed here: " + ", ".join(e["skipped"]) + "."]
     if e.get("reading"):
         md += ["", e["reading"]]
+    behind = behind_rows(e)
+    if behind:
+        md += ["", "Rows where Text³ is third or lower (goal: first or second, #734):", ""]
+        for label, rank, n, v, unit, (oname, ov), note in behind:
+            # One decimal below 100: latencies a millisecond apart.
+            f1 = lambda x: f"{x:.1f} {unit}" if x < 100 else fmt(x, unit)
+            if note:
+                why = note[1] + (f" (written for the {note[2]} result.)" if note[2] else "")
+            else:
+                why = "Reason not recorded yet."
+            md.append(f"- {label}: {ordinal(rank)} of {n}, {f1(v)} against "
+                      f"{oname}'s {f1(ov)}. {why}")
+    if e.get("load"):
+        loads = [f"{wl} {x['before'][0]:.1f} → {x['after'][0]:.1f}"
+                 for wl, x in e["load"].items() if x.get("before") and x.get("after")]
+        if loads:
+            md += ["", "Machine load (1-minute average) before → after each workload: "
+                   + ", ".join(loads) + "."]
+        hosts = [f"{wl} {x['host']['median']:.1f} / {x['host']['max']:.1f}"
+                 for wl, x in e["load"].items() if x.get("host")]
+        if hosts:
+            md += ["", "Load of the host running the VM (1-minute average, sampled every "
+                   "30 s) during each workload, median / highest: " + ", ".join(hosts) + "."]
     md += ["", f"Raw data: `bench/results/{e['_file']}`.", ""]
     return md
 
@@ -464,18 +724,74 @@ def fmt(v, unit):
     return f"{v:,.0f} {unit}" if v >= 10 else f"{v:.1f} {unit}"
 
 
+def score_reasons(cols, names, editors):
+    """Numbered reasons for the cells ranked third or lower, row by row:
+    ({(system, row label): number}, [(system, row label, reason)])."""
+    plats = {v: k for k, v in EDITOR_TITLES.items()}
+    marks, reasons = {}, []
+    for label, *_r in SCORE_ROWS:
+        for n in names:
+            cell = cols[n][2].get(label)
+            e = editors.get(plats[n])
+            note = cell and cell[0] >= 3 and e and note_for(plats[n], label, e.get("_file"))
+            if note:
+                reasons.append((n, label, note[0] + (f" (written for {note[2]})"
+                                                     if note[2] else "")))
+                marks[(n, label)] = len(reasons)
+    return marks, reasons
+
+
+def scoreboard_json(editors, mac, path):
+    """The scoreboard as data (#739): the website renders it as a table,
+    so the README image and the website always show the same results."""
+    cols = score_cells(editors, mac)
+    names = [c for c in ("Windows", "macOS", "Linux") if c in cols]
+    plats = {v: k for k, v in EDITOR_TITLES.items()}
+    marks, reasons = score_reasons(cols, names, editors)
+    systems = []
+    for n in names:
+        e = editors.get(plats[n])
+        if e:
+            t3 = next((x for x in e["editors"] if x["app"] == "Text³"), {})
+            date, version, commit = e["date"], t3.get("version"), e.get("commit")
+        else:  # the older macOS start-up comparison (compare.py)
+            date, version = mac["date"], mac["apps"]["Text³"]["version"]
+            commit = mac.get("text3_commit")
+        cells = {}
+        for label, *_r in SCORE_ROWS:
+            c = cols[n][2].get(label)
+            if c:
+                rank, total, v, unit, (oname, ov) = c
+                cells[label] = {"rank": rank, "of": total, "value": fmt(v, unit),
+                                "other_word": "next" if rank == 1 else "best",
+                                "other": oname, "other_value": fmt(ov, unit),
+                                "reason": marks.get((n, label))}
+        systems.append({"name": n, "editors": int(cols[n][1].split()[0]),
+                        "machine": cols[n][1].split(" · ", 1)[1], "date": date,
+                        "version": version, "commit": commit, "cells": cells})
+    data = {"rows": [r[0] for r in SCORE_ROWS], "systems": systems,
+            "reasons": [{"system": n, "row": label, "text": why} for n, label, why in reasons],
+            "page": "docs/PERFORMANCE.md"}
+    write(path, json.dumps(data, indent=1, ensure_ascii=False) + "\n")
+
+
 def scoreboard(editors, mac, path):
     cols = score_cells(editors, mac)
     names = [c for c in ("Windows", "macOS", "Linux") if c in cols]
+    marks, reasons = score_reasons(cols, names, editors)
+    reasons = [f"{n} · {label}: {why}" for n, label, why in reasons]
     left, colw, rowh, top = 180, 230, 46, 98
     width = left + colw * len(names)
-    height = top + rowh * len(SCORE_ROWS) + 8
+    table_end = top + rowh * len(SCORE_ROWS)
+    height = table_end + 8 + (14 + 18 * len(reasons) if reasons else 0)
     out = [
         f'<svg xmlns="http://www.w3.org/2000/svg" width="{width}" height="{height}" '
         f'viewBox="0 0 {width} {height}" font-family="-apple-system,Segoe UI,sans-serif" '
         f'font-size="13">',
-        "<style>text{fill:#404040}.m{fill:#737373}.b{fill:#FFFFFF}"
-        "@media (prefers-color-scheme:dark){text{fill:#D4D4D4}.m{fill:#A3A3A3}.b{fill:#FFFFFF}}</style>",
+        f"<style>text{{fill:#404040}}.m{{fill:#737373}}.r1{{fill:{OCHRE}}}.r1t{{fill:{INK}}}"
+        f".r2{{fill:none;stroke:{OCHRE_DARK}}}"
+        "@media (prefers-color-scheme:dark){text{fill:#D4D4D4}.m{fill:#A3A3A3}"
+        f".r2{{stroke:{OCHRE}}}}}</style>",
         '<text x="0" y="18" font-weight="600" font-size="15">Text³ against other editors</text>',
         '<text x="0" y="36" class="m" font-size="11">Rank among the editors measured '
         "on each system; lower time and memory is better.</text>",
@@ -497,25 +813,44 @@ def scoreboard(editors, mac, path):
             rank, total, v, unit, (oname, ov) = cell
             cx, cy = x + 12, y + 23
             if rank == 1:
-                out.append(f'<circle cx="{cx}" cy="{cy}" r="12" fill="{ACCENT}"/>')
-                out.append(f'<text x="{cx}" y="{cy + 5}" text-anchor="middle" class="b" '
+                out.append(f'<circle cx="{cx}" cy="{cy}" r="12" class="r1"/>')
+                out.append(f'<text x="{cx}" y="{cy + 5}" text-anchor="middle" class="r1t" '
                            f'font-weight="700">1</text>')
             elif rank == 2:
-                out.append(f'<circle cx="{cx}" cy="{cy}" r="11" fill="none" '
-                           f'stroke="{ACCENT}" stroke-width="2"/>')
+                out.append(f'<circle cx="{cx}" cy="{cy}" r="11" class="r2" stroke-width="2"/>')
                 out.append(f'<text x="{cx}" y="{cy + 5}" text-anchor="middle" '
                            f'font-weight="700">2</text>')
             else:
                 out.append(f'<circle cx="{cx}" cy="{cy}" r="11" fill="none" '
                            f'stroke="#A3A3A3" stroke-width="1.5"/>')
                 out.append(f'<text x="{cx}" y="{cy + 5}" text-anchor="middle">{rank}</text>')
+            k = marks.get((n, label))
+            mark = (f'<tspan font-size="10" font-weight="700" dy="-5">\u2009{k}</tspan>'
+                    if k else "")
+            back = ' dy="5"' if k else ""
             out.append(f'<text x="{x + 32}" y="{y + 20}" font-weight="600">{fmt(v, unit)}'
-                       f'<tspan class="m" font-weight="400" font-size="11"> of {total}</tspan></text>')
+                       f'{mark}<tspan class="m" font-weight="400" font-size="11"{back}>'
+                       f' of {total}</tspan></text>')
             word = "next" if rank == 1 else "best"
             out.append(f'<text x="{x + 32}" y="{y + 36}" class="m" font-size="11">'
                        f'{word}: {escape(oname)} {fmt(ov, unit)}</text>')
+    for k, why in enumerate(reasons, 1):
+        y = table_end + 4 + 18 * k
+        out.append(f'<text x="0" y="{y}" font-size="11"><tspan font-weight="700">{k}</tspan>'
+                   f'<tspan class="m" dx="6">{escape(why)}</tspan></text>')
     out.append("</svg>")
     write(path, "\n".join(out) + "\n")
+
+
+def latest_editors():
+    """{platform: the latest editors.py result} (files sort by date)."""
+    editors = {}
+    for f in sorted(RESULTS.glob("*.json")):
+        e = json.loads(f.read_text(encoding="utf-8"))
+        if e.get("kind") == "editors":
+            e["_file"] = f.name
+            editors[e["platform"]] = e
+    return editors
 
 
 def generate(out, charts_dir):
@@ -594,13 +929,9 @@ def generate(out, charts_dir):
         bar_chart("Memory after opening a 4 KB file (median)", "MiB",
                   [(n, apps[n]["idle_rss_mib"]["median"], n == "Text³") for n in mem_order],
                   charts_dir / "compare-memory.svg", log=True)
-    editors = {}
-    for f in files:
-        e = json.loads(f.read_text(encoding="utf-8"))
-        if e.get("kind") == "editors":
-            e["_file"] = f.name
-            editors[e["platform"]] = e  # files sort by date: the latest wins
+    editors = latest_editors()
     scoreboard(editors, compares[-1] if compares else None, charts_dir / "scoreboard.svg")
+    scoreboard_json(editors, compares[-1] if compares else None, charts_dir / "scoreboard.json")
     for plat in ("macos", "linux", "windows"):
         if plat in editors:
             md += editors_section(editors[plat], charts_dir)
@@ -689,6 +1020,20 @@ def main():
             print("Not what scripts/bench/report.py writes (run it and commit):")
             print("\n".join(f"  {f}" for f in bad))
             sys.exit(1)
+        mixed = method_problems()
+        if mixed:
+            print("Results that mix key-latency methods (docs/BENCHMARKS.md, #750):")
+            print("\n".join(f"  {f}" for f in mixed))
+            sys.exit(1)
+        notes = note_problems(latest_editors())
+        if notes:
+            print(f"{ROW_NOTES.relative_to(REPO)} does not fit the latest results:")
+            print("\n".join(f"  {f}" for f in notes))
+            sys.exit(1)
+        warned = key_warnings()
+        if warned:  # a warning: committed results before #750 lack the fields
+            print("Key rows to read with care (docs/BENCHMARKS.md, #750):", file=sys.stderr)
+            print("\n".join(f"  {w}" for w in warned), file=sys.stderr)
         print(f"{OUT.relative_to(REPO)} and its charts are up to date")
         return
     generate(OUT, CHARTS)

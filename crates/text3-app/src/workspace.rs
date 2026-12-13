@@ -992,13 +992,17 @@ mod tests {
         fs::write(&bad, b"\xEF\xBB\xBFok \xFF").unwrap();
         let paths = vec![a.clone(), missing, b.clone(), bad, a.clone()];
         let (want, want_errors, _) = Workspace::startup(None, Vec::new(), &paths);
-        for store_build in [false, true] {
-            let preload = Preload::start(paths.clone(), store_build);
-            assert_eq!(preload.job.is_some(), !store_build);
+        for sandboxed in [false, true] {
+            let preload = Preload::start(paths.clone(), sandboxed);
+            assert_eq!(preload.job.is_some(), !sandboxed);
             let (mut ws, errors, _) = Workspace::startup(None, Vec::new(), &[]);
             assert!(errors.is_empty());
             let got_errors = ws.open_preloaded(preload);
-            assert_eq!(opened_view(&ws), opened_view(&want), "store {store_build}");
+            assert_eq!(
+                opened_view(&ws),
+                opened_view(&want),
+                "sandboxed {sandboxed}"
+            );
             assert_eq!(ws.active_index(), 0, "the file named last (a) is active");
             assert_eq!(error_names(&got_errors), error_names(&want_errors));
             assert_eq!(got_errors.len(), 2);
@@ -1013,10 +1017,11 @@ mod tests {
         assert_eq!(empty.len(), 1);
     }
 
-    /// Only a normal build with files named loads them on a thread; the
-    /// store build waits for its file access to come back (bookmarks).
+    /// Files named at start-up load on a thread except in the Mac App
+    /// Store build (`sandboxed`), which waits for its file access to come
+    /// back (bookmarks); the Microsoft Store MSIX preloads too (#687).
     #[test]
-    fn preload_thread_only_outside_the_store_build_and_with_files() {
+    fn preload_thread_only_outside_the_mac_app_store_and_with_files() {
         let some = vec![PathBuf::from("a.txt")];
         assert!(Preload::on_thread(&some, false));
         assert!(!Preload::on_thread(&some, true));
@@ -1068,13 +1073,13 @@ mod tests {
         assert_eq!(restored, 1);
         let want_view = opened_view(&want);
         drop(want);
-        for store_build in [false, true] {
+        for sandboxed in [false, true] {
             let store = RecoveryStore::open(&store_dir).unwrap();
             for e in snapshots(&store) {
                 let _ = store.remove_if_unchanged(&e);
             }
             write(&store);
-            let preload = Preload::start(vec![a.clone()], store_build);
+            let preload = Preload::start(vec![a.clone()], sandboxed);
             let (mut ws, _, restored) =
                 Workspace::startup(Some(store.clone()), snapshots(&store), &[]);
             assert_eq!(restored, 1);
@@ -1082,7 +1087,7 @@ mod tests {
             assert_eq!(ws.len(), 1);
             assert_eq!(ws.tabs()[0].editor.document().text(), "unsaved\r\nedit\r\n");
             assert!(ws.tabs()[0].editor.document().is_dirty());
-            assert_eq!(opened_view(&ws), want_view, "store {store_build}");
+            assert_eq!(opened_view(&ws), want_view, "sandboxed {sandboxed}");
         }
     }
 

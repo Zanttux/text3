@@ -305,6 +305,8 @@ jobs:
     timeout-minutes: 15
     permissions:
       contents: write
+      id-token: write
+      attestations: write
     steps:
       # CHANGELOG.md and scripts/release-notes.py for the notes.
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -325,6 +327,13 @@ jobs:
         with:
           name: text3-macos-signed
           path: dist
+      - name: Assemble release checksums
+        run: cat dist/*.sha256 > dist/SHA256SUMS
+      # Attest the exact files uploaded below, including checksums and SBOMs.
+      - name: Attest release assets
+        uses: actions/attest-build-provenance@4d101475d8b20a2381f78447822ac1eab6504dd8 # v4.2.2
+        with:
+          subject-path: dist/*
       - name: Create or replace the release
         env:
           GH_TOKEN: ${{ github.token }}
@@ -335,12 +344,14 @@ jobs:
         run: |
           set -eu
           ls -l dist
-          cat dist/*.sha256 > dist/SHA256SUMS
           header="Development build of Text³ from commit ${SHA}.
           macOS: signed with Developer ID and notarized by Apple; opens
           normally. Windows and Linux: not signed yet (Windows SmartScreen
           may warn). Checksums in SHA256SUMS; a CycloneDX SBOM (.cdx.json)
-          per platform. Machine translations are unreviewed."
+          per platform. All downloads, including Linux and Windows, carry
+          a GitHub/Sigstore build attestation. Verify with:
+          \`gh attestation verify <file> -R Zanttux/text3\`.
+          Machine translations are unreviewed."
           if [ "$REF_TYPE" = tag ]; then
             changes=$(python3 scripts/release-notes.py "$REF_NAME")
           else

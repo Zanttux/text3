@@ -870,3 +870,14 @@ toolbar-more = További eszköztár-parancsok
 a11y-toolbar = Eszköztár
 palette-add-to-toolbar = Válasszon egy parancsot az eszköztárhoz
 palette-on-toolbar = Az eszköztáron
+
+# Toolbar appearance (#780)
+toolbar-display = Megjelenítés
+toolbar-icons-only = Csak ikonok
+toolbar-icons-text = Ikonok és szöveg
+toolbar-text-only = Csak szöveg
+toolbar-icon-size = Ikonméret
+toolbar-icon-small = Kicsi
+toolbar-icon-large = Nagy
+toolbar-change-icon = Ikon módosítása…
+toolbar-reset-icon = Ikon visszaállítása

@@ -1,0 +1,308 @@
+{
+ "rows": [
+  "Start-up",
+  "Memory, small file",
+  "Open a 10 MB file",
+  "Open a 100 MB file",
+  "Memory, 100 MB file",
+  "Typing latency",
+  "Typing, 10 MB file",
+  "Page Down, 10 MB file"
+ ],
+ "systems": [
+  {
+   "name": "Windows",
+   "editors": 5,
+   "machine": "AMD Radeon(TM) 660M",
+   "date": "2026-12-04",
+   "version": "0.2.4",
+   "commit": "5e02d73",
+   "cells": {
+    "Start-up": {
+     "rank": 2,
+     "of": 5,
+     "value": "321 ms",
+     "other_word": "best",
+     "other": "Sublime Text",
+     "other_value": "190 ms",
+     "reason": null
+    },
+    "Memory, small file": {
+     "rank": 3,
+     "of": 5,
+     "value": "88 MiB",
+     "other_word": "best",
+     "other": "Notepad++",
+     "other_value": "58 MiB",
+     "reason": 1
+    },
+    "Open a 10 MB file": {
+     "rank": 1,
+     "of": 5,
+     "value": "368 ms",
+     "other_word": "next",
+     "other": "Notepad++",
+     "other_value": "498 ms",
+     "reason": null
+    },
+    "Open a 100 MB file": {
+     "rank": 2,
+     "of": 5,
+     "value": "877 ms",
+     "other_word": "best",
+     "other": "Notepad++",
+     "other_value": "626 ms",
+     "reason": null
+    },
+    "Memory, 100 MB file": {
+     "rank": 1,
+     "of": 5,
+     "value": "233 MiB",
+     "other_word": "next",
+     "other": "Notepad++",
+     "other_value": "274 MiB",
+     "reason": null
+    },
+    "Typing latency": {
+     "rank": 3,
+     "of": 5,
+     "value": "16 ms",
+     "other_word": "best",
+     "other": "Notepad++",
+     "other_value": "15 ms",
+     "reason": 3
+    },
+    "Typing, 10 MB file": {
+     "rank": 2,
+     "of": 5,
+     "value": "16 ms",
+     "other_word": "best",
+     "other": "Sublime Text",
+     "other_value": "15 ms",
+     "reason": null
+    },
+    "Page Down, 10 MB file": {
+     "rank": 4,
+     "of": 5,
+     "value": "16 ms",
+     "other_word": "best",
+     "other": "Notepad++",
+     "other_value": "15 ms",
+     "reason": 8
+    }
+   }
+  },
+  {
+   "name": "macOS",
+   "editors": 4,
+   "machine": "Apple M5 MacBook",
+   "date": "2026-12-06",
+   "version": "0.2.4",
+   "commit": "998952d",
+   "cells": {
+    "Start-up": {
+     "rank": 1,
+     "of": 4,
+     "value": "276 ms",
+     "other_word": "next",
+     "other": "TextEdit",
+     "other_value": "296 ms",
+     "reason": null
+    },
+    "Memory, small file": {
+     "rank": 2,
+     "of": 4,
+     "value": "106 MiB",
+     "other_word": "best",
+     "other": "TextEdit",
+     "other_value": "66 MiB",
+     "reason": null
+    },
+    "Open a 10 MB file": {
+     "rank": 1,
+     "of": 4,
+     "value": "295 ms",
+     "other_word": "next",
+     "other": "TextEdit",
+     "other_value": "309 ms",
+     "reason": null
+    },
+    "Open a 100 MB file": {
+     "rank": 1,
+     "of": 4,
+     "value": "404 ms",
+     "other_word": "next",
+     "other": "TextEdit",
+     "other_value": "538 ms",
+     "reason": null
+    },
+    "Memory, 100 MB file": {
+     "rank": 2,
+     "of": 4,
+     "value": "244 MiB",
+     "other_word": "best",
+     "other": "TextEdit",
+     "other_value": "168 MiB",
+     "reason": null
+    },
+    "Typing latency": {
+     "rank": 3,
+     "of": 4,
+     "value": "20 ms",
+     "other_word": "best",
+     "other": "TextEdit",
+     "other_value": "17 ms",
+     "reason": 4
+    },
+    "Typing, 10 MB file": {
+     "rank": 3,
+     "of": 4,
+     "value": "17 ms",
+     "other_word": "best",
+     "other": "Visual Studio Code",
+     "other_value": "16 ms",
+     "reason": 6
+    },
+    "Page Down, 10 MB file": {
+     "rank": 2,
+     "of": 4,
+     "value": "19 ms",
+     "other_word": "best",
+     "other": "Visual Studio Code",
+     "other_value": "9.4 ms",
+     "reason": null
+    }
+   }
+  },
+  {
+   "name": "Linux",
+   "editors": 8,
+   "machine": "VM, no GPU",
+   "date": "2026-12-06",
+   "version": "0.2.4",
+   "commit": "998952d",
+   "cells": {
+    "Start-up": {
+     "rank": 1,
+     "of": 8,
+     "value": "124 ms",
+     "other_word": "next",
+     "other": "Geany",
+     "other_value": "126 ms",
+     "reason": null
+    },
+    "Memory, small file": {
+     "rank": 5,
+     "of": 8,
+     "value": "145 MiB",
+     "other_word": "best",
+     "other": "Geany",
+     "other_value": "77 MiB",
+     "reason": 2
+    },
+    "Open a 10 MB file": {
+     "rank": 2,
+     "of": 8,
+     "value": "284 ms",
+     "other_word": "best",
+     "other": "Geany",
+     "other_value": "150 ms",
+     "reason": null
+    },
+    "Open a 100 MB file": {
+     "rank": 1,
+     "of": 8,
+     "value": "366 ms",
+     "other_word": "next",
+     "other": "Geany",
+     "other_value": "520 ms",
+     "reason": null
+    },
+    "Memory, 100 MB file": {
+     "rank": 1,
+     "of": 8,
+     "value": "281 MiB",
+     "other_word": "next",
+     "other": "Geany",
+     "other_value": "298 MiB",
+     "reason": null
+    },
+    "Typing latency": {
+     "rank": 7,
+     "of": 8,
+     "value": "18 ms",
+     "other_word": "best",
+     "other": "Mousepad",
+     "other_value": "7.2 ms",
+     "reason": 5
+    },
+    "Typing, 10 MB file": {
+     "rank": 7,
+     "of": 8,
+     "value": "20 ms",
+     "other_word": "best",
+     "other": "Mousepad",
+     "other_value": "7.9 ms",
+     "reason": 7
+    },
+    "Page Down, 10 MB file": {
+     "rank": 7,
+     "of": 8,
+     "value": "22 ms",
+     "other_word": "best",
+     "other": "Mousepad",
+     "other_value": "8.9 ms",
+     "reason": 9
+    }
+   }
+  }
+ ],
+ "reasons": [
+  {
+   "system": "Windows",
+   "row": "Memory, small file",
+   "text": "being broken down by module (#327, #309); measured before #662 and #726"
+  },
+  {
+   "system": "Linux",
+   "row": "Memory, small file",
+   "text": "about half is Mesa's software OpenGL, not loaded with a graphics driver (#740)"
+  },
+  {
+   "system": "Windows",
+   "row": "Typing latency",
+   "text": "0.4 ms behind Notepad++ at the median; measured before #662 and #726"
+  },
+  {
+   "system": "macOS",
+   "row": "Typing latency",
+   "text": "more of Text³'s keys reach the 60 Hz display a refresh later than TextEdit's (#737)"
+  },
+  {
+   "system": "Linux",
+   "row": "Typing latency",
+   "text": "no GPU: Mesa redraws the whole window in software; slower first frame since #521 (#742, #741)"
+  },
+  {
+   "system": "macOS",
+   "row": "Typing, 10 MB file",
+   "text": "the first three are within a millisecond, less than one 60 Hz refresh (#738)"
+  },
+  {
+   "system": "Linux",
+   "row": "Typing, 10 MB file",
+   "text": "the same software-rendering cost as typing in the small file (#743)"
+  },
+  {
+   "system": "Windows",
+   "row": "Page Down, 10 MB file",
+   "text": "most of the time is outside Text³'s own frame (#311, #492); measured before #662 and #726"
+  },
+  {
+   "system": "Linux",
+   "row": "Page Down, 10 MB file",
+   "text": "no GPU: a full frame rasterised in software costs several times Mousepad's drawing (#744)"
+  }
+ ],
+ "page": "docs/PERFORMANCE.md"
+}

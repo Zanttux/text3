@@ -17,7 +17,8 @@ below.
 
 On macOS, Settings… and Quit Text³ are in the Text³ menu. On Linux,
 File › Print… and Export as PDF… need GTK 3, which most desktops have;
-without it they are not shown and Go to Anything stays on Ctrl+P.
+without it they are not shown and Go to Anything stays on Ctrl+P (see
+[[Print]]).
 
 | Command | Windows and Linux | macOS |
 |---|---|---|

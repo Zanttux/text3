@@ -24,7 +24,8 @@
 //! - Windows and macOS: [`work_areas`] lists the monitors' work areas, to
 //!   keep the window on a connected screen (#342, #421).
 //! - macOS: [`trim_drawables_when_idle`] frees the window's spare Metal
-//!   drawable while another app is active or the window is hidden (#326).
+//!   drawable while another app is active or the window is hidden (#326),
+//!   and in front once after start-up and after a long idle (#526).
 //! - Windows: [`place_window`] puts the window back at its saved place
 //!   before it is shown (#421); [`window_monitor_scale`] gives the scale
 //!   of the monitor there, for the second-instance shift (#448).
@@ -40,6 +41,10 @@
 //!   while the main thread starts (#554); [`warm_keyboard_layout`] has
 //!   the window library build its keyboard-layout table while the main
 //!   thread waits for that driver, not on the first frame.
+//! - All systems: [`note_recent_documents`] adds files the user opened or saved
+//!   to the system's recent documents: the Dock menu (macOS), the Jump
+//!   List (Windows), `recently-used.xbel` (Linux) (#722);
+//!   [`finish_recent_documents`] waits for them at exit.
 
 use std::path::PathBuf;
 use std::sync::Mutex;
@@ -60,6 +65,11 @@ mod keys_warm;
 #[cfg(windows)]
 pub use keys_warm::{KeyboardWarm, warm_keyboard_layout};
 pub mod print;
+mod recent_documents;
+#[cfg(unix)]
+#[cfg_attr(target_os = "macos", allow(dead_code))]
+mod xbel;
+pub use recent_documents::{finish as finish_recent_documents, note as note_recent_documents};
 #[cfg(any(test, all(windows, target_pointer_width = "64")))]
 mod report_file;
 #[cfg(unix)]
@@ -499,8 +509,12 @@ pub fn high_contrast_is_light() -> Option<bool> {
 /// come for `idle` and another app is active (or the window is minimized or
 /// covered), the drawable that waits in the window's Metal layer for the
 /// next frame is freed; the one on screen stays, so nothing visible changes
-/// (#326). The window's next frame (when it is shown or focused again)
-/// makes a new one. Saves width × height × 4 bytes of the window's content
+/// (#326). While the window is in front this happens after 4 s with no
+/// frame during start-up (until the first such pause or the first frame
+/// with `input`: keys, clicks, scrolling; not pointer moves or focus
+/// changes), and after 30 s with no frame later on (#526). The window's
+/// next frame (when it is shown or focused again, or the next key) makes
+/// a new one. Saves width × height × 4 bytes of the window's content
 /// in pixels: 10 MiB for a window of 960 × 712 pt (content 960 × 680) on a
 /// 2× display. `setup` is called once, on the first frame, and gives the
 /// window's content NSView as an address (only compared with the windows'
@@ -511,12 +525,13 @@ pub fn high_contrast_is_light() -> Option<bool> {
 /// off the main thread or on other systems.
 pub fn trim_drawables_when_idle(
     idle: std::time::Duration,
+    input: bool,
     setup: impl FnOnce() -> (usize, Box<dyn Fn()>),
 ) {
     #[cfg(target_os = "macos")]
-    drawables::frame_drawn(idle, setup);
+    drawables::frame_drawn(idle, input, setup);
     #[cfg(not(target_os = "macos"))]
-    let _ = (idle, setup);
+    let _ = (idle, input, setup);
 }
 
 /// macOS: key downs that no menu item can take (no ⌘ or ⌃, fn only on a
@@ -747,6 +762,81 @@ pub fn work_areas() -> Vec<[f64; 4]> {
     #[cfg(not(any(windows, target_os = "macos")))]
     {
         Vec::new()
+    }
+}
+
+/// Whether the user has given input (a key, a click, the pointer, the
+/// wheel) since `since`, for work on the UI thread that should stop when
+/// input waits (#766). macOS: the last input event of the login session
+/// (`CGEventSourceSecondsSinceLastEventType`; input to another app counts
+/// too, which only stops the work early). Windows: input messages waiting
+/// in the calling thread's queue (`GetQueueStatus`), whatever `since`.
+/// `None` where it cannot be told cheaply (Linux: winit owns the X11 or
+/// Wayland connection), so callers keep to short steps. A call takes
+/// about 40 µs on macOS (an Apple M5).
+pub fn input_since(since: std::time::Instant) -> Option<bool> {
+    #[cfg(target_os = "macos")]
+    {
+        use objc2_core_graphics::{CGEventSource, CGEventSourceStateID, CGEventType};
+        // kCGAnyInputEventType.
+        let secs = CGEventSource::seconds_since_last_event_type(
+            CGEventSourceStateID::CombinedSessionState,
+            CGEventType(u32::MAX),
+        );
+        Some(secs < since.elapsed().as_secs_f64())
+    }
+    #[cfg(windows)]
+    {
+        use windows_sys::Win32::UI::WindowsAndMessaging::{GetQueueStatus, QS_INPUT};
+        let _ = since;
+        // SAFETY: GetQueueStatus only reads the calling thread's message
+        // queue state; it takes and returns plain integers.
+        #[allow(unsafe_code)]
+        let status = unsafe { GetQueueStatus(QS_INPUT) };
+        // The high word: the kinds of message in the queue now.
+        Some(status >> 16 != 0)
+    }
+    #[cfg(not(any(target_os = "macos", windows)))]
+    {
+        let _ = since;
+        None
+    }
+}
+
+/// Wait up to `max` on the main thread, ending as soon as the user presses
+/// a key or a mouse button or scrolls; the input is left for the event loop
+/// to deliver. `true` when such input came. macOS: one wait in AppKit's
+/// event queue (`nextEventMatchingMask:untilDate:inMode:dequeue:NO`) in a
+/// run-loop mode of its own, so no other run-loop work runs meanwhile;
+/// elsewhere, and off the main thread, a plain sleep (#751).
+pub fn wait_for_input(max: std::time::Duration) -> bool {
+    #[cfg(target_os = "macos")]
+    if let Some(mtm) = objc2::MainThreadMarker::new() {
+        return input_wait::wait(mtm, max);
+    }
+    std::thread::sleep(max);
+    false
+}
+
+#[cfg(target_os = "macos")]
+mod input_wait {
+    use objc2::MainThreadMarker;
+    use objc2_app_kit::{NSApplication, NSEventMask};
+    use objc2_foundation::{NSDate, NSString};
+
+    pub(super) fn wait(mtm: MainThreadMarker, max: std::time::Duration) -> bool {
+        let app = NSApplication::sharedApplication(mtm);
+        let until = NSDate::dateWithTimeIntervalSinceNow(max.as_secs_f64());
+        // A mode only this wait runs in: AppKit adds its event source to
+        // it; winit's observers and timers stay on the common modes.
+        let mode = NSString::from_str("Text3InputWait");
+        let mask = NSEventMask::KeyDown
+            | NSEventMask::LeftMouseDown
+            | NSEventMask::RightMouseDown
+            | NSEventMask::OtherMouseDown
+            | NSEventMask::ScrollWheel;
+        app.nextEventMatchingMask_untilDate_inMode_dequeue(mask, Some(&until), &mode, false)
+            .is_some()
     }
 }
 
@@ -2005,6 +2095,15 @@ mod tests {
         // Off the main thread, as tests run, AppKit is not asked.
         assert_eq!(refresh_rate_at([10.0, 10.0]), None);
         assert_eq!(refresh_rate_at([f64::NAN, 0.0]), None);
+    }
+
+    /// Off the main thread (tests run there), and on other systems, the
+    /// wait for input is a plain sleep of the full time (#751).
+    #[test]
+    fn waiting_for_input_off_the_main_thread_sleeps() {
+        let t = std::time::Instant::now();
+        assert!(!wait_for_input(std::time::Duration::from_millis(20)));
+        assert!(t.elapsed() >= std::time::Duration::from_millis(20));
     }
 
     /// #448: the call path works for a window on a monitor. The test

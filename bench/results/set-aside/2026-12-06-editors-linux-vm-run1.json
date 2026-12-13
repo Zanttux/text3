@@ -1,0 +1,5384 @@
+{
+ "kind": "editors",
+ "tool": "scripts/bench/editors.py",
+ "format": 1,
+ "note": "Ubuntu 24.04 ARM64 in a UTM virtual machine (4 virtual cores, 8 GB) on an Apple M5; Xvfb 1280x900 with openbox, Mesa software rendering (no GPU); Text³ drew with OpenGL (glow) on Mesa llvmpipe",
+ "commit": "998952d",
+ "date": "2026-12-06",
+ "settle_s": 5,
+ "platform": "linux",
+ "os": "Linux-6.8.0-147-generic-aarch64-with-glibc2.39",
+ "machine": "aarch64",
+ "cpus": 4,
+ "display": ":104",
+ "screen": "1280x900",
+ "editors": [
+  {
+   "app": "Text³",
+   "version": "0.2.4",
+   "size_mib": 43.7,
+   "size_note": "binary"
+  },
+  {
+   "app": "Sublime Text",
+   "version": "4215",
+   "size_mib": 69.0,
+   "size_note": "package, without shared system libraries"
+  },
+  {
+   "app": "Visual Studio Code",
+   "version": "1.148.0-1795525917",
+   "size_mib": 1011.8,
+   "size_note": "package, without shared system libraries"
+  },
+  {
+   "app": "gedit",
+   "version": "46.2-2",
+   "size_mib": 1.7,
+   "size_note": "package, without shared system libraries"
+  },
+  {
+   "app": "GNOME Text Editor",
+   "version": "46.3-0ubuntu2",
+   "size_mib": 1.5,
+   "size_note": "package, without shared system libraries"
+  },
+  {
+   "app": "Mousepad",
+   "version": "0.6.1-1build2",
+   "size_mib": 2.0,
+   "size_note": "package, without shared system libraries"
+  },
+  {
+   "app": "Geany",
+   "version": "2.0-1build2",
+   "size_mib": 3.9,
+   "size_note": "package, without shared system libraries"
+  },
+  {
+   "app": "Kate",
+   "version": "4:23.08.5-0ubuntu3",
+   "size_mib": 8.9,
+   "size_note": "package, without shared system libraries"
+  }
+ ],
+ "skipped": [],
+ "workloads": {
+  "start": {
+   "Text³": {
+    "summary": {
+     "runs": 10,
+     "failed": 0,
+     "window_ms_median": 150.8,
+     "window_ms_p95": 213.09929306153208,
+     "rss_mib_median": 143.1,
+     "marks_ms_median": {
+      "settings": 0.5,
+      "files": 1.8,
+      "options": 3.1,
+      "window": 82.7,
+      "app": 88.1,
+      "first_ui": 92.0,
+      "first_frame": 138.9,
+      "text_frame": 138.9
+     }
+    },
+    "raw": [
+     {
+      "window_ms": 107.91072796564549,
+      "rss_mib": 143.2,
+      "marks_ms": {
+       "settings": 0.66,
+       "files": 1.948,
+       "options": 3.068,
+       "window": 51.882,
+       "app": 54.039,
+       "first_ui": 57.506,
+       "first_frame": 103.345,
+       "text_frame": 103.345
+      }
+     },
+     {
+      "window_ms": 149.01457400992513,
+      "rss_mib": 143.1,
+      "marks_ms": {
+       "settings": 0.503,
+       "files": 2.252,
+       "options": 3.749,
+       "window": 75.049,
+       "app": 78.746,
+       "first_ui": 82.301,
+       "first_frame": 132.358,
+       "text_frame": 132.358
+      }
+     },
+     {
+      "window_ms": 131.21459004469216,
+      "rss_mib": 143.1,
+      "marks_ms": {
+       "settings": 0.305,
+       "files": 1.383,
+       "options": 2.441,
+       "window": 67.906,
+       "app": 72.755,
+       "first_ui": 75.833,
+       "first_frame": 121.591,
+       "text_frame": 121.591
+      }
+     },
+     {
+      "window_ms": 165.87439097929746,
+      "rss_mib": 143.6,
+      "marks_ms": {
+       "settings": 1.254,
+       "files": 3.425,
+       "options": 5.058,
+       "window": 90.087,
+       "app": 97.43,
+       "first_ui": 101.268,
+       "first_frame": 150.94,
+       "text_frame": 150.94
+      }
+     },
+     {
+      "window_ms": 146.57912007533014,
+      "rss_mib": 143.1,
+      "marks_ms": {
+       "settings": 0.358,
+       "files": 1.524,
+       "options": 3.137,
+       "window": 83.954,
+       "app": 90.778,
+       "first_ui": 93.443,
+       "first_frame": 140.478,
+       "text_frame": 140.478
+      }
+     },
+     {
+      "window_ms": 151.9711830187589,
+      "rss_mib": 142.9,
+      "marks_ms": {
+       "settings": 1.174,
+       "files": 2.565,
+       "options": 3.82,
+       "window": 81.45,
+       "app": 87.05,
+       "first_ui": 90.53,
+       "first_frame": 137.358,
+       "text_frame": 137.358
+      }
+     },
+     {
+      "window_ms": 196.6818879591301,
+      "rss_mib": 143.2,
+      "marks_ms": {
+       "settings": 0.5,
+       "files": 1.891,
+       "options": 3.281,
+       "window": 107.326,
+       "app": 112.022,
+       "first_ui": 119.222,
+       "first_frame": 184.937,
+       "text_frame": 184.937
+      }
+     },
+     {
+      "window_ms": 190.30315894633532,
+      "rss_mib": 142.9,
+      "marks_ms": {
+       "settings": 0.446,
+       "files": 1.746,
+       "options": 2.903,
+       "window": 84.232,
+       "app": 89.12,
+       "first_ui": 94.417,
+       "first_frame": 167.171,
+       "text_frame": 167.171
+      }
+     },
+     {
+      "window_ms": 213.09929306153208,
+      "rss_mib": 143.0,
+      "marks_ms": {
+       "settings": 0.258,
+       "files": 1.214,
+       "options": 2.187,
+       "window": 87.863,
+       "app": 92.024,
+       "first_ui": 97.022,
+       "first_frame": 176.806,
+       "text_frame": 176.806
+      }
+     },
+     {
+      "window_ms": 149.68183101154864,
+      "rss_mib": 143.0,
+      "marks_ms": {
+       "settings": 0.374,
+       "files": 1.39,
+       "options": 2.399,
+       "window": 64.68,
+       "app": 74.504,
+       "first_ui": 79.701,
+       "first_frame": 132.087,
+       "text_frame": 132.087
+      }
+     }
+    ]
+   },
+   "Sublime Text": {
+    "summary": {
+     "runs": 10,
+     "failed": 0,
+     "window_ms_median": 198.0,
+     "window_ms_p95": 461.8330879602581,
+     "rss_mib_median": 123.4
+    },
+    "raw": [
+     {
+      "window_ms": 192.2454689629376,
+      "rss_mib": 122.9
+     },
+     {
+      "window_ms": 188.37850098498166,
+      "rss_mib": 123.5
+     },
+     {
+      "window_ms": 188.37486405391246,
+      "rss_mib": 125.0
+     },
+     {
+      "window_ms": 209.60374595597386,
+      "rss_mib": 123.1
+     },
+     {
+      "window_ms": 184.76812599692494,
+      "rss_mib": 124.8
+     },
+     {
+      "window_ms": 203.6944889696315,
+      "rss_mib": 123.1
+     },
+     {
+      "window_ms": 208.42798298690468,
+      "rss_mib": 124.0
+     },
+     {
+      "window_ms": 335.068830056116,
+      "rss_mib": 122.5
+     },
+     {
+      "window_ms": 461.8330879602581,
+      "rss_mib": 124.6
+     },
+     {
+      "window_ms": 164.52389094047248,
+      "rss_mib": 123.3
+     }
+    ]
+   },
+   "Visual Studio Code": {
+    "summary": {
+     "runs": 10,
+     "failed": 0,
+     "window_ms_median": 1211.4,
+     "window_ms_p95": 2308.824967010878,
+     "rss_mib_median": 1717.8
+    },
+    "raw": [
+     {
+      "window_ms": 1000.4941519582644,
+      "rss_mib": 1729.8
+     },
+     {
+      "window_ms": 1210.6437719194219,
+      "rss_mib": 1694.3
+     },
+     {
+      "window_ms": 1115.2750049950555,
+      "rss_mib": 1734.5
+     },
+     {
+      "window_ms": 1216.6716359788552,
+      "rss_mib": 1725.3
+     },
+     {
+      "window_ms": 1108.7647220119834,
+      "rss_mib": 1701.3
+     },
+     {
+      "window_ms": 1220.101815997623,
+      "rss_mib": 1714.5
+     },
+     {
+      "window_ms": 1066.4887189632282,
+      "rss_mib": 1721.2
+     },
+     {
+      "window_ms": 1212.0839710114524,
+      "rss_mib": 1697.5
+     },
+     {
+      "window_ms": 2308.824967010878,
+      "rss_mib": 1729.2
+     },
+     {
+      "window_ms": 1301.4096629340202,
+      "rss_mib": 1647.8
+     }
+    ]
+   },
+   "gedit": {
+    "summary": {
+     "runs": 10,
+     "failed": 0,
+     "window_ms_median": 176.3,
+     "window_ms_p95": 373.1744090327993,
+     "rss_mib_median": 147.2
+    },
+    "raw": [
+     {
+      "window_ms": 156.80461400188506,
+      "rss_mib": 139.7
+     },
+     {
+      "window_ms": 169.60025997832417,
+      "rss_mib": 154.7
+     },
+     {
+      "window_ms": 175.3664369462058,
+      "rss_mib": 154.7
+     },
+     {
+      "window_ms": 235.11767492163926,
+      "rss_mib": 154.8
+     },
+     {
+      "window_ms": 155.67719598766416,
+      "rss_mib": 139.7
+     },
+     {
+      "window_ms": 181.01651198230684,
+      "rss_mib": 154.7
+     },
+     {
+      "window_ms": 150.99429502151906,
+      "rss_mib": 139.6
+     },
+     {
+      "window_ms": 185.87333092000335,
+      "rss_mib": 139.7
+     },
+     {
+      "window_ms": 373.1744090327993,
+      "rss_mib": 139.7
+     },
+     {
+      "window_ms": 177.15084797237068,
+      "rss_mib": 154.7
+     }
+    ]
+   },
+   "GNOME Text Editor": {
+    "summary": {
+     "runs": 10,
+     "failed": 0,
+     "window_ms_median": 506.1,
+     "window_ms_p95": 931.7940820474178,
+     "rss_mib_median": 346.1
+    },
+    "raw": [
+     {
+      "window_ms": 446.66786410380155,
+      "rss_mib": 346.5
+     },
+     {
+      "window_ms": 533.6110690841451,
+      "rss_mib": 344.9
+     },
+     {
+      "window_ms": 523.9824949530885,
+      "rss_mib": 345.3
+     },
+     {
+      "window_ms": 506.66512502357364,
+      "rss_mib": 346.1
+     },
+     {
+      "window_ms": 500.4744780017063,
+      "rss_mib": 346.1
+     },
+     {
+      "window_ms": 492.19913000706583,
+      "rss_mib": 345.4
+     },
+     {
+      "window_ms": 461.15992695558816,
+      "rss_mib": 346.8
+     },
+     {
+      "window_ms": 546.4125189464539,
+      "rss_mib": 346.3
+     },
+     {
+      "window_ms": 931.7940820474178,
+      "rss_mib": 346.4
+     },
+     {
+      "window_ms": 505.549208028242,
+      "rss_mib": 345.5
+     }
+    ]
+   },
+   "Mousepad": {
+    "summary": {
+     "runs": 10,
+     "failed": 0,
+     "window_ms_median": 154.8,
+     "window_ms_p95": 279.07776192296296,
+     "rss_mib_median": 119.0
+    },
+    "raw": [
+     {
+      "window_ms": 139.8647220339626,
+      "rss_mib": 118.9
+     },
+     {
+      "window_ms": 164.42292102146894,
+      "rss_mib": 119.0
+     },
+     {
+      "window_ms": 169.3468439625576,
+      "rss_mib": 118.9
+     },
+     {
+      "window_ms": 147.16000098269433,
+      "rss_mib": 119.0
+     },
+     {
+      "window_ms": 159.41410302184522,
+      "rss_mib": 119.0
+     },
+     {
+      "window_ms": 148.93449400551617,
+      "rss_mib": 119.0
+     },
+     {
+      "window_ms": 133.95410601515323,
+      "rss_mib": 118.9
+     },
+     {
+      "window_ms": 237.01589193660766,
+      "rss_mib": 119.0
+     },
+     {
+      "window_ms": 279.07776192296296,
+      "rss_mib": 118.9
+     },
+     {
+      "window_ms": 150.10121802333742,
+      "rss_mib": 119.0
+     }
+    ]
+   },
+   "Geany": {
+    "summary": {
+     "runs": 10,
+     "failed": 0,
+     "window_ms_median": 134.1,
+     "window_ms_p95": 159.582382068038,
+     "rss_mib_median": 76.8
+    },
+    "raw": [
+     {
+      "window_ms": 116.08359403908253,
+      "rss_mib": 76.8
+     },
+     {
+      "window_ms": 159.582382068038,
+      "rss_mib": 76.7
+     },
+     {
+      "window_ms": 154.17975198943168,
+      "rss_mib": 76.8
+     },
+     {
+      "window_ms": 135.75762801337987,
+      "rss_mib": 76.7
+     },
+     {
+      "window_ms": 132.49299908056855,
+      "rss_mib": 76.8
+     },
+     {
+      "window_ms": 139.27037501707673,
+      "rss_mib": 76.8
+     },
+     {
+      "window_ms": 126.57328590285033,
+      "rss_mib": 76.7
+     },
+     {
+      "window_ms": 124.68661100137979,
+      "rss_mib": 76.7
+     },
+     {
+      "window_ms": 146.9907689606771,
+      "rss_mib": 76.7
+     },
+     {
+      "window_ms": 111.50896397884935,
+      "rss_mib": 76.8
+     }
+    ]
+   },
+   "Kate": {
+    "summary": {
+     "runs": 10,
+     "failed": 0,
+     "window_ms_median": 309.5,
+     "window_ms_p95": 373.50813299417496,
+     "rss_mib_median": 115.3
+    },
+    "raw": [
+     {
+      "window_ms": 291.1775080719963,
+      "rss_mib": 115.3
+     },
+     {
+      "window_ms": 329.3388000456616,
+      "rss_mib": 115.3
+     },
+     {
+      "window_ms": 311.21420906856656,
+      "rss_mib": 115.2
+     },
+     {
+      "window_ms": 307.70745303016156,
+      "rss_mib": 115.3
+     },
+     {
+      "window_ms": 312.3415190493688,
+      "rss_mib": 115.2
+     },
+     {
+      "window_ms": 287.86448400933295,
+      "rss_mib": 115.3
+     },
+     {
+      "window_ms": 373.50813299417496,
+      "rss_mib": 115.3
+     },
+     {
+      "window_ms": 292.55746805574745,
+      "rss_mib": 115.3
+     },
+     {
+      "window_ms": 316.05321005918086,
+      "rss_mib": 115.3
+     },
+     {
+      "window_ms": 294.0217119175941,
+      "rss_mib": 115.3
+     }
+    ]
+   }
+  },
+  "open-10mb": {
+   "Text³": {
+    "summary": {
+     "runs": 5,
+     "failed": 0,
+     "window_ms_median": 134.4,
+     "window_ms_p95": 167.4266739282757,
+     "ready_ms_median": 303.9,
+     "ready_ms_p95": 371.37033499311656,
+     "rss_mib_median": 157.7,
+     "marks_ms_median": {
+      "settings": 0.2,
+      "files": 1.3,
+      "options": 2.7,
+      "window": 64.2,
+      "app": 71.1,
+      "first_ui": 74.8,
+      "first_frame": 120.9,
+      "text_frame": 120.9
+     }
+    },
+    "raw": [
+     {
+      "window_ms": 167.4266739282757,
+      "ready_ms": 371.37033499311656,
+      "rss_mib": 158.0,
+      "marks_ms": {
+       "settings": 0.166,
+       "files": 0.883,
+       "options": 1.668,
+       "window": 64.16,
+       "app": 74.076,
+       "first_ui": 81.023,
+       "first_frame": 150.615,
+       "text_frame": 150.615
+      }
+     },
+     {
+      "window_ms": 123.91547788865864,
+      "ready_ms": 303.86185192037374,
+      "rss_mib": 157.7,
+      "marks_ms": {
+       "settings": 0.24,
+       "files": 1.254,
+       "options": 2.133,
+       "window": 65.141,
+       "app": 71.103,
+       "first_ui": 74.786,
+       "first_frame": 119.437,
+       "text_frame": 119.437
+      }
+     },
+     {
+      "window_ms": 124.26790304016322,
+      "ready_ms": 322.0294490456581,
+      "rss_mib": 157.7,
+      "marks_ms": {
+       "settings": 0.221,
+       "files": 1.204,
+       "options": 2.734,
+       "window": 62.66,
+       "app": 67.578,
+       "first_ui": 72.153,
+       "first_frame": 120.886,
+       "text_frame": 120.886
+      }
+     },
+     {
+      "window_ms": 134.3862609937787,
+      "ready_ms": 291.04113206267357,
+      "rss_mib": 157.6,
+      "marks_ms": {
+       "settings": 0.478,
+       "files": 1.92,
+       "options": 3.315,
+       "window": 59.685,
+       "app": 65.228,
+       "first_ui": 69.91,
+       "first_frame": 118.924,
+       "text_frame": 118.924
+      }
+     },
+     {
+      "window_ms": 142.24311301950365,
+      "ready_ms": 299.9270500149578,
+      "rss_mib": 157.5,
+      "marks_ms": {
+       "settings": 0.259,
+       "files": 1.265,
+       "options": 2.705,
+       "window": 69.698,
+       "app": 76.961,
+       "first_ui": 80.613,
+       "first_frame": 127.881,
+       "text_frame": 127.881
+      }
+     }
+    ]
+   },
+   "Sublime Text": {
+    "summary": {
+     "runs": 5,
+     "failed": 0,
+     "window_ms_median": 199.9,
+     "window_ms_p95": 234.58760499488562,
+     "ready_ms_median": 555.5,
+     "ready_ms_p95": 632.0700030773878,
+     "rss_mib_median": 161.4
+    },
+    "raw": [
+     {
+      "window_ms": 234.58760499488562,
+      "ready_ms": 632.0700030773878,
+      "rss_mib": 163.0
+     },
+     {
+      "window_ms": 163.31859398633242,
+      "ready_ms": 532.9564809799194,
+      "rss_mib": 162.6
+     },
+     {
+      "window_ms": 188.6956369271502,
+      "ready_ms": 555.4791279137135,
+      "rss_mib": 161.4
+     },
+     {
+      "window_ms": 199.86392999999225,
+      "ready_ms": 587.2434359043837,
+      "rss_mib": 159.9
+     },
+     {
+      "window_ms": 206.722017028369,
+      "ready_ms": 550.496774027124,
+      "rss_mib": 161.4
+     }
+    ]
+   },
+   "Visual Studio Code": {
+    "summary": {
+     "runs": 5,
+     "failed": 0,
+     "window_ms_median": 946.1,
+     "window_ms_p95": 993.7667340273038,
+     "ready_ms_median": 1781.2,
+     "ready_ms_p95": 2238.930366002023,
+     "rss_mib_median": 1809.1
+    },
+    "raw": [
+     {
+      "window_ms": 993.7667340273038,
+      "ready_ms": 2238.930366002023,
+      "rss_mib": 1825.7
+     },
+     {
+      "window_ms": 946.0803520632908,
+      "ready_ms": 1811.0827640630305,
+      "rss_mib": 1809.1
+     },
+     {
+      "window_ms": 901.8004749668762,
+      "ready_ms": 1781.200272962451,
+      "rss_mib": 1772.2
+     },
+     {
+      "window_ms": 904.8889400437474,
+      "ready_ms": 1719.1532350843772,
+      "rss_mib": 1812.5
+     },
+     {
+      "window_ms": 946.2895019678399,
+      "ready_ms": 1750.595640973188,
+      "rss_mib": 1715.9
+     }
+    ]
+   },
+   "gedit": {
+    "summary": {
+     "runs": 5,
+     "failed": 0,
+     "window_ms_median": 163.2,
+     "window_ms_p95": 165.36489501595497,
+     "ready_ms_median": 3094.9,
+     "ready_ms_p95": 3261.6697039920837,
+     "rss_mib_median": 183.3
+    },
+    "raw": [
+     {
+      "window_ms": 149.29517696145922,
+      "ready_ms": 3141.406578011811,
+      "rss_mib": 168.2
+     },
+     {
+      "window_ms": 161.59281390719116,
+      "ready_ms": 3261.6697039920837,
+      "rss_mib": 183.3
+     },
+     {
+      "window_ms": 163.2177330320701,
+      "ready_ms": 3013.35329702124,
+      "rss_mib": 183.3
+     },
+     {
+      "window_ms": 163.35711197461933,
+      "ready_ms": 3028.4689710242674,
+      "rss_mib": 183.2
+     },
+     {
+      "window_ms": 165.36489501595497,
+      "ready_ms": 3094.8701429879293,
+      "rss_mib": 183.3
+     }
+    ]
+   },
+   "GNOME Text Editor": {
+    "summary": {
+     "runs": 5,
+     "failed": 0,
+     "window_ms_median": 440.8,
+     "window_ms_p95": 484.8152289632708,
+     "ready_ms_median": 6109.5,
+     "ready_ms_p95": 6550.958003965206,
+     "rss_mib_median": 379.2
+    },
+    "raw": [
+     {
+      "window_ms": 439.66267991345376,
+      "ready_ms": 6109.547182917595,
+      "rss_mib": 379.2
+     },
+     {
+      "window_ms": 466.85547998640686,
+      "ready_ms": 6550.958003965206,
+      "rss_mib": 378.9
+     },
+     {
+      "window_ms": 440.83089800551534,
+      "ready_ms": 5963.023105985485,
+      "rss_mib": 378.5
+     },
+     {
+      "window_ms": 432.8558259876445,
+      "ready_ms": 6014.651537057944,
+      "rss_mib": 379.2
+     },
+     {
+      "window_ms": 484.8152289632708,
+      "ready_ms": 6142.7214809227735,
+      "rss_mib": 379.2
+     }
+    ]
+   },
+   "Mousepad": {
+    "summary": {
+     "runs": 5,
+     "failed": 0,
+     "window_ms_median": 203.2,
+     "window_ms_p95": 246.42421398311853,
+     "ready_ms_median": 1332.2,
+     "ready_ms_p95": 1406.113040051423,
+     "rss_mib_median": 157.1
+    },
+    "raw": [
+     {
+      "window_ms": 200.16246603336185,
+      "ready_ms": 1332.798029994592,
+      "rss_mib": 157.1
+     },
+     {
+      "window_ms": 203.15039402339607,
+      "ready_ms": 1406.113040051423,
+      "rss_mib": 157.1
+     },
+     {
+      "window_ms": 214.26603593863547,
+      "ready_ms": 1314.6342060063034,
+      "rss_mib": 157.1
+     },
+     {
+      "window_ms": 198.28553195111454,
+      "ready_ms": 1294.285933021456,
+      "rss_mib": 157.1
+     },
+     {
+      "window_ms": 246.42421398311853,
+      "ready_ms": 1332.1693110046908,
+      "rss_mib": 157.0
+     }
+    ]
+   },
+   "Geany": {
+    "summary": {
+     "runs": 5,
+     "failed": 0,
+     "window_ms_median": 150.2,
+     "window_ms_p95": 182.8742140205577,
+     "ready_ms_median": 150.2,
+     "ready_ms_p95": 182.87729797884822,
+     "rss_mib_median": 98.6
+    },
+    "raw": [
+     {
+      "window_ms": 136.05815696064383,
+      "ready_ms": 136.06015697587281,
+      "rss_mib": 98.7
+     },
+     {
+      "window_ms": 182.8742140205577,
+      "ready_ms": 182.87729797884822,
+      "rss_mib": 98.3
+     },
+     {
+      "window_ms": 146.6089520836249,
+      "ready_ms": 146.61074406467378,
+      "rss_mib": 98.6
+     },
+     {
+      "window_ms": 150.16421908512712,
+      "ready_ms": 150.1657610060647,
+      "rss_mib": 98.6
+     },
+     {
+      "window_ms": 153.65189407020807,
+      "ready_ms": 153.65352004300803,
+      "rss_mib": 98.4
+     }
+    ]
+   },
+   "Kate": {
+    "summary": {
+     "runs": 5,
+     "failed": 0,
+     "window_ms_median": 303.1,
+     "window_ms_p95": 466.35908901225775,
+     "ready_ms_median": 303.1,
+     "ready_ms_p95": 466.360965045169,
+     "rss_mib_median": 152.1
+    },
+    "raw": [
+     {
+      "window_ms": 466.35908901225775,
+      "ready_ms": 466.360965045169,
+      "rss_mib": 152.1
+     },
+     {
+      "window_ms": 276.83171804528683,
+      "ready_ms": 276.83309302665293,
+      "rss_mib": 152.1
+     },
+     {
+      "window_ms": 299.7739469865337,
+      "ready_ms": 299.7755300020799,
+      "rss_mib": 152.2
+     },
+     {
+      "window_ms": 303.11155202798545,
+      "ready_ms": 303.1136359786615,
+      "rss_mib": 152.2
+     },
+     {
+      "window_ms": 317.86607299000025,
+      "ready_ms": 317.87119805812836,
+      "rss_mib": 152.0
+     }
+    ]
+   }
+  },
+  "open-100mb": {
+   "Text³": {
+    "summary": {
+     "runs": 5,
+     "failed": 0,
+     "window_ms_median": 203.4,
+     "window_ms_p95": 213.92736106645316,
+     "ready_ms_median": 370.5,
+     "ready_ms_p95": 380.2009819773957,
+     "rss_mib_median": 279.0,
+     "marks_ms_median": {
+      "settings": 0.3,
+      "files": 1.6,
+      "options": 2.9,
+      "window": 65.8,
+      "app": 139.9,
+      "first_ui": 148.5,
+      "first_frame": 199.8,
+      "text_frame": 199.8
+     }
+    },
+    "raw": [
+     {
+      "window_ms": 213.92736106645316,
+      "ready_ms": 364.5515129901469,
+      "rss_mib": 279.1,
+      "marks_ms": {
+       "settings": 0.347,
+       "files": 1.412,
+       "options": 2.415,
+       "window": 75.149,
+       "app": 139.913,
+       "first_ui": 148.516,
+       "first_frame": 200.571,
+       "text_frame": 200.571
+      }
+     },
+     {
+      "window_ms": 203.4095929702744,
+      "ready_ms": 380.2009819773957,
+      "rss_mib": 279.0,
+      "marks_ms": {
+       "settings": 0.607,
+       "files": 2.565,
+       "options": 4.396,
+       "window": 71.23,
+       "app": 142.503,
+       "first_ui": 151.098,
+       "first_frame": 201.539,
+       "text_frame": 201.539
+      }
+     },
+     {
+      "window_ms": 192.9732960416004,
+      "ready_ms": 370.4969970276579,
+      "rss_mib": 279.0,
+      "marks_ms": {
+       "settings": 0.307,
+       "files": 1.59,
+       "options": 2.916,
+       "window": 59.771,
+       "app": 132.909,
+       "first_ui": 140.343,
+       "first_frame": 185.893,
+       "text_frame": 185.893
+      }
+     },
+     {
+      "window_ms": 212.8124430309981,
+      "ready_ms": 369.4917759858072,
+      "rss_mib": 279.1,
+      "marks_ms": {
+       "settings": 0.693,
+       "files": 2.793,
+       "options": 4.589,
+       "window": 65.839,
+       "app": 143.118,
+       "first_ui": 151.936,
+       "first_frame": 199.806,
+       "text_frame": 199.806
+      }
+     },
+     {
+      "window_ms": 194.7396619943902,
+      "ready_ms": 373.2131350552663,
+      "rss_mib": 278.7,
+      "marks_ms": {
+       "settings": 0.295,
+       "files": 1.201,
+       "options": 2.128,
+       "window": 62.519,
+       "app": 135.287,
+       "first_ui": 142.899,
+       "first_frame": 193.37,
+       "text_frame": 193.37
+      }
+     }
+    ]
+   },
+   "Sublime Text": {
+    "summary": {
+     "runs": 5,
+     "failed": 0,
+     "window_ms_median": 198.3,
+     "window_ms_p95": 229.13233609870076,
+     "ready_ms_median": 1570.6,
+     "ready_ms_p95": 1714.015944977291,
+     "rss_mib_median": 361.3
+    },
+    "raw": [
+     {
+      "window_ms": 204.4104419182986,
+      "ready_ms": 1714.015944977291,
+      "rss_mib": 361.3
+     },
+     {
+      "window_ms": 198.334634071216,
+      "ready_ms": 1570.5611350713298,
+      "rss_mib": 360.7
+     },
+     {
+      "window_ms": 229.13233609870076,
+      "ready_ms": 1681.4031699905172,
+      "rss_mib": 362.9
+     },
+     {
+      "window_ms": 193.2909949682653,
+      "ready_ms": 1561.255109962076,
+      "rss_mib": 360.6
+     },
+     {
+      "window_ms": 187.28551594540477,
+      "ready_ms": 1489.2608619993553,
+      "rss_mib": 362.4
+     }
+    ]
+   },
+   "Visual Studio Code": {
+    "summary": {
+     "runs": 5,
+     "failed": 0,
+     "window_ms_median": 1043.0,
+     "window_ms_p95": 1217.3525940161198,
+     "ready_ms_median": 2061.1,
+     "ready_ms_p95": 2306.2117609661072,
+     "rss_mib_median": 1698.4
+    },
+    "raw": [
+     {
+      "window_ms": 1043.0122850229964,
+      "ready_ms": 2061.106574954465,
+      "rss_mib": 1698.4
+     },
+     {
+      "window_ms": 1217.3525940161198,
+      "ready_ms": 2306.2117609661072,
+      "rss_mib": 1784.9
+     },
+     {
+      "window_ms": 960.5615240288898,
+      "ready_ms": 1936.2773209577426,
+      "rss_mib": 1693.4
+     },
+     {
+      "window_ms": 1161.3335510483012,
+      "ready_ms": 2128.242837032303,
+      "rss_mib": 1688.0
+     },
+     {
+      "window_ms": 960.0120319519192,
+      "ready_ms": 1978.6471260013059,
+      "rss_mib": 1840.0
+     }
+    ]
+   },
+   "gedit": {
+    "summary": {
+     "runs": 5,
+     "failed": 0,
+     "window_ms_median": 173.6,
+     "window_ms_p95": 174.86668599303812,
+     "ready_ms_median": 28148.8,
+     "ready_ms_p95": 28259.44440299645,
+     "rss_mib_median": 443.4
+    },
+    "raw": [
+     {
+      "window_ms": 174.1166840074584,
+      "ready_ms": 28259.44440299645,
+      "rss_mib": 428.3
+     },
+     {
+      "window_ms": 174.86668599303812,
+      "ready_ms": 28148.77814904321,
+      "rss_mib": 443.4
+     },
+     {
+      "window_ms": 156.03571000974625,
+      "ready_ms": 28052.69797402434,
+      "rss_mib": 428.3
+     },
+     {
+      "window_ms": 163.686717976816,
+      "ready_ms": 28198.67016002536,
+      "rss_mib": 443.4
+     },
+     {
+      "window_ms": 173.63092896994203,
+      "ready_ms": 27976.029961020686,
+      "rss_mib": 443.4
+     }
+    ]
+   },
+   "GNOME Text Editor": {
+    "summary": {
+     "runs": 5,
+     "failed": 0,
+     "window_ms_median": 463.1,
+     "window_ms_p95": 487.94775595888495,
+     "ready_ms_median": 50349.2,
+     "ready_ms_p95": 50976.692073978484,
+     "rss_mib_median": 703.7
+    },
+    "raw": [
+     {
+      "window_ms": 449.6364339720458,
+      "ready_ms": 50298.311313963495,
+      "rss_mib": 702.8
+     },
+     {
+      "window_ms": 444.81980009004474,
+      "ready_ms": 50765.289717004634,
+      "rss_mib": 703.7
+     },
+     {
+      "window_ms": 463.09752704109997,
+      "ready_ms": 50349.200192024,
+      "rss_mib": 703.3
+     },
+     {
+      "window_ms": 474.80550699401647,
+      "ready_ms": 50976.692073978484,
+      "rss_mib": 704.7
+     },
+     {
+      "window_ms": 487.94775595888495,
+      "ready_ms": 50310.77091500629,
+      "rss_mib": 703.9
+     }
+    ]
+   },
+   "Mousepad": {
+    "summary": {
+     "runs": 5,
+     "failed": 0,
+     "window_ms_median": 765.1,
+     "window_ms_p95": 773.9655160112306,
+     "ready_ms_median": 11182.1,
+     "ready_ms_p95": 11328.304850962013,
+     "rss_mib_median": 506.6
+    },
+    "raw": [
+     {
+      "window_ms": 772.6667410461232,
+      "ready_ms": 11059.739297954366,
+      "rss_mib": 506.6
+     },
+     {
+      "window_ms": 765.0892370147631,
+      "ready_ms": 11182.12026800029,
+      "rss_mib": 506.6
+     },
+     {
+      "window_ms": 773.9655160112306,
+      "ready_ms": 11328.304850962013,
+      "rss_mib": 506.5
+     },
+     {
+      "window_ms": 682.0536080049351,
+      "ready_ms": 11039.966047974303,
+      "rss_mib": 491.6
+     },
+     {
+      "window_ms": 763.1954100215808,
+      "ready_ms": 11217.777954996563,
+      "rss_mib": 506.6
+     }
+    ]
+   },
+   "Geany": {
+    "summary": {
+     "runs": 5,
+     "failed": 0,
+     "window_ms_median": 331.9,
+     "window_ms_p95": 350.1608850201592,
+     "ready_ms_median": 526.1,
+     "ready_ms_p95": 537.4576339963824,
+     "rss_mib_median": 298.1
+    },
+    "raw": [
+     {
+      "window_ms": 316.3537689251825,
+      "ready_ms": 478.5789449233562,
+      "rss_mib": 298.1
+     },
+     {
+      "window_ms": 331.86528098303825,
+      "ready_ms": 519.6711960015818,
+      "rss_mib": 298.1
+     },
+     {
+      "window_ms": 350.1608850201592,
+      "ready_ms": 526.0872059734538,
+      "rss_mib": 297.7
+     },
+     {
+      "window_ms": 324.49682895094156,
+      "ready_ms": 537.4576339963824,
+      "rss_mib": 298.1
+     },
+     {
+      "window_ms": 346.9972329912707,
+      "ready_ms": 532.0122439879924,
+      "rss_mib": 297.6
+     }
+    ]
+   },
+   "Kate": {
+    "summary": {
+     "runs": 5,
+     "failed": 0,
+     "window_ms_median": 583.5,
+     "window_ms_p95": 590.2237379923463,
+     "ready_ms_median": 583.5,
+     "ready_ms_p95": 590.2259870199487,
+     "rss_mib_median": 485.0
+    },
+    "raw": [
+     {
+      "window_ms": 583.6821319535375,
+      "ready_ms": 583.6858820402995,
+      "rss_mib": 485.0
+     },
+     {
+      "window_ms": 558.9749759528786,
+      "ready_ms": 558.9765179902315,
+      "rss_mib": 485.0
+     },
+     {
+      "window_ms": 574.4872759096324,
+      "ready_ms": 574.4890259811655,
+      "rss_mib": 485.0
+     },
+     {
+      "window_ms": 590.2237379923463,
+      "ready_ms": 590.2259870199487,
+      "rss_mib": 485.0
+     },
+     {
+      "window_ms": 583.519199048169,
+      "ready_ms": 583.5212819511071,
+      "rss_mib": 484.9
+     }
+    ]
+   }
+  },
+  "type": {
+   "Text³": {
+    "summary": {
+     "runs": 3,
+     "failed": 0,
+     "window_ms_median": 124.9,
+     "window_ms_p95": 146.94959297776222,
+     "latency_ms_median": 17.8,
+     "latency_ms_p95": 25.49,
+     "keys": 120,
+     "missed": 0
+    },
+    "raw": [
+     {
+      "window_ms": 124.86073595937341,
+      "ready_ms": 279.9198980210349,
+      "latency_ms": [
+       19.13,
+       22.75,
+       17.56,
+       17.15,
+       16.26,
+       17.64,
+       25.49,
+       13.37,
+       14.64,
+       26.47,
+       17.7,
+       15.57,
+       17.39,
+       17.67,
+       13.74,
+       15.13,
+       22.02,
+       15.35,
+       16.23,
+       14.63,
+       20.32,
+       22.07,
+       12.16,
+       25.33,
+       18.22,
+       15.66,
+       14.66,
+       17.28,
+       17.32,
+       15.14,
+       13.47,
+       23.03,
+       20.87,
+       16.0,
+       17.23,
+       23.08,
+       14.09,
+       13.47,
+       15.44,
+       28.76
+      ],
+      "missed": 0,
+      "noise": 0,
+      "rect": [
+       160,
+       118,
+       1000,
+       700
+      ]
+     },
+     {
+      "window_ms": 146.94959297776222,
+      "ready_ms": 269.1059090429917,
+      "latency_ms": [
+       17.26,
+       13.54,
+       27.49,
+       13.99,
+       23.21,
+       19.55,
+       18.92,
+       23.37,
+       15.43,
+       24.05,
+       18.23,
+       15.26,
+       10.63,
+       12.43,
+       21.29,
+       24.04,
+       13.39,
+       21.41,
+       18.86,
+       19.05,
+       16.2,
+       28.97,
+       24.78,
+       19.72,
+       14.98,
+       19.37,
+       18.56,
+       23.45,
+       24.63,
+       17.97,
+       19.07,
+       18.07,
+       17.7,
+       16.77,
+       21.8,
+       29.06,
+       21.07,
+       19.1,
+       15.87,
+       17.35
+      ],
+      "missed": 0,
+      "noise": 0,
+      "rect": [
+       160,
+       118,
+       1000,
+       700
+      ]
+     },
+     {
+      "window_ms": 118.84477699641138,
+      "ready_ms": 300.7361780619249,
+      "latency_ms": [
+       17.78,
+       25.64,
+       19.22,
+       16.08,
+       19.88,
+       18.78,
+       17.94,
+       19.49,
+       14.79,
+       17.38,
+       16.62,
+       16.87,
+       16.83,
+       18.78,
+       14.87,
+       15.49,
+       19.3,
+       15.46,
+       14.75,
+       18.11,
+       17.74,
+       14.17,
+       20.2,
+       14.84,
+       20.31,
+       24.21,
+       22.53,
+       15.68,
+       22.52,
+       16.34,
+       15.09,
+       18.92,
+       16.9,
+       18.3,
+       17.8,
+       19.5,
+       10.74,
+       21.1,
+       21.76,
+       16.12
+      ],
+      "missed": 0,
+      "noise": 0,
+      "rect": [
+       160,
+       118,
+       1000,
+       700
+      ]
+     }
+    ]
+   },
+   "Sublime Text": {
+    "summary": {
+     "runs": 3,
+     "failed": 0,
+     "window_ms_median": 205.0,
+     "window_ms_p95": 207.6388499699533,
+     "latency_ms_median": 11.2,
+     "latency_ms_p95": 17.89,
+     "keys": 120,
+     "missed": 0
+    },
+    "raw": [
+     {
+      "window_ms": 205.0161010120064,
+      "ready_ms": 594.4247539155185,
+      "latency_ms": [
+       17.89,
+       15.39,
+       3.74,
+       15.87,
+       10.76,
+       16.69,
+       19.71,
+       12.87,
+       13.94,
+       8.82,
+       10.81,
+       14.12,
+       13.52,
+       19.04,
+       16.74,
+       13.58,
+       12.4,
+       13.28,
+       5.83,
+       16.4,
+       12.46,
+       21.88,
+       14.99,
+       11.4,
+       12.89,
+       15.2,
+       15.72,
+       14.18,
+       10.21,
+       11.35,
+       11.95,
+       12.89,
+       13.73,
+       16.73,
+       10.17,
+       13.8,
+       15.44,
+       8.99,
+       11.0,
+       15.61
+      ],
+      "missed": 0,
+      "noise": 0,
+      "rect": [
+       240,
+       158,
+       1000,
+       700
+      ]
+     },
+     {
+      "window_ms": 195.91839506756514,
+      "ready_ms": 763.3166509913281,
+      "latency_ms": [
+       24.65,
+       15.97,
+       11.76,
+       11.24,
+       6.37,
+       12.37,
+       8.77,
+       10.02,
+       8.53,
+       9.85,
+       9.04,
+       8.8,
+       11.08,
+       8.53,
+       12.14,
+       9.67,
+       13.58,
+       9.51,
+       9.72,
+       14.16,
+       11.92,
+       12.16,
+       10.41,
+       7.81,
+       11.04,
+       10.62,
+       9.8,
+       11.83,
+       9.24,
+       10.37,
+       9.57,
+       11.22,
+       9.71,
+       15.41,
+       12.84,
+       12.86,
+       9.64,
+       10.3,
+       13.18,
+       8.96
+      ],
+      "missed": 0,
+      "noise": 0,
+      "rect": [
+       240,
+       158,
+       1000,
+       700
+      ]
+     },
+     {
+      "window_ms": 207.6388499699533,
+      "ready_ms": 623.0356820160523,
+      "latency_ms": [
+       12.95,
+       9.61,
+       9.07,
+       9.09,
+       9.49,
+       3.08,
+       4.8,
+       9.56,
+       8.54,
+       7.63,
+       15.44,
+       11.14,
+       11.24,
+       15.68,
+       14.93,
+       11.25,
+       16.99,
+       10.08,
+       20.6,
+       11.41,
+       16.26,
+       16.33,
+       9.89,
+       10.47,
+       8.96,
+       9.94,
+       12.67,
+       9.28,
+       9.79,
+       10.44,
+       12.58,
+       11.28,
+       10.55,
+       19.31,
+       10.09,
+       9.41,
+       8.22,
+       6.85,
+       11.71,
+       11.18
+      ],
+      "missed": 0,
+      "noise": 0,
+      "rect": [
+       240,
+       158,
+       1000,
+       700
+      ]
+     }
+    ]
+   },
+   "Visual Studio Code": {
+    "summary": {
+     "runs": 3,
+     "failed": 0,
+     "window_ms_median": 1059.3,
+     "window_ms_p95": 1132.531914045103,
+     "latency_ms_median": 25.0,
+     "latency_ms_p95": 33.99,
+     "keys": 120,
+     "missed": 0
+    },
+    "raw": [
+     {
+      "window_ms": 1059.3170580687001,
+      "ready_ms": 4500.138545990922,
+      "latency_ms": [
+       46.29,
+       26.72,
+       31.57,
+       21.98,
+       22.11,
+       29.35,
+       25.2,
+       18.76,
+       25.32,
+       28.8,
+       24.96,
+       29.22,
+       30.19,
+       30.36,
+       24.54,
+       21.56,
+       23.29,
+       22.65,
+       27.95,
+       24.68,
+       27.48,
+       24.63,
+       29.12,
+       31.32,
+       30.11,
+       12.85,
+       26.1,
+       27.26,
+       25.01,
+       28.48,
+       27.99,
+       28.88,
+       26.71,
+       22.02,
+       27.42,
+       19.16,
+       23.92,
+       30.4,
+       20.41,
+       31.29
+      ],
+      "missed": 0,
+      "noise": 113,
+      "rect": [
+       40,
+       50,
+       1000,
+       700
+      ]
+     },
+     {
+      "window_ms": 970.673902076669,
+      "ready_ms": 1732.1700160391629,
+      "latency_ms": [
+       46.66,
+       27.91,
+       21.92,
+       24.96,
+       25.38,
+       7.68,
+       18.44,
+       22.75,
+       27.97,
+       21.39,
+       24.53,
+       23.65,
+       20.05,
+       20.5,
+       20.72,
+       21.4,
+       32.1,
+       33.99,
+       26.89,
+       26.44,
+       27.09,
+       29.99,
+       30.0,
+       25.63,
+       24.79,
+       20.64,
+       29.44,
+       26.44,
+       33.61,
+       23.33,
+       25.08,
+       19.72,
+       27.18,
+       22.19,
+       21.0,
+       25.14,
+       20.88,
+       19.03,
+       25.33,
+       17.34
+      ],
+      "missed": 0,
+      "noise": 113,
+      "rect": [
+       40,
+       50,
+       1000,
+       700
+      ]
+     },
+     {
+      "window_ms": 1132.531914045103,
+      "ready_ms": 2093.284643953666,
+      "latency_ms": [
+       51.69,
+       26.19,
+       18.03,
+       11.66,
+       36.99,
+       10.21,
+       34.23,
+       29.93,
+       25.04,
+       22.8,
+       28.8,
+       25.77,
+       20.46,
+       27.71,
+       20.38,
+       21.21,
+       18.62,
+       24.5,
+       24.94,
+       26.66,
+       30.8,
+       35.25,
+       15.15,
+       24.61,
+       26.92,
+       20.74,
+       19.87,
+       26.99,
+       22.49,
+       17.76,
+       21.86,
+       18.78,
+       18.14,
+       20.0,
+       22.09,
+       20.3,
+       24.56,
+       25.27,
+       20.51,
+       19.76
+      ],
+      "missed": 0,
+      "noise": 113,
+      "rect": [
+       40,
+       50,
+       1000,
+       700
+      ]
+     }
+    ]
+   },
+   "gedit": {
+    "summary": {
+     "runs": 3,
+     "failed": 0,
+     "window_ms_median": 168.6,
+     "window_ms_p95": 174.56470301840454,
+     "latency_ms_median": 9.6,
+     "latency_ms_p95": 15.69,
+     "keys": 120,
+     "missed": 0
+    },
+    "raw": [
+     {
+      "window_ms": 168.55018900241703,
+      "ready_ms": 168.5518140438944,
+      "latency_ms": [
+       15.62,
+       13.71,
+       8.43,
+       11.43,
+       10.09,
+       10.31,
+       9.66,
+       11.77,
+       10.7,
+       10.72,
+       9.72,
+       8.83,
+       9.44,
+       9.48,
+       9.53,
+       5.47,
+       9.14,
+       9.79,
+       8.71,
+       11.51,
+       9.24,
+       14.18,
+       9.65,
+       8.63,
+       9.08,
+       11.82,
+       10.04,
+       16.69,
+       8.79,
+       11.33,
+       9.54,
+       5.96,
+       7.77,
+       13.07,
+       8.12,
+       7.66,
+       7.6,
+       4.78,
+       12.37,
+       9.53
+      ],
+      "missed": 0,
+      "noise": 72,
+      "rect": [
+       185,
+       72,
+       1000,
+       700
+      ]
+     },
+     {
+      "window_ms": 156.9339840207249,
+      "ready_ms": 156.93615097552538,
+      "latency_ms": [
+       15.69,
+       13.82,
+       8.23,
+       9.76,
+       8.21,
+       15.93,
+       8.83,
+       15.72,
+       11.56,
+       13.28,
+       12.77,
+       12.32,
+       8.98,
+       15.91,
+       5.92,
+       8.64,
+       11.21,
+       7.62,
+       10.84,
+       8.61,
+       13.77,
+       9.68,
+       9.44,
+       9.32,
+       9.16,
+       8.58,
+       9.82,
+       11.42,
+       10.14,
+       11.99,
+       10.95,
+       9.46,
+       6.1,
+       9.48,
+       13.34,
+       9.41,
+       8.4,
+       8.91,
+       10.96,
+       15.05
+      ],
+      "missed": 0,
+      "noise": 72,
+      "rect": [
+       185,
+       72,
+       1000,
+       700
+      ]
+     },
+     {
+      "window_ms": 174.56470301840454,
+      "ready_ms": 174.56645297352225,
+      "latency_ms": [
+       15.97,
+       19.56,
+       12.88,
+       9.03,
+       8.58,
+       9.27,
+       14.44,
+       8.45,
+       8.92,
+       11.5,
+       8.63,
+       9.53,
+       9.0,
+       8.54,
+       8.07,
+       9.19,
+       9.4,
+       9.44,
+       11.18,
+       8.62,
+       8.65,
+       5.93,
+       8.42,
+       8.39,
+       6.68,
+       14.58,
+       12.82,
+       11.04,
+       9.62,
+       13.11,
+       8.95,
+       11.41,
+       12.09,
+       14.83,
+       13.74,
+       12.77,
+       10.2,
+       10.28,
+       8.37,
+       9.94
+      ],
+      "missed": 0,
+      "noise": 72,
+      "rect": [
+       185,
+       72,
+       1000,
+       700
+      ]
+     }
+    ]
+   },
+   "GNOME Text Editor": {
+    "summary": {
+     "runs": 3,
+     "failed": 0,
+     "window_ms_median": 457.8,
+     "window_ms_p95": 494.8516610311344,
+     "latency_ms_median": 18.2,
+     "latency_ms_p95": 26.04,
+     "keys": 120,
+     "missed": 0
+    },
+    "raw": [
+     {
+      "window_ms": 446.13011996261775,
+      "ready_ms": 1057.1957880165428,
+      "latency_ms": [
+       18.21,
+       8.62,
+       15.79,
+       19.18,
+       24.32,
+       10.47,
+       22.72,
+       13.32,
+       6.17,
+       16.61,
+       16.24,
+       16.14,
+       18.82,
+       23.58,
+       24.4,
+       23.14,
+       7.34,
+       22.81,
+       20.17,
+       22.1,
+       25.41,
+       9.57,
+       20.96,
+       17.64,
+       8.55,
+       12.65,
+       12.15,
+       11.74,
+       23.06,
+       19.06,
+       23.58,
+       18.72,
+       19.94,
+       20.12,
+       12.64,
+       10.67,
+       17.16,
+       14.11,
+       21.35,
+       25.07
+      ],
+      "missed": 0,
+      "noise": 54,
+      "rect": [
+       280,
+       190,
+       1000,
+       700
+      ]
+     },
+     {
+      "window_ms": 457.838153000921,
+      "ready_ms": 1084.918869077228,
+      "latency_ms": [
+       20.95,
+       17.09,
+       19.93,
+       23.82,
+       17.94,
+       25.43,
+       27.56,
+       26.88,
+       12.99,
+       18.26,
+       24.43,
+       19.25,
+       18.65,
+       14.12,
+       17.63,
+       18.35,
+       16.91,
+       8.39,
+       12.19,
+       16.94,
+       15.57,
+       11.73,
+       10.73,
+       18.24,
+       18.82,
+       20.76,
+       15.44,
+       17.63,
+       28.83,
+       12.97,
+       11.42,
+       9.9,
+       20.55,
+       25.82,
+       9.89,
+       26.02,
+       18.84,
+       18.83,
+       19.46,
+       18.88
+      ],
+      "missed": 0,
+      "noise": 54,
+      "rect": [
+       280,
+       190,
+       1000,
+       700
+      ]
+     },
+     {
+      "window_ms": 494.8516610311344,
+      "ready_ms": 1134.005231084302,
+      "latency_ms": [
+       20.15,
+       8.6,
+       12.76,
+       24.81,
+       23.67,
+       20.65,
+       33.97,
+       8.84,
+       25.17,
+       8.48,
+       24.34,
+       7.46,
+       12.13,
+       12.46,
+       32.37,
+       18.33,
+       8.53,
+       7.18,
+       14.52,
+       13.59,
+       19.27,
+       16.85,
+       8.83,
+       7.15,
+       19.94,
+       25.05,
+       22.17,
+       16.02,
+       9.87,
+       7.05,
+       21.18,
+       10.31,
+       11.9,
+       12.62,
+       20.11,
+       17.33,
+       26.04,
+       18.5,
+       28.97,
+       8.29
+      ],
+      "missed": 0,
+      "noise": 54,
+      "rect": [
+       280,
+       190,
+       1000,
+       700
+      ]
+     }
+    ]
+   },
+   "Mousepad": {
+    "summary": {
+     "runs": 3,
+     "failed": 0,
+     "window_ms_median": 154.4,
+     "window_ms_p95": 166.32914706133306,
+     "latency_ms_median": 6.9,
+     "latency_ms_p95": 12.36,
+     "keys": 120,
+     "missed": 0
+    },
+    "raw": [
+     {
+      "window_ms": 154.3617759598419,
+      "ready_ms": 154.36481696087867,
+      "latency_ms": [
+       9.29,
+       6.54,
+       8.55,
+       8.08,
+       2.48,
+       5.73,
+       7.67,
+       7.41,
+       9.26,
+       10.96,
+       11.13,
+       9.25,
+       7.13,
+       5.66,
+       6.37,
+       6.66,
+       7.08,
+       5.33,
+       8.09,
+       5.47,
+       10.78,
+       6.19,
+       5.38,
+       5.4,
+       6.34,
+       7.89,
+       12.49,
+       9.19,
+       5.85,
+       7.72,
+       5.13,
+       12.75,
+       4.49,
+       6.03,
+       5.97,
+       6.33,
+       5.27,
+       5.4,
+       8.23,
+       11.9
+      ],
+      "missed": 0,
+      "noise": 54,
+      "rect": [
+       279,
+       195,
+       1000,
+       700
+      ]
+     },
+     {
+      "window_ms": 146.43059903755784,
+      "ready_ms": 146.4322650572285,
+      "latency_ms": [
+       12.36,
+       5.97,
+       9.08,
+       5.96,
+       5.36,
+       8.22,
+       6.64,
+       5.95,
+       5.95,
+       6.26,
+       5.83,
+       9.58,
+       5.23,
+       9.36,
+       4.94,
+       6.24,
+       5.61,
+       6.42,
+       5.95,
+       13.68,
+       8.99,
+       8.41,
+       9.06,
+       10.64,
+       5.82,
+       10.02,
+       9.13,
+       5.4,
+       5.26,
+       5.27,
+       12.12,
+       11.68,
+       7.69,
+       14.31,
+       18.11,
+       4.89,
+       9.97,
+       11.0,
+       6.84,
+       8.38
+      ],
+      "missed": 0,
+      "noise": 54,
+      "rect": [
+       279,
+       195,
+       1000,
+       700
+      ]
+     },
+     {
+      "window_ms": 166.32914706133306,
+      "ready_ms": 166.33564699441195,
+      "latency_ms": [
+       9.52,
+       5.88,
+       10.5,
+       6.4,
+       9.96,
+       8.11,
+       7.89,
+       5.71,
+       9.69,
+       10.95,
+       9.25,
+       5.96,
+       11.05,
+       4.93,
+       4.75,
+       5.68,
+       5.66,
+       5.84,
+       7.01,
+       8.99,
+       7.54,
+       13.98,
+       7.97,
+       11.29,
+       6.52,
+       9.64,
+       6.24,
+       8.84,
+       6.18,
+       6.27,
+       4.97,
+       5.19,
+       10.09,
+       7.85,
+       5.27,
+       5.38,
+       5.74,
+       5.56,
+       7.97,
+       6.58
+      ],
+      "missed": 0,
+      "noise": 54,
+      "rect": [
+       279,
+       195,
+       1000,
+       700
+      ]
+     }
+    ]
+   },
+   "Geany": {
+    "summary": {
+     "runs": 3,
+     "failed": 0,
+     "window_ms_median": 135.1,
+     "window_ms_p95": 139.2926840344444,
+     "latency_ms_median": 7.2,
+     "latency_ms_p95": 13.04,
+     "keys": 120,
+     "missed": 0
+    },
+    "raw": [
+     {
+      "window_ms": 135.14337106607854,
+      "ready_ms": 135.14512102119625,
+      "latency_ms": [
+       11.77,
+       5.42,
+       13.62,
+       14.6,
+       7.25,
+       4.91,
+       4.46,
+       6.21,
+       8.44,
+       5.63,
+       6.89,
+       10.79,
+       6.64,
+       12.27,
+       6.86,
+       3.8,
+       9.15,
+       9.19,
+       10.18,
+       10.04,
+       8.23,
+       11.82,
+       9.04,
+       5.89,
+       8.79,
+       6.18,
+       9.64,
+       5.41,
+       10.32,
+       14.51,
+       6.71,
+       6.09,
+       8.29,
+       5.76,
+       7.83,
+       12.4,
+       10.22,
+       6.29,
+       5.24,
+       5.8
+      ],
+      "missed": 0,
+      "noise": 51,
+      "rect": [
+       190,
+       158,
+       1000,
+       700
+      ]
+     },
+     {
+      "window_ms": 128.54685401543975,
+      "ready_ms": 128.5485620610416,
+      "latency_ms": [
+       10.99,
+       13.73,
+       7.0,
+       11.59,
+       11.17,
+       11.95,
+       6.33,
+       9.86,
+       10.14,
+       9.46,
+       11.28,
+       6.92,
+       6.21,
+       5.46,
+       11.57,
+       6.14,
+       6.21,
+       8.58,
+       5.5,
+       5.59,
+       9.35,
+       10.77,
+       9.23,
+       10.95,
+       5.49,
+       12.52,
+       6.79,
+       6.81,
+       11.47,
+       6.57,
+       9.32,
+       5.96,
+       5.77,
+       9.93,
+       5.54,
+       14.53,
+       13.04,
+       7.22,
+       5.53,
+       13.14
+      ],
+      "missed": 0,
+      "noise": 51,
+      "rect": [
+       190,
+       158,
+       1000,
+       700
+      ]
+     },
+     {
+      "window_ms": 139.2926840344444,
+      "ready_ms": 139.29468404967338,
+      "latency_ms": [
+       9.41,
+       4.88,
+       8.91,
+       5.66,
+       6.92,
+       6.45,
+       3.16,
+       6.39,
+       3.35,
+       2.98,
+       7.85,
+       4.87,
+       7.92,
+       5.72,
+       9.56,
+       4.6,
+       5.97,
+       10.39,
+       6.23,
+       10.53,
+       11.59,
+       5.43,
+       7.86,
+       8.6,
+       10.3,
+       11.57,
+       11.34,
+       5.29,
+       8.61,
+       5.79,
+       4.98,
+       3.03,
+       3.68,
+       4.85,
+       4.08,
+       6.64,
+       11.39,
+       4.73,
+       4.02,
+       7.25
+      ],
+      "missed": 0,
+      "noise": 51,
+      "rect": [
+       190,
+       158,
+       1000,
+       700
+      ]
+     }
+    ]
+   },
+   "Kate": {
+    "summary": {
+     "runs": 3,
+     "failed": 0,
+     "window_ms_median": 270.5,
+     "window_ms_p95": 458.7008130038157,
+     "latency_ms_median": 7.8,
+     "latency_ms_p95": 11.55,
+     "keys": 120,
+     "missed": 0
+    },
+    "raw": [
+     {
+      "window_ms": 265.9431070787832,
+      "ready_ms": 265.9452729858458,
+      "latency_ms": [
+       12.61,
+       5.92,
+       7.5,
+       9.15,
+       8.37,
+       5.01,
+       6.09,
+       4.25,
+       9.0,
+       9.69,
+       11.54,
+       5.99,
+       10.88,
+       9.18,
+       8.91,
+       10.57,
+       8.69,
+       7.17,
+       10.1,
+       10.06,
+       10.18,
+       5.34,
+       11.09,
+       6.69,
+       7.59,
+       9.01,
+       8.77,
+       5.84,
+       8.09,
+       11.2,
+       7.54,
+       9.11,
+       8.39,
+       7.69,
+       10.9,
+       7.53,
+       6.26,
+       9.93,
+       7.55,
+       5.84
+      ],
+      "missed": 0,
+      "noise": 102,
+      "rect": [
+       240,
+       158,
+       1000,
+       700
+      ]
+     },
+     {
+      "window_ms": 270.4724909272045,
+      "ready_ms": 270.474114920944,
+      "latency_ms": [
+       15.49,
+       5.04,
+       8.43,
+       5.07,
+       10.13,
+       9.96,
+       3.24,
+       10.49,
+       7.47,
+       8.15,
+       9.67,
+       7.23,
+       9.07,
+       9.14,
+       10.46,
+       7.38,
+       6.24,
+       6.33,
+       13.54,
+       7.95,
+       19.18,
+       7.09,
+       7.4,
+       8.08,
+       9.78,
+       7.85,
+       5.23,
+       8.19,
+       7.63,
+       11.22,
+       3.33,
+       10.27,
+       5.38,
+       7.5,
+       7.43,
+       5.82,
+       12.12,
+       8.75,
+       9.05,
+       9.26
+      ],
+      "missed": 0,
+      "noise": 102,
+      "rect": [
+       240,
+       158,
+       1000,
+       700
+      ]
+     },
+     {
+      "window_ms": 458.7008130038157,
+      "ready_ms": 458.70739698875695,
+      "latency_ms": [
+       9.07,
+       6.0,
+       4.01,
+       6.37,
+       6.28,
+       10.68,
+       6.06,
+       6.44,
+       9.82,
+       10.83,
+       6.07,
+       7.51,
+       7.37,
+       6.88,
+       10.16,
+       11.04,
+       6.94,
+       4.96,
+       6.19,
+       7.39,
+       4.87,
+       7.2,
+       8.97,
+       5.3,
+       8.2,
+       14.17,
+       6.93,
+       5.43,
+       5.26,
+       4.84,
+       8.23,
+       9.96,
+       6.38,
+       6.17,
+       7.88,
+       8.76,
+       11.55,
+       6.38,
+       5.97,
+       5.07
+      ],
+      "missed": 0,
+      "noise": 102,
+      "rect": [
+       240,
+       158,
+       1000,
+       700
+      ]
+     }
+    ]
+   }
+  },
+  "type-10mb": {
+   "Text³": {
+    "summary": {
+     "runs": 3,
+     "failed": 0,
+     "window_ms_median": 129.3,
+     "window_ms_p95": 168.52670500520617,
+     "latency_ms_median": 19.9,
+     "latency_ms_p95": 25.88,
+     "keys": 120,
+     "missed": 0
+    },
+    "raw": [
+     {
+      "window_ms": 168.52670500520617,
+      "ready_ms": 348.16645202226937,
+      "latency_ms": [
+       25.55,
+       24.89,
+       22.45,
+       17.05,
+       25.49,
+       20.29,
+       22.36,
+       24.12,
+       27.06,
+       10.76,
+       18.74,
+       22.38,
+       17.45,
+       16.91,
+       22.94,
+       15.49,
+       17.2,
+       21.65,
+       18.94,
+       21.53,
+       22.7,
+       17.46,
+       32.04,
+       17.81,
+       16.18,
+       20.99,
+       21.14,
+       15.27,
+       19.4,
+       30.43,
+       24.88,
+       25.23,
+       17.74,
+       24.18,
+       27.08,
+       23.22,
+       19.84,
+       24.18,
+       18.36,
+       19.32
+      ],
+      "missed": 0,
+      "noise": 0,
+      "rect": [
+       160,
+       118,
+       1000,
+       700
+      ]
+     },
+     {
+      "window_ms": 129.2804180411622,
+      "ready_ms": 311.10222707502544,
+      "latency_ms": [
+       25.03,
+       22.3,
+       16.95,
+       23.76,
+       25.48,
+       20.82,
+       19.01,
+       18.45,
+       22.68,
+       14.75,
+       17.46,
+       19.45,
+       21.68,
+       18.98,
+       23.53,
+       16.67,
+       23.85,
+       22.95,
+       11.17,
+       15.7,
+       21.58,
+       12.06,
+       16.05,
+       26.48,
+       22.75,
+       16.14,
+       17.85,
+       18.58,
+       22.54,
+       16.57,
+       23.78,
+       24.77,
+       19.46,
+       21.48,
+       25.88,
+       19.52,
+       6.27,
+       23.01,
+       15.96,
+       12.44
+      ],
+      "missed": 0,
+      "noise": 0,
+      "rect": [
+       160,
+       118,
+       1000,
+       700
+      ]
+     },
+     {
+      "window_ms": 120.4473259858787,
+      "ready_ms": 301.2984429951757,
+      "latency_ms": [
+       18.64,
+       17.65,
+       22.01,
+       22.27,
+       20.01,
+       22.99,
+       18.23,
+       25.43,
+       24.27,
+       9.34,
+       16.86,
+       20.95,
+       25.05,
+       19.02,
+       26.67,
+       18.39,
+       21.47,
+       22.39,
+       9.83,
+       21.38,
+       15.14,
+       14.82,
+       15.72,
+       21.3,
+       23.07,
+       14.7,
+       16.6,
+       8.86,
+       12.07,
+       19.37,
+       19.46,
+       23.03,
+       18.28,
+       23.88,
+       18.53,
+       21.38,
+       8.6,
+       23.27,
+       19.5,
+       18.47
+      ],
+      "missed": 0,
+      "noise": 0,
+      "rect": [
+       160,
+       118,
+       1000,
+       700
+      ]
+     }
+    ]
+   },
+   "Sublime Text": {
+    "summary": {
+     "runs": 3,
+     "failed": 0,
+     "window_ms_median": 195.9,
+     "window_ms_p95": 245.96823600586504,
+     "latency_ms_median": 12.2,
+     "latency_ms_p95": 17.76,
+     "keys": 120,
+     "missed": 0
+    },
+    "raw": [
+     {
+      "window_ms": 245.96823600586504,
+      "ready_ms": 619.5841829758137,
+      "latency_ms": [
+       20.85,
+       26.57,
+       17.79,
+       14.45,
+       16.1,
+       17.09,
+       18.85,
+       14.83,
+       13.24,
+       14.53,
+       13.77,
+       7.05,
+       3.65,
+       14.82,
+       17.73,
+       13.93,
+       13.05,
+       12.53,
+       11.8,
+       14.81,
+       10.2,
+       8.71,
+       12.13,
+       11.16,
+       12.04,
+       17.2,
+       12.49,
+       8.57,
+       13.23,
+       17.76,
+       12.03,
+       10.99,
+       11.5,
+       7.87,
+       11.23,
+       15.59,
+       16.0,
+       10.29,
+       10.23,
+       15.67
+      ],
+      "missed": 0,
+      "noise": 0,
+      "rect": [
+       240,
+       158,
+       1000,
+       700
+      ]
+     },
+     {
+      "window_ms": 195.85145195014775,
+      "ready_ms": 579.1277249809355,
+      "latency_ms": [
+       11.35,
+       16.86,
+       10.46,
+       10.82,
+       10.03,
+       11.99,
+       11.95,
+       11.81,
+       6.74,
+       12.0,
+       6.99,
+       6.92,
+       8.36,
+       7.11,
+       11.07,
+       12.51,
+       6.53,
+       13.17,
+       13.45,
+       15.98,
+       15.71,
+       17.83,
+       8.88,
+       11.23,
+       13.72,
+       11.53,
+       10.73,
+       16.65,
+       11.54,
+       11.54,
+       13.53,
+       9.03,
+       13.38,
+       12.05,
+       9.87,
+       12.93,
+       12.12,
+       14.89,
+       13.61,
+       13.76
+      ],
+      "missed": 0,
+      "noise": 0,
+      "rect": [
+       240,
+       158,
+       1000,
+       700
+      ]
+     },
+     {
+      "window_ms": 190.74356008786708,
+      "ready_ms": 546.8733860179782,
+      "latency_ms": [
+       15.76,
+       12.74,
+       14.0,
+       12.01,
+       12.47,
+       11.32,
+       11.03,
+       11.23,
+       9.85,
+       12.15,
+       11.29,
+       12.35,
+       8.46,
+       12.76,
+       14.82,
+       17.93,
+       13.84,
+       8.64,
+       10.07,
+       9.26,
+       12.67,
+       14.67,
+       11.96,
+       11.85,
+       12.55,
+       14.98,
+       13.49,
+       12.13,
+       9.71,
+       13.09,
+       9.66,
+       9.55,
+       9.36,
+       9.14,
+       12.59,
+       13.21,
+       15.24,
+       15.62,
+       12.56,
+       15.08
+      ],
+      "missed": 0,
+      "noise": 0,
+      "rect": [
+       240,
+       158,
+       1000,
+       700
+      ]
+     }
+    ]
+   },
+   "Visual Studio Code": {
+    "summary": {
+     "runs": 3,
+     "failed": 0,
+     "window_ms_median": 1187.5,
+     "window_ms_p95": 1238.1548900157213,
+     "latency_ms_median": 22.8,
+     "latency_ms_p95": 32.43,
+     "keys": 120,
+     "missed": 0
+    },
+    "raw": [
+     {
+      "window_ms": 1187.5344589352608,
+      "ready_ms": 1998.3782799681649,
+      "latency_ms": [
+       38.91,
+       11.06,
+       20.28,
+       31.11,
+       24.46,
+       8.68,
+       19.01,
+       22.8,
+       24.34,
+       24.93,
+       15.87,
+       22.28,
+       24.58,
+       26.87,
+       26.84,
+       10.8,
+       27.59,
+       21.74,
+       26.9,
+       23.28,
+       31.86,
+       36.43,
+       22.7,
+       27.65,
+       24.89,
+       31.48,
+       34.61,
+       28.18,
+       15.05,
+       27.55,
+       38.78,
+       24.19,
+       31.45,
+       32.37,
+       28.93,
+       29.57,
+       28.46,
+       24.36,
+       29.21,
+       18.09
+      ],
+      "missed": 0,
+      "noise": 114,
+      "rect": [
+       40,
+       50,
+       1000,
+       700
+      ]
+     },
+     {
+      "window_ms": 1238.1548900157213,
+      "ready_ms": 2295.070235035382,
+      "latency_ms": [
+       32.43,
+       13.26,
+       15.92,
+       16.43,
+       12.73,
+       8.06,
+       19.36,
+       16.17,
+       17.1,
+       17.04,
+       20.16,
+       26.74,
+       23.32,
+       20.02,
+       18.57,
+       21.26,
+       22.88,
+       21.02,
+       21.3,
+       18.06,
+       17.7,
+       26.92,
+       16.95,
+       19.2,
+       20.31,
+       18.92,
+       18.96,
+       18.36,
+       21.58,
+       18.97,
+       18.94,
+       21.21,
+       18.71,
+       20.96,
+       17.36,
+       21.55,
+       20.32,
+       16.03,
+       16.72,
+       20.53
+      ],
+      "missed": 0,
+      "noise": 114,
+      "rect": [
+       40,
+       50,
+       1000,
+       700
+      ]
+     },
+     {
+      "window_ms": 949.387680971995,
+      "ready_ms": 1763.6332919355482,
+      "latency_ms": [
+       29.41,
+       11.45,
+       12.29,
+       17.55,
+       20.16,
+       19.01,
+       7.59,
+       27.06,
+       16.58,
+       19.87,
+       21.4,
+       21.11,
+       16.0,
+       24.84,
+       26.55,
+       31.03,
+       33.47,
+       26.84,
+       26.09,
+       26.51,
+       26.76,
+       31.01,
+       22.73,
+       25.37,
+       23.73,
+       30.78,
+       24.61,
+       25.43,
+       25.32,
+       25.8,
+       26.69,
+       29.24,
+       28.34,
+       21.62,
+       25.36,
+       24.71,
+       35.25,
+       19.86,
+       29.05,
+       27.31
+      ],
+      "missed": 0,
+      "noise": 114,
+      "rect": [
+       40,
+       50,
+       1000,
+       700
+      ]
+     }
+    ]
+   },
+   "gedit": {
+    "summary": {
+     "runs": 3,
+     "failed": 0,
+     "window_ms_median": 171.3,
+     "window_ms_p95": 172.7158079156652,
+     "latency_ms_median": 8.7,
+     "latency_ms_p95": 14.23,
+     "keys": 120,
+     "missed": 0
+    },
+    "raw": [
+     {
+      "window_ms": 172.7158079156652,
+      "ready_ms": 3058.112327940762,
+      "latency_ms": [
+       14.2,
+       11.16,
+       5.79,
+       9.75,
+       8.69,
+       9.12,
+       13.15,
+       9.67,
+       13.56,
+       11.8,
+       11.89,
+       10.11,
+       13.4,
+       9.99,
+       11.21,
+       14.23,
+       8.34,
+       19.2,
+       13.58,
+       9.79,
+       13.0,
+       8.4,
+       9.74,
+       6.38,
+       5.9,
+       6.5,
+       8.28,
+       7.05,
+       9.67,
+       4.7,
+       6.77,
+       6.52,
+       5.99,
+       6.02,
+       6.23,
+       7.52,
+       6.06,
+       10.09,
+       8.08,
+       6.46
+      ],
+      "missed": 0,
+      "noise": 72,
+      "rect": [
+       185,
+       72,
+       1000,
+       700
+      ]
+     },
+     {
+      "window_ms": 147.52194099128246,
+      "ready_ms": 3073.1860880041495,
+      "latency_ms": [
+       14.01,
+       15.24,
+       13.11,
+       13.04,
+       8.55,
+       13.12,
+       7.0,
+       7.66,
+       8.94,
+       8.02,
+       5.81,
+       5.92,
+       5.83,
+       5.51,
+       9.6,
+       5.99,
+       8.71,
+       5.29,
+       7.95,
+       8.97,
+       6.65,
+       5.79,
+       11.72,
+       8.33,
+       8.66,
+       13.32,
+       13.68,
+       7.99,
+       11.21,
+       6.62,
+       5.15,
+       7.28,
+       6.68,
+       5.24,
+       3.79,
+       5.02,
+       8.06,
+       6.73,
+       4.9,
+       5.46
+      ],
+      "missed": 0,
+      "noise": 72,
+      "rect": [
+       185,
+       72,
+       1000,
+       700
+      ]
+     },
+     {
+      "window_ms": 171.32799106184393,
+      "ready_ms": 3059.358671074733,
+      "latency_ms": [
+       17.13,
+       12.96,
+       11.43,
+       11.37,
+       8.73,
+       8.21,
+       8.65,
+       9.02,
+       8.57,
+       8.54,
+       8.93,
+       10.29,
+       12.84,
+       10.67,
+       17.51,
+       10.42,
+       8.42,
+       7.39,
+       7.96,
+       10.32,
+       13.77,
+       14.65,
+       9.01,
+       6.44,
+       2.39,
+       10.56,
+       12.41,
+       7.75,
+       14.41,
+       11.51,
+       5.28,
+       7.91,
+       9.98,
+       10.29,
+       8.92,
+       8.39,
+       7.71,
+       8.93,
+       9.03,
+       9.04
+      ],
+      "missed": 0,
+      "noise": 72,
+      "rect": [
+       185,
+       72,
+       1000,
+       700
+      ]
+     }
+    ]
+   },
+   "GNOME Text Editor": {
+    "summary": {
+     "runs": 3,
+     "failed": 0,
+     "window_ms_median": 497.4,
+     "window_ms_p95": 527.6411060476676,
+     "latency_ms_median": 16.2,
+     "latency_ms_p95": 26.51,
+     "keys": 120,
+     "missed": 0
+    },
+    "raw": [
+     {
+      "window_ms": 527.6411060476676,
+      "ready_ms": 8607.571397093125,
+      "latency_ms": [
+       16.25,
+       2.63,
+       14.23,
+       15.65,
+       8.16,
+       9.19,
+       25.47,
+       10.84,
+       15.28,
+       10.26,
+       20.53,
+       20.39,
+       5.94,
+       19.92,
+       22.17,
+       11.21,
+       23.9,
+       18.32,
+       14.78,
+       20.72,
+       18.53,
+       13.46,
+       5.6,
+       12.8,
+       9.64,
+       18.8,
+       24.02,
+       9.29,
+       16.27,
+       20.26,
+       26.51,
+       24.78,
+       17.91,
+       20.43,
+       32.64,
+       27.07,
+       24.5,
+       22.02,
+       18.95,
+       17.78
+      ],
+      "missed": 0,
+      "noise": 0,
+      "rect": [
+       280,
+       190,
+       1000,
+       700
+      ]
+     },
+     {
+      "window_ms": 497.3861000034958,
+      "ready_ms": 10433.432002086192,
+      "latency_ms": [
+       12.5,
+       6.68,
+       13.91,
+       13.34,
+       21.49,
+       17.74,
+       16.83,
+       14.77,
+       13.06,
+       14.6,
+       22.11,
+       28.02,
+       20.18,
+       16.04,
+       9.77,
+       9.92,
+       8.09,
+       21.01,
+       13.04,
+       14.18,
+       24.74,
+       19.96,
+       13.18,
+       18.99,
+       16.52,
+       18.62,
+       20.87,
+       15.57,
+       16.56,
+       20.85,
+       7.6,
+       27.61,
+       11.01,
+       19.2,
+       37.84,
+       15.38,
+       9.84,
+       20.28,
+       11.8,
+       19.33
+      ],
+      "missed": 0,
+      "noise": 0,
+      "rect": [
+       280,
+       190,
+       1000,
+       700
+      ]
+     },
+     {
+      "window_ms": 446.303452947177,
+      "ready_ms": 6028.231024974957,
+      "latency_ms": [
+       18.49,
+       13.0,
+       5.5,
+       18.57,
+       6.69,
+       14.36,
+       14.56,
+       16.0,
+       1.51,
+       1.35,
+       14.26,
+       20.21,
+       17.04,
+       8.46,
+       20.9,
+       23.74,
+       16.1,
+       11.35,
+       27.02,
+       20.19,
+       11.08,
+       15.23,
+       21.76,
+       20.71,
+       11.87,
+       18.29,
+       13.92,
+       16.08,
+       5.87,
+       13.77,
+       15.97,
+       13.9,
+       11.6,
+       13.61,
+       22.34,
+       16.41,
+       13.89,
+       16.33,
+       17.81,
+       20.45
+      ],
+      "missed": 0,
+      "noise": 0,
+      "rect": [
+       280,
+       190,
+       1000,
+       700
+      ]
+     }
+    ]
+   },
+   "Mousepad": {
+    "summary": {
+     "runs": 3,
+     "failed": 0,
+     "window_ms_median": 377.7,
+     "window_ms_p95": 463.1154609378427,
+     "latency_ms_median": 4.8,
+     "latency_ms_p95": 7.9,
+     "keys": 120,
+     "missed": 0
+    },
+    "raw": [
+     {
+      "window_ms": 263.64691904745996,
+      "ready_ms": 1399.1457190131769,
+      "latency_ms": [
+       7.06,
+       4.31,
+       3.78,
+       6.44,
+       4.77,
+       3.46,
+       6.21,
+       3.69,
+       4.17,
+       5.44,
+       6.13,
+       5.42,
+       5.76,
+       3.28,
+       6.47,
+       3.65,
+       5.75,
+       5.12,
+       4.97,
+       3.72,
+       3.62,
+       3.83,
+       3.82,
+       4.61,
+       3.88,
+       4.01,
+       6.06,
+       4.04,
+       7.63,
+       3.53,
+       3.68,
+       3.6,
+       3.53,
+       9.16,
+       6.27,
+       7.52,
+       4.02,
+       4.82,
+       3.97,
+       5.91
+      ],
+      "missed": 0,
+      "noise": 55,
+      "rect": [
+       279,
+       195,
+       1000,
+       700
+      ]
+     },
+     {
+      "window_ms": 377.68422497902066,
+      "ready_ms": 1852.071262896061,
+      "latency_ms": [
+       5.77,
+       4.03,
+       8.1,
+       4.27,
+       7.31,
+       3.66,
+       3.42,
+       5.91,
+       3.22,
+       3.29,
+       3.57,
+       7.74,
+       5.66,
+       7.9,
+       5.15,
+       4.2,
+       5.36,
+       4.91,
+       7.98,
+       7.31,
+       5.91,
+       3.65,
+       3.28,
+       5.81,
+       7.01,
+       3.34,
+       7.92,
+       4.2,
+       5.47,
+       3.52,
+       7.71,
+       10.8,
+       4.54,
+       3.75,
+       6.32,
+       5.62,
+       6.23,
+       5.63,
+       7.27,
+       4.09
+      ],
+      "missed": 0,
+      "noise": 55,
+      "rect": [
+       279,
+       195,
+       1000,
+       700
+      ]
+     },
+     {
+      "window_ms": 463.1154609378427,
+      "ready_ms": 2324.147478910163,
+      "latency_ms": [
+       7.41,
+       3.88,
+       3.64,
+       5.39,
+       4.8,
+       5.53,
+       5.21,
+       4.88,
+       4.09,
+       3.97,
+       5.83,
+       7.36,
+       3.54,
+       3.96,
+       4.41,
+       5.17,
+       3.33,
+       4.8,
+       5.34,
+       4.3,
+       5.67,
+       4.89,
+       3.59,
+       4.28,
+       3.86,
+       4.41,
+       3.83,
+       4.84,
+       3.8,
+       3.72,
+       3.36,
+       3.98,
+       3.79,
+       4.09,
+       3.59,
+       4.56,
+       7.96,
+       6.04,
+       7.34,
+       6.46
+      ],
+      "missed": 0,
+      "noise": 55,
+      "rect": [
+       279,
+       195,
+       1000,
+       700
+      ]
+     }
+    ]
+   },
+   "Geany": {
+    "summary": {
+     "runs": 3,
+     "failed": 0,
+     "window_ms_median": 324.2,
+     "window_ms_p95": 375.78446592669934,
+     "latency_ms_median": 4.8,
+     "latency_ms_p95": 12.47,
+     "keys": 120,
+     "missed": 0
+    },
+    "raw": [
+     {
+      "window_ms": 375.78446592669934,
+      "ready_ms": 375.81125798169523,
+      "latency_ms": [
+       34.6,
+       3.79,
+       6.03,
+       5.34,
+       4.44,
+       3.83,
+       5.91,
+       5.47,
+       38.02,
+       4.62,
+       4.23,
+       3.58,
+       4.36,
+       3.58,
+       4.03,
+       7.06,
+       5.85,
+       7.66,
+       6.56,
+       6.17,
+       5.52,
+       3.82,
+       3.68,
+       3.74,
+       5.53,
+       6.24,
+       6.95,
+       6.16,
+       3.72,
+       4.11,
+       4.45,
+       6.65,
+       3.82,
+       5.82,
+       4.06,
+       7.2,
+       5.42,
+       5.66,
+       6.09,
+       6.59
+      ],
+      "missed": 0,
+      "noise": 51,
+      "rect": [
+       190,
+       158,
+       1000,
+       700
+      ]
+     },
+     {
+      "window_ms": 247.23097297828645,
+      "ready_ms": 247.24518100265414,
+      "latency_ms": [
+       15.06,
+       3.76,
+       7.68,
+       4.97,
+       3.87,
+       5.83,
+       4.19,
+       4.08,
+       12.51,
+       8.0,
+       3.77,
+       7.03,
+       3.78,
+       3.67,
+       3.93,
+       4.29,
+       5.65,
+       4.02,
+       6.36,
+       6.82,
+       6.41,
+       6.6,
+       3.96,
+       3.81,
+       4.68,
+       8.18,
+       3.45,
+       3.82,
+       3.72,
+       5.41,
+       3.81,
+       3.44,
+       4.5,
+       7.1,
+       5.16,
+       5.66,
+       12.47,
+       4.67,
+       5.62,
+       3.96
+      ],
+      "missed": 0,
+      "noise": 51,
+      "rect": [
+       190,
+       158,
+       1000,
+       700
+      ]
+     },
+     {
+      "window_ms": 324.18263098225,
+      "ready_ms": 324.1942150052637,
+      "latency_ms": [
+       13.98,
+       5.86,
+       4.23,
+       4.9,
+       3.56,
+       4.91,
+       7.96,
+       3.47,
+       15.68,
+       7.89,
+       6.61,
+       4.05,
+       4.78,
+       3.42,
+       3.37,
+       3.46,
+       6.09,
+       4.77,
+       3.85,
+       5.88,
+       3.73,
+       3.52,
+       3.4,
+       3.56,
+       3.58,
+       3.57,
+       10.62,
+       3.56,
+       3.75,
+       7.97,
+       4.62,
+       7.16,
+       7.05,
+       6.16,
+       3.31,
+       4.17,
+       5.59,
+       7.52,
+       3.43,
+       3.61
+      ],
+      "missed": 0,
+      "noise": 51,
+      "rect": [
+       190,
+       158,
+       1000,
+       700
+      ]
+     }
+    ]
+   },
+   "Kate": {
+    "summary": {
+     "runs": 3,
+     "failed": 0,
+     "window_ms_median": 600.0,
+     "window_ms_p95": 612.8705689916387,
+     "latency_ms_median": 5.3,
+     "latency_ms_p95": 10.21,
+     "keys": 120,
+     "missed": 0
+    },
+    "raw": [
+     {
+      "window_ms": 600.0467239646241,
+      "ready_ms": 600.0503489049152,
+      "latency_ms": [
+       19.87,
+       4.9,
+       3.94,
+       5.96,
+       3.72,
+       3.88,
+       7.34,
+       5.38,
+       5.92,
+       6.56,
+       7.64,
+       3.47,
+       7.92,
+       4.61,
+       8.08,
+       5.97,
+       5.88,
+       3.91,
+       6.03,
+       5.37,
+       5.52,
+       7.75,
+       4.7,
+       4.14,
+       5.67,
+       11.13,
+       6.21,
+       6.33,
+       3.26,
+       4.3,
+       10.27,
+       10.25,
+       8.25,
+       6.95,
+       4.41,
+       12.61,
+       9.14,
+       6.4,
+       6.0,
+       6.96
+      ],
+      "missed": 0,
+      "noise": 102,
+      "rect": [
+       240,
+       158,
+       1000,
+       700
+      ]
+     },
+     {
+      "window_ms": 612.8705689916387,
+      "ready_ms": 612.8740279236808,
+      "latency_ms": [
+       8.84,
+       5.05,
+       8.7,
+       6.07,
+       3.78,
+       3.51,
+       6.04,
+       3.73,
+       8.68,
+       4.24,
+       3.9,
+       6.55,
+       5.4,
+       7.57,
+       5.76,
+       3.59,
+       4.21,
+       5.06,
+       4.89,
+       3.52,
+       3.66,
+       2.17,
+       3.99,
+       5.99,
+       6.36,
+       4.23,
+       3.48,
+       3.57,
+       3.25,
+       6.32,
+       5.9,
+       8.03,
+       5.41,
+       4.32,
+       5.92,
+       3.45,
+       4.63,
+       3.76,
+       4.07,
+       5.88
+      ],
+      "missed": 0,
+      "noise": 102,
+      "rect": [
+       240,
+       158,
+       1000,
+       700
+      ]
+     },
+     {
+      "window_ms": 534.5717690652236,
+      "ready_ms": 534.5755190355703,
+      "latency_ms": [
+       9.01,
+       4.04,
+       5.53,
+       4.54,
+       6.85,
+       18.27,
+       5.51,
+       5.61,
+       3.34,
+       7.64,
+       4.63,
+       4.03,
+       4.67,
+       3.73,
+       5.1,
+       7.46,
+       3.55,
+       4.05,
+       7.41,
+       3.75,
+       8.14,
+       4.84,
+       10.21,
+       4.13,
+       3.82,
+       6.32,
+       3.62,
+       4.49,
+       3.88,
+       4.98,
+       4.14,
+       5.23,
+       4.94,
+       3.73,
+       3.95,
+       7.54,
+       8.03,
+       4.23,
+       5.94,
+       3.3
+      ],
+      "missed": 0,
+      "noise": 102,
+      "rect": [
+       240,
+       158,
+       1000,
+       700
+      ]
+     }
+    ]
+   }
+  },
+  "pagedown-10mb": {
+   "Text³": {
+    "summary": {
+     "runs": 3,
+     "failed": 0,
+     "window_ms_median": 166.0,
+     "window_ms_p95": 318.96685203537345,
+     "latency_ms_median": 13.8,
+     "latency_ms_p95": 19.1,
+     "keys": 90,
+     "missed": 0
+    },
+    "raw": [
+     {
+      "window_ms": 318.96685203537345,
+      "ready_ms": 459.4370110426098,
+      "latency_ms": [
+       17.35,
+       13.69,
+       12.4,
+       22.48,
+       14.77,
+       12.78,
+       18.18,
+       19.1,
+       14.05,
+       14.26,
+       13.99,
+       18.14,
+       14.68,
+       15.01,
+       14.6,
+       23.69,
+       15.42,
+       17.53,
+       12.55,
+       13.87,
+       14.33,
+       17.05,
+       12.24,
+       12.84,
+       10.67,
+       15.01,
+       14.02,
+       18.14,
+       21.48,
+       14.83
+      ],
+      "missed": 0,
+      "noise": 0,
+      "rect": [
+       160,
+       118,
+       1000,
+       700
+      ]
+     },
+     {
+      "window_ms": 166.0306539852172,
+      "ready_ms": 360.453262925148,
+      "latency_ms": [
+       13.04,
+       12.63,
+       14.11,
+       15.14,
+       17.94,
+       12.97,
+       15.5,
+       18.82,
+       11.87,
+       17.72,
+       13.98,
+       11.9,
+       13.61,
+       14.02,
+       14.08,
+       12.89,
+       13.57,
+       8.35,
+       16.01,
+       13.32,
+       13.17,
+       12.57,
+       12.38,
+       12.34,
+       12.52,
+       12.96,
+       13.36,
+       14.03,
+       16.55,
+       13.05
+      ],
+      "missed": 0,
+      "noise": 0,
+      "rect": [
+       160,
+       118,
+       1000,
+       700
+      ]
+     },
+     {
+      "window_ms": 131.58074393868446,
+      "ready_ms": 302.70319199189544,
+      "latency_ms": [
+       13.03,
+       13.64,
+       13.48,
+       12.24,
+       12.86,
+       12.48,
+       12.78,
+       22.39,
+       13.82,
+       11.41,
+       13.53,
+       12.89,
+       15.18,
+       14.39,
+       14.37,
+       14.02,
+       12.88,
+       14.67,
+       12.15,
+       13.74,
+       13.43,
+       13.15,
+       12.54,
+       13.71,
+       13.8,
+       14.39,
+       12.24,
+       12.36,
+       14.18,
+       12.84
+      ],
+      "missed": 0,
+      "noise": 0,
+      "rect": [
+       160,
+       118,
+       1000,
+       700
+      ]
+     }
+    ]
+   },
+   "Sublime Text": {
+    "summary": {
+     "runs": 3,
+     "failed": 0,
+     "window_ms_median": 304.6,
+     "window_ms_p95": 447.56945001427084,
+     "latency_ms_median": 8.0,
+     "latency_ms_p95": 11.29,
+     "keys": 90,
+     "missed": 0
+    },
+    "raw": [
+     {
+      "window_ms": 447.56945001427084,
+      "ready_ms": 1103.92198106274,
+      "latency_ms": [
+       12.2,
+       7.58,
+       7.43,
+       7.18,
+       7.68,
+       8.97,
+       8.99,
+       13.87,
+       7.28,
+       7.94,
+       8.25,
+       9.26,
+       8.66,
+       9.68,
+       14.11,
+       8.04,
+       8.49,
+       10.24,
+       8.54,
+       10.29,
+       7.99,
+       9.07,
+       10.54,
+       8.8,
+       7.19,
+       7.75,
+       8.33,
+       8.59,
+       7.22,
+       11.29
+      ],
+      "missed": 0,
+      "noise": 0,
+      "rect": [
+       240,
+       158,
+       1000,
+       700
+      ]
+     },
+     {
+      "window_ms": 304.56280801445246,
+      "ready_ms": 791.0215279553086,
+      "latency_ms": [
+       8.84,
+       6.75,
+       6.45,
+       8.63,
+       7.75,
+       6.31,
+       8.94,
+       9.13,
+       5.95,
+       7.79,
+       6.09,
+       7.97,
+       8.17,
+       8.4,
+       8.56,
+       6.71,
+       6.11,
+       7.61,
+       5.74,
+       6.04,
+       6.47,
+       6.42,
+       9.07,
+       8.91,
+       8.88,
+       7.44,
+       7.53,
+       6.22,
+       8.18,
+       4.73
+      ],
+      "missed": 0,
+      "noise": 0,
+      "rect": [
+       240,
+       158,
+       1000,
+       700
+      ]
+     },
+     {
+      "window_ms": 233.20960998535156,
+      "ready_ms": 666.8054270558059,
+      "latency_ms": [
+       7.51,
+       8.64,
+       9.83,
+       6.47,
+       7.5,
+       8.14,
+       7.32,
+       6.91,
+       6.48,
+       9.77,
+       7.74,
+       8.23,
+       8.14,
+       7.46,
+       7.5,
+       8.51,
+       7.88,
+       6.46,
+       8.59,
+       8.47,
+       8.85,
+       8.46,
+       9.37,
+       8.73,
+       12.03,
+       7.98,
+       6.94,
+       6.98,
+       6.76,
+       7.61
+      ],
+      "missed": 0,
+      "noise": 0,
+      "rect": [
+       240,
+       158,
+       1000,
+       700
+      ]
+     }
+    ]
+   },
+   "Visual Studio Code": {
+    "summary": {
+     "runs": 3,
+     "failed": 0,
+     "window_ms_median": 1861.0,
+     "window_ms_p95": 2510.8775299740955,
+     "latency_ms_median": 17.1,
+     "latency_ms_p95": 23.04,
+     "keys": 90,
+     "missed": 0
+    },
+    "raw": [
+     {
+      "window_ms": 2510.8775299740955,
+      "ready_ms": 6136.691084015183,
+      "latency_ms": [
+       23.3,
+       19.0,
+       18.55,
+       29.01,
+       23.07,
+       21.97,
+       21.32,
+       20.66,
+       18.26,
+       18.92,
+       19.56,
+       24.88,
+       23.04,
+       18.1,
+       19.17,
+       14.97,
+       16.79,
+       14.61,
+       16.16,
+       15.48,
+       16.36,
+       14.63,
+       14.78,
+       14.8,
+       14.11,
+       15.93,
+       13.66,
+       15.95,
+       16.58,
+       18.02
+      ],
+      "missed": 0,
+      "noise": 114,
+      "rect": [
+       40,
+       50,
+       1000,
+       700
+      ]
+     },
+     {
+      "window_ms": 1861.0158290248364,
+      "ready_ms": 3405.1378739532083,
+      "latency_ms": [
+       22.31,
+       19.6,
+       18.87,
+       18.59,
+       17.81,
+       19.78,
+       12.12,
+       17.04,
+       17.16,
+       18.97,
+       17.51,
+       16.86,
+       18.58,
+       20.1,
+       16.12,
+       18.46,
+       15.34,
+       15.01,
+       16.17,
+       16.33,
+       16.2,
+       19.12,
+       16.51,
+       17.54,
+       17.0,
+       15.64,
+       17.99,
+       15.55,
+       14.89,
+       16.2
+      ],
+      "missed": 0,
+      "noise": 114,
+      "rect": [
+       40,
+       50,
+       1000,
+       700
+      ]
+     },
+     {
+      "window_ms": 1394.7273979429156,
+      "ready_ms": 2598.2644140021876,
+      "latency_ms": [
+       20.05,
+       18.05,
+       18.72,
+       17.05,
+       17.74,
+       18.79,
+       12.04,
+       12.73,
+       17.64,
+       15.31,
+       15.11,
+       18.41,
+       17.33,
+       15.36,
+       15.49,
+       15.67,
+       15.74,
+       15.78,
+       17.07,
+       16.8,
+       16.23,
+       20.89,
+       18.29,
+       15.08,
+       15.29,
+       16.89,
+       19.71,
+       15.88,
+       17.2,
+       17.68
+      ],
+      "missed": 0,
+      "noise": 114,
+      "rect": [
+       40,
+       50,
+       1000,
+       700
+      ]
+     }
+    ]
+   },
+   "gedit": {
+    "summary": {
+     "runs": 3,
+     "failed": 0,
+     "window_ms_median": 315.8,
+     "window_ms_p95": 411.09707893338054,
+     "latency_ms_median": 6.7,
+     "latency_ms_p95": 11.02,
+     "keys": 90,
+     "missed": 0
+    },
+    "raw": [
+     {
+      "window_ms": 315.81869104411453,
+      "ready_ms": 4901.706140954047,
+      "latency_ms": [
+       6.61,
+       5.53,
+       6.15,
+       5.44,
+       5.24,
+       5.22,
+       6.8,
+       5.97,
+       5.36,
+       5.56,
+       6.74,
+       10.53,
+       7.89,
+       7.83,
+       8.38,
+       8.67,
+       6.62,
+       8.19,
+       11.97,
+       10.24,
+       11.02,
+       11.21,
+       9.21,
+       7.95,
+       6.91,
+       11.34,
+       8.38,
+       9.93,
+       10.06,
+       6.86
+      ],
+      "missed": 0,
+      "noise": 72,
+      "rect": [
+       185,
+       72,
+       1000,
+       700
+      ]
+     },
+     {
+      "window_ms": 411.09707893338054,
+      "ready_ms": 4645.124211907387,
+      "latency_ms": [
+       7.21,
+       6.1,
+       6.87,
+       7.93,
+       5.43,
+       7.5,
+       6.05,
+       5.94,
+       11.18,
+       8.48,
+       6.97,
+       5.43,
+       9.58,
+       6.3,
+       10.52,
+       5.75,
+       7.04,
+       7.33,
+       6.86,
+       6.69,
+       6.15,
+       9.44,
+       6.26,
+       5.98,
+       6.08,
+       6.92,
+       6.5,
+       6.98,
+       5.8,
+       5.91
+      ],
+      "missed": 0,
+      "noise": 72,
+      "rect": [
+       185,
+       72,
+       1000,
+       700
+      ]
+     },
+     {
+      "window_ms": 177.6631809771061,
+      "ready_ms": 4253.506078966893,
+      "latency_ms": [
+       6.33,
+       5.25,
+       7.9,
+       5.29,
+       5.65,
+       5.6,
+       9.93,
+       5.46,
+       7.36,
+       5.91,
+       5.63,
+       7.01,
+       6.08,
+       6.3,
+       7.96,
+       5.43,
+       6.27,
+       8.95,
+       7.76,
+       4.79,
+       5.52,
+       6.79,
+       5.7,
+       5.77,
+       6.49,
+       6.79,
+       5.98,
+       7.54,
+       4.21,
+       6.14
+      ],
+      "missed": 0,
+      "noise": 72,
+      "rect": [
+       185,
+       72,
+       1000,
+       700
+      ]
+     }
+    ]
+   },
+   "GNOME Text Editor": {
+    "summary": {
+     "runs": 3,
+     "failed": 0,
+     "window_ms_median": 476.1,
+     "window_ms_p95": 595.0810040812939,
+     "latency_ms_median": 23.0,
+     "latency_ms_p95": 34.66,
+     "keys": 90,
+     "missed": 0
+    },
+    "raw": [
+     {
+      "window_ms": 476.06219991575927,
+      "ready_ms": 6536.690072971396,
+      "latency_ms": [
+       8.34,
+       23.98,
+       10.49,
+       20.05,
+       23.19,
+       14.18,
+       16.79,
+       27.02,
+       14.39,
+       24.33,
+       17.23,
+       31.96,
+       10.26,
+       21.22,
+       12.29,
+       30.41,
+       33.22,
+       25.12,
+       28.72,
+       36.81,
+       28.04,
+       7.46,
+       19.72,
+       30.87,
+       28.02,
+       27.64,
+       17.58,
+       34.68,
+       25.06,
+       31.59
+      ],
+      "missed": 0,
+      "noise": 54,
+      "rect": [
+       280,
+       190,
+       1000,
+       700
+      ]
+     },
+     {
+      "window_ms": 468.06226402986795,
+      "ready_ms": 6599.691768991761,
+      "latency_ms": [
+       5.95,
+       2.15,
+       24.86,
+       15.15,
+       23.07,
+       12.72,
+       35.0,
+       23.77,
+       22.26,
+       13.35,
+       29.56,
+       12.64,
+       18.51,
+       21.93,
+       29.36,
+       24.64,
+       32.65,
+       9.0,
+       19.56,
+       19.64,
+       26.97,
+       19.57,
+       8.95,
+       25.13,
+       16.91,
+       12.56,
+       22.32,
+       27.7,
+       18.46,
+       27.3
+      ],
+      "missed": 0,
+      "noise": 0,
+      "rect": [
+       280,
+       190,
+       1000,
+       700
+      ]
+     },
+     {
+      "window_ms": 595.0810040812939,
+      "ready_ms": 8776.648182072677,
+      "latency_ms": [
+       22.99,
+       36.54,
+       14.53,
+       26.46,
+       24.4,
+       25.88,
+       27.35,
+       26.74,
+       34.66,
+       20.29,
+       22.44,
+       20.05,
+       28.54,
+       21.99,
+       31.41,
+       21.21,
+       21.07,
+       14.58,
+       26.84,
+       22.11,
+       11.78,
+       25.78,
+       18.74,
+       25.04,
+       24.23,
+       22.74,
+       25.88,
+       29.49,
+       12.8,
+       25.43
+      ],
+      "missed": 0,
+      "noise": 0,
+      "rect": [
+       280,
+       190,
+       1000,
+       700
+      ]
+     }
+    ]
+   },
+   "Mousepad": {
+    "summary": {
+     "runs": 3,
+     "failed": 0,
+     "window_ms_median": 263.7,
+     "window_ms_p95": 282.2833830723539,
+     "latency_ms_median": 4.3,
+     "latency_ms_p95": 10.6,
+     "keys": 90,
+     "missed": 0
+    },
+    "raw": [
+     {
+      "window_ms": 282.2833830723539,
+      "ready_ms": 1905.7431990513578,
+      "latency_ms": [
+       6.85,
+       1.3,
+       13.35,
+       5.96,
+       6.09,
+       7.59,
+       6.12,
+       5.27,
+       3.45,
+       3.56,
+       5.82,
+       3.58,
+       4.42,
+       3.52,
+       3.53,
+       3.84,
+       3.87,
+       6.49,
+       3.55,
+       3.53,
+       3.92,
+       3.95,
+       4.97,
+       4.0,
+       6.66,
+       3.32,
+       3.33,
+       3.64,
+       3.36,
+       5.37
+      ],
+      "missed": 0,
+      "noise": 55,
+      "rect": [
+       279,
+       195,
+       1000,
+       700
+      ]
+     },
+     {
+      "window_ms": 185.60094106942415,
+      "ready_ms": 1514.9856141069904,
+      "latency_ms": [
+       10.65,
+       3.7,
+       7.73,
+       7.56,
+       4.08,
+       4.3,
+       6.41,
+       7.8,
+       6.3,
+       7.24,
+       4.52,
+       7.64,
+       6.0,
+       6.9,
+       8.83,
+       5.63,
+       7.56,
+       3.73,
+       10.6,
+       6.61,
+       3.7,
+       4.49,
+       3.77,
+       7.01,
+       3.48,
+       3.37,
+       3.39,
+       3.9,
+       3.83,
+       3.53
+      ],
+      "missed": 0,
+      "noise": 0,
+      "rect": [
+       279,
+       195,
+       1000,
+       700
+      ]
+     },
+     {
+      "window_ms": 263.708803919144,
+      "ready_ms": 1690.2460829587653,
+      "latency_ms": [
+       24.28,
+       19.39,
+       2.83,
+       6.41,
+       4.86,
+       6.86,
+       2.93,
+       6.72,
+       2.79,
+       2.83,
+       3.82,
+       4.89,
+       5.02,
+       4.13,
+       2.99,
+       4.08,
+       2.46,
+       2.09,
+       4.43,
+       2.94,
+       3.39,
+       4.79,
+       3.24,
+       4.56,
+       2.91,
+       4.32,
+       3.03,
+       4.17,
+       7.78,
+       4.74
+      ],
+      "missed": 0,
+      "noise": 55,
+      "rect": [
+       279,
+       195,
+       1000,
+       700
+      ]
+     }
+    ]
+   },
+   "Geany": {
+    "summary": {
+     "runs": 3,
+     "failed": 0,
+     "window_ms_median": 203.9,
+     "window_ms_p95": 212.9395129159093,
+     "latency_ms_median": 7.3,
+     "latency_ms_p95": 12.41,
+     "keys": 90,
+     "missed": 0
+    },
+    "raw": [
+     {
+      "window_ms": 203.94084602594376,
+      "ready_ms": 203.94442905671895,
+      "latency_ms": [
+       6.64,
+       7.12,
+       6.83,
+       5.25,
+       6.82,
+       5.36,
+       10.12,
+       6.7,
+       8.37,
+       7.48,
+       7.14,
+       6.43,
+       5.33,
+       6.73,
+       9.46,
+       9.46,
+       6.0,
+       7.1,
+       6.79,
+       8.99,
+       7.27,
+       6.26,
+       6.29,
+       7.44,
+       6.15,
+       5.82,
+       5.93,
+       6.17,
+       6.28,
+       5.62
+      ],
+      "missed": 0,
+      "noise": 51,
+      "rect": [
+       190,
+       158,
+       1000,
+       700
+      ]
+     },
+     {
+      "window_ms": 212.9395129159093,
+      "ready_ms": 212.94330398086458,
+      "latency_ms": [
+       7.41,
+       7.68,
+       7.8,
+       9.72,
+       6.55,
+       6.95,
+       8.43,
+       5.44,
+       8.75,
+       11.96,
+       10.18,
+       9.84,
+       8.9,
+       11.17,
+       10.43,
+       12.41,
+       10.27,
+       12.83,
+       10.16,
+       16.97,
+       9.01,
+       9.07,
+       7.13,
+       10.87,
+       10.84,
+       19.06,
+       13.11,
+       10.86,
+       9.44,
+       9.27
+      ],
+      "missed": 0,
+      "noise": 51,
+      "rect": [
+       190,
+       158,
+       1000,
+       700
+      ]
+     },
+     {
+      "window_ms": 184.63861802592874,
+      "ready_ms": 184.64099301490933,
+      "latency_ms": [
+       8.65,
+       3.43,
+       2.49,
+       5.23,
+       2.62,
+       2.89,
+       2.45,
+       2.18,
+       5.17,
+       3.64,
+       4.1,
+       7.48,
+       6.18,
+       3.52,
+       8.9,
+       7.47,
+       8.07,
+       4.55,
+       7.24,
+       9.97,
+       7.15,
+       7.33,
+       12.16,
+       8.82,
+       9.12,
+       9.21,
+       5.96,
+       5.04,
+       7.62,
+       6.31
+      ],
+      "missed": 0,
+      "noise": 51,
+      "rect": [
+       190,
+       158,
+       1000,
+       700
+      ]
+     }
+    ]
+   },
+   "Kate": {
+    "summary": {
+     "runs": 3,
+     "failed": 0,
+     "window_ms_median": 518.4,
+     "window_ms_p95": 528.1757960328832,
+     "latency_ms_median": 5.5,
+     "latency_ms_p95": 8.33,
+     "keys": 90,
+     "missed": 0
+    },
+    "raw": [
+     {
+      "window_ms": 518.4452950488776,
+      "ready_ms": 518.4477950679138,
+      "latency_ms": [
+       5.54,
+       6.15,
+       5.14,
+       4.46,
+       5.21,
+       6.33,
+       8.11,
+       9.25,
+       5.88,
+       4.36,
+       7.4,
+       5.67,
+       5.53,
+       4.62,
+       5.57,
+       5.54,
+       6.0,
+       5.83,
+       5.33,
+       5.93,
+       6.04,
+       4.98,
+       7.42,
+       4.69,
+       5.89,
+       6.4,
+       5.47,
+       5.01,
+       5.92,
+       5.89
+      ],
+      "missed": 0,
+      "noise": 102,
+      "rect": [
+       240,
+       158,
+       1000,
+       700
+      ]
+     },
+     {
+      "window_ms": 470.8621639292687,
+      "ready_ms": 470.86466394830495,
+      "latency_ms": [
+       5.36,
+       4.6,
+       5.1,
+       4.64,
+       6.93,
+       5.13,
+       5.55,
+       6.77,
+       7.12,
+       5.21,
+       6.74,
+       5.96,
+       5.97,
+       6.0,
+       5.69,
+       5.74,
+       5.47,
+       4.06,
+       4.83,
+       5.95,
+       6.99,
+       6.88,
+       5.68,
+       4.12,
+       7.86,
+       6.4,
+       7.08,
+       6.2,
+       9.58,
+       9.77
+      ],
+      "missed": 0,
+      "noise": 102,
+      "rect": [
+       240,
+       158,
+       1000,
+       700
+      ]
+     },
+     {
+      "window_ms": 528.1757960328832,
+      "ready_ms": 528.1836300855502,
+      "latency_ms": [
+       7.07,
+       3.31,
+       5.32,
+       4.24,
+       9.74,
+       8.33,
+       4.33,
+       4.89,
+       4.29,
+       3.37,
+       5.3,
+       5.07,
+       2.74,
+       4.97,
+       4.2,
+       4.36,
+       3.27,
+       5.31,
+       5.17,
+       6.51,
+       5.44,
+       4.68,
+       3.31,
+       5.8,
+       2.93,
+       3.65,
+       4.51,
+       4.78,
+       6.63,
+       5.74
+      ],
+      "missed": 0,
+      "noise": 102,
+      "rect": [
+       240,
+       158,
+       1000,
+       700
+      ]
+     }
+    ]
+   }
+  }
+ },
+ "load": {
+  "start": {
+   "before": [
+    0.72,
+    1.11,
+    0.63
+   ],
+   "after": [
+    0.3,
+    0.5,
+    0.5
+   ]
+  },
+  "open-10mb": {
+   "before": [
+    0.3,
+    0.5,
+    0.5
+   ],
+   "after": [
+    0.82,
+    0.59,
+    0.53
+   ]
+  },
+  "open-100mb": {
+   "before": [
+    0.82,
+    0.59,
+    0.53
+   ],
+   "after": [
+    0.96,
+    1.06,
+    0.83
+   ]
+  },
+  "type": {
+   "before": [
+    0.96,
+    1.06,
+    0.83
+   ],
+   "after": [
+    0.28,
+    0.59,
+    0.68
+   ]
+  },
+  "type-10mb": {
+   "before": [
+    0.28,
+    0.59,
+    0.68
+   ],
+   "after": [
+    0.3,
+    0.53,
+    0.65
+   ]
+  },
+  "pagedown-10mb": {
+   "before": [
+    0.3,
+    0.53,
+    0.65
+   ],
+   "after": [
+    0.33,
+    0.59,
+    0.66
+   ]
+  }
+ }
+}

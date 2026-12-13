@@ -45,12 +45,14 @@ impl Recent {
         text3_io::write_atomic(&dir.join("recent"), self.encode().as_bytes(), None).map(|_| ())
     }
 
-    /// Move `path` to the front.
-    pub fn push(&mut self, path: &Path) {
+    /// Move `path` to the front. Returns it as remembered (canonical
+    /// when it exists).
+    pub fn push(&mut self, path: &Path) -> PathBuf {
         let path = path.canonicalize().unwrap_or_else(|_| path.to_owned());
         self.paths.retain(|p| *p != path);
-        self.paths.insert(0, path);
+        self.paths.insert(0, path.clone());
         self.paths.truncate(MAX);
+        path
     }
 
     /// Remembered files that still exist, most recent first.

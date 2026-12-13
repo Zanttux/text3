@@ -5,6 +5,7 @@ fetch and git helpers are replaced."""
 
 import importlib.util
 import os
+import re
 import subprocess
 import unittest
 from unittest import mock
@@ -92,6 +93,88 @@ class Page(unittest.TestCase):
         self.assertLess(html.index("/releases/tag/v1.2.3", html.index('id="download"')),
                         html.index("/releases/tag/nightly", html.index('id="download"')))
         self.assertNotIn("{version}", html)
+
+    def test_platform_downloads_and_keyboard_entry(self):
+        page = build.page(build.T["en"], "v1.2.3")
+        hero = page[page.index('<section class="hero band">'):page.index('<section class="stats')]
+        for label in build.T["en"]["platforms"]:
+            self.assertIn(f'href="{build.REPO}/releases/latest">{label}</a>', hero)
+        self.assertEqual(hero.count("<h1>"), 1)
+        self.assertIn('href="#content">Skip to content</a>', page)
+        self.assertIn('<main id="content">', page)
+        self.assertIn('tabindex="0" role="region" aria-label="Download"', page)
+        self.assertEqual(page.count('class="feature-icon"'), len(build.T["en"]["feats"]))
+        self.assertNotIn("<script", page)
+
+
+class Speed(unittest.TestCase):
+    """#739: the "Fast and light" section is the README scoreboard's data
+    as a table (cards on phones), rank in text, reasons with issue links;
+    no hand-written numbers and no build without the data."""
+
+    SB = {"rows": ["Start-up", "Typing latency"], "page": "docs/PERFORMANCE.md",
+          "systems": [{"name": "Linux", "editors": 8, "machine": "VM, no GPU",
+                       "date": "2026-12-06", "version": "0.2.4", "commit": "abc",
+                       "cells": {"Start-up": {"rank": 1, "of": 8, "value": "124 ms",
+                                              "other_word": "next", "other": "Geany",
+                                              "other_value": "126 ms", "reason": None},
+                                 "Typing latency": {"rank": 7, "of": 8, "value": "18 ms",
+                                                    "other_word": "best",
+                                                    "other": "Mousepad",
+                                                    "other_value": "7.2 ms", "reason": 1}}}],
+          "reasons": [{"system": "Linux", "row": "Typing latency",
+                       "text": "no GPU (#742, #741)"}]}
+
+    def test_table_from_data(self):
+        html = build.page(build.T["en"], "v1.2.3", self.SB)
+        speed = html[html.index('id="speed"'):html.index('id="features"')]
+        self.assertIn("<caption>Latest runs: Linux 2026-12-06 · Text³ 0.2.4</caption>", speed)
+        self.assertIn('<th scope="row">Typing latency</th>', speed)
+        self.assertIn('<span class="rank r1" aria-hidden="true">1</span>', speed)
+        self.assertIn('<span class="vh">Rank 7 of 8: </span><strong>18&nbsp;ms</strong>'
+                      '<sup><a href="#why-1" aria-label="Reason 1">1</a></sup>', speed)
+        self.assertIn('<li id="why-1"><strong>Linux · Typing latency:</strong> no GPU ('
+                      '<a href="https://github.com/Zanttux/text3/issues/742">#742</a>, '
+                      '<a href="https://github.com/Zanttux/text3/issues/741">#741</a>)</li>',
+                      speed)
+        self.assertIn('class="score-cards"', speed)
+        self.assertIn('<details class="all">', speed)
+        self.assertIn('<i class="me" style="width:100.0%">', speed)  # Text³ 18 ms vs best 7.2 ms
+        self.assertIn('<i style="width:40.0%">', speed)
+
+    def test_bars_scale_with_values(self):
+        sb = build.load_scoreboard()
+        html = build.page(build.T["en"], "v1.2.3", sb)
+        # Every system and test has a bar pair; the larger value is full width.
+        pairs = sum(1 for s in sb["systems"] for r in sb["rows"] if s["cells"].get(r))
+        self.assertEqual(html.count('<i class="me"'), pairs)
+        self.assertEqual(html.count('width:100.0%'), pairs)
+
+    def test_hero_typing_demo_has_static_text(self):
+        html = build.page(build.T["en"], "v1.2.3")
+        self.assertIn('class="typed"', html)
+        self.assertIn("prefers-reduced-motion", open(os.path.join(os.path.dirname(_PATH), "style.css"), encoding="utf-8").read())
+        self.assertNotIn("compare-window.svg", html)
+        self.assertNotIn("TextEdit, CotEditor", html)
+
+    def test_committed_data_renders(self):
+        sb = build.load_scoreboard()
+        html = build.page(build.T["en"], "v1.2.3", sb)
+        self.assertEqual(html.count('<th scope="row">'), len(sb["rows"]))
+        self.assertEqual(html.count('<li id="why-'), len(sb["reasons"]))
+
+    def test_committed_page_is_build_output(self):
+        """website/index.html is what build.py writes for the release it links."""
+        path = os.path.join(os.path.dirname(_PATH), "index.html")
+        with open(path, encoding="utf-8") as f:
+            committed = f.read()
+        tag = re.search(r"/releases/tag/(v\d+\.\d+\.\d+)", committed).group(1)
+        self.assertEqual(committed, build.page(build.T["en"], tag),
+                         "run TEXT3_RELEASE_TAG=<tag> python3 website/build.py and commit")
+
+    def test_missing_data_stops_the_build(self):
+        with mock.patch("sys.stderr"), self.assertRaises(SystemExit):
+            build.load_scoreboard(os.path.join(os.path.dirname(_PATH), "no-such.json"))
 
 
 if __name__ == "__main__":
