@@ -13,8 +13,8 @@ Files are copied byte for byte (links stay `[[Page]]` wiki links, which
 the wiki needs and docs/wiki already uses). Files in the wiki that are not
 in docs/wiki are removed and listed; they stay in the wiki's history.
 Nothing is written when a file names the previous product (D32), is a
-symbolic link, or has a name that differs only in case from one in the
-wiki (macOS and Windows would merge them); the log never shows the
+symbolic link (in the wiki clone or docs/wiki), or has a name that
+differs only in case from another in the clone or in docs/wiki (macOS and Windows would merge them); the log never shows the
 previous name. The target must be a git clone, or empty or missing, so a
 wrong path never loses files. Standard library only (Python 3.9+).
 """
@@ -40,10 +40,23 @@ def files(base: Path, skip_git: bool = False) -> list:
         if skip_git and rel.parts[0] == ".git":
             continue
         if p.is_symlink():
-            raise PublishError(f"{base / rel} is a symbolic link")
+            raise PublishError(f"{base / rel} is a symbolic link; the wiki mirrors plain "
+                               "files only, so replace it with a file or remove it")
         if p.is_file():
             out.append(rel)
     return out
+
+
+def fold_collision(base: Path, names: list) -> None:
+    """Fail when two names (or folders) in `names` differ only in case."""
+    seen = {}
+    for rel in names:
+        for i in range(1, len(rel.parts) + 1):
+            part = Path(*rel.parts[:i])
+            twin = seen.setdefault(part.as_posix().lower(), part)
+            if twin != part:
+                raise PublishError(f"in {base}: {shown(twin)} and {shown(part)} differ only in case "
+                                   "(macOS and Windows would merge them); rename one")
 
 
 def shows_old_name(rel: Path) -> bool:
@@ -72,7 +85,9 @@ def mirror(src: Path, dst: Path, dry_run: bool = False) -> tuple:
         raise PublishError(f"{dst} is neither empty nor a git clone; nothing written")
     wanted = files(src)
     check(src, wanted)
+    fold_collision(src, wanted)
     present = files(dst, skip_git=True) if dst.exists() else []
+    fold_collision(dst, present)
     # Names that differ only in case would overwrite and then remove the
     # same file on macOS and Windows (case-insensitive file systems).
     by_case = {rel.as_posix().lower(): rel for rel in wanted}
