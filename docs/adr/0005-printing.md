@@ -367,8 +367,54 @@ PM decision 2026-12-06: the Markdown choice starts on what the tab shows
   lays out to 1,745 A4 pages in 0.44–0.55 s on the job's thread (0.40 s
   again for another paper width); drawing every page into a PDF 8.1 s.
   Binary +114 KB (+0.28 %). No new crate.
-- **Windows and Linux:** slice 2. Until then `prints_preview()` is
-  false there and Markdown prints its source, as before.
+- **Linux (slice 2a):** the GTK print dialog's Text³ tab gets
+  "Markdown:" with two radio buttons, Source and Preview, above the check
+  boxes (Line numbers insensitive with Preview), and Export as PDF's file
+  chooser a "Markdown:" combo (`gtk_file_chooser_add_choice` with two
+  options). The items are drawn with Cairo and Pango on the print
+  context (`print/gtk/drawn.rs`): each run's face is given to fontconfig
+  as for source prints (looked up when a run first uses it, so a job
+  without CJK never hashes its CJK faces), Pango substitutes fonts for
+  characters a face lacks, bold is the layout's path filled and stroked
+  (4 % of the size, as on macOS), italic a slant matrix, and a run Pango
+  draws wider than measured is narrowed; images go through an ARGB32
+  image surface Cairo owns; links are Cairo link tags (PDF link
+  annotations, Cairo 1.16 and later, only on a PDF target). Each page is
+  clipped to its text area. The dialog's Selection range does not apply
+  with Preview (GTK reads `support-selection` only when the dialog
+  opens, so it stays offered; the whole document is drawn).
+- **Windows (slice 2b):** the modern print dialog gets a "Markdown"
+  item list (Source, Preview) before Text³'s toggles; choosing it
+  repaginates and redraws the live preview (Line numbers stays shown and
+  has no effect with Preview, as designed). The classic `PrintDlgEx`
+  fallback gets a "Text³" property page with the same two radio buttons
+  (a dialog template made in memory: there is no resource file). Export
+  as PDF's save dialog gets a "Markdown:" group with a combo box
+  (`IFileDialogCustomize`). The print dialog draws the items with
+  Direct2D and DirectWrite (`print/win/drawn.rs`): each font's data is a
+  DirectWrite collection of its own, read in place (an owner object holds
+  the shared bytes, nothing is copied), bold is the face's glyph outlines
+  stroked over them (4 % of the size, more for a face lighter than 400,
+  as #713 asks for Linux; colour emoji are not stroked), italic a slant
+  matrix, colour emoji and system fallback from DirectWrite, images as
+  Direct2D bitmaps made once per image for a document, clipped to the
+  text area. Export as PDF draws them with GDI into "Microsoft
+  Print to PDF" (#612): the same faces through `ConvertFontFaceToLOGFONT`
+  (a private memory font only when GDI does not have the face), world
+  transforms in twentieths of a point, emoji runs by glyph index as
+  DirectWrite shapes them (#668), bold stroked the same way as on the
+  Direct2D route (a path of the glyphs stroked with a round geometric
+  pen; not GDI's bold face or simulation, so both routes print bold
+  alike), translucent colours blended onto white, and, since that printer
+  ignores clipping (#623), items outside the text area left out
+  (rectangles cut to it). Links are not kept: neither route writes PDF
+  links on Windows. Measured on the Windows 11 ARM VM (#714): a 1 MiB
+  Markdown document lays out in 0.69–0.74 s (1,862 pages); printing it
+  to PDF through Direct2D (the print dialog's route) took about 88 s and
+  gave 37.9 MB, through GDI (Export as PDF) about 28 s and 5.1 MB. The
+  Direct2D route was not profiled; it makes a DirectWrite text layout
+  for every run (and an outline geometry for every bold one), the first
+  thing to cache if it needs to be faster.
 - **Not tagged:** no system path writes a tagged (accessible) PDF; none
   is claimed.
 

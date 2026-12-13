@@ -842,3 +842,14 @@ toolbar-more = Perintah bilah alat lainnya
 a11y-toolbar = Bilah alat
 palette-add-to-toolbar = Pilih perintah untuk ditambahkan ke bilah alat
 palette-on-toolbar = Di bilah alat
+
+# Toolbar appearance (#780)
+toolbar-display = Tampilkan
+toolbar-icons-only = Ikon saja
+toolbar-icons-text = Ikon dan teks
+toolbar-text-only = Teks saja
+toolbar-icon-size = Ukuran ikon
+toolbar-icon-small = Kecil
+toolbar-icon-large = Besar
+toolbar-change-icon = Ubah ikon…
+toolbar-reset-icon = Atur ulang ikon

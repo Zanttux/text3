@@ -1089,6 +1089,10 @@ pub struct Highlighter {
     /// about the second number of bytes, at most the third (`chunked`,
     /// #575).
     md_chunks: (usize, usize, usize),
+    /// In a text over the first number of bytes, an update highlights at
+    /// most the second each way of the edit (`incremental::CAP_FROM`,
+    /// `incremental::AROUND`, #693).
+    cap: (usize, usize),
     /// Trees nested deeper than this are compared after an edit without
     /// Tree-sitter's changed ranges (`layers::DEEP`, #692).
     deep: usize,
@@ -1114,6 +1118,7 @@ impl Highlighter {
             cursor: tree_sitter::QueryCursor::new(),
             missing: None,
             md_chunks: (chunked::FROM, chunked::TARGET, chunked::MAX),
+            cap: (incremental::CAP_FROM, incremental::AROUND),
             deep: layers::DEEP,
         }
     }
@@ -1124,6 +1129,13 @@ impl Highlighter {
     #[cfg(test)]
     pub(crate) fn set_markdown_chunks(&mut self, from: usize, target: usize, max: usize) {
         self.md_chunks = (from, target, max);
+    }
+
+    /// Cap updates of texts over `from` bytes to `around` bytes each way
+    /// of the edit (tests: tiny ones, to exercise the cap).
+    #[cfg(test)]
+    pub(crate) fn set_cap(&mut self, from: usize, around: usize) {
+        self.cap = (from, around);
     }
 
     /// Compare trees nested deeper than `deep` without Tree-sitter's

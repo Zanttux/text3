@@ -22,6 +22,13 @@ use super::Shell;
 /// The shell, shared between eframe and the end-of-session work.
 pub(crate) struct Shared(Rc<RefCell<Shell>>);
 
+#[cfg(test)]
+impl Shared {
+    pub(crate) fn new_for_test(shell: Shell) -> Self {
+        Self(Rc::new(RefCell::new(shell)))
+    }
+}
+
 /// The app eframe runs: on Windows the shell is also reachable at the end
 /// of the session; elsewhere it is the shell itself.
 pub(crate) fn app(shell: Shell) -> Box<dyn eframe::App> {
@@ -68,6 +75,10 @@ impl eframe::App for Shared {
 
     fn logic(&mut self, ctx: &egui::Context, frame: &mut eframe::Frame) {
         self.0.borrow_mut().logic(ctx, frame);
+    }
+
+    fn clear_color(&self, visuals: &egui::Visuals) -> [f32; 4] {
+        self.0.borrow().clear_color(visuals)
     }
 
     fn ui(&mut self, ui: &mut egui::Ui, frame: &mut eframe::Frame) {

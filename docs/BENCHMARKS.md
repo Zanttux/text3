@@ -29,6 +29,102 @@ docs/PERFORMANCE.md. Decided before a workload's results are read:
   with a `sources` map (workload → raw file). Nothing is dropped because
   of its numbers, only by this rule.
 
+## Editor comparison: content area for key latency (#750, from 2026-12-07)
+Written before any run that counts with it. It applies to `type`,
+`type-10mb` and `pagedown-10mb` of `scripts/bench/editors.py`, the same
+way for every editor. Start-up, open and memory are unchanged. A first
+macOS attempt with an earlier draft of this method was stopped after
+review and does not count. Its files are not in the repository.
+
+**Before #750.**
+- Before the first key, the harness waited until the window showed at
+  most two different images within 0.7 s. The difference between them
+  was the noise floor.
+- A key counted at the first frame that differed from the one before
+  the key by more than `noise + max(48, noise/2)` bytes. On macOS the
+  capture is the whole window, title bar included.
+- *Asymmetry.* An editor with a blinking caret already shows two
+  images (caret on and off). So a 0.7 s window that also caught another
+  change showed three images, was rejected, and was tried again.
+  Text³'s caret does not blink. Any single change made two images,
+  which were accepted at once, so that change became its noise floor.
+- In the 2026-12-06 macOS run this gave Text³ a floor of 7,891–8,632
+  bytes in 8 of its 9 key runs. The other editors stayed at 280–452
+  bytes, their caret blink. With the high floor a typed character's
+  change was too small, and those keys counted only on a later frame.
+  The captures were not kept, only these numbers.
+
+**Probe (idle only, no keys, no latency).** Each macOS editor was
+opened as in `type`, and its window was watched for 8 s, twice. The
+data is in `bench/results/diagnostics/2026-12-07-macos-idle-rows.json`
+(helper command `idle`). 1 row = 1 pt; the title bar is 32 pt. Per row,
+the largest change from the first frame:
+- **Text³** changed in three bands:
+  - rows 0–28 (the title bar): 3,982 / 7,106 bytes, up to 492 per row;
+  - rows 31–35: 1,272 bytes;
+  - rows 676–699 (the status bar's rows): 254 bytes.
+
+  In the second round the three add up to 8,632, the old floor. No
+  caret blink shows. Whether Text³ itself redraws rows 31–35 or 676–699
+  while idle is not known yet (issue filed by the PM); this text does
+  not call them system flicker.
+- **TextEdit and VS Code** changed in title-bar rows 3–28, up to about
+  200 bytes per row, plus their caret blink.
+- **CotEditor** changed in rows 13–38, its taller title bar and
+  toolbar, plus its caret blink.
+
+**From #750 the content area counts:**
+- **Title bar.**
+  - macOS leaves out the top rows of a titled window's title bar
+    (`NSWindow.frameRect`: 32 pt on macOS 27, asked from the helper).
+    The offset is that many rows of the capture's bytes per row.
+  - X11 and Win32 already grab only the client area. That leaves out
+    the title bar the window manager or system draws, but keeps bars
+    an editor draws itself (GTK header bars, VS Code's title bar).
+  - So "title bar" does not mean the same pixels on every OS. Within
+    one platform it is the same rule for every editor.
+- **Idle changes.**
+  - After the window settles, it is watched for 2 s more. Every byte
+    that changes in that time is left out of every comparison of that
+    run: caret blink, the bands above, whatever their cause.
+  - A run is an error if more than 1 % of its content area is left out
+    this way (`masked` > 0.01 × `content_bytes`).
+  - A frame whose size differs from the mask is compared without the
+    mask and counted in `mask_skipped`.
+- **Threshold, as written in the code.**
+  - A key counts at the first frame whose content area, outside the
+    left-out bytes, differs from the frame before the key by more than
+    `noise + max(48, noise/2)`.
+  - Here `noise` is the change outside the left-out bytes between the
+    first settled frame and the frame after the 2 s watch. It is 0
+    unless the window changed in between, which makes the threshold
+    48 bytes.
+  - The bytes at the hit are recorded per key (`hit_bytes`).
+- **Old comparison, kept for reference.**
+  - The content-area hit alone ends each key's wait (at most 2 s).
+  - The comparison before #750 is recorded on the same frames only if
+    it fired by then (`full_latency_ms`). Otherwise the key counts as
+    `full_late`, or as `full_missed` when the content area saw nothing
+    either.
+  - `report.py` publishes only the content-area result.
+- **Risk.** A caret blinking at a new position, after a typed key, is
+  not left out. An editor that blinks within 120–190 ms of a key could
+  be counted early; `hit_bytes` and the old comparison show whether
+  that happens.
+
+**Checks.**
+- `report.py --check` and `compose.py` fail when one result's key runs
+  mix the two methods, or use different title-bar rows. Failed runs
+  kept in `raw` (no comparison made) do not count.
+- Each editor table in docs/PERFORMANCE.md names its method.
+- A platform's table changes only after a full re-run of every editor
+  there:
+  - macOS first;
+  - the Linux VM after the #747 decisions;
+  - Windows on the owner's PC.
+
+  Until then each platform keeps its last result, measured before #750.
+
 ## Start-up and memory (2026-11-27)
 Method: `scripts/measure-startup.py --baseline <old build>` (TESTING.md),
 release profile (thin LTO), Rust 1.100.0, macOS 27.2.1, Apple M5 MacBook
@@ -2270,6 +2366,243 @@ results per seed is in chunks (before, about a fifth kept whole-document
 trees), equal to the whole document's analysis or flagged and equal once
 settled.
 
+## Big injected blocks: the fence path and the cap (2026-12-07, #693)
+What #693 left after #715 (a large text highlights at most 32 KiB each
+way of an edit) and #728 (a fenced block larger than a chunk is a chunk
+of its own): typing a line of code with brackets
+(`  if (alpha(beta) > 2) { gamma[delta] = { k: 1 }; }`, 52 keys) in the
+middle of 1 MiB of JavaScript, plain or fenced in Markdown. Release,
+Apple M5, the second of two runs of each build shown (main's first runs
+were up to twice as slow in total; the other builds' within 30 %; the
+plain small-function row one run each, except this change's); median /
+p90 / slowest key, total for the 52 keys:
+
+| Case | main | #715 | #728 | #715 + #728 | + this change |
+|---|---|---|---|---|---|
+| JS, one 1 MiB function | 27 / 152 / 264 ms, 3.0 s | 25 / 87 / 191 ms, 2.0 s | 22 / 148 / 255 ms, 2.7 s | 22 / 83 / 188 ms, 1.9 s | 22 / 86 / 193 ms, 1.9 s |
+| JS, 1 MiB of small functions | 11 / 120 / 4037 ms, 17.6 s | – | – | 12 / 99 / 126 ms, 1.7 s | 10 / 95 / 123 ms, 1.6 s |
+| Markdown, 1 MiB fence of small functions | 313 / 482 / 8309 ms, 34.8 s | 192 / 262 / 299 ms, 10.4 s | 11 / 120 / 4032 ms, 17.5 s | 11 / 123 / 3959 ms, 17.4 s | **10 / 95 / 123 ms, 1.6 s** |
+| Markdown, 1 MiB fence of one function | 210 / 465 / 609 ms, 15.6 s | 207 / 257 / 376 ms, 11.4 s | 21 / 149 / 254 ms, 2.7 s | 22 / 147 / 255 ms, 2.7 s | **20 / 81 / 187 ms, 1.8 s** |
+
+The four slow keys (`k: 1 ` after `{ gamma[delta] = {`) are not the
+parse: JavaScript's error recovery makes the rest of the text a change,
+and highlighting those 450 KB took 4 s per key. #715's cap stops that in
+plain JavaScript, but #728's fence path highlighted the content's changes
+without it. Now it takes the same cap, and a capped fence counts as
+possibly different from an analysis from scratch until settled. Test:
+`a_large_fence_is_highlighted_only_around_the_edit` (fails without the
+cap).
+
+## Typing on macOS: the status bar a refresh behind (2026-12-07, #737)
+`scripts/bench/editors.py --only type` showed Text³'s typing runs on the
+LG 60 Hz display in two states (run medians 17.7 against 24.5 and 27.6 ms
+in #733). The state is the harness's noise floor, not presenting: before
+the keys, editors.py takes the largest change between the window's idle
+frames as noise and counts a key only when a frame differs from the
+window before the key by more than that plus half of it (`noise +
+max(48, noise / 2)` bytes). In Text³'s window the system title
+bar (and the edge just below it) changes by ±1 in each channel about once
+a second while nothing is drawn (ScreenCaptureKit, 6,300 pixels at 2x,
+no frame from Text³): noise 8,632 bytes, against 270–310 for TextEdit.
+In a run whose noise window catches that flicker the threshold rises above
+the change of one typed character, and a key counts only when a later
+frame adds to it. That later frame was the status bar: egui lays panels
+out before the central area, so the bar was drawn before the editor took
+the key, and Ln/Col (and the request for new counts) followed with the
+next frame, which D44 holds for a refresh. Traced (#492 patch plus a mark
+per frame): key frame 2–4 ms after the key is posted, the held frame
+presented about 21 ms after it, then the key-up (posted with the key, but taken
+only after the held frame: the UI thread sleeps through D44's wait), then
+two or three frames for the counts.
+
+Change: the bar's row is taken before the editor and its segments drawn
+after it (`status_slot` and `status_fill` in shell.rs), so a key's frame
+shows the text and the new caret position together. Same work per frame.
+
+What this does and does not speed up: the typed character was drawn as
+early on main, in the key's own frame 2–4 ms after the key was posted,
+and its time from key to screen is unchanged. The real gain is that the
+status bar no longer lags the text by a refresh. The editors.py numbers
+below move mostly because the harness now counts a key at its first
+frame (the bar changes with the character, so that frame's change passes
+the raised threshold), where before it often waited for the bar's frame;
+main's run without the noise (14.4 ms) shows what main measures when the
+threshold is not raised. So the branch against TextEdit (16.3 against
+16.7 ms) is not a typing win, and these numbers do not go into the
+comparison table until the harness leaves the title bar out of its
+noise floor (#750) and the comparison is run again.
+
+editors.py, release builds of main (2bef74e) and the branch in the same
+rounds (`--candidate`), TextEdit as reference, 5 runs × 40 keys each,
+Apple M5, LG HDR 4K at 60 Hz, owner idle ≥ 3 min before each batch:
+
+| `type` (2000-line file) | median | p95 | keys ≥ 25 ms | run medians |
+|---|---|---|---|---|
+| main | 20.7 ms | 41.2 ms | 83 of 200 | 14.4 (noise 0), 21.5, 27.2, 26.5, 25.0 |
+| branch | **16.3 ms** | 28.2 ms | 17 of 200 | 16.5, 16.4, 18.4, 15.8, 13.9 |
+| TextEdit | 16.7 ms | 22.5 ms | 1 of 200 | 16.8, 18.4, 16.0, 15.2, 15.9 |
+
+| `type-10mb` (10 runs each) | median | p95 | keys ≥ 25 ms | run medians |
+|---|---|---|---|---|
+| main | 17.7 ms | 25.5 ms | 26 of 400 | 16.0, 19.2, 17.6, 15.1, 13.5 (noise 0), 18.4, 18.8, 18.6, 19.0, 18.9 |
+| branch | 18.0 ms | 28.1 ms | 51 of 400 | 17.6, 18.8, 19.1, 14.0, 17.7, 14.8 (noise 0), 18.5, 17.9, 18.9, 19.1 |
+| TextEdit | 17.4 ms | 24.3 ms | 13 of 400 | 15.0–18.5 |
+| VS Code (5 runs) | 16.4 ms | 29.9 ms | 37 of 192 (8 missed) | 15.1–18.1 |
+
+The 10 MB file has no word count in the status bar (over 8 MiB, counted
+on demand), so only the column moves into the key's frame; its typing is
+unchanged within run-to-run spread (the branch had more keys a refresh
+late, 0–9 per run (median 5.5) against 0–6 (median 2.5), with the same
+run medians; no cause found, accepted for now and tracked to win back in
+#752,
+and the frame's own work is the same: headless `pagedown_frame_times`,
+typing `ui` p50 0.625–0.634 ms on main and 0.627–0.636 ms on the branch,
+three alternating runs). Headless `workloads.py` typing (`type-1mb`,
+`type-10mb`, `type-4mb-rs`, `type-50mb`, alternating) moved by up to
+±25 % between batches of the same build, with frame times in the two
+display states (8 or 16.7 ms), so it does not resolve a difference this
+small.
+
+What is left: the word and character counts still come a refresh after
+the key (worked out off the UI thread, #512); counting them in the key's
+frame needs an incremental count (only the edited lines, #749). The
+title-bar flicker is the system's; the harness would measure every
+editor alike if its noise floor left the title bar out (#750). A key
+that arrives while the UI thread sleeps through D44's hold waits for it
+(up to a refresh); a wait that input can end would remove that (#751;
+not measured here: editors.py waits for a still window before each
+key). The type-10mb tail: #752.
+
+## Word and character counts in the key's frame (2026-12-07, #749)
+After #748 the status bar's Ln/Col came with the key, but its word and
+character counts were worked out by the background thread for every key
+(a full count: 0.84 ms for a 60 KB file, 14.9 ms for 1 MB on an Apple
+M5) and shown in the frame after, which D44 holds for a refresh. Now a
+document's counts are updated in the key's frame from the last counts:
+its counts are the sum of its lines', so the lines the edits since the
+counted revision changed (`Document::edits_since`; from the line holding
+the first edited character to the line holding the last, in whichever of
+the two texts they reach further, so a CR joined to or split from an LF
+is in them) are subtracted as they were and added as they are. The
+limit is 4 KiB of such lines before and after the edit each (so at most
+8 KiB read); a larger change, typing in a longer line, encodings whose
+size does not add up part by part (ISO-2022-JP) and texts with a
+character the encoding lacks are counted in the background as before.
+Checked against a full count by unit tests, a property test (any edits,
+several between two counts, every line break, CRLF joined and split,
+combining marks, emoji, CJK) and a real document driven through the
+counter (column edit, undo, redo, grouped undo, more edits than the log
+keeps, a large paste, CRLF).
+
+Headless (`typing_with_counts_frame_times`, release, 200 keys per file
+typed at the start of its first line, the window left to settle between
+keys, a busy thread holding the clock the same for every key; #748
+against this change, three alternating runs). `ui` of the key's frame,
+p50, lowest of the three runs (in brackets the three runs; single runs
+still land in a slower clock state now and then):
+
+| File | #748 | #749 |
+|---|---|---|
+| 60 KB, 30-byte lines | 0.086 (0.086–0.214) ms | 0.106 (0.106–0.293) ms |
+| 1 MB, 30-byte lines | 0.149 (0.149–0.330) ms | 0.152 (0.152–0.405) ms |
+| 60 KB, 2 KB lines | 0.281 (0.281–0.296) ms | 0.342 (0.342–0.850) ms |
+| 55 KB, 3.8 KB lines | 0.384 (0.384–0.911) ms | 0.509 (0.509–1.205) ms |
+| 54 KB, 8 KB lines | 0.323 (0.323–0.785) ms | 0.323 (0.323–0.344) ms |
+| full count per key in the background | 0.68–0.84 ms (60 KB), 14.9 ms (1 MB) | only for the 8 KB lines |
+
+So the key's frame grows by the count update and the new label's layout,
+which before came in the following frame: +0.02 ms with short lines and
+up to +0.13 ms (+33 %) with lines just under the 4 KiB limit, the worst
+case; with longer lines it counts in the background as #748 did. In
+return the background recount per key (0.7–0.8 ms for 60 KB, 15 ms for
+1 MB) is gone wherever the key's frame counts. An earlier version
+counted up to 16 KiB and one more line each side: the review measured
++0.31 ms at 5 KB lines, hence the 4 KiB limit.
+
+editors.py (`--only type`, #748 and this change as release bundles in the
+same rounds, TextEdit as reference, 5 runs × 40 keys, Apple M5, LG HDR 4K
+at 60 Hz, owner idle ≥ 3 min, alone on the Mac under the shared GUI
+benchmark lock; measured before the review changes above, which leave
+this file's 30-byte lines counted in the key's frame as before). Two
+earlier attempts were discarded: one overlapped QA's #750 run (both typed
+into windows at once), and one was stopped by its own watchdog when
+QA's runner started during it.
+
+| `type` | median | p95 | keys ≥ 25 ms | run medians |
+|---|---|---|---|---|
+| #748 | 16.3 ms | 22.4 ms | 8 of 200 | 15.9 (noise 0), 16.9, 16.4, 15.1, 15.0 |
+| #749 | 15.7 ms | 20.3 ms | 1 of 200 | 15.3, 16.5, 16.1, 16.5, 14.4 |
+| TextEdit | 16.5 ms | 20.3 ms | 0 of 200 | 16.8, 14.6, 16.5, 17.1, 13.0 |
+
+As for #748, this is not faster typing: the character is drawn in the
+key's frame either way. With the counts in that frame too, the frame
+changes enough to pass the threshold the title-bar noise raises (#750),
+so the harness's late keys fall from 8 to 1 of 200. Not for the
+comparison table until #750 changes the method and the comparison is run
+again.
+
+## Typing in a 10 MB file: the line-ending scan in the key's frame (2026-12-07, #752)
+#748 drew the status bar after the editor. On the 10 MB file of
+`editors.py --only type-10mb` that left more keys a refresh late (26 → 51
+of 400, p95 25.5 → 28.1 ms) with the frame's own work unchanged headless
+when keys come every frame. The cause is the status bar's line-ending
+style: it was found by scanning the whole text whenever the revision
+changed (about 0.5 ms for 10 MB on an Apple M5 at full clock, more at a
+low one). Before #748 the bar was drawn before the editor took the key,
+so that scan ran in the frame after the key's; since #748 it runs in the
+key's own frame, before it is presented.
+
+Change: the editor keeps how many LF, CRLF and CR breaks the text has
+(`LineEndingCounts`) with the text they were counted in, and after an
+edit counts only the lines it changed again (`stats::changed_lines` from
+`Document::edits_since`, as for the word count, #749), up to 64 KiB of
+them; a larger change counts the whole text once, and the counts of a
+file are taken while it is read. A property test checks the counts and the style against a
+full scan after random edits with every kind of break.
+
+Headless (`typing_with_counts_frame_times`, release, 200 keys typed at
+the start of the first line, the window left to settle between keys, a
+busy thread holding the clock; #749 against this change, three
+alternating runs), `ui` of the key's frame, p50 (the three runs):
+
+| File | #749 | #752 |
+|---|---|---|
+| 10 MB, 30-byte lines | 0.582, 1.653, 1.577 ms | 0.169, 0.555, 0.460 ms |
+| 1 MB, 30-byte lines | 0.136, 0.418, 0.422 ms | 0.127, 0.308, 0.311 ms |
+| 60 KB, 30-byte lines | 0.087, 0.283, 0.296 ms | 0.122, 0.278, 0.285 ms |
+
+(The runs came in two clock states, the first fast and the other two
+about three times slower, in both builds alike.) Files of long lines are
+unchanged within run-to-run spread. In the 60 KB file the first run was
+slower on #752 (0.087 → 0.122 ms); the other two were the same within
+0.01 ms.
+
+Counting the breaks of a whole text (`LineEndingCounts::of`, counting
+'\n' 64 bytes at a time) takes 0.54–0.57 ms for 10 MB and 5.6 ms for 109 MB,
+against 0.39–0.40 and 4.1–4.3 ms for the scan it replaces (#762 review, release,
+Apple M5). The count is now taken while a file is read, so the first
+edit after opening counts only its lines; a text not read from a file,
+a change over 64 KiB and an edit older than the document's log count
+the whole text once, about 1.4 times the old scan. Opening adds the
+difference: about 1.4 ms per 100 MB.
+
+editors.py (`--only type-10mb`, #749 and this change as release bundles
+in the same rounds, TextEdit as reference, 5 runs × 40 keys, Apple M5,
+LG HDR 4K at 60 Hz, owner idle ≥ 3 min, under the shared GUI lock; one
+earlier attempt was stopped by its own watchdog when another agent's
+waiting runner restarted and was discarded):
+
+| `type-10mb` | median | p95 | keys ≥ 25 ms | run medians |
+|---|---|---|---|---|
+| #749 | 18.6 ms | 27.4 ms | 23 of 200 | 17.8, 18.7, 18.4, 17.2 (noise 0), 20.0 |
+| #752 | 17.6 ms | 26.4 ms | 18 of 200 | 16.0, 19.0, 17.8, 18.4, 17.3 |
+| TextEdit | 17.4 ms | 24.7 ms | 8 of 200 | 17.1, 17.8, 16.8, 18.0, 18.2 |
+
+The key's frame is shorter, but on screen the difference is within the
+spread of five runs (late keys per run 1–7 against 1–5). Main before
+#748 had 26 of 400 (two batches). One batch only: GUI runs were paused
+for QA's #750 table run; a second batch would tell more.
+
 ## Earlier informal observations
 Single runs, not baselines:
 - 2026-11-29, system interface font and CJK font (#185, branch
@@ -2329,3 +2662,57 @@ Single runs, not baselines:
   to `grep -ci`).
 
  See TESTING.md for budgets. Record commit, release profile, toolchain, OS, hardware, dataset generator seed, file size/encoding, run count, cold/warm method, median/p95, peak RSS, failures and raw results path. Workloads: startup empty, 1 MB text, 100 MB log, 100k lines typing, regex search, Markdown preview, 100 tabs restore, 10 GB log P1. Use synthetic data. Report baseline and regression threshold before optimization.
+
+## Extended editor workloads (#783)
+
+`scripts/bench/editors.py` adds the following opt-in selections (also included
+in its default full set). They use the existing alternating editor order,
+fresh scratch profiles, window geometry and external observation method.
+No measurements from these workloads have been published with this change.
+
+- `open-long-line`: open exactly 5 MiB of valid, minified, single-line JSON.
+  The `long-json-v1` generator writes our own ASCII payload; no downloaded
+  fixture. Window and CPU-ready times and memory use the existing open method.
+- `type-long-line-end`: Ctrl+End / Cmd+Down before 40 `m` keys.
+  `scroll-long-line-end`: the same position before 30 Page Up keys. Both use
+  the #750 content-area observation, median/p95 and missed-key accounting.
+  Each editor keeps its default wrapping. An unwrapped single line may not
+  scroll vertically; no visible response remains a missed key, never a zero
+  latency. The end shortcut is sent but caret position is not semantically
+  verified; the shared screen observer measures visible response only.
+- `find-100mb`: generated log, caret at start, Ctrl/Cmd+F, 300 ms to show the
+  find bar, Ctrl/Cmd+A to replace its query, type `timeout`, then Enter. Timing
+  starts immediately before Find. `find_quiet_ms` ends when the existing
+  one-second CPU-quiet rule is observed after query submission, bounded by
+  180 s. This is an **activity proxy**, including query entry and the quiet
+  observation; it does not prove that the find bar opened, a match was shown
+  or counting finished. `find_first_match_ms` and `find_count_ms` are null with
+  explicit unavailable reasons on every current backend: there is no shared
+  semantic observer. Repaint timing is not substituted for either metric.
+- `idle-60s`: open the 10 MiB log, wait for CPU-ready, prepare/focus the window,
+  wait `--settle` (default 5 s), then take process CPU counters before and after
+  60 s without input. `idle_elapsed_s` records the actual interval, including
+  foreground-check and counter-read overhead. CPU seconds
+  sum user and system time, across the same detected editor processes at both
+  endpoints. Linux uses `/proc/PID/stat` and Windows GetProcessTimes; macOS
+  uses the existing helper's proc_pid_rusage. PID/start identities catch
+  process replacement. Failed reads, empty/changed process sets or decreasing
+  counters yield unavailable, not zero. Short-lived children between samples
+  are excluded; endpoint accounting is not whole-lifetime process accounting.
+  All backends check foreground focus before input and during idle once per
+  second; brief focus changes between checks may not be detected.
+  macOS also records **interrupt wakeups** (`ri_interrupt_wkups`) over that
+  interval. This is not all scheduler wakeups or a power measurement.
+  Linux/Windows wakeups are explicitly unavailable: context switches and CPU
+  time are never labelled wakeups.
+
+Raw records, summaries and conditional report tables retain unavailable
+reasons and failures. Only measured values get numeric cells; new rows do not
+alter the historical scoreboard or its rankings. Old result files and
+`report.py --check` remain valid. Before an authorized GUI run, inspect the
+plan without starting editors or accessing a display:
+
+```sh
+python3 scripts/bench/editors.py --dry-run --only open-long-line type-long-line-end scroll-long-line-end find-100mb idle-60s
+python3 -m unittest discover -s scripts/bench -p 'test_*.py'
+```
