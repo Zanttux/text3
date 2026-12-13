@@ -129,6 +129,11 @@ pub fn reparse(old: &str, blocks: &[Block], new: &str) -> Option<Splice> {
         let l = blocks[from].line;
         (l, back(n, p, first - l))
     };
+    // The parser drops a byte order mark that starts its text: a part
+    // starting at one inside the document would lose it.
+    if start > 0 && new[start..].starts_with('\u{feff}') {
+        return None;
+    }
     // The old blocks wholly in the unchanged lines after the edit.
     let tail = if qo == o.len() {
         blocks.len()
@@ -407,6 +412,14 @@ mod tests {
     }
 
     #[test]
+    fn a_byte_order_mark_inside_the_text_is_kept() {
+        let old = "a\n\n\u{feff}b\n\nc\n";
+        check(old, "a\n\n\u{feff}b\n\nc!\n");
+        check(old, "a!\n\n\u{feff}b\n\nc\n");
+        check(old, "a\n\n\u{feff}b!\n\nc\n");
+    }
+
+    #[test]
     fn link_definitions_ask_for_a_whole_parse() {
         let old = "[a]: /x\n\n[a]\n";
         assert_eq!(reparse(old, &parse(old), "[a]: /y\n\n[a]\n"), None);
@@ -481,6 +494,40 @@ mod tests {
             "<pre>\n",
             "</pre>\n",
             "    \n",
+            // HTML blocks of types 1, 3, 4, 5 and 7.
+            "<script>\n",
+            "</script>\n",
+            "<?php\n",
+            "?>\n",
+            "<!DOCTYPE html>\n",
+            "<![CDATA[\n",
+            "]]>\n",
+            "<custom-tag attr>\n",
+            // Tables whose rows have other column counts than the head.
+            "| a | b | c |\n",
+            "|---|---|---|\n",
+            "| only |\n",
+            "|---|\n",
+            "| 1 | 2 | 3 | 4 |\n",
+            "a | b\n",
+            "--|--\n",
+        ];
+        // Edits that make or unmake a link definition (or front matter)
+        // ask for a whole parse: rare, so most edits are still reparsed.
+        let rare = [
+            "[x]: /url\n",
+            "[ref]: <http://a.org> \"t\"\n",
+            "]: /url\n",
+            "[x]",
+            "---\ntitle: x\n---\n",
+            "---\r\ntitle: x\r\n---\r\n",
+        ];
+        // Documents may start with a byte order mark or front matter.
+        let starts = [
+            "",
+            "\u{feff}",
+            "---\ntitle: x\n---\n",
+            "\u{feff}---\r\nt: 1\r\n---\r\n",
         ];
         let seed = std::env::var("TEXT3_FUZZ_SEED")
             .ok()
@@ -499,18 +546,37 @@ mod tests {
         };
         let mut text = String::new();
         let mut reparsed = 0;
+        let mut fallbacks = 0;
         for round in 0..rounds {
             if round % 200 == 0 {
                 let size = if round % 1000 == 0 { 600 } else { 60 };
-                text = (0..size).map(|_| pieces[next(pieces.len())]).collect();
+                text = starts[next(starts.len())].to_string();
+                text.extend((0..size).map(|_| pieces[next(pieces.len())]));
             }
             let old = text.clone();
             let mut at = next(text.len() + 1);
             while !text.is_char_boundary(at) {
                 at -= 1;
             }
-            match next(5) {
+            if next(25) == 0 {
+                let at = if next(2) == 0 { 0 } else { at };
+                text.insert_str(at, rare[next(rare.len())]);
+                // Made and unmade, then the document goes on without it.
+                let _ = check(&old, &text);
+                let _ = check(&text, &old);
+                text = old;
+                fallbacks += 1;
+                continue;
+            }
+            match next(6) {
                 0 => text.insert_str(at, pieces[next(pieces.len())]),
+                // A multi-line paste.
+                5 => {
+                    let paste: String = (0..2 + next(5))
+                        .map(|_| pieces[next(pieces.len())])
+                        .collect();
+                    text.insert_str(at, &paste);
+                }
                 // Split a block, or join two: a line break made or taken.
                 3 => text.insert(at, '\n'),
                 4 => {
@@ -538,6 +604,7 @@ mod tests {
             }
         }
         // Most edits are reparsed, not left to a whole parse.
+        assert!(fallbacks > rounds / 50, "{fallbacks}");
         assert!(reparsed * 2 > rounds, "{reparsed} of {rounds}");
     }
 }

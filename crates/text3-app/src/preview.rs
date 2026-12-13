@@ -439,6 +439,8 @@ impl Layout {
             // looked up: only settled ones are kept by hash.
             for &u in &self.unsettled {
                 self.known[u] = None;
+                // Measured again, even above the edit.
+                self.next = self.next.min(u);
             }
             let heights = &self.heights;
             let added = e.range.start..e.range.start + e.added;
@@ -4702,6 +4704,30 @@ pub(crate) mod tests {
             (blocks, dig) = (new, std::sync::Arc::new(after));
         }
         assert!(spliced > 1000, "{spliced}");
+    }
+
+    /// An image block above an edit that is still loading its images is
+    /// measured again: the layout is not measured until it is (#765).
+    #[test]
+    fn unsettled_block_above_an_edit_is_measured_again() {
+        let text = "![pic](p.png)\n\nfirst\n\nsecond\n\nthird\n";
+        let old = std::sync::Arc::new(text3_markdown::parse(text));
+        let dig = std::sync::Arc::new(super::digest(&old, true));
+        let mut layout = super::Layout::default();
+        layout.prepare(&old, &dig, 1);
+        for i in 0..old.len() {
+            layout.record(i, 20.0, i != 0);
+        }
+        layout.next = old.len();
+        assert!(layout.measured());
+        let edited = text.replace("third", "third!");
+        let splice = text3_markdown::reparse(text, &old, &edited).unwrap();
+        let new = std::sync::Arc::new(splice.apply(&old));
+        let after = std::sync::Arc::new(super::digest_after(&dig, &splice, &new, true));
+        assert!(after.edit.is_some());
+        layout.prepare(&new, &after, 1);
+        assert!(!layout.measured());
+        assert_eq!(layout.next, 0);
     }
 
     /// Lay out `md` as the preview does at text `size` in a pane `width`

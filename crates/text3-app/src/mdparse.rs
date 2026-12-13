@@ -259,8 +259,8 @@ fn run(
                 Err(_) => return,
             }
         }
-        // The UI side is gone when the channel is (tab closes need no
-        // message: their results are ignored).
+        // The UI side is gone when the channel is. A closed tab's model
+        // is retired here, so the forgetting below drops its text too.
         if !pending.drain(jobs) {
             return;
         }
