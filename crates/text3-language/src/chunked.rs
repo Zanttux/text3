@@ -641,6 +641,15 @@ enum Step {
     TooBig,
 }
 
+/// The block grammar's parse of a chunk's text from its start to `upto`,
+/// without colours or injections: where a block starts at the top level,
+/// to skip the places a chunk cannot end at (#805).
+#[derive(Default)]
+struct Probe {
+    tree: Option<tree_sitter::Tree>,
+    upto: usize,
+}
+
 impl Highlighter {
     /// Analyse `text[start..end]` with the line at `end` (unless `end` is
     /// the end).
@@ -744,10 +753,20 @@ impl Highlighter {
         let source = std::str::from_utf8(&text[start..ahead])
             .map_err(|_| HighlightError::Failed("not at a character boundary".into()))?;
         // As one document with trees, never in chunks itself.
-        let chunks = self.md_chunks;
+        #[cfg(test)]
+        {
+            self.big_bytes += source.len();
+        }
+        let (chunks, cap) = (self.md_chunks, self.cap);
         self.md_chunks.0 = usize::MAX;
+        // Capped by the document's size, not the chunk's (#805): in a
+        // large document, an update highlights only around the edit, as in
+        // the document's other chunks and fenced blocks.
+        if text.len() > cap.0 {
+            self.cap.0 = 0;
+        }
         let syn = self.analyze(Lang::Markdown, source.to_owned(), prev, cancel);
-        self.md_chunks = chunks;
+        (self.md_chunks, self.cap) = (chunks, cap);
         let syn = syn?;
         let source = source.as_bytes();
         let Some(tree) = syn.tree() else {
@@ -1060,10 +1079,22 @@ impl Highlighter {
                 at = b + 1;
             }
         }
+        // Once a place is refused, the block grammar's parse alone skips
+        // those where no block starts at the top level (#805): one block
+        // start at a time near `max` in a loose list analysed a chunk
+        // again for each item.
+        let mut probe = Probe::default();
+        let mut refused = false;
         while end - start <= max {
-            match self.piece(text, start, end, start_line, lenient, cancel)? {
+            let here = if refused && self.not_top(&mut probe, text, start, end, lenient, cancel)? {
+                Parsed::NotHere
+            } else {
+                self.piece(text, start, end, start_line, lenient, cancel)?
+            };
+            match here {
                 Parsed::Piece(p) => return Ok(Step::Piece(p)),
                 Parsed::NotHere | Parsed::NoFence => {
+                    refused = true;
                     let next = allowed(end + (end - start).max(1));
                     // Near `max`, one block start at a time.
                     end = if next - start > max {
@@ -1114,13 +1145,68 @@ impl Highlighter {
         let prev = reuse.and_then(|r| r.big(start));
         let mut end = big_from;
         loop {
-            match self.big_piece(text, start, end, start_line, lenient, prev, cancel)? {
+            // As above (#805): a block that cannot be cut otherwise had its
+            // whole analysis with trees run for every place tried, about
+            // twice the document in all, before the one that is kept.
+            let here = if refused && self.not_top(&mut probe, text, start, end, lenient, cancel)? {
+                Parsed::NotHere
+            } else {
+                // The probe's tree (up to about twice the block) is not
+                // kept alive beside the block's own trees; it is parsed
+                // again in the rare case this place is refused too.
+                probe.tree = None;
+                self.big_piece(text, start, end, start_line, lenient, prev, cancel)?
+            };
+            match here {
                 Parsed::Piece(p) => return Ok(Step::Piece(p)),
-                Parsed::NotHere if end < text.len() => end = allowed(end + (end - start)),
+                Parsed::NotHere if end < text.len() => {
+                    refused = true;
+                    end = allowed(end + (end - start));
+                }
                 Parsed::Error => return Ok(Step::Broken),
                 Parsed::NotHere | Parsed::NoFence => return Ok(Step::TooBig),
             }
         }
+    }
+
+    /// Whether no block starts at the top level at `end` in
+    /// `text[start..]`, read from the block grammar's parse alone (`probe`,
+    /// parsed again twice as far when it does not reach the line at `end`):
+    /// a chunk cannot end there (#805). Never at the end of the text, nor
+    /// when `lenient`: a chunk may then end anywhere a block may start.
+    fn not_top(
+        &mut self,
+        probe: &mut Probe,
+        text: &[u8],
+        start: usize,
+        end: usize,
+        lenient: bool,
+        cancel: Option<&AtomicUsize>,
+    ) -> Result<bool, HighlightError> {
+        if lenient || end >= text.len() {
+            return Ok(false);
+        }
+        let ahead = line_end(text, end);
+        if probe.tree.is_none() || ahead > probe.upto {
+            let config = self
+                .config(layers::Grammar::Lang(Lang::Markdown))
+                .ok_or_else(|| HighlightError::Failed("Markdown query did not compile".into()))?;
+            let far = (start + 2 * (probe.upto.max(start) - start)).min(text.len());
+            let upto = ahead.max(line_end(text, far));
+            probe.tree = crate::incremental::parse(
+                &mut self.parser,
+                &config.hc.language,
+                &text[start..upto],
+                &[],
+                None,
+                cancel,
+            )?;
+            probe.upto = upto;
+        }
+        Ok(probe
+            .tree
+            .as_ref()
+            .is_some_and(|t| !top_block_at(t.root_node(), end - start)))
     }
 
     /// A Markdown document analysed in chunks from scratch: what is kept,
@@ -2505,6 +2591,43 @@ mod tests {
         }
     }
 
+    /// Opening a document that is one 5 MB list, and its first key (#805):
+    /// a tight bullet list (no place where a block could start) and a
+    /// loose numbered list (one at every item, none at the top level).
+    /// `cargo test --release -p text3-language --lib bench_open_large_list
+    /// -- --ignored --nocapture`.
+    #[test]
+    #[ignore = "benchmark; run in release"]
+    fn bench_open_large_list() {
+        for (name, sep) in [("bullet", ""), ("loose numbered", "\n")] {
+            let mut doc = String::from("# List\n\n");
+            let mut i = 0;
+            while doc.len() < 5_000_000 {
+                let mark = if sep.is_empty() { "-" } else { "1." };
+                doc.push_str(&format!(
+                    "{mark} item {i} with *emphasis* and `code {i}`\n{sep}"
+                ));
+                i += 1;
+            }
+            let mid = doc.len() / 2;
+            let at = mid + doc[mid..].find('\n').unwrap() - 1;
+            let mut h = Highlighter::new();
+            let t = std::time::Instant::now();
+            let syn = h.analyze(Lang::Markdown, doc.clone(), None, None).unwrap();
+            let open = t.elapsed().as_secs_f64() * 1e3;
+            let mut text = doc.clone();
+            text.insert(at, 'x');
+            let t = std::time::Instant::now();
+            let syn = h.analyze(Lang::Markdown, text, Some(&syn), None).unwrap();
+            let key = t.elapsed().as_secs_f64() * 1e3;
+            println!(
+                "5 MB list, {name}: open {open:.0} ms, first key {key:.1} ms (in chunks {}, large blocks {})",
+                syn.is_chunked(),
+                syn.big_chunks(),
+            );
+        }
+    }
+
     /// Typing a syntax error into 2 MiB of Markdown (#647): time per
     /// keystroke and heap with the analysis held, typing a table (errors
     /// inside its rows on the way) and a broken table (an error in the
@@ -2611,6 +2734,76 @@ mod tests {
         assert_eq!(syn.big_chunks(), 1);
         let syn = analyze(&mut h, short, Some(&syn));
         assert_eq!(syn.big_chunks(), 0);
+    }
+
+    /// A large block chunk is capped by the document's size, not its own
+    /// (#805): a fence in a quote, smaller than the cap but in a document
+    /// larger than it, is highlighted only around the edit, as #767 did
+    /// for the whole document; the rest is settled later.
+    #[test]
+    fn a_large_block_in_a_large_document_is_highlighted_only_around_the_edit() {
+        let unit = "> fn f(x: u32) -> u32 { let y = x + 1; y * 2 } // note\n";
+        let quote = format!("> ```rust\n{}> ```\n", unit.repeat(40));
+        let filler = "# B\n\nmore *text*\n\n".repeat(150);
+        let doc = format!("# A\n\n{quote}\n{filler}");
+        let mut h = Highlighter::new();
+        h.set_markdown_chunks(0, 16, 64);
+        // The quote is under the cap, the document over it.
+        h.set_cap(quote.len() + 200, 100);
+        assert!(doc.len() > quote.len() + 200);
+        let s0 = h.analyze(Lang::Markdown, doc.clone(), None, None).unwrap();
+        assert_eq!(s0.big_chunks(), 1);
+        let at = doc.find("> fn").unwrap() + 20 * unit.len() + 2;
+        let mut edited = doc.clone();
+        edited.insert_str(at, "/* ");
+        let s1 = h
+            .analyze(Lang::Markdown, edited.clone(), Some(&s0), None)
+            .unwrap();
+        assert_eq!(s1.big_chunks(), 1, "updated in the block's chunk");
+        let fresh = Highlighter::new()
+            .analyze(Lang::Markdown, edited.clone(), None, None)
+            .unwrap();
+        // Around the edit as from scratch; the rest not yet commented.
+        let near = |spans: &[crate::Span]| -> Vec<crate::Span> {
+            spans
+                .iter()
+                .filter(|s| s.range.start >= at - 50 && s.range.end <= at + 50)
+                .cloned()
+                .collect()
+        };
+        assert_eq!(near(s1.spans()), near(fresh.spans()));
+        assert!(s1.may_differ_from_fresh(), "settled later");
+        assert!(s1.spans() != fresh.spans(), "capped around the edit");
+    }
+
+    /// A block that cannot be cut, with many places where a block could
+    /// start but none at the top level (a loose numbered list), is found
+    /// with the block grammar alone (#805): the full analysis runs once
+    /// for the block's chunk, not for every place tried, about twice the
+    /// document in all.
+    #[test]
+    fn an_uncuttable_block_is_analysed_once() {
+        let list = "1. item *x*\n\n".repeat(400);
+        for doc in [
+            format!("# A\n\n{list}"),
+            format!("# A\n\n{list}# B\n\ntext\n"),
+        ] {
+            let mut h = Highlighter::new();
+            h.set_markdown_chunks(0, 16, 64);
+            let syn = h.analyze(Lang::Markdown, doc.clone(), None, None).unwrap();
+            let fresh = Highlighter::new()
+                .analyze(Lang::Markdown, doc.clone(), None, None)
+                .unwrap();
+            assert_eq!(syn.spans(), fresh.spans());
+            assert_eq!(syn.folds(), fresh.folds());
+            assert_eq!(syn.big_chunks(), 1);
+            assert!(
+                h.big_bytes < doc.len() + doc.len() / 4,
+                "{} bytes analysed for {}",
+                h.big_bytes,
+                doc.len()
+            );
+        }
     }
 
     /// Typing in Markdown analysed whole (trees kept) and in chunks, from
