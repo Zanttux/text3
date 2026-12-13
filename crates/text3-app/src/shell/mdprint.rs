@@ -416,7 +416,7 @@ fn warm_grammars(blocks: &[Block]) {
         if depth > text3_markdown::MAX_DEPTH {
             return;
         }
-        match &b.kind {
+        match &*b.kind {
             // Highlighting a block compiles its language's grammar and the
             // grammars injected into it.
             BlockKind::Code { lang, text } if text.len() <= 64 * 1024 => {
@@ -555,7 +555,7 @@ impl CjkFaces {
 
 /// Bytes of source a block holds, about (for chunking).
 fn block_bytes(b: &Block) -> usize {
-    match &b.kind {
+    match &*b.kind {
         BlockKind::Code { text, .. } | BlockKind::Html(text) | BlockKind::FrontMatter(text) => {
             text.len()
         }
@@ -666,7 +666,7 @@ fn draw_chunk(ctx: &egui::Context, blocks: &[Block], width: f32, st: &preview::S
                 .response;
             drawn.push(DrawnBlock {
                 rect: r.rect,
-                rows: if matches!(b.kind, BlockKind::Table { .. }) {
+                rows: if matches!(*b.kind, BlockKind::Table { .. }) {
                     preview::take_table_rows()
                 } else {
                     Vec::new()
@@ -717,10 +717,10 @@ fn to_units(
     units: &mut Vec<Unit>,
 ) {
     let rect = drawn.rect;
-    let image_paragraph = matches!(&b.kind, BlockKind::Paragraph(i) if i.iter().any(|i| matches!(i, Inline::Image { .. })) && i.iter().all(|i| matches!(i, Inline::Image { .. } | Inline::SoftBreak | Inline::LineBreak) || matches!(i, Inline::Text(t) if t.trim().is_empty())));
+    let image_paragraph = matches!(&*b.kind, BlockKind::Paragraph(i) if i.iter().any(|i| matches!(i, Inline::Image { .. })) && i.iter().all(|i| matches!(i, Inline::Image { .. } | Inline::SoftBreak | Inline::LineBreak) || matches!(i, Inline::Text(t) if t.trim().is_empty())));
     let mermaid =
-        matches!(&b.kind, BlockKind::Code { lang, .. } if lang.eq_ignore_ascii_case("mermaid"));
-    let heading = matches!(b.kind, BlockKind::Heading { .. });
+        matches!(&*b.kind, BlockKind::Code { lang, .. } if lang.eq_ignore_ascii_case("mermaid"));
+    let heading = matches!(*b.kind, BlockKind::Heading { .. });
     let bold = !mermaid;
     let mut items = Vec::new();
     for s in shapes {
@@ -762,7 +762,7 @@ fn to_units(
         }
         return;
     }
-    let atomic = image_paragraph || mermaid || heading || matches!(b.kind, BlockKind::Rule);
+    let atomic = image_paragraph || mermaid || heading || matches!(*b.kind, BlockKind::Rule);
     units.push(unit(
         items,
         rect.top(),

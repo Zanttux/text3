@@ -12,22 +12,28 @@
 //! the outline alone it sends only the headings, so no blocks are kept
 //! for a document nobody previews.
 //!
+//! After an edit it parses only the blocks around it again, from the
+//! text and blocks of the tab's model the UI still shows, and takes the
+//! rest of the blocks and their digest from that model (#765): a whole
+//! 2 MiB document took some 35 ms to parse, so the preview showed an
+//! edit that much later.
+//!
 //! The thread starts with the first request, so nothing of this runs on
 //! the first frame or for documents that never need it. Should it die (a
 //! parser panic), [`MdParser::poll`] says so and the caller parses in
 //! place again.
 
 use std::collections::{HashMap, VecDeque};
-use std::sync::Arc;
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::mpsc::{Receiver, Sender, TryRecvError, channel};
+use std::sync::{Arc, Weak};
 use std::thread;
 
 use text3_app::workspace::TabId;
 use text3_core::Revision;
 use text3_markdown::Block;
 
-use crate::preview::{Digest, digest};
+use crate::preview::{Digest, digest, digest_after};
 
 /// Documents at least this large are parsed again on the worker after an
 /// edit; smaller ones parse on the UI thread within a millisecond or two,
@@ -82,13 +88,25 @@ impl MdParser {
     /// frame). `None` when no thread can be started: the caller parses in
     /// place.
     pub fn start(wake: impl Fn() + Send + 'static) -> Option<Self> {
-        Self::start_with(wake, text3_markdown::parse)
+        Self::spawn(wake, text3_markdown::parse, true)
     }
 
-    /// [`Self::start`] with another parser (tests).
+    /// [`Self::start`] with another parser, which parses every text whole
+    /// (tests).
+    #[cfg(test)]
     pub(crate) fn start_with(
         wake: impl Fn() + Send + 'static,
         parse: fn(&str) -> Vec<Block>,
+    ) -> Option<Self> {
+        Self::spawn(wake, parse, false)
+    }
+
+    /// Start the worker; with `again`, an edit's text is parsed only
+    /// around the edit when it can be.
+    fn spawn(
+        wake: impl Fn() + Send + 'static,
+        parse: fn(&str) -> Vec<Block>,
+        again: bool,
     ) -> Option<Self> {
         let (tx, jobs) = channel::<Msg>();
         let (out, rx) = channel();
@@ -99,7 +117,7 @@ impl MdParser {
             .spawn(move || {
                 // Also when a parse panics, so the UI sees the loss.
                 let _wake = OnDrop(&wake);
-                run(&jobs, &out, &wake, parse, &speak);
+                run(&jobs, &out, &wake, parse, again.then(HashMap::new), &speak);
             });
         match spawned {
             Ok(_) => Some(Self { tx, rx, spoken }),
@@ -200,11 +218,37 @@ impl Pending {
     }
 }
 
+/// The last model made for a tab: the text it was parsed from (sharing
+/// its pieces with the editor's) and, while the UI keeps the model, its
+/// blocks and their digest, for parsing the next edit only around it.
+struct Last {
+    rope: ropey::Rope,
+    blocks: Weak<Vec<Block>>,
+    digest: Weak<Digest>,
+}
+
+impl Last {
+    /// The blocks of `text` and their digest, made from this model's by
+    /// parsing only around the edit; with the blocks parsed. `None` when
+    /// the UI dropped the model or the whole text must be parsed.
+    fn update(&self, text: &str, spoken: bool) -> Option<(Vec<Block>, Digest, Vec<Block>)> {
+        let blocks = self.blocks.upgrade()?;
+        let splice = text3_markdown::reparse(&self.rope.to_string(), &blocks, text)?;
+        let new = splice.apply(&blocks);
+        let digest = match self.digest.upgrade() {
+            Some(old) => digest_after(&old, &splice, &new, spoken),
+            None => digest(&new, spoken),
+        };
+        Some((new, digest, splice.blocks))
+    }
+}
+
 fn run(
     jobs: &Receiver<Msg>,
     out: &Sender<Parsed>,
     wake: &dyn Fn(),
     parse: fn(&str) -> Vec<Block>,
+    mut last: Option<HashMap<TabId, Last>>,
     spoken: &AtomicBool,
 ) {
     let mut pending = Pending::default();
@@ -220,36 +264,61 @@ fn run(
         if !pending.drain(jobs) {
             return;
         }
+        // Forget the texts of models the UI dropped (closed tabs too).
+        if let Some(last) = &mut last {
+            last.retain(|_, l| l.blocks.strong_count() > 0);
+        }
         let Some(job) = pending.next() else {
             continue;
         };
-        let blocks = parse(&job.rope.to_string());
-        drop(job.rope);
-        let content = if job.outline {
-            Content::Outline(text3_markdown::outline(&blocks))
+        let text = job.rope.to_string();
+        // The blocks whose code grammars to prepare: those parsed.
+        let (content, parsed) = if job.outline {
+            drop(job.rope);
+            (
+                Content::Outline(text3_markdown::outline(&parse(&text))),
+                None,
+            )
         } else {
-            Content::Model {
-                digest: Arc::new(digest(&blocks, spoken.load(Ordering::Relaxed))),
-                blocks: Arc::new(blocks),
+            let speak = spoken.load(Ordering::Relaxed);
+            let (blocks, digest, parsed) = last
+                .as_ref()
+                .and_then(|l| l.get(&job.tab)?.update(&text, speak))
+                .unwrap_or_else(|| {
+                    let blocks = parse(&text);
+                    let digest = digest(&blocks, speak);
+                    (blocks, digest, Vec::new())
+                });
+            let (blocks, digest) = (Arc::new(blocks), Arc::new(digest));
+            let parsed = if parsed.is_empty() {
+                blocks.clone()
+            } else {
+                Arc::new(parsed)
+            };
+            if let Some(last) = &mut last {
+                let model = Last {
+                    rope: job.rope,
+                    blocks: Arc::downgrade(&blocks),
+                    digest: Arc::downgrade(&digest),
+                };
+                last.insert(job.tab, model);
             }
+            (Content::Model { blocks, digest }, Some(parsed))
         };
-        let blocks = match &content {
-            Content::Model { blocks, .. } => Some(blocks.clone()),
-            Content::Outline(_) => None,
-        };
-        let parsed = Parsed {
+        drop(text);
+        let result = Parsed {
             tab: job.tab,
             revision: job.revision,
             content,
         };
-        if out.send(parsed).is_err() {
+        if out.send(result).is_err() {
             return;
         }
         wake();
         // Then the code blocks' grammars, compiled on the grammar thread
         // (once per language and process, #573), so the preview colours
         // them soon; it draws them in the text colour until then.
-        if let Some(blocks) = blocks {
+        if let Some(blocks) = parsed {
             text3_language::prepare(&crate::preview::code_langs(&blocks));
         }
     }
@@ -456,5 +525,40 @@ mod tests {
         }
         assert_eq!(woken.load(Ordering::Relaxed), 1);
         assert!(!p.submit(1, Revision(2), "x".into(), false));
+    }
+
+    fn model(p: &MdParser) -> (Arc<Vec<Block>>, Arc<Digest>) {
+        match wait(p).pop().map(|r| r.content) {
+            Some(Content::Model { blocks, digest }) => (blocks, digest),
+            other => panic!("no model: {other:?}"),
+        }
+    }
+
+    /// After an edit the worker parses only around it: the blocks equal
+    /// a whole parse, and those after the edit are the model's own,
+    /// moved by the lines the edit added (#765). With the model dropped
+    /// by the UI the text is parsed whole again.
+    #[test]
+    fn an_edit_is_parsed_only_around_it() {
+        let p = MdParser::start(|| {}).unwrap();
+        let text: String = (0..200)
+            .map(|i| format!("## Part {i}\n\nSome [text](https://x.org/{i}) here.\n\n"))
+            .collect();
+        assert!(p.submit(1, Revision(1), text.as_str().into(), false));
+        let (old, old_digest) = model(&p);
+        let at = text.find("Some [text](https://x.org/100)").unwrap();
+        let edited = format!("{}New line.\n\n{}", &text[..at], &text[at..]);
+        assert!(p.submit(1, Revision(2), edited.as_str().into(), false));
+        let (new, digest) = model(&p);
+        assert_eq!(*new, text3_markdown::parse(&edited));
+        let full = crate::preview::digest(&new, false);
+        assert!(digest.same_as(&full));
+        assert!(Arc::ptr_eq(&old[399].kind, &new[400].kind), "parsed again");
+        assert_eq!(new[400].line, old[399].line + 2);
+        // The UI drops its model: the next text is parsed whole.
+        drop((old, old_digest, new, digest));
+        assert!(p.submit(1, Revision(3), text.as_str().into(), false));
+        let (again, _) = model(&p);
+        assert_eq!(*again, text3_markdown::parse(&text));
     }
 }

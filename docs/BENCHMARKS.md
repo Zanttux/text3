@@ -2782,6 +2782,36 @@ process, 7–13 ms for the first (one-off costs). The 13–15 ms in #766
 were the bench's wall time, which included frame pacing's sleep of up to
 8.3 ms (its frames carried no input). The one-off part is left.
 
+## Markdown preview: parsing only what an edit touched (2026-12-13, #765)
+After an edit the Markdown worker parsed the whole document again, so
+the preview showed the edit 25–55 ms after the key at 1–2 MiB. Now it
+parses again only the top-level blocks around the edit
+(`text3_markdown::reparse`) and keeps the rest of the model, its block
+hashes and the preview's known heights. A link reference definition,
+front matter the edit may touch, or over 500 000 table cells still mean
+a whole parse.
+
+`preview_frame_times` (release, Apple M5, `TEXT3_PREVIEW_BENCH="1 MiB"`
+and `"2 MiB"`), main = 3cd889b, one alternating main/branch run each
+(load average 3.6–4.0), p50 (p95):
+
+| Frame | 1 MiB main → branch | 2 MiB main → branch |
+|---|---|---|
+| Keystroke until the preview shows it | 24.67 (25.67) → 2.38 (2.64) ms | 51.52 (55.19) → 4.12 (4.81) ms |
+| Frame that shows it | 1.41 (1.44) → 0.29 (0.33) ms | 2.82 (2.94) → 0.46 (0.75) ms |
+| Typing a character | 0.69 (0.81) → 0.85 (1.05) ms | 1.08 (1.55) → 1.26 (1.72) ms |
+
+Pointer, wheel, resize, jump and opening rows are unchanged within
+noise. The typing row types a character every frame (about 1 ms apart):
+on main a new model came in every 25–50 frames, now every few
+frames, and each new model costs its frame about 0.2–0.3 ms (the
+preview's block positions, about 55 000 blocks at 2 MiB). The slowest
+typing frame at 2 MiB was 6.14 ms on main and 1.89 ms on the branch. A
+first run of the branch was 1.49 / 2.91 ms in the typing row: the
+background measuring loop looked at the clock for each known block,
+which after an edit near the top was every block below it; it now
+passes known blocks without that.
+
 ## Earlier informal observations
 Single runs, not baselines:
 - 2026-11-29, system interface font and CJK font (#185, branch
