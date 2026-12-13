@@ -354,8 +354,6 @@ class X11:
             found.append({"app": "Text³", "cmd": [str(t3)], "version": text3_version(t3),
                           "size_mib": round(t3.stat().st_size / MIB, 1),
                           "size_note": "binary"})
-        else:
-            skipped.append("Text³")
         for name, cmd, pkg, setup in self.EDITORS:
             if not shutil.which(cmd[0]):
                 skipped.append(name)
@@ -648,8 +646,6 @@ class Win32:
                 # The renderer a Windows PC without OpenGL falls back to.
                 found.append({**found[-1], "app": "Text³ (wgpu)",
                               "env": {"TEXT3_RENDERER": "wgpu"}})
-        else:
-            skipped.append("Text³")
         npp = Path(a.npp)
         if npp.exists():
             found.append({"app": "Notepad++", "cmd": [str(npp), "-multiInst", "-nosession"],
