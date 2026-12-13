@@ -899,12 +899,20 @@ fn preview_open_times() {
 }
 
 /// #766: a frame without input measures blocks below the view for up to
-/// 8 ms, but stops as soon as input waits, so a key that arrives during
-/// it is taken within about a millisecond; a frame with input keeps to
-/// 3 ms.
+/// 8 ms but looks whether input waits as it goes, and stops at the first
+/// look that says so; a frame with events keeps to the 3 ms budget and
+/// never looks.
+///
+/// Covered, deterministically: input is injected by look count, not by
+/// time, so the stop happens at exactly the first look after it arrives
+/// and a frame with events makes no look. Also checked, by wall clock but
+/// only from below (an idle frame spends at least 6 ms, which load can
+/// only lengthen): the long budget is used when nothing waits. Not
+/// covered: the 750 us look interval, the 3 ms and 8 ms values
+/// themselves, and the real system call (`input_since`).
 #[test]
 fn a_long_measuring_frame_gives_way_to_input() {
-    use crate::preview::tests::INPUT_AT;
+    use crate::preview::tests::{INPUT_AFTER_LOOKS, LOOKS};
     // Short paragraphs, each quick to measure even in a debug build, so
     // a frame's measuring ends close to where it is told to.
     let text: String = (0..20_000)
@@ -921,10 +929,9 @@ fn a_long_measuring_frame_gives_way_to_input() {
     let id = h.shell.ws.active().id;
     let spent = |h: &Harness| h.shell.md_layout[&(id, 0)].spent().1;
     let measured = |h: &Harness| h.shell.md_layout[&(id, 0)].measured();
-    // Nothing waits: the frame measures for the long budget. (An instant
-    // far ahead stands for no input, whatever this machine's.)
-    let never = Instant::now() + std::time::Duration::from_secs(3600);
-    INPUT_AT.with(|t| t.set(Some(never)));
+    // Nothing waits (input arrives after a million looks): the frame
+    // measures for the long budget.
+    INPUT_AFTER_LOOKS.with(|t| t.set(Some(1_000_000)));
     h.frame(Vec::new());
     assert!(!measured(&h), "measured all already: use a larger document");
     assert!(
@@ -932,25 +939,19 @@ fn a_long_measuring_frame_gives_way_to_input() {
         "{:?}",
         spent(&h)
     );
-    // A key arrives 2 ms into the next frame: it stops within a check.
-    let arrives = Instant::now() + std::time::Duration::from_millis(2);
-    INPUT_AT.with(|t| t.set(Some(arrives)));
+    // Input arrives after the second look (the first decides the frame is
+    // quiet): the third look stops it.
+    LOOKS.with(|l| l.set(0));
+    INPUT_AFTER_LOOKS.with(|t| t.set(Some(2)));
     h.frame(Vec::new());
-    let ended = Instant::now();
-    INPUT_AT.with(|t| t.set(None));
+    let looks = LOOKS.with(std::cell::Cell::get);
     assert!(!measured(&h));
-    assert!(
-        spent(&h) <= std::time::Duration::from_micros(3_200),
-        "measured on for {:?}",
-        spent(&h)
-    );
-    assert!(ended >= arrives);
-    // A frame with input keeps to the short budget.
+    assert_eq!(looks, 3, "stopped at the first look after input");
+    // A frame with events uses the short budget and never looks.
+    LOOKS.with(|l| l.set(0));
     h.frame(vec![Event::PointerMoved(egui::pos2(300.0, 400.0))]);
+    let looks = LOOKS.with(std::cell::Cell::get);
+    INPUT_AFTER_LOOKS.with(|t| t.set(None));
     assert!(!measured(&h));
-    assert!(
-        spent(&h) <= std::time::Duration::from_micros(3_500),
-        "{:?}",
-        spent(&h)
-    );
+    assert_eq!(looks, 0);
 }

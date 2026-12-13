@@ -117,12 +117,16 @@ const IDLE_MEASURE_BUDGET: std::time::Duration = std::time::Duration::from_milli
 const INPUT_CHECK: std::time::Duration = std::time::Duration::from_micros(750);
 
 /// Whether input has arrived since `since` (see
-/// `text3_platform::input_since`); in tests, as [`tests::INPUT_AT`] says
+/// `text3_platform::input_since`); in tests, as [`tests::INPUT_AFTER_LOOKS`] says
 /// when a test sets it.
 fn input_waiting(since: std::time::Instant) -> Option<bool> {
     #[cfg(test)]
-    if let Some(at) = tests::INPUT_AT.with(std::cell::Cell::get) {
-        return Some(std::time::Instant::now() >= at);
+    if let Some(after) = tests::INPUT_AFTER_LOOKS.with(std::cell::Cell::get) {
+        let looks = tests::LOOKS.with(|l| {
+            l.set(l.get() + 1);
+            l.get()
+        });
+        return Some(looks > after);
     }
     text3_platform::input_since(since)
 }
@@ -4668,10 +4672,13 @@ pub(crate) mod tests {
     }
 
     thread_local! {
-        /// When input "arrives" for a measuring frame (#766); `None`:
-        /// the system says.
-        pub(crate) static INPUT_AT: std::cell::Cell<Option<std::time::Instant>> =
+        /// Input "arrives" after this many looks (#766), counted in
+        /// [`LOOKS`]; `None`: the system says.
+        pub(crate) static INPUT_AFTER_LOOKS: std::cell::Cell<Option<usize>> =
             const { std::cell::Cell::new(None) };
+        /// Looks for input made while [`INPUT_AFTER_LOOKS`] is set.
+        pub(crate) static LOOKS: std::cell::Cell<usize> =
+            const { std::cell::Cell::new(0) };
         /// How many lists measured their task boxes (#460).
         pub(super) static TASK_BOX_MEASURES: std::cell::Cell<usize> =
             const { std::cell::Cell::new(0) };
