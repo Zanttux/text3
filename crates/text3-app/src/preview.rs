@@ -1291,7 +1291,14 @@ pub fn show(
     let since = start
         .checked_sub(std::time::Duration::from_millis(2))
         .unwrap_or(start);
+    // (A test can fix the blocks a frame measures instead, so a slow or
+    // busy machine does not change the frames it takes: #816.)
+    #[cfg(test)]
+    let per_frame = tests::MEASURE_PER_FRAME.with(std::cell::Cell::get);
+    #[cfg(not(test))]
+    let per_frame: Option<usize> = None;
     let quiet = same
+        && per_frame.is_none()
         && ui
             .ctx()
             .input(|i| i.events.is_empty() && !i.pointer.any_down())
@@ -1303,8 +1310,13 @@ pub fn show(
     }
     .saturating_sub(layout.spent.1);
     let mut checked = start;
+    let mut measured = 0;
     let mut i = layout.next;
-    while !resizing && !placing && i < n && start.elapsed() < budget {
+    while !resizing
+        && !placing
+        && i < n
+        && per_frame.map_or_else(|| start.elapsed() < budget, |k| measured < k)
+    {
         // A long measuring frame gives way to input at once (#766).
         if quiet && checked.elapsed() >= INPUT_CHECK {
             if input_waiting(since) != Some(false) {
@@ -1326,6 +1338,7 @@ pub fn show(
             continue;
         }
         layout.ensure(ui, blocks, st, i);
+        measured += 1;
         i += 1;
     }
     layout.spent.1 += start.elapsed();
@@ -5134,6 +5147,10 @@ pub(crate) mod tests {
         /// Input "arrives" after this many looks (#766), counted in
         /// [`LOOKS`]; `None`: the system says.
         pub(crate) static INPUT_AFTER_LOOKS: std::cell::Cell<Option<usize>> =
+            const { std::cell::Cell::new(None) };
+        /// A frame measures this many blocks below the view, whatever the
+        /// time (#816); `None`: [`MEASURE_BUDGET`] and the idle one.
+        pub(crate) static MEASURE_PER_FRAME: std::cell::Cell<Option<usize>> =
             const { std::cell::Cell::new(None) };
         /// Looks for input made while [`INPUT_AFTER_LOOKS`] is set.
         pub(crate) static LOOKS: std::cell::Cell<usize> =

@@ -13917,6 +13917,18 @@ mod page_key_tests {
     /// measured (#387).
     #[test]
     fn view_at_the_end_stays_at_the_end_while_measuring() {
+        // Blocks a frame measures: a count, not the time a frame may spend
+        // (3 or 8 ms), so a slow runner takes the same frames as a fast
+        // one; and several counts, as where the sums of heights with half
+        // a pixel in them fall on the pixel grid depends on it (#816).
+        for per_frame in [1, 3, 5, 8] {
+            preview::tests::MEASURE_PER_FRAME.with(|m| m.set(Some(per_frame)));
+            view_stays_at_the_end(per_frame);
+        }
+        preview::tests::MEASURE_PER_FRAME.with(|m| m.set(None));
+    }
+
+    fn view_stays_at_the_end(per_frame: usize) {
         let mut shell = shell_with(&uneven_markdown());
         let ctx = egui::Context::default();
         ctx.enable_accesskit();
@@ -13940,18 +13952,44 @@ mod page_key_tests {
         for _ in 0..3 {
             preview_frame(&mut shell, &ctx, &mut time, wheel());
         }
+        // The wheel then glides on for some frames, egui pushing the view
+        // to the end it finds in each of them: the view is not "staying"
+        // while it is still being scrolled. Wait for it to come to rest.
+        for _ in 0..200 {
+            if !ctx.input(|i| i.is_scrolling()) {
+                break;
+            }
+            preview_frame(&mut shell, &ctx, &mut time, Vec::new());
+        }
+        assert!(!ctx.input(|i| i.is_scrolling()), "the wheel never stopped");
         let mut update = preview_frame(&mut shell, &ctx, &mut time, Vec::new());
+        assert!(
+            !shell.md_layout[&(id, 0)].measured(),
+            "{per_frame} a frame: measured while the wheel glided"
+        );
         let early = lowest_text(&update);
         assert!(heading_y(&update, 299).is_some(), "the last heading");
         while !shell.md_layout[&(id, 0)].measured() {
             update = preview_frame(&mut shell, &ctx, &mut time, Vec::new());
-            assert_eq!(early, lowest_text(&update), "moved while measuring");
+            assert_eq!(
+                early,
+                lowest_text(&update),
+                "moved while measuring, {per_frame} a frame"
+            );
         }
         preview_frame(&mut shell, &ctx, &mut time, wheel());
         for _ in 0..3 {
             update = preview_frame(&mut shell, &ctx, &mut time, Vec::new());
         }
-        assert_eq!(early, lowest_text(&update), "stopped short of the end");
+        // The real end is flush with the view's bottom; the view kept at
+        // whole pixels (above) can be half a pixel short of it when the
+        // content's height has half a pixel in it, and text snaps to a
+        // pixel: a pixel at most, never the rest of what was measured.
+        let late = lowest_text(&update);
+        assert!(
+            (early - late).abs() <= 1.0,
+            "stopped short of the end, {per_frame} a frame: {early} not {late}"
+        );
     }
 
     /// A preview at the end stays at the end through any resize, like the
