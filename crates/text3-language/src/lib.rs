@@ -1096,6 +1096,9 @@ pub struct Highlighter {
     /// Trees nested deeper than this are compared after an edit without
     /// Tree-sitter's changed ranges (`layers::DEEP`, #692).
     deep: usize,
+    /// Bytes analysed with trees for large block chunks (tests, #805).
+    #[cfg(test)]
+    big_bytes: usize,
 }
 
 impl std::fmt::Debug for Highlighter {
@@ -1120,6 +1123,8 @@ impl Highlighter {
             md_chunks: (chunked::FROM, chunked::TARGET, chunked::MAX),
             cap: (incremental::CAP_FROM, incremental::AROUND),
             deep: layers::DEEP,
+            #[cfg(test)]
+            big_bytes: 0,
         }
     }
 
