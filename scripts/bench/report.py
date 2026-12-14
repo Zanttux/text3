@@ -330,8 +330,9 @@ KEY_WORKLOADS = ("type", "type-10mb", "pagedown-10mb", "type-long-line-end", "sc
 
 def key_methods(e):
     """The screen comparisons a result's key runs used: {(content area?,
-    title-bar rows left out)}; more than one is a mixed table (#750)."""
-    return {("masked" in r, r.get("top"), r.get("limit_rule")) for wl in KEY_WORKLOADS
+    title-bar rows left out, limit rule, byte rounding allowed (#835))};
+    more than one is a mixed table (#750)."""
+    return {("masked" in r, r.get("top"), r.get("limit_rule"), r.get("rounding")) for wl in KEY_WORKLOADS
             for app in e["workloads"].get(wl, {}).values() for r in app.get("raw", [])
             if measured_keys(r)}
 

@@ -143,9 +143,13 @@ final class Frames: NSObject, SCStreamOutput {
     var latestTime: UInt64 = 0
     var rowBytes = 0
     var count = 0
-    // Armed: every frame after the key, with how many bytes of its content
-    // area (from `from` on, outside `mask`) and of the whole window differ
-    // from base (#750).
+    // Frames that differ from the one before (`same`): ScreenCaptureKit
+    // also delivers frames of an unchanged window, up to the display rate
+    // (#835), so a new frame alone does not mean a change.
+    var changes = 0
+    // Armed: every changed frame after the key, with how many bytes of its
+    // content area (from `from` on, outside `mask`) and of the whole window
+    // differ from base (#750).
     var base: [UInt8]? = nil
     var from = 0
     var mask: [UInt8] = []
@@ -169,13 +173,29 @@ final class Frames: NSObject, SCStreamOutput {
         }
         CVPixelBufferUnlockBaseAddress(px, .readOnly)
         lock.lock()
+        let changed = !same(latest, img)
         latest = img; latestTime = when; rowBytes = w4; count += 1
-        if let b = base {
+        if changed { changes += 1 }
+        if changed, let b = base {
             if mask.count != img.count { maskSkipped += 1 }
             seen.append((when, diff(b, img, from: from, mask: mask), diff(b, img)))
         }
         lock.unlock()
     }
+}
+
+/// How far a byte may move without counting as changed (#835). The
+/// window server composites a window again about a second after its last
+/// update, and those frames differ from the ones before by 1, at most 2,
+/// in every byte that is neither 0 nor 255 (antialiased text, the window
+/// corners): measured on macOS 27 with a bare Metal window and a bare
+/// Core Animation one, no editor involved. A drawn change (a glyph, the
+/// caret, a scrolled line) moves bytes by far more.
+let ROUNDING = 3
+
+/// Whether byte `x` and `y` differ by more than [`ROUNDING`].
+@inline(__always) func differs(_ x: UInt8, _ y: UInt8) -> Bool {
+    (x > y ? x - y : y - x) > ROUNDING
 }
 
 /// Differing bytes of two equal-size images, from byte `from` on (the
@@ -186,15 +206,24 @@ func diff(_ a: [UInt8], _ b: [UInt8], from: Int = 0, mask: [UInt8] = []) -> Int 
     var n = 0
     let masked = mask.count == a.count
     a.withUnsafeBufferPointer { x in b.withUnsafeBufferPointer { y in mask.withUnsafeBufferPointer { m in
-        for i in min(from, x.count)..<x.count where x[i] != y[i] && (!masked || m[i] == 0) { n += 1 }
+        for i in min(from, x.count)..<x.count where differs(x[i], y[i]) && (!masked || m[i] == 0) { n += 1 }
     } } }
     return n
+}
+
+/// Whether two images show the same thing: equal size, no byte differs.
+func same(_ a: [UInt8], _ b: [UInt8]) -> Bool {
+    if a.count != b.count { return false }
+    return a.withUnsafeBufferPointer { x in b.withUnsafeBufferPointer { y in
+        for i in 0..<x.count where differs(x[i], y[i]) { return false }
+        return true
+    } }
 }
 
 /// Bytes that differ between `first` and `img` set in `mask` (#750).
 func accumulate(_ mask: inout [UInt8], _ first: [UInt8], _ img: [UInt8]) {
     guard mask.count == first.count, img.count == first.count else { return }
-    for i in 0..<first.count where first[i] != img[i] { mask[i] = 1 }
+    for i in 0..<first.count where differs(first[i], img[i]) { mask[i] = 1 }
 }
 
 /// Idle observation before the first key (#750): long enough for the
@@ -223,7 +252,7 @@ func response(_ seen: [(UInt64, Int, Int)], limit: Int, fullLimit: Int)
             seen.first { $0.2 > fullLimit }?.0)
 }
 
-/// Settled: no new frame for this long after a change over the limit.
+/// Settled: no changed frame for this long after a change over the limit.
 let SETTLE_S = 0.15
 
 func titlebar() -> Double {
@@ -237,7 +266,7 @@ func selftest() -> [String: Any] {
     // left out of the content area but counts for the whole window.
     // A change in a byte that flickered while idle (the mask) does not count.
     var a = [UInt8](repeating: 0, count: 4 * 4 * 3), b = a
-    b[0] = 1; b[3] = 1          // row 0: 2 bytes
+    b[0] = 9; b[3] = 9          // row 0: 2 bytes
     b[4 * 4 * 2 + 5] = 9        // row 2: 1 byte
     var mask = [UInt8](repeating: 0, count: a.count), c = a
     c[4 * 4 * 2 + 5] = 7        // flickered while idle
@@ -246,6 +275,13 @@ func selftest() -> [String: Any] {
         && diff(a, [0], from: 16) == Int.max && diff(a, b, from: 1000) == 0
         && diff(a, b, mask: mask) == 2 && diff(a, b, from: 16, mask: mask) == 0
         && mask.reduce(0, +) == 1
+        // The window server's second composite of an unchanged window
+        // (#835): every byte off by 1 or 2 is no change, by 4 is.
+        && { var r = a; for i in r.indices { r[i] = UInt8(1 + i % 2) }
+             var m = [UInt8](repeating: 0, count: a.count); accumulate(&m, a, r)
+             var d = a; d[7] = 4
+             return diff(a, r) == 0 && same(a, r) && m.reduce(0, +) == 0
+                 && diff(a, d) == 1 && !same(a, d) && !same(a, [0]) }()
         && contentOffset(top: 32, rowBytes: 4000, count: 2_800_000) == 128_000
         && contentOffset(top: 32, rowBytes: 4000, count: 1000) == 1000
         && contentOffset(top: 0, rowBytes: 4000, count: 1000) == 0
@@ -285,7 +321,7 @@ func keys(_ wid: Int, _ key: String, _ count: Int, _ top: Int) -> [String: Any] 
 
     func snapshot() -> ([UInt8], UInt64, Int) {
         frames.lock.lock(); defer { frames.lock.unlock() }
-        return (frames.latest, frames.latestTime, frames.count)
+        return (frames.latest, frames.latestTime, frames.changes)
     }
     // Noise floor: until the window shows at most two images over 0.7 s
     // (the whole window: the method before #750, kept for comparison).
@@ -296,7 +332,7 @@ func keys(_ wid: Int, _ key: String, _ count: Int, _ top: Int) -> [String: Any] 
         let stop = Date().addingTimeInterval(0.7)
         while Date() < stop {
             let (img, _, _) = snapshot()
-            if !img.isEmpty, !imgs.contains(img) { imgs.append(img) }
+            if !img.isEmpty, !imgs.contains(where: { same($0, img) }) { imgs.append(img) }
             Thread.sleep(forTimeInterval: 0.02)
         }
         if imgs.count <= 2 || Date() > settleEnd {
@@ -329,7 +365,7 @@ func keys(_ wid: Int, _ key: String, _ count: Int, _ top: Int) -> [String: Any] 
     var fullLat: [Double] = [], fullMissed = 0, fullLate = 0
     for i in 0..<count {
         Thread.sleep(forTimeInterval: 0.12 + Double(i % 5) * 0.017)
-        // Still: no new frame for 30 ms (at most 1 s).
+        // Still: no changed frame for 30 ms (at most 1 s).
         let stillEnd = Date().addingTimeInterval(1)
         var (_, _, n) = snapshot()
         while Date() < stillEnd {
@@ -379,7 +415,7 @@ func keys(_ wid: Int, _ key: String, _ count: Int, _ top: Int) -> [String: Any] 
             "content_bytes": max(0, mask.count - from), "hit_bytes": hitBytes,
             "final_bytes": finalBytes, "settled_ms": settledLat, "timeouts": timeouts,
             "half_latency_ms": halfLat, "limit_rule": "idle-content", "limit": limit,
-            "mask_skipped": skipped,
+            "mask_skipped": skipped, "rounding": ROUNDING,
             "full_latency_ms": fullLat, "full_missed": fullMissed, "full_late": fullLate,
             "full_noise": fullNoise]
 }

@@ -273,7 +273,7 @@ class RowsBehind(unittest.TestCase):
         helper = {"window_ms": 300, "latency_ms": [], "missed": 40, "noise": 0,
                   "error": "most keys not seen on screen"}
         e = {"workloads": {"type": {"T": {"raw": [good, lost, helper]}}}}
-        self.assertEqual(report.key_methods(e), {(True, 32, None)})
+        self.assertEqual(report.key_methods(e), {(True, 32, None, None)})
 
     def test_idle_content_limit_is_its_own_method(self):
         masked = {"latency_ms": [9.0], "masked": 10, "top": 32}
@@ -282,6 +282,15 @@ class RowsBehind(unittest.TestCase):
         self.assertEqual(len(report.key_methods(e)), 2)
         e = {"workloads": {"type": {"T": {"raw": [settled]}}}}
         self.assertIn("largest idle change of the content area", report.key_method(e))
+
+    def test_rounding_is_its_own_method(self):
+        # macOS runs that let bytes move by the window server's rounding
+        # (#835) do not share a table with exact ones.
+        exact = {"latency_ms": [9.0], "masked": 10, "top": 32, "limit_rule": "idle-content"}
+        rounded = dict(exact, rounding=3)
+        e = {"workloads": {"type": {"T": {"raw": [exact]}},
+                           "type-long-line-end": {"T": {"raw": [rounded]}}}}
+        self.assertEqual(len(report.key_methods(e)), 2)
 
     def test_committed_results_one_method_each(self):
         self.assertEqual(report.method_problems(), [])
