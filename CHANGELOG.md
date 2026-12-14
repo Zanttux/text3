@@ -2,7 +2,272 @@
 
 All notable changes are listed here. Versions follow Semantic Versioning.
 
-## [Unreleased]
+## [0.2.5] — 2026-12-14
+
+### Internal
+- The locale build script finds locales/ from the checkout being built, not the one it was first compiled in (a shared target directory broke builds after a worktree was removed).
+- The settings window and the status bar move out of shell.rs into shell/settings_ui.rs and shell/status_bar.rs; the source-scanning tests (file dialogs, wiki settings ids) now read shell/ too (part of #772).
+- Test modules of shell.rs move to their own files under shell/ (part of #772).
+
+### Security
+- serde_json 1.0.154 → 1.0.157: fixes RUSTSEC-2026-0649 (RawValue from a map skipped JSON validation) and RUSTSEC-2026-0650 (deeply nested input could overflow the stack).
+- Windows: the title bar report (`TEXT3_DEBUG_TITLEBAR=1`) is always written to a new file of its own in the temporary folder; a link placed at its name can no longer make Text³ overwrite or add to another file.
+
+### Changed
+- Typing in a large Markdown document uses less memory: after typing 20 characters in 2 MiB on macOS, 72–84 MiB instead of 106–108 MiB.
+- Large Markdown documents: typing in a long block quote whose paragraphs are separated by `>` lines stays fast (about 5 ms a key instead of 0.23 s in a 2 MiB quote) and uses far less memory.
+- Large Markdown documents: after a pause in typing inside a large code block or list, the final check of its colours goes over that block only, not the whole document (about 0.2 s instead of 3 s in a 2 MiB document).
+- The editor comparison tool stops with an error when Text³ is missing, instead of skipping it. On macOS it takes the `Text³.app` bundle (or the `text3` binary inside it) and says which path it expects.
+- Large Markdown documents: typing in a long block inside a quote or list is highlighted only around the edit, as elsewhere in a large document, and a document that is one long loose numbered list opens about three times faster.
+- Linux: where OpenGL is drawn in software through Mesa with no graphics device at all (X11 without a DRM render node, such as Xvfb or a virtual machine without a virtual GPU), typing redraws only the changed parts of the window: a key costs about a sixth of the CPU time it did and appears sooner. Virtual machines with a 2D-only virtual GPU (virtio-gpu without virgl, VirtualBox or VMware with 3D off) and VNC/RDP servers keep drawing whole frames for now.
+
+### Fixed
+- The Markdown preview measures its blocks again only when its own window's fonts change, not when fonts are installed in another window (#816).
+- The CI check for damage-limited frames makes sure the window is active before it types, and reruns a session whose setup failed, so a failed window activation no longer shows up as a pixel difference (#813).
+- Nothing user-visible: a preview test no longer fails now and then on a busy machine.
+- Spelling underlines no longer jump for a moment on every keystroke: the frame that shows the typed character draws them where the words now are.
+- After a large Markdown file opens in Split, the preview finishes measuring its blocks for the scroll bar in fewer frames, so the window goes idle sooner.
+- Large Markdown files with a very long list, table or quote: typing stays quick and memory low, as in the rest of the file; before, the whole file was then analysed with full syntax trees (about 180 MiB at 2 MiB).
+- macOS: a key, click or scroll that comes while the window waits to draw the frame after an input is handled at once instead of up to one display refresh later.
+- macOS: the download is about 0.7 MB smaller; the app icon catalog no longer holds the same 1024 px image twice. The icon looks the same.
+- Typing in a large fenced code block of a large Markdown document no longer recolours the rest of the block at every key while a bracket or comment is open.
+- Extend the editor-comparison harness with single-line JSON opening, typing and scrolling from the end, find activity in a 100 MB log, and 60-second idle CPU and macOS interrupt-wakeup accounting. Unsupported measurements are explicitly unavailable; no new performance results are claimed.
+- The website's "What it does" section is an even grid of six cards, each with its own small visual, instead of tilted screenshots.
+- Redesigned the website with a dark hero band, a tilted editor preview with a typing demo, a strip of measured numbers, bar charts of the editor comparison (full table kept under "All numbers"), alternating feature rows with screenshot crops, scroll-in reveals and system dark mode. All motion is CSS only and off under reduced motion.
+- Website footer shows the ProductsBoost listing badge.
+- Dependency update pull requests are grouped and come monthly instead of one per crate each week; security updates still arrive immediately.
+- Developers can run quiet local CI checks with `scripts/check.sh` and install a quick pre-push hook to catch failures before pushing (#771).
+- Typing in a large file no longer rescans the whole text for the status bar's line-ending style after every key.
+- The status bar's character and word count changes in the same frame as the key you type; before, it followed a screen refresh or more later.
+- The status bar's line and column change in the same frame as the character you type or the caret you move; before, they followed a screen refresh later.
+- Large Markdown files with a broken construct (a table the parser cannot make sense of) no longer jump to ten times the memory while you type; colours near the error are checked again when typing pauses.
+- New Text³ icon: a T³ mark on an ochre tile replaces the lynx everywhere, on the app icon on every system (Dock, taskbar, Start, app grid), the icon of files that open in Text³, the About window, the installer and disk image, the Microsoft Store package and the website. On macOS 26 the icon follows the dark, tinted and clear looks. About shows the logo without a white box in dark themes. On Windows, files show their new icon right after setup or `text3 --register`, without signing out.
+- Typing a table into a large Markdown file no longer makes it take ten times the memory while a row is half typed (2 MiB: 17 instead of 200 MiB).
+
+### Fixed
+- Windows: in a Korean or Chinese interface, Japanese kana are drawn with the Japanese font instead of the interface font's small, widely spaced kana, on screen and in Markdown prints.
+- Linux: a temporary copy of the recent-files list left behind when Text³ quit in the middle of updating it is removed the next time the list is written.
+- Windows: Japanese, Korean and Chinese text beside another CJK interface is drawn in the weight that matches it (lighter Korean and Chinese beside Japanese, a heavier Japanese beside Korean and Chinese).
+- Spelling underlines no longer jump for a moment on every keystroke: the frame that shows the typed character draws them where the words now are.
+
+### Changed
+- The editor area is drawn one layer lighter: the window is cleared with the editor's background colour instead of being painted over with it, which saves work on computers that draw without a graphics driver.
+- Website footer: the ProductsBoost badge has space above it instead of touching the text line.
+- Every command added to the toolbar now has its own theme-aware stroke icon instead of a text label. Translated tooltips, accessible names and keyboard shortcuts are preserved (#779).
+- Move Tab Left and Move Tab Right use horizontal arrows with shafts, distinct from the previous/next-tab chevrons.
+- Chinese, Japanese and Korean text no longer sits low beside Latin text on Linux (Noto Sans CJK), on screen and in Markdown prints; a Korean interface on macOS lines Hangul up the same way.
+- Linux: bold text and headings in a printed Markdown preview are bold with a light interface font too.
+- Korean beside Japanese text (and Chinese or Japanese in a Korean interface) is drawn the same size and on the same line as the interface's own CJK text, in the preview and on paper.
+- Markdown preview and its print: Korean beside Japanese or Chinese text (and simplified Chinese in a Japanese interface) is drawn with a font that has it, in its own width, instead of as boxes or squeezed.
+- Printing a Markdown preview: Chinese, Japanese and Korean text keeps its full width on paper, in code blocks and inline code too.
+
+### Changed
+- Printing a Markdown preview: a wrapped line in a code block continues slightly indented, so it no longer looks like a new line.
+- Linux on Wayland: choosing Quit while a print or save dialog was opening is no longer lost if that dialog fails to open; Text³ quits as asked. Export as PDF no longer waits for the window to be registered for a dialog it does not show.
+- Printing: a document now takes the same number of pages on macOS, Linux and Windows. With Fira Code, IBM Plex Mono or Inconsolata, Windows printed one page more or fewer than the other systems.
+- Typing after an unclosed `(` in a large JavaScript file no longer keeps the colours from updating for many seconds per key.
+- Typing inside a large `<script>` (HTML or PHP) or Markdown fenced code block no longer colours the whole block again at every key: an HTML file with 1 MiB of JavaScript takes about as long per key as the same JavaScript on its own.
+- Code with a syntax error in a Markdown fence (or other embedded code) is coloured the same wherever it sits in the file, including in a large file analysed in chunks. Right after lines are added or removed above it, its colours may still differ until the editor's re-check when typing pauses.
+- Microsoft Store version: File › Export as PDF… is back. It was hidden by a limit meant only for the Mac App Store version. Files named at start-up also open sooner there, as in the other Windows builds.
+- Windows Print and Export as PDF: a family emoji such as 👨‍👩‍👧 is drawn joined and within its two columns, no longer spilling into the text after it.
+- Windows Print and Export as PDF: Inconsolata prints in its regular face, not its narrow, extra-light one.
+- Large Markdown files: heading sections inside block quotes fold again, and front matter whose first line is indented is recognised.
+- Packages: the third-party license notices that come with Text³ give each license text once, with the components it applies to, instead of once per component. Text³ takes 3 MB less space on disk on every platform; all license texts are unchanged.
+- Windows: the first window appears sooner. The keyboard tables are prepared while the graphics driver loads, instead of when the window is first shown.
+- PowerShell, Diff and Tsx files no longer need a re-check after every typing pause; only after a syntax error does the editor check the colours once more.
+- Large Markdown files (from 256 KiB) take far less memory and are quicker to type in: a 2 MiB file needs about 26 MiB for its colours instead of 215 MiB, and a keystroke is recoloured in about 7 ms instead of 69 ms.
+- The tab strip's pin, padlock and + now use the same outlined line style as the toolbar's icons. In high contrast they are drawn with thicker lines.
+- R files no longer need a re-check after typing pauses, and a colouring mistake in R (a function's name keeping its colour after the definition changed) is fixed.
+- Less processor time while typing in large files: syntax colouring no longer re-checks the whole file after every short pause. Code whose colours cannot change is not re-checked at all, and large files are re-checked only after a longer pause. On Linux, memory freed by syntax colouring is given back to the system.
+- Markdown preview: opening a document with code blocks no longer stalls while the code colours are prepared; that work runs in the background. A code block can show without colours for a moment the first time its language appears in a session; nothing moves when the colours arrive. Code colours are prepared once per session and shared by the editor and the preview.
+- The status bar is lighter and easier to scan: flat text instead of a row of framed buttons, 24 px tall. Where you are (line and column, selections, character and word count) is on the left, what the file is (indentation, encoding, line endings, language) on the right, and Tab goes through it left to right. In a narrow window the message shortens first, then the count, the selection count and the indentation make room, then the update notice shortens, "Recording macro" shrinks to its red dot, and last the language and encoding names shorten, so the bar always stays on one line and nothing is cut off. In high contrast, hovering a status-bar item, the new-tab button or a tab's close button draws an outline instead of a grey fill, so the text stays readable.
+- Windows: the window appears sooner. The graphics card's OpenGL driver now loads while Text³ reads its settings and opens files, instead of afterwards.
+- Markdown files up to 256 KB now open with the text and the preview side by side (before: up to 64 KB). Larger files still open as text only, with the preview a menu choice away for documents up to 2 MB.
+- Windows: at 175 % scale the title bar and taskbar, and at 250 % and 300 % the taskbar, show an app icon image drawn for that size instead of a stretched neighbour.
+- Windows: the taskbar button of a running, unpinned window shows the icon frame drawn for its size instead of a larger one scaled down (full effect together with the clearer small icon sizes).
+- Windows: Text³ now carries an application manifest, so system dialogs such as the print dialog and message boxes use the current Windows style, and the window icons are scaled down smoothly at display scales the icon file has no image for.
+- Markdown preview: an edit that changes the height of a paragraph above the part you are reading, or of a paragraph whose first lines are above the top of the preview, no longer moves what you are reading.
+- The Tab key follows the file's own indentation: in a Rust or Python
+  file indented with four spaces the status bar shows "Spaces: 4" and Tab
+  inserts four spaces, and Makefiles and Go files indented with tabs stay
+  on tabs. Tab characters are still drawn at the tab width from Settings.
+  Files without indentation use the settings as before; `.editorconfig`
+  or the status bar's indentation choice overrides the file.
+- Quitting no longer freezes the window while unsaved changes or the local history copy of a just-saved file are still being written to a slow disk. The window keeps responding, and if the wait takes more than a moment the status bar says what Text³ is waiting for. Text is read-only meanwhile. If only the local history copy is left, Quit again quits at once. When Text³ is quit from outside (macOS Dock, signing out, shutting down), its window disappears at once instead of hanging on screen.
+- Large Markdown files take much less memory: syntax colouring no longer keeps a separate syntax tree for every paragraph, heading and list item between edits, and parses the one you edit again when needed. With a 2 MiB Markdown file open, Text³'s own allocated memory goes from about 319 to 215 MiB.
+- Less memory with several large files open: syntax colouring keeps its full working data for the files on screen and the one opened or edited last, and for the others only up to about 1 MiB of text in all. Three 2 MiB Markdown files now take about a third of the memory they did. In a large file that was let go, the first edit's colours come after a fresh analysis (about 1 s for 2 MiB of Markdown), even while you keep typing.
+- Windows: the Text³ icon on the program file, shortcuts, taskbar pins, the installer, File Explorer and the Microsoft Store app stays sharp at 125 % and 150 % display scale. It now has its own 20, 30, 36 and 40 px images, so Windows no longer shrinks a larger picture into noise on a 150 % taskbar.
+- CI: the speed checks for typing, scrolling and Page Down also record how much processor time the editor's own work took per frame, next to the time it took, to tell a busy editor from a waiting one. Report only; no new limit.
+- Find, Go to Line, Ctrl/Cmd+End and other jumps now land at once instead of scrolling there over a fraction of a second; the tab strip, lists and side panels jump at once too. Mouse wheel and trackpad scrolling stay smooth.
+- Word completion in SQL and in user-defined languages that ignore case: keywords follow the case you type (in capitals after two or more capitals, in lower case after two or more lower-case letters, otherwise as the language spells them; a `.language` file's own capitalisation is kept), and a keyword is not offered again when the document already has the same word in another case.
+- macOS: a key press reaches the screen about 20 % sooner on 60 Hz external displays, because the frame Text³ draws right after a key no longer replaces the key's own frame before it is shown.
+- The performance page is regenerated from its script without losing text: the note on how the find workload is timed is now part of the generator, and CI checks that the published page matches it.
+- Benchmark notes now say which renderer each Windows and Linux test-VM result used; the Windows test VM has OpenGL since 2026-12-02.
+- Set Up window: the update explanation now uses the same layout code as Settings; no visible change.
+- The Edit menu is shorter (17 entries): Go to Anything…, Go to Line…, Go to Heading… and Next/Previous Spelling Error are in a new **Edit › Go To** submenu (the Spelling submenu is gone), Toggle Line Comment is in **Edit › Lines**, and Multiple Cursors sits next to Select All. Every shortcut is unchanged.
+- Keyboard focus now shows as one clear ring in the theme's accent colour around the whole control: check boxes with their labels, buttons, lists, tabs, fields and the Markdown preview look the same everywhere. The ring appears when you use the keyboard and goes away when you click; text fields show it whenever you type in them.
+- A check box whose label wraps onto a second line keeps its box beside the first line.
+
+### Fixed
+- Export as PDF writes the new PDF to the disk before it takes the chosen name, so a power loss or crash right after an export can no longer leave an empty or cut-off PDF in place of the old one. If the PDF cannot be written to the disk, the old file stays as it was. The wait happens in the background, so a slow USB drive or network share does not freeze the window.
+- Linux: when Text³ is quit from outside and still has unsaved changes or a local history copy to write, its window now disappears at once on X11 and Wayland, as on Windows and macOS, instead of staying frozen on screen until the writes finish.
+- Linux: Print and Export as PDF use the editor font (Hack and the fonts that ship with Text³) instead of the system's monospaced font, and place characters exactly, so pages look and break as on screen and on macOS.
+- macOS: printing in Inconsolata uses its regular face, not its narrowest, lightest one.
+- Print and Export as PDF: an emoji such as ❤️, 👍🏽 or a family emoji now takes two columns, so it no longer overlaps the text after it.
+- Linux on Wayland: the Print dialog and the Export as PDF save dialog belong to the Text³ window (on GNOME and other compositors with xdg-foreign), as they already did on X11.
+
+### Changed
+- Linux: after a print dialog, an export or the Export as PDF dialog closes, Text³ gives back the memory GTK freed (about 1.2 MB of the 6.4 MB of private memory GTK keeps after the first print).
+- Linux and macOS: pressing Ctrl+C in the terminal Text³ was started from no longer ends it on the spot. Text³ hides its window and keeps unsaved changes for the next start, as when you quit it. Press Ctrl+C again to end it at once.
+- Export as PDF never puts the new PDF over a file that was created under the chosen name while the PDF was being written: the new PDF is kept beside it, and the status bar says so. A PDF that cannot be saved as a new file no longer leaves a hidden partial file behind, and a file made read-only during the export is not replaced.
+- Linux and macOS: when Text³ is ended by the system or another program (for example when a session ends, a service manager stops it, or its terminal is closed), it no longer quits on the spot. It first hides its window, then keeps unsaved changes for the next start, as when you quit it yourself. A second such request still ends it at once.
+- Windows: Export as PDF of a very large document (100 MB of text, about 25,000 pages) no longer fails, and large exports take a third of the time.
+- Typing in a very long wrapped line where every key moves all the rows after it (minified JSON, a repeated sentence) stays fast: the rows past the view are wrapped over the next few frames instead of at once.
+- Word wrap measures an emoji such as ❤️, 👍🏽, a family emoji, a flag or a keycap as two columns, as it is drawn, and never splits one between rows.
+- The status bar's Col counts characters as you see them: an emoji sequence or a letter with an accent is one column. Go to Line with a column, and the line and column named by Validate JSON, XML or YAML, count the same way.
+- Typing in a very long wrapped line (megabytes on one line) no longer waits for the whole line to be wrapped again: about 1 ms a key instead of about 30 ms for a 10 MB line.
+- Automake `Makefile.am` and configure `Makefile.in` files are indented with tabs, like other Makefiles.
+- Convert Indentation to Spaces keeps a tab where it is drawn instead of shrinking it to the indentation width.
+- Convert Indentation to Tabs now also regroups lines that already start with tabs when the indentation width and the width tabs are drawn at differ: with 2-space indentation and tabs drawn 8 wide, a line starting with one tab gets 4 tabs, one per indentation level.
+- View › Fold measures tabs at the width they are drawn, like the fold markers beside the lines.
+- Undo or Redo of Convert Indentation updates the indentation shown in the status bar and used by the Tab key.
+- Export as PDF over a file reached through a symbolic link replaces the real file and keeps the link (it failed on macOS). On Windows a new PDF is never lost when the old one could not be replaced, and an unfinished one stays hidden until it can be removed.
+- Unsaved changes made just before opening Save As, Open or another file or folder dialog are now kept for recovery at once, so they come back even if the app crashes, the user signs out or the system restarts while the dialog is open.
+- macOS: Text³ no longer quits with "Unknown option" when started with the system's language-testing options, such as `open -n Text³.app --args -AppleLanguages "(fi)"`. That option now also shows Text³ in the chosen language for that run, without changing the language setting.
+- After changing the spelling language, right-clicking a misspelled word
+  shows suggestions in the new language instead of the old one's.
+- While syntax colours or the status bar's character and word counts are being worked out, the window no longer redraws itself about 60 times a second; it redraws once when the result is ready. A file whose highlighting fails now shows as plain text instead of keeping the window busy, and colours corrected after a pause in typing appear without pressing a key.
+- Windows: signing out, restarting or shutting down no longer loses the last unsaved edits. Text³ now keeps them for the next start, as when you quit, and the shutdown screen says so while it does (a few seconds at most). When the installer closes Text³ for an update, unsaved changes are kept the same way (with “Remember unsaved changes on exit” off, Text³ asks about them first).
+- Windows: the title bar shows Text³'s small icon images at the size for the display scale, instead of the large icon shrunk, and the window's icons follow it to a monitor with another scale.
+- Markdown preview: a preview scrolled to the end stays at the end when the window or pane gets shorter, taller or narrower, instead of cutting off the last paragraph below the view.
+- A very long line (several megabytes on one line) in a .txt or other spell-checked non-Markdown file no longer makes every frame slow and keeps the processor busy: on such lines only the words on screen are checked, and they are underlined at once also after a jump such as End.
+- After choosing another language from the language menu, a file could keep the old language's colours and folds until the next key press; it now always takes the new language's. A tab no longer turns plain or opens its folds for a moment while it is highlighted again.
+- Saving an edited `.language` file now recolours open files in that language at once, without a key press or a click.
+- After Save As gives a file another language (an untitled tab saved as `.rs`, a `.rs` file saved as `.pas`), its colours and the keywords word completion suggests follow the new language at once instead of after the next edit.
+- The status bar's language menu opens with the tab's current language in view, also when it is far down the list.
+- Settings › Keyboard shortcuts now scrolls like the other pages. The scroll handle shows while the list is longer than the window, the last row comes fully into view, and the Change buttons line up with the right edge of the search field and the rows. In a narrow window, Reset goes under Change and long shortcuts wrap after "+", so command names keep whole words and the table never scrolls sideways.
+- Markdown preview: task list boxes keep a sharp edge at larger text sizes, sit centred on their item's first line also when that line is taller than plain text (for example with inline code), and an empty task item is read out by screen readers as an empty task.
+- Settings › Editor › Spelling language lists the dictionaries by language name, in that language like the interface language list ("Suomi", "Deutsch"), with the region only where two share a language ("English (United States)", "English (United Kingdom)"), instead of codes such as en_US. The combo box is announced as "Spelling language".
+- Buttons, text fields and check boxes have clearly visible edges in every bundled theme (Classic, Solarized, Dracula, Nord, Gruvbox, One Dark, Tomorrow Night); their outlines were too faint to see. Separators and panel edges keep their soft colour.
+- A theme of your own without a `control` colour now gets readable button and field edges, made from its `border` colour, instead of copying a faint border.
+- Markdown preview: task list boxes look like the check boxes in Settings, at a size that follows the text size, centred on the first line of their item in every language and theme. Screen readers read each one as a read-only check box named by its item, checked or not.
+- Windows: with monitors at different display scales, a second Text³ window opens 24 points down and right of the first on the monitor it was on, not twice or half as far.
+- Settings stays inside a narrow main window: in a window narrower than Settings' usual width, Settings now fits within it instead of running past its edges. The section list, the page and the shortcut table give way, long names wrap or are shortened with "…" (the whole name shows on hover), and a page that still does not fit scrolls.
+- Windows: switching between the light and dark theme no longer makes Text³ act as if the window lost and regained focus, which could drop a held key or modifier.
+- Windows: a second Text³ window opens 24 points down and right of the first at any display scale (at 150 % it moved only two thirds of that), and a window on a very wide multi-monitor desktop (three or more 5K or 6K monitors) comes back at its place instead of the default one.
+- In high contrast, check marks and the scroll handle are drawn in the theme's text colour, fully opaque, instead of gray.
+
+### Performance
+- Markdown preview: typing in a large document costs less per frame again. The preview's block positions are moved by the edit instead of being made again for every block.
+- Markdown preview: an edit in a large document shows in the preview much sooner. Only the blocks around the edit are parsed again, not the whole document.
+- Typing in a very large fenced code block in a large Markdown file (a whole script or log pasted in a fence) is fast again: only the code around the cursor is analysed again, not the whole block and document.
+- Typing in very large files (over 256 KiB) no longer colours the whole surrounding block again after keys that change its structure, such as a bracket or a quote inside one huge function. Only the part around the cursor is coloured at once, and the rest catches up when typing pauses. In a 1 MiB JavaScript function a key took 35–46 ms instead of 55–113 ms (median).
+- macOS: an idle Text³ window in front now gives back one of the two image buffers it is drawn into: 4 seconds after start-up, and later after 30 seconds with nothing drawn. That is about 10 MiB less memory for a window of the default size on a Retina display (footprint after start about 54 → 44 MiB) and up to about 56 MiB for a full-screen window on a 5K display. Nothing on screen changes. A key pressed within a fraction of a second after the buffer is given back reaches the screen about 2 ms later (median); keys later than that are not slower.
+- Linux: slightly less memory after start-up (0.4–0.8 MiB): Text³ gives back to the system the memory start-up used and freed.
+- Opening a very large file finishes its work sooner: Word Wrap lays out the rows of a file over 8 MB on several processor cores at once, and the line-ending style shown in the status bar is found while the file is read instead of in the first frame. In the Windows test virtual machine (4 cores) the rows of a 100 MB file are ready in 30 instead of 46 ms and the first frame is laid out in 12 instead of 19 ms; on an Apple M5 the rows take 5 instead of 15 ms.
+- macOS: keys reach the editor about 3 ms sooner. Typing and moving around no longer wait while macOS searches the menus for a shortcut on every key press; keys with ⌘ or ⌃, function keys and keys you have given your own shortcut still go to the menus as before. Page Down on a 120 Hz built-in display now shows on screen in 10.0 ms instead of 14.2 ms (median).
+- CI: a syntax test about closing a tab during highlighting no longer fails now and then on a slow machine.
+- Large files with word wrap are ready sooner: wrapping a 100 MB file of short lines takes about a seventh of the time it did, the lines in view are wrapped at once, and the caret and the text in view stay in place when the rest of the file's wrapping arrives (also after Go to line or Page Down while it is still being wrapped, and when the window is resized).
+- Typing in a Markdown file with one huge line (a few megabytes without a line break) no longer stalls each keystroke while spell check looks for code and links in it, and Next or Previous Spelling Error on a line of a hundred megabytes answers within a third of a second instead of freezing the window for seconds. When a search runs out of time it now says it is still looking (instead of “No spelling errors”), and pressing the shortcut again continues from where it stopped.
+- macOS: while you work in another app, or the window is minimized or covered, Text³ gives back one of the two image buffers its window is drawn into: about 10 MiB for a window of the default size on a Retina display (memory footprint about 69 → 59 MiB), up to about 56 MiB for a full-screen window on a 5K display. Nothing on screen changes, and typing is as fast as before.
+- Opening a large file at start-up is faster: the file loads while the window is being made, and its change-detection check runs beside the reading instead of after it. In the Windows test virtual machine a 100 MB file's window appears in 195 ms instead of 326 ms, and a large file opened from a running window shows about a third sooner.
+- Typing near the end of a large Markdown file no longer stalls: each keystroke took about 35 ms at 1 MiB and 275 ms at 10 MiB, now under 2 ms. The first Ctrl/Cmd+End or Go to Line far down such a file no longer freezes a frame for 30 to 280 ms; spelling underlines there appear a few frames later instead, and underlines already shown stay in place while that happens.
+- The Markdown preview of a large document no longer stalls when you jump to a heading (outline, Find, moving the caret in split view, a `#heading` link), press Ctrl/Cmd+End or resize the window with the view at the end: at 2 MiB these frames took 260 to 390 ms and now take under 4 ms. Its first frame no longer waits for the document to be read (65 ms at 2 MiB, now 17 ms as for a small document).
+- The themes folder is no longer read before the first window appears: only the chosen theme's own file is read at start, and the full list loads in the background when Settings › Appearance opens.
+- CI: the Markdown preview's repaint test no longer fails now and then on a slow machine; it waits for the background parse to finish, plus one stricter check.
+- CI: the spelling check's tests no longer fail now and then on a busy machine; what they check is unchanged.
+- With a screen reader on, a large Markdown preview responds to pointer moves, scrolling and typing in up to about half the time (documents with many headings).
+- CI: the memory limit of the code-typing speed check is lower, and Linux and Windows get their own limits, so a memory regression shows up sooner.
+- Smaller downloads: the macOS disk image is about a third smaller (LZMA compression), and the Linux package and portable archive are smaller too (xz compression). The Linux portable download is now a `.tar.xz` file; unpack it with `tar xf` as before. The Linux package is compressed with xz instead of zstd, so it also installs with older dpkg versions such as Debian 11's. The program itself is 0.7 MB smaller: its translations are stored compressed.
+- Page Down and moving the pointer in a large file cost the editor less work per frame: each line on screen is looked up in the document once instead of six times.
+- CI: the large-file speed check no longer fails at random on a slow shared runner. The first launch of a new build is a warm-up that is not counted, and a result near or over its limit is measured four more times before the check decides; every limit stays as it was.
+- With a screen reader on, scrolling, resizing and typing in a large Markdown preview are several times faster: the text out of view is read out in passages of a few paragraphs, each heading still on its own, and that text is prepared in the background after an edit.
+- Typing in a large Markdown document with the preview or the outline open no longer waits for them: the document is parsed in the background and they catch up a moment later. A keystroke in a 2 MiB document took about 62 ms and now takes about 1 ms.
+- The Markdown preview lays out only what is on screen, so scrolling and moving the pointer over the preview of a large document stay fast: a frame with a 2 MiB document took about 165 ms and now takes under 1 ms.
+
+### Packaging
+- The Windows icon check (`scripts/check-windows-icon.py`) rejects malformed executables quickly and with a clear message, and reports a problem with the shared icon file once.
+- `scripts/macos-bundle.sh` stops at once with a clear message when `cargo` is not on PATH, and the Mac App Store package script no longer hides a failed installer signature check.
+
+### Added
+- Customize the toolbar with icons, text or both, small or large icons, and a different built-in icon for each command. Use the toolbar context menu or Settings › Toolbar; appearance choices are remembered and the default look stays unchanged (#780).
+- Every nightly and tagged release download carries a GitHub/Sigstore build attestation, including Windows and Linux packages, portable archives, macOS packages, SBOMs and checksums. Verify a file with `gh attestation verify <file> -R Zanttux/text3` (#781).
+- Windows: a Markdown document prints and exports as its rendered preview. The print dialog, its classic fallback and the Export as PDF dialog offer "Markdown: Source / Preview", starting on what the tab shows.
+- Linux: a Markdown document prints and exports as its rendered preview. The print dialog's Text³ tab and the Export as PDF dialog offer "Markdown: Source / Preview", starting on what the tab shows.
+- Linux: files you open or save in Text³ appear in the desktop's recent files (Files › Recent and the Recent list of file dialogs), unless File History is off.
+- Windows: the Jump List of Text³ (right-click it on the taskbar or in Start) lists the files you opened or saved lately under Recent.
+- macOS: right-clicking Text³ in the Dock lists the files you opened or saved lately; choosing one opens it.
+- Print and Export as PDF on macOS: a Markdown file can print its formatted preview. The print dialog and the Export as PDF dialog have a **Markdown: Source / Preview** choice, which starts on what the tab shows. The printed preview is black on white, code blocks wrap, links print their address, wide tables are drawn smaller, headings never end a page and tables repeat their header row on each page. Windows and Linux print the source for now.
+
+### Changed
+- The status message while a long document is prepared for printing no longer ends in "…".
+- Linux: File › Print… and File › Export as PDF… through the system's GTK print dialog and file chooser, with Line numbers, Syntax colors and Header and footer, and Selection when text is selected. Ctrl+P prints, and Go to Anything moves to Ctrl+T, as on Windows. This needs GTK 3, which most desktops have; without it the commands are not shown and Ctrl+P stays Go to Anything.
+- A toolbar: one row of buttons above the tabs for New Tab, Open, Save, Print (where Text³ prints), Undo, Redo, Find, Replace, Word Wrap and Markdown Source and Preview. It is hidden until you turn it on with **View › Show › Toolbar** or in **Settings › Toolbar**. Any command can go on it: add, remove and reorder buttons and separators in Settings › Toolbar (Add Command… picks from the command palette), or reset it to the default. Buttons show the command's state and shortcut, the ones that do not fit go into a ⋯ menu, a click leaves the typing focus in the document, and F6 and the arrow keys reach it from the keyboard.
+
+### Changed
+- The View menu is shorter (15 entries): Toolbar, Folder Sidebar, Outline and Minimap are in a new **View › Show** submenu, and Focus Next/Previous Region moved into **View › Panes**. Every shortcut is unchanged.
+- Settings › Appearance › Show arrows to scroll the tabs (off by default). When the tabs don't all fit, ‹ and › at the left of the tab row scroll it by one tab; hold one to keep scrolling. They do not switch tabs, each is dimmed at its end, and screen readers and voice control find them by name.
+- File › Export as PDF… (macOS and Windows) saves the document as a PDF through the system's save dialog, with the same options as printing: line numbers, syntax colors, header and footer, and, with text selected, “Selection only”. The PDF has real, selectable text and the file name as its title. An existing file is replaced only after the save dialog asks, and only once the new PDF is complete.
+- File › Print… on Windows (Ctrl+P) opens the Windows print dialog with a live preview: the text wraps at the page width in the editor font at 10 pt on white paper, with line numbers, syntax colors, and a header (file name, date) and footer (page N of M). Three options in the dialog turn them off and are remembered; with text selected, "Text to print" can print just the selection, with its line numbers. Choose "Microsoft Print to PDF" there to save a PDF.
+
+### Changed
+- Windows: Ctrl+P now prints, as in Notepad and Notepad++; Go to Anything moves to Ctrl+T. People who upgrade see a one-time note the first time they press Ctrl+P. Linux keeps Ctrl+P for Go to Anything until it can print.
+- File › Print… on macOS (Cmd+P) prints through the system print panel: the text wraps at the page width in the editor font at 10 pt on white paper, with line numbers, syntax colors and a header (file name, date) and footer (page N of M). Three check boxes in the panel turn them off and are remembered; "Selection only" prints just the selection with its line numbers. Windows and Linux follow.
+
+### Changed
+- macOS: Cmd+P now prints, as in other Mac apps; Go to Anything moves to Cmd+T. People who upgrade see a one-time note the first time they press Cmd+P. Windows and Linux keep Ctrl+P for Go to Anything until they can print.
+- **Tools › Choose Syntax Language…** (also in the command palette): a list to filter by typing, opened on the tab's current choice, with Detect automatically, Plain Text and every bundled and user language, the same list as the status bar's language menu. The Detect automatically row shows what detection gives.
+- Problems in your own `.theme` files are explained in your language under **Open Themes Folder** in Settings › Appearance, with the file and line, also for unknown keys, files that are not UTF-8 and files past the first 100.
+- Word completion suggests the keywords, types, constants and functions of user-defined languages (`.language` files), and picks up their new words when the language is read again.
+- Your own syntax highlighting: put a small `.language` file in the new `languages` folder next to `themes` and Text³ colours that language's keywords, types, constants, functions, strings, comments and numbers, folds its blocks and uses its line comment for Toggle Line Comment. Your file names and extensions win over the built-in ones (for example `.m` as MATLAB instead of Objective-C). Save the file from Text³ and open files are highlighted again at once; the status bar says whether it loaded. Click the language in the status bar for **Open Languages Folder** and a list of files that did not load and why. The wiki page “Make your own language” has the format and a complete example.
+- Word completion. In code, configuration and data files a short list suggests matching words after three letters: words from the document, your other open tabs and the language's keywords. Tab accepts, Up and Down move (then Return accepts too), Esc closes. **Edit › Complete Word** (Ctrl+Space, also Ctrl on macOS; Ctrl+Enter in the Notepad++ preset) asks for suggestions anywhere, also in Markdown and plain text, and inserts a single match at once. With several cursors every cursor completes in one undo step. Turn the automatic list off in **Settings › Editor › Suggest words while typing in code**.
+- Text³ remembers the window's size and place: it opens where you left it, maximized if it was. A full-screen or minimized window comes back at its normal size. If its screen is gone, the window opens on a connected one at the same size. A second copy opens a little down and to the right. On Linux the window manager places the window; its size and maximized state are kept.
+
+### Documentation
+- Put platform download buttons and project badges at the top of the README,
+  refresh the Text³ social preview, and point new contributors to starting
+  issues and Discussions. Plan Friday pre-releases when main has user-visible
+  changes and CI is green; next planned release: v0.2.5 on 2026-12-11.
+- Website: "Fast and light" now shows the current comparison with other editors as a table, the same ranks as the README, with the reason for each row where Text³ is third or lower; on phones, one card per system.
+- The comparison with other editors (README, docs/PERFORMANCE.md) is measured again on macOS and Linux with the current code. Rows where Text³ is not first or second now say why, also on the scoreboard image, and each result shows how busy the machine was while it was measured.
+- The wiki has a Print page: printing on macOS, Windows and Linux, Export as PDF, printing a Markdown file's preview, which fonts are printed, GTK 3 on Linux and the known limits.
+- The competitor feature map in docs/PRODUCT.md now covers the five most
+  used comparable editors (VS Code, Notepad++, Windows Notepad, TextEdit
+  and Sublime Text), chosen from survey and download figures, with what
+  users like most in each and whether Text³ has it today.
+- CONTRIBUTING.md has a start path for new contributors (tools for macOS, Windows and Linux, build, checks, a good first issue), the changelog fragment rule, sections on reviewing translations and testing on Windows and Linux, and how pull requests are reviewed and merged (D41). The pull request template asks for a changelog fragment instead of a CHANGELOG.md edit.
+- Decision D41: Claude reviews and merges contributors' pull requests
+  through the usual gates, first response within 24 hours; the owner can
+  veto.
+- Mac App Store screenshots are retaken in all 26 languages from the
+  current build.
+- Microsoft Store screenshots are taken from a real Windows build: a
+  documented procedure and scripts for the Windows 11 VM.
+- The Mac App Store screenshots no longer show spell-check underlines in the Finnish set, and every screenshot is an opaque image of an App Store size. The README screenshots are in sRGB.
+- The owner summary in docs/STATUS.md is current again (0.2.4, store
+  status, Windows signing, owner-tested items).
+- The testing notes record a hand check of the Microsoft Store package on Windows 11 before its first submission.
+- The README and the website now open with the Markdown split view: source on the left, the preview with a Mermaid sequence diagram on the right, in the dark theme.
+- docs/FUNDING.md gives the store price the owner set: 4.99 € in the Mac
+  App Store and the Microsoft Store (D40).
+- The privacy policy now covers the Microsoft Store and Mac App Store versions: they make no network connections, and it lists where each version keeps settings, recovery and local history and what uninstalling removes.
+
+### Fixed
+- Settings no longer grows wider on the General and Editor pages in languages with long labels, such as Greek, French or Spanish: long check-box labels and the language note now wrap onto a second line, and a page that is then too long scrolls instead of making the window taller. A thin scroll handle shows when a settings page continues below, and Tab scrolls the next setting into view.
+- After a split view is restored at start-up, every pane shows its file
+  with syntax colours right away, not only the pane that has focus.
+- A file too large to highlight (over 8 MB) with a known language no
+  longer keeps the window redrawing 60 times a second while idle.
+- Saving and quitting right away no longer loses that save from local history: quitting waits up to 10 seconds for the copy to finish, and at least 2 more after keeping unsaved tabs.
+- Clearing local history no longer briefly freezes the window, and a save made just before clearing no longer reappears in the cleared history.
+- Windows: `text3 --version`, `--help`, `--register`, `--default-apps` and usage errors now reach a file or pipe they are redirected to (`text3 --version > out.txt`) as UTF-8 instead of being lost (PowerShell decodes piped output with its own output encoding); console output keeps showing every character in any code page.
+- Edits to the theme you are using now show when you come back to Text³ with Settings › Appearance open; you no longer have to choose the theme again or restart.
+- Reloading the themes folder (for example each time the window regains focus with Settings open) no longer uses a little more memory every time when the theme files have not changed.
+- The right-click menu on a misspelled word opens at its full width:
+  Add to Dictionary, Ignore in This Document and the suggestions stay
+  on one line in every language instead of breaking in the middle of a
+  word. A very long suggestion ends in "…" and is inserted whole.
+- The Microsoft Store version no longer copies an earlier version's crash recovery, session and local history into a folder it never reads.
 
 ## [0.2.4] — 2026-12-03
 
