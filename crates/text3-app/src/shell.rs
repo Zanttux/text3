@@ -218,8 +218,17 @@ fn install_cjk(
 /// See [`apply_editor_font`].
 const CJK_Y_OFFSET: f32 = 0.2;
 
-/// Counts font installs, so cached text sizes know the fonts changed.
-static FONTS_GENERATION: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(0);
+/// How many times fonts were installed in `ctx`, so cached text sizes
+/// know they changed. Counted per context, as fonts are a context's: an
+/// install in another one (another test's, run in parallel) leaves this
+/// one's sizes as they are (#816).
+fn fonts_generation(ctx: &egui::Context) -> u64 {
+    ctx.data(|d| d.get_temp(fonts_generation_id())).unwrap_or(0)
+}
+
+fn fonts_generation_id() -> egui::Id {
+    egui::Id::unique("text3-fonts-generation")
+}
 
 /// Install the fonts: the system interface font first for proportional
 /// text, `face` first for monospace (`None`: the built-in one), the CJK
@@ -254,7 +263,7 @@ fn apply_editor_font(ctx: &egui::Context, face: Option<(Vec<u8>, u32)>, ui: &UiF
         }
     }
     ctx.set_fonts(fonts);
-    FONTS_GENERATION.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
+    ctx.data_mut(|d| *d.get_temp_mut_or_default::<u64>(fonts_generation_id()) += 1);
 }
 
 /// How long after the first frame the allocator's free memory is given
@@ -7225,7 +7234,7 @@ impl Shell {
             untranslated: &untranslated,
             format: &format,
             image: &image,
-            generation: self.md_generation(),
+            generation: self.md_generation(&ctx),
             print: None,
         };
         // Focusable as a whole (Tab, F6), so a preview-only pane has a
@@ -7479,13 +7488,11 @@ impl Shell {
 
     /// What else sizes preview blocks: the interface language and the
     /// installed fonts (#387).
-    fn md_generation(&self) -> u64 {
+    fn md_generation(&self, ctx: &egui::Context) -> u64 {
         use std::hash::{Hash, Hasher};
         let mut h = std::hash::DefaultHasher::new();
         self.l10n.locale().hash(&mut h);
-        FONTS_GENERATION
-            .load(std::sync::atomic::Ordering::Relaxed)
-            .hash(&mut h);
+        fonts_generation(ctx).hash(&mut h);
         h.finish()
     }
 

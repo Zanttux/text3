@@ -507,12 +507,34 @@ fn view_at_the_end_stays_at_the_end_while_measuring() {
     // a pixel in them fall on the pixel grid depends on it (#816).
     for per_frame in [1, 3, 5, 8] {
         preview::tests::MEASURE_PER_FRAME.with(|m| m.set(Some(per_frame)));
-        view_stays_at_the_end(per_frame);
+        view_stays_at_the_end(per_frame, || {});
     }
     preview::tests::MEASURE_PER_FRAME.with(|m| m.set(None));
 }
 
-fn view_stays_at_the_end(per_frame: usize) {
+/// Fonts installed in another context (another window, or another test
+/// run in parallel) are not this preview's: its blocks keep their heights
+/// and a view at the end stays there (#816). The font install count was
+/// process-wide, so a parallel test installing fonts while the wheel
+/// glided made the preview measure every block again, and the view moved
+/// 1 px in a full parallel `cargo test` now and then. The install comes
+/// in a frame of the glide, where it moved the view every time.
+#[test]
+fn fonts_of_another_context_do_not_move_the_preview() {
+    preview::tests::MEASURE_PER_FRAME.with(|m| m.set(Some(8)));
+    let frames = std::cell::Cell::new(0);
+    view_stays_at_the_end(8, || {
+        frames.set(frames.get() + 1);
+        if frames.get() == 12 {
+            let ctx = egui::Context::default();
+            apply_editor_font(&ctx, None, &UiFonts::default());
+        }
+    });
+    preview::tests::MEASURE_PER_FRAME.with(|m| m.set(None));
+}
+
+/// `between` runs before each frame after the first model is in.
+fn view_stays_at_the_end(per_frame: usize, between: impl Fn()) {
     let mut shell = shell_with(&uneven_markdown());
     let ctx = egui::Context::default();
     ctx.enable_accesskit();
@@ -534,6 +556,7 @@ fn view_stays_at_the_end(per_frame: usize) {
     assert!(!shell.md_layout[&(id, 0)].measured(), "measured too soon");
     // Wheeled far down: the view lands on the estimated end.
     for _ in 0..3 {
+        between();
         preview_frame(&mut shell, &ctx, &mut time, wheel());
     }
     // The wheel then glides on for some frames, egui pushing the view
@@ -543,9 +566,11 @@ fn view_stays_at_the_end(per_frame: usize) {
         if !ctx.input(|i| i.is_scrolling()) {
             break;
         }
+        between();
         preview_frame(&mut shell, &ctx, &mut time, Vec::new());
     }
     assert!(!ctx.input(|i| i.is_scrolling()), "the wheel never stopped");
+    between();
     let mut update = preview_frame(&mut shell, &ctx, &mut time, Vec::new());
     assert!(
         !shell.md_layout[&(id, 0)].measured(),
@@ -554,6 +579,7 @@ fn view_stays_at_the_end(per_frame: usize) {
     let early = lowest_text(&update);
     assert!(heading_y(&update, 299).is_some(), "the last heading");
     while !shell.md_layout[&(id, 0)].measured() {
+        between();
         update = preview_frame(&mut shell, &ctx, &mut time, Vec::new());
         assert_eq!(
             early,
@@ -561,8 +587,10 @@ fn view_stays_at_the_end(per_frame: usize) {
             "moved while measuring, {per_frame} a frame"
         );
     }
+    between();
     preview_frame(&mut shell, &ctx, &mut time, wheel());
     for _ in 0..3 {
+        between();
         update = preview_frame(&mut shell, &ctx, &mut time, Vec::new());
     }
     // The real end is flush with the view's bottom. At 5 or more
