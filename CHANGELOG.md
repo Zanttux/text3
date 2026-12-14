@@ -2,6 +2,8 @@
 
 All notable changes are listed here. Versions follow Semantic Versioning.
 
+## [Unreleased]
+
 ## [0.2.5] — 2026-12-14
 
 ### Internal
