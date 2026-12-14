@@ -1088,7 +1088,7 @@ class Mac:
             return [], count, 0
         self.extra = {k: r[k] for k in ("top", "masked", "content_bytes", "hit_bytes",
                                         "final_bytes", "settled_ms", "timeouts", "limit",
-                                        "half_latency_ms", "limit_rule", "mask_skipped",
+                                        "half_latency_ms", "limit_rule", "mask_skipped", "rounding",
                                         "full_latency_ms", "full_missed", "full_late",
                                         "full_noise")}
         return r["latency_ms"], r["missed"], r["noise"]

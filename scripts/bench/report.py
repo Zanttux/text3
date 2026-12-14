@@ -329,11 +329,17 @@ KEY_WORKLOADS = ("type", "type-10mb", "pagedown-10mb", "type-long-line-end", "sc
 
 
 def key_methods(e):
-    """The screen comparisons a result's key runs used: {(content area?,
-    title-bar rows left out)}; more than one is a mixed table (#750)."""
-    return {("masked" in r, r.get("top"), r.get("limit_rule")) for wl in KEY_WORKLOADS
+    """The screen comparisons a result's key runs used; more than one is a
+    mixed table (#750). compose.py uses the same test."""
+    return {run_method(r) for wl in KEY_WORKLOADS
             for app in e["workloads"].get(wl, {}).values() for r in app.get("raw", [])
             if measured_keys(r)}
+
+
+def run_method(r):
+    """One key run's screen comparison: (content area?, title-bar rows left
+    out, limit rule, how far a byte may move without counting (#835))."""
+    return ("masked" in r, r.get("top"), r.get("limit_rule"), r.get("rounding"))
 
 
 def measured_keys(r):
@@ -398,6 +404,16 @@ def key_method(e):
     """Which screen comparison the result's key latencies used (#750)."""
     runs = [r for wl in KEY_WORKLOADS
             for app in e["workloads"].get(wl, {}).values() for r in app.get("raw", [])]
+    text = key_method_text(runs)
+    rounding = next((r["rounding"] for r in runs if r.get("rounding")), None)
+    if text and rounding:
+        text += (f" On macOS a byte that moves by {rounding} or less does not count: the "
+                 "window server composites an idle window again with such moves (#835).")
+    return text
+
+
+def key_method_text(runs):
+    """key_method's note without the macOS rounding clause."""
     if any(r.get("limit_rule") == "idle-content" for r in runs):
         return ("Key latency compares the content area only (docs/BENCHMARKS.md, #750): "
                 "the window without its title bar and without the bytes that changed "

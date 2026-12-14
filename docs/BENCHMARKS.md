@@ -150,6 +150,60 @@ the largest change from the first frame:
     key counts as `full_late`, or as `full_missed` when there was no hit.
   - `report.py` publishes only the content-area result.
 
+**macOS: the window server's second composite (#835, from 2026-12-14).**
+- *Found.* About 1 s after a window's last update, macOS 27 composites
+  the window again, and ScreenCaptureKit delivers frames that differ
+  from the ones before by 1, at most 2, in every byte that is neither 0
+  nor 255: antialiased text, the window's rounded corners. The next
+  update brings the first look back; 1 s later it changes again.
+  ScreenCaptureKit also delivers frames of an unchanged window up to the
+  display rate (about 70 a second), so "a new frame" never stopped.
+- *Not the editor.* Text³ drew no frame in that time (its frames were
+  logged with a temporary build), and the same happened to a bare
+  Metal window and to a bare Core Animation window with no editor code
+  (Apple M5, 2× display; colour space sRGB, Display P3 or none, opaque
+  or not, display sync on or off: no difference).
+- *Effect before.* A screen full of text (the long-line workloads) has
+  about 60,000 such bytes. Text³'s `noise` was 60,642 bytes (limit
+  90,963), so a typed character (700–6,000 bytes) was never counted
+  (`type-long-line-end`: 39 of 40 keys missed), and the masked bytes
+  were over 1 % of the content area (`scroll-long-line-end` failed).
+  Every key in every workload hit the 2 s timeout, because frames kept
+  coming. Editors whose caret blinks update the window at least every
+  second and so rarely show the second composite; their noise is the
+  blink.
+- *Rule.* The macOS helper counts a byte as changed only when it moved
+  by more than 3 (`ROUNDING` in `mac-helper.swift`), in every
+  comparison: noise, idle mask, response and the old whole-window
+  method. "Settled" and "still" mean no *changed* frame (by the same
+  rule) for 0.15 s and 30 ms. A frame is a change when it differs from
+  the last frame that counted (not from the frame just before it), so
+  an animation that moves bytes by 3 or less per frame still counts once
+  its total move is larger (`ChangeGate`). A frame with exactly the
+  bytes of the one before is decided by `memcmp` alone. Helper CPU over
+  its 2.9 s settle and idle watch of a bare 2,500 × 1,380 pt window that
+  stays idle (13 MB per frame, about 70 frames a second): main 1.30 s,
+  this rule 0.94 s (first draft without the `memcmp` path: 2.18 s).
+  A drawn change (a glyph, the caret, a scrolled line) moves its bytes
+  by far more than 3. The same rule applies to every editor on macOS. X11 and Win32 grabs read the
+  window's pixels directly, do not show this rounding and keep exact
+  comparison.
+- Each macOS key run records `rounding: 3`. `report.py --check` and
+  `compose.py` count it as part of the method, so runs from before this
+  rule never share a table with runs after it; the macOS table changes
+  only after a full re-run.
+- *After* (one run each, `--runs 1`, Text³ from main ae0532e8):
+  `type-long-line-end` 39 missed → 0, timeouts 40 → 0, `noise` 60,642
+  → 102, settled median 1,984 → 101 ms, key to screen median 21.3 ms (22.4
+  in a second run);
+  `scroll-long-line-end` failed (idle changes over 1 %) → 0 missed,
+  timeouts 30 → 0, settled median 1,994 → 16 ms. With the reference
+  frame and `memcmp` path (one run each): `type-long-line-end` 0 missed,
+  0 timeouts, settled 101 ms, key to screen 21.5 ms;
+  `scroll-long-line-end` 0 missed, 0 timeouts, 14.5 ms.
+- The published method note says that bytes moving by 3 or less do not
+  count when the runs used this rule.
+
 **Checks.**
 - `report.py --check` and `compose.py` fail when one result's key runs
   mix the two methods, or use different title-bar rows. Failed runs
