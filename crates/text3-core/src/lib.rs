@@ -24,3 +24,28 @@ pub use document::{
 };
 pub use selection::{Selection, Selections};
 pub use transaction::{Change, EditError, Transaction};
+
+/// The text of `rope` as one `String` allocated at its exact size: unlike
+/// `rope.to_string()`, which grows a buffer by doubling, no larger
+/// buffers are made and freed on the way, and none is kept at up to
+/// twice the text (#821: 7 MiB allocated a keystroke in 2 MiB).
+pub fn rope_text(rope: &ropey::Rope) -> String {
+    let mut text = String::with_capacity(rope.len_bytes());
+    for chunk in rope.chunks() {
+        text.push_str(chunk);
+    }
+    text
+}
+
+#[cfg(test)]
+mod rope_text_tests {
+    #[test]
+    fn rope_text_is_the_text_at_its_exact_size() {
+        for s in ["", "a", "ä\r\nb\n", &"line of text\n".repeat(20_000)] {
+            let rope = ropey::Rope::from_str(s);
+            let text = super::rope_text(&rope);
+            assert_eq!(text, s);
+            assert_eq!(text.capacity(), s.len());
+        }
+    }
+}

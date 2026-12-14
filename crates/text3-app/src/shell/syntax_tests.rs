@@ -334,14 +334,14 @@ fn settles_differently(
     h: &mut Highlighter,
     lang: Language,
     text: String,
-    prev: Option<&Syntax>,
+    prev: Option<&mut Syntax>,
     cancel: &AtomicUsize,
 ) -> Result<Syntax, HighlightError> {
     let python = Language::Builtin(Lang::Python);
     if prev.is_none() && lang == python {
         h.analyze(Lang::Rust, text, None, Some(cancel))
     } else {
-        h.analyze(python, text, prev, Some(cancel))
+        h.analyze_from(python, text, prev, Some(cancel))
     }
 }
 

@@ -161,13 +161,14 @@ pub struct SyntaxWorker {
     stopped: bool,
 }
 
-/// How the worker analyses a document: [`Highlighter::analyze`], or a
-/// stand-in in tests ([`SyntaxWorker::start_with`]).
+/// How the worker analyses a document: [`Highlighter::analyze_from`]
+/// (an update takes the previous analysis's spans), or a stand-in in
+/// tests ([`SyntaxWorker::start_with`]).
 pub type Analyze = fn(
     &mut Highlighter,
     Language,
     String,
-    Option<&Syntax>,
+    Option<&mut Syntax>,
     &AtomicUsize,
 ) -> Result<Syntax, HighlightError>;
 
@@ -175,10 +176,10 @@ fn analyze(
     highlighter: &mut Highlighter,
     lang: Language,
     text: String,
-    prev: Option<&Syntax>,
+    prev: Option<&mut Syntax>,
     cancel: &AtomicUsize,
 ) -> Result<Syntax, HighlightError> {
-    highlighter.analyze(lang, text, prev, Some(cancel))
+    highlighter.analyze_from(lang, text, prev, Some(cancel))
 }
 
 /// Calls the wake function when the worker thread ends, also by a panic
@@ -463,7 +464,6 @@ fn run(w: Worker, wake: &dyn Fn(), analyze: Analyze) {
         // from scratch then); the language matters here only for `let_go`.
         let kept_syntax = kept.get(&req.tab).map(|k| &k.syntax);
         let same = kept_syntax.filter(|p| *p.lang() == req.lang);
-        let prev = kept_syntax.filter(|p| !p.trees_dropped());
         // From scratch after the worker let go of this tab's analysis:
         // newer requests for it wait (see `SyntaxWorker::fresh`); set
         // before the flag is cleared, so a request for it in between does
@@ -476,10 +476,16 @@ fn run(w: Worker, wake: &dyn Fn(), analyze: Analyze) {
         };
         fresh.store(scratch, Ordering::Release);
         cancel.store(0, Ordering::Release);
+        // An update moves the kept analysis's spans into the result, which
+        // replaces it below (#821).
+        let prev = kept
+            .get_mut(&req.tab)
+            .map(|k| &mut k.syntax)
+            .filter(|p| !p.trees_dropped());
         let analysed = analyze(
             &mut highlighter,
             req.lang.clone(),
-            req.rope.to_string(),
+            text3_core::rope_text(&req.rope),
             prev,
             &cancel,
         );
@@ -1098,7 +1104,7 @@ mod tests {
             h: &mut Highlighter,
             lang: Language,
             text: String,
-            prev: Option<&Syntax>,
+            prev: Option<&mut Syntax>,
             cancel: &AtomicUsize,
         ) -> Result<Syntax, HighlightError> {
             if text.starts_with('x') {

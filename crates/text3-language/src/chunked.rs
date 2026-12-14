@@ -1541,11 +1541,12 @@ impl Highlighter {
     /// the edit reaches analysed again, and the previous chunk too when
     /// the edit is on a chunk's first line. Also the region analysed
     /// again. `None` when a chunk would be larger than [`MAX`] or has a
-    /// syntax error.
+    /// syntax error. `prev_spans` are changed in place and moved into the
+    /// result; left as they were when there is none (#821).
     pub(crate) fn chunked_update(
         &mut self,
         prev: &Chunked,
-        prev_spans: &[Span],
+        prev_spans: &mut Vec<Span>,
         old: &str,
         text: &str,
         edit: &InputEdit,
@@ -1665,57 +1666,63 @@ impl Highlighter {
         };
         let new_end_line = line;
         let moved = |l: usize| (l + new_end_line).saturating_sub(old_end_line);
-        kept.other = prev
-            .other
-            .iter()
-            .filter(|f| f.start < old_start_line)
-            .cloned()
-            .chain(other)
-            .chain(
-                prev.other
-                    .iter()
-                    .filter(|f| f.start >= old_end_line)
-                    .map(|f| moved(f.start)..moved(f.end)),
-            )
-            .collect();
-        kept.headings = prev
-            .headings
-            .iter()
-            .filter(|h| h.row < old_start_line)
-            .copied()
-            .chain(headings)
-            .chain(
-                prev.headings
-                    .iter()
-                    .filter(|h| h.row >= old_end_line)
-                    .map(|h| folds::Heading {
-                        row: moved(h.row),
-                        last: h.last.map(moved),
-                        ..*h
-                    }),
-            )
-            .collect();
-        kept.quotes = prev
-            .quotes
-            .iter()
-            .filter(|q| q.row < old_start_line)
-            .copied()
-            .chain(quotes)
-            .chain(
-                prev.quotes
-                    .iter()
-                    .filter(|q| q.row >= old_end_line)
-                    .map(|q| QuotePart {
-                        row: moved(q.row),
-                        end: q.end.map(moved),
-                        ..*q
-                    }),
-            )
-            .collect();
+        // Each list made at its size at once (#821: a filtered chain
+        // grew it by doubling, 2 MiB a keystroke in 2 MiB).
+        kept.other = Vec::with_capacity(prev.other.len() + other.len());
+        kept.other.extend(
+            prev.other
+                .iter()
+                .filter(|f| f.start < old_start_line)
+                .cloned()
+                .chain(other)
+                .chain(
+                    prev.other
+                        .iter()
+                        .filter(|f| f.start >= old_end_line)
+                        .map(|f| moved(f.start)..moved(f.end)),
+                ),
+        );
+        kept.headings = Vec::with_capacity(prev.headings.len() + headings.len());
+        kept.headings.extend(
+            prev.headings
+                .iter()
+                .filter(|h| h.row < old_start_line)
+                .copied()
+                .chain(headings)
+                .chain(
+                    prev.headings
+                        .iter()
+                        .filter(|h| h.row >= old_end_line)
+                        .map(|h| folds::Heading {
+                            row: moved(h.row),
+                            last: h.last.map(moved),
+                            ..*h
+                        }),
+                ),
+        );
+        kept.quotes = Vec::with_capacity(prev.quotes.len() + quotes.len());
+        kept.quotes.extend(
+            prev.quotes
+                .iter()
+                .filter(|q| q.row < old_start_line)
+                .copied()
+                .chain(quotes)
+                .chain(
+                    prev.quotes
+                        .iter()
+                        .filter(|q| q.row >= old_end_line)
+                        .map(|q| QuotePart {
+                            row: moved(q.row),
+                            end: q.end.map(moved),
+                            ..*q
+                        }),
+                ),
+        );
         kept.has_error = lenient;
         kept.approximate = lenient;
         let region = start..at;
-        let spans = crate::incremental::splice(prev_spans, fresh, &region, edit);
+        crate::incremental::splice_in_place(prev_spans, fresh, &region, edit);
+        let spans = std::mem::take(prev_spans);
         let folds = kept.folds(b);
         Ok(Some(((kept, spans, folds), region)))
     }
@@ -1792,7 +1799,7 @@ impl Highlighter {
                 new_end_position: p,
             };
             let Some(((kept, s, _), region)) =
-                self.chunked_update(&cur, &spans, text, text, &edit, cancel)?
+                self.chunked_update(&cur, &mut spans, text, text, &edit, cancel)?
             else {
                 return Ok(None);
             };
@@ -1814,10 +1821,11 @@ impl Highlighter {
     /// that could close it (#716): only the content's layer is parsed
     /// again, from its tree, and highlighted where it changed. `None` when
     /// the edit is elsewhere (or the block's trees were dropped).
+    /// `prev_spans` as in [`Self::chunked_update`].
     fn fence_update(
         &mut self,
         prev: &Chunked,
-        prev_spans: &[Span],
+        prev_spans: &mut Vec<Span>,
         old: &[u8],
         text: &[u8],
         edit: &InputEdit,
@@ -1920,7 +1928,8 @@ impl Highlighter {
         if cut {
             kept.fences[k].capped = true;
         }
-        let spans = crate::incremental::splice(prev_spans, fresh, &region, edit);
+        crate::incremental::splice_in_place(prev_spans, fresh, &region, edit);
+        let spans = std::mem::take(prev_spans);
         // Rows after the edit move by the lines it added or took away; the
         // block's fold reaches over it.
         let row = lines(&text[..edit.start_byte]);
@@ -2028,8 +2037,12 @@ impl Chunked {
     /// The document's folds: those inside chunks and the heading
     /// sections.
     fn folds(&self, text: &[u8]) -> Vec<Range<usize>> {
-        let mut out = self.other.clone();
-        out.extend(folds::markdown_sections(&self.headings, text));
+        // At most a fold for each of these: made at that size at once
+        // (#821).
+        let mut out =
+            Vec::with_capacity(self.other.len() + self.headings.len() + self.quotes.len());
+        out.extend_from_slice(&self.other);
+        folds::markdown_sections(&self.headings, text, &mut out);
         // The quotes cut by chunks, from their parts (#760).
         let mut open: Option<usize> = None;
         for q in &self.quotes {

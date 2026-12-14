@@ -1867,7 +1867,11 @@ impl EditorView {
                 list.frame = frame_nr;
             }
 
-            // Paint visible rows. Text and folds may have changed.
+            // Paint visible rows. Text and folds may have changed. The
+            // rows from before the frame's events are let go first: while
+            // they share the wrap's rows, an edit's update copies them
+            // (#821: 3 MiB a keystroke in 2 MiB).
+            drop(rows);
             let rows = self.rows(editor, tab, wrap_cols);
             self.screen_rows = (viewport.height() / row_h).ceil() as usize;
             if wrap_cols.is_some() {
