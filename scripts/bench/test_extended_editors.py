@@ -145,6 +145,40 @@ class ExtendedComparison(unittest.TestCase):
         be.stop.assert_called_once()
         be.latencies.assert_not_called()
 
+    def test_focus_loss_names_the_app_in_front(self):
+        be = mock.Mock()
+        be.gone.return_value = True
+        be.ctrl_home.side_effect = editors.FocusLost
+        be.front_app.return_value = 'Ghostty'
+        with mock.patch.object(editors, 'wait_window', return_value=(1, 1)), \
+                mock.patch.object(editors, 'wait_quiet', return_value=2):
+            result, profile = editors.measure(be, {'app': 'test'}, Path('test.json'),
+                                              'keys', {}, 5, None)
+        import shutil
+        shutil.rmtree(profile)
+        self.assertEqual(result['error'], 'another window took the keyboard (Ghostty)')
+        self.assertEqual(result['focus_taken_by'], 'Ghostty')
+
+    def test_mac_front_app_is_the_helpers_answer(self):
+        mac = editors.Mac.__new__(editors.Mac)
+        with mock.patch.object(mac, 'call', return_value={'pid': 123, 'name': 'Ghostty'}):
+            self.assertEqual(mac.front_app(), 'Ghostty')
+        with mock.patch.object(mac, 'call', return_value={'pid': 0, 'name': ''}):
+            self.assertIsNone(mac.front_app())
+        with mock.patch.object(mac, 'call', side_effect=OSError('helper gone')):
+            self.assertIsNone(mac.front_app())
+
+    def test_mac_helper_never_reads_a_stale_front_app(self):
+        # The helper never runs its main run loop on its own, so
+        # NSWorkspace.frontmostApplication keeps its first answer unless it
+        # is read through frontApp(), which runs the loop first (#833).
+        src = (Path(editors.__file__).with_name('mac-helper.swift')).read_text()
+        self.assertEqual(src.count('NSWorkspace.shared.frontmostApplication'), 1)
+        body = src.split('func frontApp()', 1)[1].split('\n}\n', 1)[0]
+        self.assertIn('RunLoop.main.run', body)
+        self.assertIn('NSWorkspace.shared.frontmostApplication', body)
+        self.assertNotIn('.isActive', src)
+
     def test_compose_rejects_mixed_long_line_methods(self):
         import compose
         with tempfile.TemporaryDirectory() as tmp:

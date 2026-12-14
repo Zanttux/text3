@@ -1108,6 +1108,13 @@ class Mac:
     def focused(self):
         return self.call("frontpid") == self._focus_pid
 
+    def front_app(self):
+        """Name of the app in front, or None (#807, #833)."""
+        try:
+            return self.call("front").get("name") or None
+        except (OSError, ValueError, AttributeError):
+            return None
+
     def key(self, key):
         if not self.focused():
             raise FocusLost
@@ -1399,6 +1406,12 @@ def measure(be, ed, file, kind, extra, settle, profile_seed):
                 lat, missed, noise, more = key_latencies(be, rect, extra["key"], extra["count"])
         except FocusLost:
             out["error"] = "another window took the keyboard"
+            # Name the app in front, so a run disturbed by someone using the
+            # machine says so instead of leaving it to a guess (#807).
+            owner = getattr(be, "front_app", lambda: None)()
+            if isinstance(owner, str) and owner:
+                out["focus_taken_by"] = owner
+                out["error"] += f" ({owner})"
             return out, profile
         out.update(latency_ms=lat, missed=missed, noise=noise, rect=list(rect))
         out.update(more)

@@ -7,6 +7,8 @@
 //   usage <pid> [<pid>...]       CPU seconds and memory of those processes
 //   prepare <pid> <title part>   move/resize that window to 1000 × 700 at
 //                                the top left, bring its app to the front
+//   frontpid                     pid of the app in front (0: none)
+//   front                        pid and name of the app in front
 //   key <m|pagedown|cmdup>       post a key press to the front app
 //   keys <wid> <key> <count> <top>
 //                                Typometer-style latency, as on X11 and
@@ -102,6 +104,15 @@ func usage(_ pids: [Int]) -> [String: Any] {
             "start_ticks": startTicks, "cpu_s": ms(cpu) / 1000, "rss": rss, "footprint": foot]
 }
 
+/// The app in front now (#833). NSWorkspace updates frontmostApplication
+/// from notifications handled on the main run loop, which this server,
+/// blocked in readLine(), never runs on its own: without the short spin it
+/// keeps answering with the app that was in front at the first question.
+func frontApp() -> NSRunningApplication? {
+    RunLoop.main.run(until: Date().addingTimeInterval(0.005))
+    return NSWorkspace.shared.frontmostApplication
+}
+
 func prepare(_ pid: Int, _ part: String) -> [String: Any] {
     let app = AXUIElementCreateApplication(pid_t(pid))
     var value: CFTypeRef?
@@ -115,7 +126,8 @@ func prepare(_ pid: Int, _ part: String) -> [String: Any] {
         AXUIElementSetAttributeValue(w, kAXSizeAttribute as CFString, AXValueCreate(.cgSize, &size)!)
         AXUIElementPerformAction(w, kAXRaiseAction as CFString)
         NSRunningApplication(processIdentifier: pid_t(pid))?.activate()
-        Thread.sleep(forTimeInterval: 0.5)
+        // Run the main run loop while waiting, so frontApp() sees the switch.
+        RunLoop.main.run(until: Date().addingTimeInterval(0.5))
         if let cg = windows().first(where: { ($0["pid"] as! Int) == pid && ($0["name"] as! String).contains(part) }) {
             return cg
         }
@@ -342,7 +354,7 @@ func keys(_ wid: Int, _ key: String, _ count: Int, _ top: Int) -> [String: Any] 
         frames.base = frames.latest; frames.from = from; frames.mask = mask; frames.seen = []
         frames.lock.unlock()
         guard let pid = win.owningApplication?.processID,
-              NSWorkspace.shared.frontmostApplication?.processIdentifier == pid else {
+              frontApp()?.processIdentifier == pid else {
             return ["error": "focus lost"]
         }
         let t0 = mach_absolute_time()
@@ -430,7 +442,11 @@ while let line = readLine() {
     switch cmd {
     case "windows": print(json(windows()))
     case "procs": print(json(procs(a.dropFirst().joined(separator: " "))))
-    case "frontpid": print(NSWorkspace.shared.frontmostApplication?.processIdentifier ?? 0)
+    case "frontpid": print(frontApp()?.processIdentifier ?? 0)
+    case "front":
+        let app = frontApp()
+        print(json(["pid": Int(app?.processIdentifier ?? 0),
+                    "name": app?.localizedName ?? app?.executableURL?.lastPathComponent ?? ""]))
     case "usage": print(json(usage(line.split(separator: " ").dropFirst().compactMap { Int($0) })))
     case "prepare": print(json(prepare(Int(a[1]) ?? 0, a.dropFirst(2).joined(separator: " "))))
     case "key": post(a[1]); print("{}")
