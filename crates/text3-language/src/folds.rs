@@ -91,17 +91,20 @@ pub(crate) fn collect(lang: Lang, root: Node<'_>, source: &[u8]) -> Vec<Range<us
     collect_with(lang, root, source, false, &[])
 }
 
-/// The start of each line of `source`.
+/// The start of each line of `source`, in a list made at its size at
+/// once: for a large Markdown document it is made at every keystroke, and
+/// growing it by doubling allocated 4 MiB a key in 2 MiB (#821).
 fn line_starts(source: &[u8]) -> Vec<usize> {
-    std::iter::once(0)
-        .chain(
-            source
-                .iter()
-                .enumerate()
-                .filter(|&(_, &b)| b == b'\n')
-                .map(|(i, _)| i + 1),
-        )
-        .collect()
+    let mut starts = Vec::with_capacity(1 + source.iter().filter(|&&b| b == b'\n').count());
+    starts.push(0);
+    starts.extend(
+        source
+            .iter()
+            .enumerate()
+            .filter(|&(_, &b)| b == b'\n')
+            .map(|(i, _)| i + 1),
+    );
+    starts
 }
 
 /// Line `l` of `source` without its line break and surrounding blanks.
@@ -345,14 +348,13 @@ pub(crate) fn markdown_headings(root: Node<'_>, until: usize) -> Vec<Heading> {
 
 /// The folds of Markdown's top-level heading sections in `source`, from
 /// their [`markdown_headings`] (sorted by line), as [`collect`] folds the
-/// section nodes.
-pub(crate) fn markdown_sections(headings: &[Heading], source: &[u8]) -> Vec<Range<usize>> {
+/// section nodes; added to `out`.
+pub(crate) fn markdown_sections(headings: &[Heading], source: &[u8], out: &mut Vec<Range<usize>>) {
     let starts = line_starts(source);
     let trimmed = |l: usize| trimmed_line(source, &starts, l);
     // Where the document ends: its last row and column.
     let end_row = starts.len() - 1;
     let end_col = source.len() - starts[end_row];
-    let mut out = Vec::new();
     for (i, h) in headings.iter().enumerate() {
         let first = h.row;
         let next = headings[i + 1..].iter().find(|n| n.level <= h.level);
@@ -369,7 +371,6 @@ pub(crate) fn markdown_sections(headings: &[Heading], source: &[u8]) -> Vec<Rang
             out.push(f);
         }
     }
-    out
 }
 
 /// Parse `source` and return its fold ranges (see [`crate::Highlighter::folds`]).
@@ -419,10 +420,11 @@ mod tests {
             let root = tree.root_node();
             let all = super::collect(Lang::Markdown, root, t.as_bytes());
             let mut parts = super::collect_with(Lang::Markdown, root, t.as_bytes(), true, &[]);
-            parts.extend(super::markdown_sections(
+            super::markdown_sections(
                 &super::markdown_headings(root, t.len()),
                 t.as_bytes(),
-            ));
+                &mut parts,
+            );
             super::sort_folds(&mut parts);
             assert_eq!(parts, all, "{t:?}");
         }

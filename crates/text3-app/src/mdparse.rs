@@ -233,7 +233,7 @@ impl Last {
     /// the UI dropped the model or the whole text must be parsed.
     fn update(&self, text: &str, spoken: bool) -> Option<(Vec<Block>, Digest, Vec<Block>)> {
         let blocks = self.blocks.upgrade()?;
-        let splice = text3_markdown::reparse(&self.rope.to_string(), &blocks, text)?;
+        let splice = text3_markdown::reparse(&text3_core::rope_text(&self.rope), &blocks, text)?;
         let new = splice.apply(&blocks);
         let digest = match self.digest.upgrade() {
             Some(old) => digest_after(&old, &splice, &new, spoken),
@@ -271,7 +271,7 @@ fn run(
         let Some(job) = pending.next() else {
             continue;
         };
-        let text = job.rope.to_string();
+        let text = text3_core::rope_text(&job.rope);
         // The blocks whose code grammars to prepare: those parsed.
         let (content, parsed) = if job.outline {
             drop(job.rope);

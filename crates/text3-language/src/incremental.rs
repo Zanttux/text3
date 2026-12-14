@@ -420,10 +420,87 @@ pub(crate) fn parse(
     }
 }
 
+/// `spans` (of the text before the edit) changed in place to those of
+/// the text after it: outside `region` (of the text after it) kept and
+/// shifted past the edit, with `fresh` spans for `region` in between.
+/// Adjacent spans of one style are joined, as a full highlight produces
+/// them. `spans` must be such a highlight's: sorted, apart, none empty and
+/// no two adjacent of one style (then only the spans next to `region` can
+/// change or join). In place, the only copy is the move of the spans after
+/// the region: a new list of a 2 MiB document's spans (7 MiB) each
+/// keystroke left freed blocks that macOS kept (#821).
+pub(crate) fn splice_in_place(
+    spans: &mut Vec<Span>,
+    fresh: Vec<Span>,
+    region: &Range<usize>,
+    edit: &InputEdit,
+) {
+    let delta = edit.new_end_byte as isize - edit.old_end_byte as isize;
+    // The region in old coordinates; it contains the whole edit.
+    let old_end = (region.end as isize - delta) as usize;
+    let before = spans.partition_point(|s| s.range.start < region.start);
+    let after = spans.partition_point(|s| s.range.end <= old_end);
+    // The spans replaced: the last one starting before the region (it may
+    // reach into it), those in it, and the first one reaching past it
+    // (the same span as the first when it covers the whole region).
+    let from = before.saturating_sub(1);
+    let to = (after + 1).min(spans.len()).max(before);
+    let mut mid: Vec<Span> = Vec::with_capacity(fresh.len() + 2);
+    let push = |out: &mut Vec<Span>, s: Span| {
+        if s.range.is_empty() {
+            return;
+        }
+        match out.last_mut() {
+            Some(last) if last.style == s.style && last.range.end == s.range.start => {
+                last.range.end = s.range.end;
+            }
+            _ => out.push(s),
+        }
+    };
+    if let Some(s) = spans[from..before].first() {
+        push(
+            &mut mid,
+            Span {
+                range: s.range.start..s.range.end.min(region.start),
+                style: s.style,
+            },
+        );
+    }
+    for s in fresh {
+        push(&mut mid, s);
+    }
+    if let Some(s) = spans.get(after..to).and_then(<[Span]>::first) {
+        let start = s.range.start.max(old_end);
+        push(
+            &mut mid,
+            Span {
+                range: (start as isize + delta) as usize..(s.range.end as isize + delta) as usize,
+                style: s.style,
+            },
+        );
+    }
+    let tail = from + mid.len();
+    // Room for the spans added, reserved exactly with a little headroom:
+    // `splice` would double the capacity of a large list and keep the
+    // slack (#824 review: 7 MiB more at 2 MiB of Markdown).
+    let grow = mid.len().saturating_sub(to - from);
+    if grow > spans.capacity() - spans.len() {
+        spans.reserve_exact(grow.max(spans.len() / 64));
+    }
+    spans.splice(from..to, mid);
+    if delta != 0 {
+        for s in &mut spans[tail..] {
+            s.range =
+                (s.range.start as isize + delta) as usize..(s.range.end as isize + delta) as usize;
+        }
+    }
+}
+
 /// `old` spans (of the text before the edit) outside `region` (of the
 /// text after it), shifted past the edit, with `fresh` spans for
-/// `region` in between. Adjacent spans of one style are joined, as a
-/// full highlight would produce them.
+/// `region` in between, as a new list: what [`splice_in_place`] does,
+/// for checking it.
+#[cfg(test)]
 pub(crate) fn splice(
     old: &[Span],
     fresh: Vec<Span>,
@@ -561,18 +638,54 @@ impl Highlighter {
         prev: Option<&Syntax>,
         cancel: Option<&AtomicUsize>,
     ) -> Result<Syntax, HighlightError> {
-        self.analyze_language(lang.into(), text, prev, cancel)
+        self.analyze_language(lang.into(), text, prev, None, cancel)
     }
 
-    /// [`Self::analyze`], not generic (one copy in the binary).
+    /// [`Self::analyze`] from `prev`, reusing its spans: when the result
+    /// updates them, they are changed in place and moved into it, and
+    /// `prev` is left without spans. So on `Ok`, `prev` must be dropped or
+    /// replaced by the result, never analysed from or shown again. When
+    /// cancelled or failed, `prev` is left as it was.
+    /// No second list of a large document's spans is made at each
+    /// keystroke (#821).
+    pub fn analyze_from(
+        &mut self,
+        lang: impl Into<Language>,
+        text: String,
+        prev: Option<&mut Syntax>,
+        cancel: Option<&AtomicUsize>,
+    ) -> Result<Syntax, HighlightError> {
+        let Some(prev) = prev else {
+            return self.analyze_language(lang.into(), text, None, None, cancel);
+        };
+        let mut spans = std::mem::take(&mut prev.spans);
+        let out = self.analyze_language(lang.into(), text, Some(prev), Some(&mut spans), cancel);
+        // Not moved into the result: given back.
+        if !spans.is_empty() {
+            prev.spans = spans;
+        }
+        out
+    }
+
+    /// [`Self::analyze`], not generic (one copy in the binary). With
+    /// `own`, `prev`'s spans taken out of it ([`Self::analyze_from`]): an
+    /// update moves them into the result, else they are left there.
     fn analyze_language(
         &mut self,
         lang: Language,
         text: String,
         prev: Option<&Syntax>,
+        mut own: Option<&mut Vec<Span>>,
         cancel: Option<&AtomicUsize>,
     ) -> Result<Syntax, HighlightError> {
         let prev = prev.filter(|p| p.lang == lang);
+        // `prev`'s spans to change in place: `own`, else a copy.
+        let spans_of = |own: &mut Option<&mut Vec<Span>>, p: &Syntax| -> Vec<Span> {
+            match own.as_deref_mut() {
+                Some(own) => std::mem::take(own),
+                None => p.spans.clone(),
+            }
+        };
         let change = match prev {
             Some(p) => match diff(&p.text, &text) {
                 Some(d) => Some((p, input_edit(&p.text, &text, d))),
@@ -582,7 +695,7 @@ impl Highlighter {
                         text,
                         top: p.top.clone(),
                         chunked: p.chunked.clone(),
-                        spans: p.spans.clone(),
+                        spans: spans_of(&mut own, p),
                         folds: p.folds.clone(),
                         rehighlighted: 0..0,
                         incremental: p.incremental,
@@ -610,9 +723,18 @@ impl Highlighter {
         if builtin == Lang::Markdown && text.len() >= self.md_chunks.0 {
             let chunked = match &change {
                 Some((p, edit)) => match &p.chunked {
-                    Some(prev) => self
-                        .chunked_update(prev, &p.spans, &p.text, &text, edit, cancel)?
-                        .map(|(a, region)| (a, region, true)),
+                    Some(prev) => {
+                        let mut copy;
+                        let spans = match own.as_deref_mut() {
+                            Some(own) => own,
+                            None => {
+                                copy = p.spans.clone();
+                                &mut copy
+                            }
+                        };
+                        self.chunked_update(prev, spans, &p.text, &text, edit, cancel)?
+                            .map(|(a, region)| (a, region, true))
+                    }
                     None => None,
                 },
                 None => self
@@ -738,7 +860,9 @@ impl Highlighter {
                     continue;
                 }
             }
-            break (splice(&p.spans, fresh, &region, &edit), region);
+            let mut spans = spans_of(&mut own, p);
+            splice_in_place(&mut spans, fresh, &region, &edit);
+            break (spans, region);
         };
         Ok(Syntax {
             lang,
@@ -2225,6 +2349,171 @@ mod tests {
             );
             let (layers, without) = syn.top.as_ref().unwrap().tree_counts();
             assert_eq!(without, layers - 1, "{to:?}: trees dropped again");
+        }
+    }
+
+    /// Spans as a highlight makes them: sorted, apart, none empty, no two
+    /// adjacent of one style; up to `len` bytes.
+    fn random_spans(rng: &mut Rng, len: usize) -> Vec<Span> {
+        use crate::Style;
+        let styles = [Style::Keyword, Style::String, Style::Comment];
+        let mut out: Vec<Span> = Vec::new();
+        let mut at = 0;
+        while at < len {
+            at += rng.below(3);
+            let end = (at + 1 + rng.below(5)).min(len + 1);
+            if at >= end || end > len {
+                break;
+            }
+            let style = styles[rng.below(3)];
+            match out.last() {
+                Some(l) if l.style == style && l.range.end == at => {}
+                _ => out.push(Span {
+                    range: at..end,
+                    style,
+                }),
+            }
+            at = end;
+        }
+        out
+    }
+
+    /// The spans changed in place equal those of a new list, wherever the
+    /// region and the edit fall: covering, touching or between spans, at
+    /// either end, the region empty, the text growing or shrinking
+    /// (#821).
+    #[test]
+    fn splice_in_place_equals_a_new_list() {
+        let mut rng = Rng(0x821);
+        for _ in 0..20_000 {
+            let len = rng.below(40);
+            let old = random_spans(&mut rng, len);
+            // The edit, in old coordinates, and the region around it.
+            let start = rng.below(len + 1);
+            let old_end = start + rng.below(len - start + 1);
+            let inserted = rng.below(6);
+            let new_end = start + inserted;
+            let new_len = len - (old_end - start) + inserted;
+            let r_start = start - rng.below(start + 1);
+            let r_end = (new_end + rng.below(new_len - new_end + 1)).min(new_len);
+            let region = r_start..r_end;
+            let fresh: Vec<Span> = random_spans(&mut rng, r_end - r_start)
+                .into_iter()
+                .map(|s| Span {
+                    range: s.range.start + r_start..s.range.end + r_start,
+                    style: s.style,
+                })
+                .collect();
+            let edit = InputEdit {
+                start_byte: start,
+                old_end_byte: old_end,
+                new_end_byte: new_end,
+                start_position: Point::new(0, start),
+                old_end_position: Point::new(0, old_end),
+                new_end_position: Point::new(0, new_end),
+            };
+            let want = splice(&old, fresh.clone(), &region, &edit);
+            let mut got = old.clone();
+            splice_in_place(&mut got, fresh, &region, &edit);
+            assert_eq!(got, want, "{old:?} {region:?} {edit:?}");
+        }
+    }
+
+    /// Spans spliced in place keep about the capacity they need when the
+    /// edit adds spans: no doubling of a large list (#824 review).
+    #[test]
+    fn splice_in_place_does_not_double_the_capacity() {
+        let style = |i: usize| {
+            if i.is_multiple_of(2) {
+                crate::Style::Keyword
+            } else {
+                crate::Style::String
+            }
+        };
+        let mut spans: Vec<Span> = (0..100_000)
+            .map(|i| Span {
+                range: i * 10..i * 10 + 5,
+                style: style(i),
+            })
+            .collect();
+        spans.shrink_to_fit();
+        for k in 0..50 {
+            // Eight spans typed into the gap after span 500 + k.
+            let at = (500 + k) * 10 + 5;
+            let fresh: Vec<Span> = (0..8)
+                .map(|j| Span {
+                    range: at + j * 2..at + j * 2 + 1,
+                    style: style(j),
+                })
+                .collect();
+            let edit = InputEdit {
+                start_byte: at,
+                old_end_byte: at,
+                new_end_byte: at + 16,
+                start_position: Point::new(0, at),
+                old_end_position: Point::new(0, at),
+                new_end_position: Point::new(0, at + 16),
+            };
+            let want = splice(&spans, fresh.clone(), &(at..at + 16), &edit);
+            splice_in_place(&mut spans, fresh, &(at..at + 16), &edit);
+            assert_eq!(spans, want);
+            assert!(
+                spans.capacity() <= spans.len() + spans.len() / 50,
+                "{} spans, capacity {}",
+                spans.len(),
+                spans.capacity()
+            );
+        }
+    }
+
+    /// An analysis from a previous one whose spans it takes equals one
+    /// from a borrowed previous one, in chunks or with trees, and leaves
+    /// the previous one whole when cancelled (#821).
+    #[test]
+    fn analyze_from_equals_analyze() {
+        for lang in [Lang::Markdown, Lang::Rust] {
+            let mut h = Highlighter::new();
+            h.set_markdown_chunks(0, 200, usize::MAX);
+            let mut text = sample_seeded(lang, 1);
+            let mut prev = h.analyze(lang, text.clone(), None, None).unwrap();
+            assert_eq!(prev.is_chunked(), lang == Lang::Markdown);
+            let mut rng = Rng(7);
+            let (mut cancelled, mut exact) = (0, 0);
+            for step in 0..40 {
+                mutate(&mut rng, lang, &mut text);
+                // Cancelled at once, as a newer key does in the worker:
+                // the spans are given back, or the update was done and is
+                // the result.
+                let cancel = AtomicUsize::new(1);
+                let before = prev.spans().to_vec();
+                let got = match h.analyze_from(lang, text.clone(), Some(&mut prev), Some(&cancel)) {
+                    Ok(got) => got,
+                    Err(e) => {
+                        assert_eq!(e, HighlightError::Cancelled);
+                        cancelled += 1;
+                        assert_eq!(prev.spans(), before, "{lang:?} {step}: cancelled");
+                        let want = h.analyze(lang, text.clone(), Some(&prev), None).unwrap();
+                        let got = h
+                            .analyze_from(lang, text.clone(), Some(&mut prev), None)
+                            .unwrap();
+                        assert_eq!(got.spans(), want.spans(), "{lang:?} {step}");
+                        assert_eq!(got.folds(), want.folds(), "{lang:?} {step}");
+                        got
+                    }
+                };
+                if !got.may_differ_from_fresh() {
+                    exact += 1;
+                    let fresh = h.analyze(lang, text.clone(), None, None).unwrap();
+                    assert_eq!(got.spans(), fresh.spans(), "{lang:?} {step}: fresh");
+                    assert_eq!(got.folds(), fresh.folds(), "{lang:?} {step}: fresh");
+                }
+                prev = got;
+            }
+            assert!(
+                exact > 3,
+                "{lang:?}: {exact} results compared with fresh ones"
+            );
+            assert!(cancelled > 0, "{lang:?}: no update was cancelled");
         }
     }
 

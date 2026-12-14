@@ -1077,7 +1077,8 @@ impl Editor {
             })
             .filter(|r| r.end > r.start + 1)
             .collect();
-        mapped.sort_by(|a, b| a.start.cmp(&b.start).then(b.end.cmp(&a.end)));
+        // Unstable: equal ranges are alike, and it needs no buffer (#821).
+        mapped.sort_unstable_by(|a, b| a.start.cmp(&b.start).then(b.end.cmp(&a.end)));
         mapped.dedup_by_key(|r| r.start);
         self.syntax_folds = Some((self.doc.revision(), mapped));
     }
