@@ -145,6 +145,29 @@ class ExtendedComparison(unittest.TestCase):
         be.stop.assert_called_once()
         be.latencies.assert_not_called()
 
+    def test_focus_loss_names_the_app_in_front(self):
+        be = mock.Mock()
+        be.gone.return_value = True
+        be.ctrl_home.side_effect = editors.FocusLost
+        be.front_app.return_value = 'Claude'
+        with mock.patch.object(editors, 'wait_window', return_value=(1, 1)), \
+                mock.patch.object(editors, 'wait_quiet', return_value=2):
+            result, profile = editors.measure(be, {'app': 'test'}, Path('test.json'),
+                                              'keys', {}, 5, None)
+        import shutil
+        shutil.rmtree(profile)
+        self.assertEqual(result['error'], 'another window took the keyboard (Claude)')
+        self.assertEqual(result['focus_taken_by'], 'Claude')
+
+    def test_mac_front_app_is_the_process_name(self):
+        mac = editors.Mac.__new__(editors.Mac)
+        done = subprocess.CompletedProcess([], 0, stdout='/Applications/Claude.app/Contents/MacOS/Claude\n')
+        with mock.patch.object(mac, 'call', return_value=123), \
+                mock.patch.object(editors.subprocess, 'run', return_value=done):
+            self.assertEqual(mac.front_app(), 'Claude')
+        with mock.patch.object(mac, 'call', side_effect=OSError('helper gone')):
+            self.assertIsNone(mac.front_app())
+
     def test_compose_rejects_mixed_long_line_methods(self):
         import compose
         with tempfile.TemporaryDirectory() as tmp:
