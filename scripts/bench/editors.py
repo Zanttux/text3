@@ -1109,14 +1109,11 @@ class Mac:
         return self.call("frontpid") == self._focus_pid
 
     def front_app(self):
-        """Name of the process whose window is in front, or None."""
+        """Name of the app in front, or None (#807, #833)."""
         try:
-            pid = int(self.call("frontpid"))
-            out = subprocess.run(["ps", "-o", "comm=", "-p", str(pid)],
-                                 capture_output=True, text=True, timeout=5).stdout.strip()
-        except (OSError, ValueError, TypeError, subprocess.SubprocessError):
+            return self.call("front").get("name") or None
+        except (OSError, ValueError, AttributeError):
             return None
-        return os.path.basename(out) or None
 
     def key(self, key):
         if not self.focused():
@@ -1409,7 +1406,7 @@ def measure(be, ed, file, kind, extra, settle, profile_seed):
                 lat, missed, noise, more = key_latencies(be, rect, extra["key"], extra["count"])
         except FocusLost:
             out["error"] = "another window took the keyboard"
-            # Name the app in front so a run disturbed by someone using the
+            # Name the app in front, so a run disturbed by someone using the
             # machine says so instead of leaving it to a guess (#807).
             owner = getattr(be, "front_app", lambda: None)()
             if isinstance(owner, str) and owner:
