@@ -15,7 +15,43 @@ use egui::{Key, KeyboardShortcut};
 use text3_app::keymap::{Keymap, Preset};
 
 const EN: &str = include_str!("../../../locales/en-US/main.ftl");
-const SHELL: &str = include_str!("shell.rs");
+
+/// Source of the shell: `shell.rs` and every module under `shell/`, so
+/// code moved into child modules is still scanned. Test modules
+/// (`*_tests.rs`) are left out: an id used only by a test is not used by
+/// the app. `shell/` has no subdirectories; a test below keeps it so.
+fn shell_source() -> String {
+    let dir = PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("src");
+    let mut files = vec![dir.join("shell.rs")];
+    let mut sub: Vec<PathBuf> = std::fs::read_dir(dir.join("shell"))
+        .expect("src/shell exists")
+        .filter_map(Result::ok)
+        .map(|e| e.path())
+        .filter(|p| p.extension().is_some_and(|e| e == "rs"))
+        .filter(|p| !p.to_string_lossy().ends_with("_tests.rs"))
+        .collect();
+    sub.sort();
+    files.extend(sub);
+    files
+        .iter()
+        .map(|p| std::fs::read_to_string(p).unwrap())
+        .collect::<Vec<_>>()
+        .join("\n")
+}
+
+/// The source scans read `shell/` one level deep; a subdirectory would
+/// escape them.
+#[test]
+fn shell_has_no_subdirectories() {
+    let dir = PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("src/shell");
+    let subs: Vec<_> = std::fs::read_dir(dir)
+        .unwrap()
+        .filter_map(Result::ok)
+        .filter(|e| e.path().is_dir())
+        .map(|e| e.path())
+        .collect();
+    assert!(subs.is_empty(), "scan these too: {subs:?}");
+}
 
 fn wiki_dir() -> PathBuf {
     PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("../../docs/wiki")
@@ -327,9 +363,10 @@ fn wiki_menu_and_settings_paths_exist() {
     ]
     .map(t);
     // A setting's label: a `settings-…` message the Settings code uses.
+    let shell = shell_source();
     let setting_labels: Vec<&str> = en()
         .into_iter()
-        .filter(|(id, _)| id.starts_with("settings-") && SHELL.contains(&format!("\"{id}\"")))
+        .filter(|(id, _)| id.starts_with("settings-") && shell.contains(&format!("\"{id}\"")))
         .map(|(_, v)| v)
         .collect();
     let app_menu = ["app-about", "app-settings", "app-check-updates", "app-quit"].map(t);
