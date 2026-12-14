@@ -2903,9 +2903,34 @@ mod tests {
                         text.insert_str(i, chars[rng.below(chars.len())]);
                     }
                 }
-                let mut syn = h
-                    .analyze(Lang::Markdown, text.clone(), prev.as_ref(), None)
-                    .unwrap();
+                // As the worker does on every other step (#821): the
+                // previous result's spans moved into the update
+                // (`analyze_from`), after an update cancelled at once,
+                // which leaves them as they were (or, done before it saw
+                // the flag, is the result). Else from a borrowed one.
+                let mut syn = match prev.as_mut().filter(|_| step % 2 == 0) {
+                    Some(p) => {
+                        let spans = p.spans().to_vec();
+                        let stop = std::sync::atomic::AtomicUsize::new(1);
+                        match h.analyze_from(
+                            Lang::Markdown,
+                            text.clone(),
+                            Some(&mut *p),
+                            Some(&stop),
+                        ) {
+                            Ok(done) => done,
+                            Err(crate::HighlightError::Cancelled) => {
+                                assert_eq!(p.spans(), spans, "given back when cancelled");
+                                h.analyze_from(Lang::Markdown, text.clone(), Some(p), None)
+                                    .unwrap()
+                            }
+                            Err(e) => panic!("{e:?}"),
+                        }
+                    }
+                    None => h
+                        .analyze(Lang::Markdown, text.clone(), prev.as_ref(), None)
+                        .unwrap(),
+                };
                 let fresh = whole
                     .analyze(Lang::Markdown, text.clone(), None, None)
                     .unwrap();

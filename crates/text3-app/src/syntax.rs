@@ -477,7 +477,8 @@ fn run(w: Worker, wake: &dyn Fn(), analyze: Analyze) {
         fresh.store(scratch, Ordering::Release);
         cancel.store(0, Ordering::Release);
         // An update moves the kept analysis's spans into the result, which
-        // replaces it below (#821).
+        // replaces it below (#821): on `Ok`, `kept` gets the result before
+        // anything reads the old analysis again.
         let prev = kept
             .get_mut(&req.tab)
             .map(|k| &mut k.syntax)
