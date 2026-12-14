@@ -22,7 +22,8 @@ Release steps:
    tagging: `python3 scripts/collate-changes.py --write` moves every
    `changelog.d` fragment into CHANGELOG.md `## [Unreleased]` and
    docs/STATUS.md (`--dry-run` lists them first); then rename
-   `## [Unreleased]` to `## [x.y.z] — date` there.
+   `## [Unreleased]` to `## [x.y.z] — date` there and put a new, empty
+   `## [Unreleased]` above it (the collate script and its tests need it).
 2. Cargo.toml version and the CHANGELOG.md `## [x.y.z]` section match the
    tag.
 3. Push the `vX.Y.Z` tag; the Package workflow publishes the pre-release.
