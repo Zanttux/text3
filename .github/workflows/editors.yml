@@ -10,7 +10,9 @@ name: Editor comparison
 
 on:
   workflow_dispatch:
-  # Also when the harness itself changes, so a PR shows it still works.
+  # Also when the harness itself changes, so a PR shows it still works:
+  # a PR runs a short smoke set (SMOKE below), since the full comparison
+  # outgrew the 120-minute limit; Mondays and manual runs measure it all.
   pull_request:
     paths:
       - scripts/bench/editors.py
@@ -24,6 +26,9 @@ permissions:
 concurrency:
   group: editors-${{ github.ref }}
   cancel-in-progress: true
+
+env:
+  SMOKE: ${{ github.event_name == 'pull_request' && '--only start type --runs 1' || '' }}
 
 jobs:
   linux:
@@ -59,7 +64,7 @@ jobs:
           xvfb-run -a -s "-screen 0 1280x900x24" sh -c '
             openbox >/dev/null 2>&1 &
             sleep 1
-            python3 scripts/bench/editors.py --commit "$SHORT_SHA" \
+            python3 scripts/bench/editors.py $SMOKE --commit "$SHORT_SHA" \
               --note "GitHub-hosted ubuntu-24.04 runner (x86_64), Xvfb 1280x900 with openbox, Mesa software rendering" \
               --json target/editors-linux.json --md target/editors-linux.md'
           cat target/editors-linux.md >> "$GITHUB_STEP_SUMMARY"
@@ -110,7 +115,8 @@ jobs:
         shell: pwsh
         run: |
           $env:PYTHONIOENCODING = 'utf-8'
-          python scripts/bench/editors.py --npp "$env:RUNNER_TEMP\npp\notepad++.exe" `
+          $smoke = if ($env:SMOKE) { $env:SMOKE -split ' ' } else { @() }
+          python scripts/bench/editors.py @smoke --npp "$env:RUNNER_TEMP\npp\notepad++.exe" `
             --subl "$env:RUNNER_TEMP\subl\sublime_text.exe" --code "$env:RUNNER_TEMP\vscode\Code.exe" `
             --commit $env:GITHUB_SHA.Substring(0, 7) `
             --note "GitHub-hosted windows-latest runner (x86_64), Direct3D software adapter (WARP)" `
