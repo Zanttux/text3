@@ -248,6 +248,12 @@ impl Syntax {
     pub(crate) fn big_chunks(&self) -> usize {
         self.chunked.as_ref().map_or(0, |c| c.big_count())
     }
+
+    /// The parts of block quotes that chunks start or end in (#760).
+    #[cfg(test)]
+    pub(crate) fn quote_cuts(&self) -> usize {
+        self.chunked.as_ref().map_or(0, |c| c.quote_cut_count())
+    }
 }
 
 /// One edit turning `old` into `new`: bytes `start..old_end` of `old`

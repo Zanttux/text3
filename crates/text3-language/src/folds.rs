@@ -88,7 +88,7 @@ fn foldable(lang: Lang, kind: &str) -> bool {
 /// the hidden lines are `range.start + 1..range.end`. Sorted by start,
 /// at most one fold per start line (the outermost).
 pub(crate) fn collect(lang: Lang, root: Node<'_>, source: &[u8]) -> Vec<Range<usize>> {
-    collect_with(lang, root, source, false)
+    collect_with(lang, root, source, false, &[])
 }
 
 /// The start of each line of `source`.
@@ -120,6 +120,17 @@ fn fold_of<'a>(
     last: usize,
     trimmed: impl Fn(usize) -> &'a [u8],
 ) -> Option<Range<usize>> {
+    let end_hidden = hidden_end(lang, first, last, trimmed);
+    (end_hidden > first + 1).then_some(first..end_hidden)
+}
+
+/// The first line [`fold_of`] leaves shown after the fold's start.
+fn hidden_end<'a>(
+    lang: Lang,
+    first: usize,
+    last: usize,
+    trimmed: impl Fn(usize) -> &'a [u8],
+) -> usize {
     let closing = {
         let t = trimmed(last);
         matches!(t.first(), Some(b'}' | b']' | b')'))
@@ -138,7 +149,33 @@ fn fold_of<'a>(
             end_hidden -= 1;
         }
     }
-    (end_hidden > first + 1).then_some(first..end_hidden)
+    end_hidden
+}
+
+/// Where the fold of a Markdown `node` of `source` ends, as [`collect`]
+/// folds it (the first line shown after it), in the tree's lines, also
+/// when it would hide no line: a block quote cut by the chunks of a large
+/// document is folded from its parts (#760).
+pub(crate) fn markdown_fold_end(node: Node<'_>, source: &[u8]) -> usize {
+    let (start, end) = (node.start_position(), node.end_position());
+    let last = if end.column == 0 && end.row > start.row {
+        end.row - 1
+    } else {
+        end.row
+    };
+    // The node's lines only, counted from its first.
+    let from = source[..node.start_byte().min(source.len())]
+        .iter()
+        .rposition(|&b| b == b'\n')
+        .map_or(0, |i| i + 1);
+    let to = source[node.end_byte().min(source.len())..]
+        .iter()
+        .position(|&b| b == b'\n')
+        .map_or(source.len(), |i| node.end_byte() + i);
+    let lines = &source[from..to];
+    let starts = line_starts(lines);
+    let trimmed = |l: usize| trimmed_line(lines, &starts, l - start.row);
+    hidden_end(Lang::Markdown, start.row, last, trimmed)
 }
 
 /// Whether `node` is a Markdown heading section at the top level: in the
@@ -167,6 +204,7 @@ pub(crate) fn collect_with(
     root: Node<'_>,
     source: &[u8],
     skip_sections: bool,
+    skip: &[usize],
 ) -> Vec<Range<usize>> {
     let starts = line_starts(source);
     let trimmed = |l: usize| trimmed_line(source, &starts, l);
@@ -202,6 +240,7 @@ pub(crate) fn collect_with(
             && nested
             && node.is_named()
             && !(skip_sections && lang == Lang::Markdown && top_section(node))
+            && !skip.contains(&node.id())
             && match kinds.get_mut(usize::from(node.kind_id())) {
                 Some(Some(f)) => *f,
                 Some(slot) => *slot.insert(foldable(lang, node.kind())),
@@ -379,7 +418,7 @@ mod tests {
             let tree = p.parse(t, None).unwrap();
             let root = tree.root_node();
             let all = super::collect(Lang::Markdown, root, t.as_bytes());
-            let mut parts = super::collect_with(Lang::Markdown, root, t.as_bytes(), true);
+            let mut parts = super::collect_with(Lang::Markdown, root, t.as_bytes(), true, &[]);
             parts.extend(super::markdown_sections(
                 &super::markdown_headings(root, t.len()),
                 t.as_bytes(),

@@ -15,6 +15,12 @@
 //! the top level, else it takes in more text, so a list, quote, fence or
 //! HTML block runs on as it would in the whole document.
 //!
+//! A block quote at the top level is cut the same way at its paragraphs
+//! (#760): where a paragraph starts right in the quote after a blank
+//! quote line (`>`), nothing else is open, and the text from there on
+//! parses as a quote of its own but for the quote's node. Its fold
+//! reaches over the chunks and is made from their parts ([`QuotePart`]).
+//!
 //! Folds: those inside a chunk come from its parse; Markdown's heading
 //! sections reach over chunks and are folded from the list of headings
 //! ([`folds::markdown_sections`]).
@@ -120,6 +126,9 @@ pub(crate) struct Chunked {
     other: Vec<Range<usize>>,
     /// The top-level heading sections, in document lines.
     headings: Vec<folds::Heading>,
+    /// The parts of top-level block quotes cut by chunks (#760), in
+    /// document lines and order: the quotes are folded from them.
+    quotes: Vec<QuotePart>,
     /// The document had a syntax error its chunks cannot keep (see
     /// [`broken`]) when it was last analysed (#680): its spans and folds
     /// were then those of the whole document, analysed with trees that
@@ -179,6 +188,11 @@ impl Chunked {
         self.bigs.len()
     }
 
+    #[cfg(test)]
+    pub(crate) fn quote_cut_count(&self) -> usize {
+        self.quotes.len()
+    }
+
     /// Free the fenced blocks' trees: an edit in such a block then
     /// analyses its chunk again from scratch.
     pub(crate) fn drop_trees(&mut self) {
@@ -194,14 +208,97 @@ impl Chunked {
 /// What is kept of a document analysed in chunks, its spans and folds.
 type Analysis = (Chunked, Vec<Span>, Vec<Range<usize>>);
 
+/// The part in one chunk of a block quote at the top level that a chunk
+/// starts or ends in (#760). The quote's fold reaches over chunks, so it
+/// is left out of the chunks' folds and made from its parts
+/// ([`Chunked::folds`]).
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+struct QuotePart {
+    /// The line it starts on.
+    row: usize,
+    /// It goes on from the part before it: the chunk starts in the quote.
+    cont: bool,
+    /// The first line shown after the quote's fold, when the quote ends in
+    /// this chunk; `None` when it goes on in the next one.
+    end: Option<usize>,
+}
+
+/// The parts of block quotes at the top level that a chunk of `root` (in
+/// its own bytes and lines, from `from` to `to`) starts or ends in, which
+/// `cut_start` and `cut_end` tell, moved by `rows`, and those quotes'
+/// nodes ([`Node::id`]): the chunk's own folds leave them out, so the
+/// folds of what starts on their first line are as in the whole document
+/// (a table on a chunk's first line). `source` is the text `root` was
+/// parsed from.
+fn cut_quotes(
+    root: Node<'_>,
+    source: &[u8],
+    from: usize,
+    to: usize,
+    (cut_start, cut_end): (bool, bool),
+    rows: usize,
+) -> (Vec<QuotePart>, Vec<usize>) {
+    if !cut_start && !cut_end {
+        return (Vec::new(), Vec::new());
+    }
+    // The quotes at the top level.
+    let mut quotes = Vec::new();
+    let mut stack = vec![root];
+    while let Some(n) = stack.pop() {
+        let mut c = n.walk();
+        for child in n.children(&mut c) {
+            match child.kind() {
+                "section" if child.end_byte() > from && child.start_byte() <= to => {
+                    stack.push(child)
+                }
+                "block_quote" if child.end_byte() > from && child.start_byte() <= to => {
+                    quotes.push(child)
+                }
+                _ => {}
+            }
+        }
+    }
+    quotes.sort_by_key(Node::start_byte);
+    let first = quotes
+        .iter()
+        .find(|q| cut_start && q.start_byte() == from)
+        .copied();
+    let last = quotes
+        .iter()
+        .find(|q| cut_end && q.start_byte() < to && q.end_byte() > to)
+        .copied();
+    let mut nodes: Vec<Node<'_>> = [first, last].into_iter().flatten().collect();
+    nodes.dedup();
+    let parts = nodes
+        .iter()
+        .map(|&q| QuotePart {
+            row: q.start_position().row + rows,
+            cont: first == Some(q),
+            end: (last != Some(q)).then(|| folds::markdown_fold_end(q, source) + rows),
+        })
+        .collect();
+    (parts, nodes.iter().map(Node::id).collect())
+}
+
 /// One chunk's analysis, in document bytes and lines.
 struct Piece {
     end: usize,
     spans: Vec<Span>,
     other: Vec<Range<usize>>,
     headings: Vec<folds::Heading>,
+    quotes: Vec<QuotePart>,
     fence: Option<Fence>,
     big: Option<Big>,
+}
+
+/// Whether the chunk from `start` to `end` starts and ends in a block
+/// quote, at a paragraph in it ([`quote_paragraph_at`]): a place a chunk
+/// starts at the top level never starts with `>` ([`next_boundary`]).
+fn cuts(text: &[u8], start: usize, end: usize) -> (bool, bool) {
+    (
+        start > 0 && text.get(start) == Some(&b'>'),
+        end < text.len() && text.get(end) == Some(&b'>'),
+    )
 }
 
 /// A fence opening on the line at `at` at column 0 (one indented takes
@@ -414,11 +511,43 @@ fn front_matter_end(text: &[u8]) -> usize {
     text.len()
 }
 
+/// Whether the line starting at `at` is a block quote's line that may
+/// start a paragraph (#760): `> ` and a character that does not start
+/// another block (a blank, a nested quote, a heading, a fence, HTML, a
+/// table, a bullet). The chunk's parse decides ([`quote_paragraph_at`]);
+/// this only leaves out places it would refuse.
+fn quote_text_line(text: &[u8], at: usize) -> bool {
+    if !text[at..].starts_with(b"> ") {
+        return false;
+    }
+    match text.get(at + 2) {
+        None => false,
+        Some(c) if c.is_ascii_whitespace() => false,
+        Some(b'>' | b'#' | b'`' | b'~' | b'<' | b'|') => false,
+        Some(b'-' | b'+' | b'*') => !matches!(text.get(at + 3), Some(b' ' | b'\t')),
+        Some(_) => true,
+    }
+}
+
+/// Whether `line` (without its line break) is a blank line of a block
+/// quote: `>` and blanks.
+fn blank_quote_line(line: &[u8]) -> bool {
+    line.first() == Some(&b'>') && line[1..].iter().all(u8::is_ascii_whitespace)
+}
+
 /// The first line start at or after `from` (and after 0 and any front
 /// matter) where a block may start at the top level: an ATX heading, or a
 /// letter or digit after a blank line (not `---` or `+++`, which would
-/// open front matter in a chunk of its own).
+/// open front matter in a chunk of its own). Or where a paragraph may
+/// start in a block quote at the top level (#760): a quote's line of text
+/// (`> ` and a letter or digit) after a blank one (`>`), so a large quote
+/// is analysed in chunks too ([`block_start_at`]).
 fn next_boundary(text: &[u8], from: usize) -> Option<usize> {
+    next_boundary_in(text, from, true)
+}
+
+/// [`next_boundary`], with a block quote's paragraphs only when `quotes`.
+fn next_boundary_in(text: &[u8], from: usize, quotes: bool) -> Option<usize> {
     let mut at = from.max(1).max(front_matter_end(text));
     if at >= text.len() {
         return None;
@@ -426,21 +555,28 @@ fn next_boundary(text: &[u8], from: usize) -> Option<usize> {
     if text.get(at - 1) != Some(&b'\n') {
         at = line_end(text, at);
     }
-    // Whether the line before `at` is blank.
-    let mut blank = text[..at - 1]
+    // Whether the line before `at` is blank, or a blank quote line.
+    let before = text[..at - 1]
         .iter()
-        .rev()
-        .take_while(|&&b| b != b'\n')
-        .all(u8::is_ascii_whitespace);
+        .rposition(|&b| b == b'\n')
+        .map_or(0, |i| i + 1);
+    let mut blank = text[before..at - 1].iter().all(u8::is_ascii_whitespace);
+    let mut blank_quote = blank_quote_line(&text[before..at - 1]);
     while at < text.len() {
         // Not on a last line without a line break: Tree-sitter parses a
         // text of one such line on its own as an error (`# B`).
         let last = line_end(text, at) == text.len() && text.last() != Some(&b'\n');
-        if !last && (heading_line(text, at) || (blank && text[at].is_ascii_alphanumeric())) {
+        if !last
+            && (heading_line(text, at)
+                || (blank && text[at].is_ascii_alphanumeric())
+                || (quotes && blank_quote && quote_text_line(text, at)))
+        {
             return Some(at);
         }
         let end = line_end(text, at);
-        blank = text[at..end].iter().all(u8::is_ascii_whitespace);
+        let line = &text[at..end];
+        blank = line.iter().all(u8::is_ascii_whitespace);
+        blank_quote = blank_quote_line(line.strip_suffix(b"\n").unwrap_or(line));
         at = end;
     }
     None
@@ -471,11 +607,90 @@ fn top_block_at(root: Node<'_>, at: usize) -> bool {
             return false;
         };
         if matches!(parent.kind(), "document" | "section") {
-            return true;
+            // Not a section in a quote or list (#760: a quote's line
+            // starts with its marker, a block of the quote's section).
+            return at_top(node);
         }
         node = parent;
     }
     false
+}
+
+/// Whether `node` is in the document or in its heading sections only.
+fn at_top(node: Node<'_>) -> bool {
+    let mut up = node.parent();
+    while let Some(p) = up {
+        match p.kind() {
+            "document" => return true,
+            "section" => up = p.parent(),
+            _ => return false,
+        }
+    }
+    false
+}
+
+/// Whether the parse of a chunk finds a paragraph starting on the line at
+/// byte `at` in a block quote at the top level, right after the quote's
+/// marker (#760). Nothing else is open there: the text from there on
+/// parses the same as a quote of its own, whatever came before in the
+/// quote, but for the quote's own node (its extent, and its marker on the
+/// first line, coloured as the other lines' markers are). Not a list,
+/// heading or other block: those could fold on that line, where the
+/// quote's own fold starts in a chunk of its own.
+fn quote_paragraph_at(root: Node<'_>, at: usize) -> bool {
+    let Some(marker) = root.descendant_for_byte_range(at, at) else {
+        return false;
+    };
+    marker.start_byte() == at
+        && matches!(marker.kind(), "block_continuation" | "block_quote_marker")
+        && marker
+            .parent()
+            .is_some_and(|q| q.kind() == "block_quote" && at_top(q))
+        && marker
+            .next_sibling()
+            .is_some_and(|p| p.kind() == "paragraph" && p.start_byte() == marker.end_byte())
+}
+
+/// Whether a chunk can end at byte `at` of its parse: a block starts there
+/// at the top level ([`top_block_at`]), or, on a quote's line (`quote`: it
+/// starts with `>`), a paragraph in a block quote at the top level
+/// ([`quote_paragraph_at`]).
+fn block_start_at(root: Node<'_>, at: usize, quote: bool) -> bool {
+    top_block_at(root, at) || (quote && quote_paragraph_at(root, at))
+}
+
+/// Whether the line at `at` of `text` is a quote's line.
+fn quote_line(text: &[u8], at: usize) -> bool {
+    text.get(at) == Some(&b'>')
+}
+
+/// Where to look for the next place a chunk can end after one refused at
+/// byte `at` of a parse: after the block at the top level, or in a block
+/// quote at the top level, that holds `at` (#823 review: a large quote's
+/// heading section or list, refused at every paragraph in it, was looked
+/// up a paragraph at a time on every key). No place inside such a block
+/// can be one ([`block_start_at`]). Never before `at + 1`.
+fn after_refused(root: Node<'_>, at: usize) -> usize {
+    refused_block(root, at).map_or(at + 1, |b| b.end.max(at + 1))
+}
+
+/// The block [`after_refused`] skips.
+fn refused_block(root: Node<'_>, at: usize) -> Option<Range<usize>> {
+    let mut node = root.descendant_for_byte_range(at, at)?;
+    while let Some(parent) = node.parent() {
+        let holds = match parent.kind() {
+            // A section or quote at the top level has places inside.
+            "document" => !matches!(node.kind(), "section" | "block_quote"),
+            "section" if at_top(parent) => !matches!(node.kind(), "section" | "block_quote"),
+            "block_quote" if at_top(parent) => true,
+            _ => false,
+        };
+        if holds {
+            return Some(node.byte_range());
+        }
+        node = parent;
+    }
+    None
 }
 
 /// Whether a parse of `len` bytes has a syntax error the chunk cannot
@@ -541,13 +756,15 @@ fn cuttable(text: &[u8], start: usize, end: usize, max: usize, syn: &crate::Synt
     let mut last = start;
     let mut at = start + 1;
     while let Some(b) = next_boundary(text, at).filter(|&b| b < end) {
-        if top_block_at(root, b - start) {
+        if block_start_at(root, b - start, quote_line(text, b)) {
             if b - last > max {
                 return false;
             }
             last = b;
+            at = b + 1;
+        } else {
+            at = start + after_refused(root, b - start);
         }
-        at = b + 1;
     }
     end - last <= max
 }
@@ -650,6 +867,10 @@ enum Step {
 struct Probe {
     tree: Option<tree_sitter::Tree>,
     upto: usize,
+    /// After a refusal that stopped trying a large quote's paragraphs
+    /// ([`Highlighter::not_top`]): a place from here beyond the probe is
+    /// tried at once, not parsed again first.
+    skipped_to: Option<usize>,
 }
 
 impl Highlighter {
@@ -687,7 +908,7 @@ impl Highlighter {
             && !lenient
             && (end < front_matter_end(text)
                 || (start == 0 && opens_front_matter(text) && !has_front_matter(root))
-                || !top_block_at(root, len)
+                || !block_start_at(root, len, quote_line(text, end))
                 || (start == 0 && opens_with_break(root) && !heading_line(text, end)))
         {
             return Ok(Parsed::NotHere);
@@ -707,7 +928,8 @@ impl Highlighter {
                 style: s.style,
             })
             .collect();
-        let other = folds::collect_with(Lang::Markdown, root, source, true)
+        let (quotes, skip) = cut_quotes(root, source, 0, len, cuts(text, start, end), start_line);
+        let other = folds::collect_with(Lang::Markdown, root, source, true, &skip)
             .into_iter()
             .filter(|f| f.start < end_line)
             .map(|f| f.start + start_line..f.end + start_line)
@@ -728,6 +950,7 @@ impl Highlighter {
             spans,
             other,
             headings,
+            quotes,
             fence: None,
             big: None,
         }))
@@ -784,7 +1007,7 @@ impl Highlighter {
             && !lenient
             && (end < front_matter_end(text)
                 || (start == 0 && opens_front_matter(text) && !has_front_matter(root))
-                || !top_block_at(root, len)
+                || !block_start_at(root, len, quote_line(text, end))
                 || (start == 0 && opens_with_break(root) && !heading_line(text, end)))
         {
             return Ok(Parsed::NotHere);
@@ -803,7 +1026,8 @@ impl Highlighter {
                 style: s.style,
             })
             .collect();
-        let other = folds::collect_with(Lang::Markdown, root, source, true)
+        let (quotes, skip) = cut_quotes(root, source, 0, len, cuts(text, start, end), start_line);
+        let other = folds::collect_with(Lang::Markdown, root, source, true, &skip)
             .into_iter()
             .filter(|f| f.start < end_line)
             .map(|f| f.start + start_line..f.end + start_line)
@@ -822,6 +1046,7 @@ impl Highlighter {
             spans,
             other,
             headings,
+            quotes,
             fence: None,
             big: Some(Big {
                 start,
@@ -934,7 +1159,7 @@ impl Highlighter {
             && !lenient
             && (end < front_matter_end(text)
                 || (start == 0 && opens_front_matter(text) && !has_front_matter(root))
-                || !top_block_at(root, end)
+                || !block_start_at(root, end, quote_line(text, end))
                 || (start == 0 && opens_with_break(root) && !heading_line(text, end)))
         {
             return Ok(Parsed::NotHere);
@@ -985,7 +1210,8 @@ impl Highlighter {
             return Ok(Parsed::NoFence);
         };
         let root = tree.root_node();
-        let other = folds::collect_with(Lang::Markdown, root, text, true)
+        let (quotes, skip) = cut_quotes(root, text, start, end, cuts(text, start, end), 0);
+        let other = folds::collect_with(Lang::Markdown, root, text, true, &skip)
             .into_iter()
             .filter(|f| f.start < end_line)
             .collect();
@@ -998,6 +1224,7 @@ impl Highlighter {
             spans,
             other,
             headings,
+            quotes,
             big: None,
             fence: Some(Fence {
                 start,
@@ -1029,7 +1256,11 @@ impl Highlighter {
         cancel: Option<&AtomicUsize>,
     ) -> Result<Step, HighlightError> {
         let (_, target, max) = self.md_chunks;
-        let boundary = |at: usize| next_boundary(text, at).unwrap_or(text.len());
+        // Off once a block in a large quote reaches past the probe by more
+        // than `max` from where it starts ([`Self::not_top`]): no chunk can
+        // end in it, and its paragraphs are not tried one by one.
+        let quotes = std::cell::Cell::new(true);
+        let boundary = |at: usize| next_boundary_in(text, at, quotes.get()).unwrap_or(text.len());
         // The first end allowed at or after `at`: a block start, before
         // `stop` when given, else `stop`, or after it an old chunk's start
         // when the chunk stays within `max`.
@@ -1088,19 +1319,27 @@ impl Highlighter {
         let mut probe = Probe::default();
         let mut refused = false;
         while end - start <= max {
-            let here = if refused && self.not_top(&mut probe, text, start, end, lenient, cancel)? {
-                Parsed::NotHere
-            } else {
-                self.piece(text, start, end, start_line, lenient, cancel)?
+            let skip = match refused {
+                true => self.not_top(&mut probe, text, start, end, lenient, cancel)?,
+                false => None,
+            }
+            .map(|(next, q)| {
+                quotes.set(quotes.get() && q);
+                next
+            });
+            let here = match skip {
+                Some(_) => Parsed::NotHere,
+                None => self.piece(text, start, end, start_line, lenient, cancel)?,
             };
+            let skip = skip.unwrap_or(end + 1);
             match here {
                 Parsed::Piece(p) => return Ok(Step::Piece(p)),
                 Parsed::NotHere | Parsed::NoFence => {
                     refused = true;
-                    let next = allowed(end + (end - start).max(1));
+                    let next = allowed((end + (end - start).max(1)).max(skip));
                     // Near `max`, one block start at a time.
                     end = if next - start > max {
-                        allowed(end + 1)
+                        allowed(skip)
                     } else {
                         next
                     };
@@ -1150,20 +1389,30 @@ impl Highlighter {
             // As above (#805): a block that cannot be cut otherwise had its
             // whole analysis with trees run for every place tried, about
             // twice the document in all, before the one that is kept.
-            let here = if refused && self.not_top(&mut probe, text, start, end, lenient, cancel)? {
-                Parsed::NotHere
-            } else {
-                // The probe's tree (up to about twice the block) is not
-                // kept alive beside the block's own trees; it is parsed
-                // again in the rare case this place is refused too.
-                probe.tree = None;
-                self.big_piece(text, start, end, start_line, lenient, prev, cancel)?
+            let skip = match refused {
+                true => self.not_top(&mut probe, text, start, end, lenient, cancel)?,
+                false => None,
+            }
+            .map(|(next, q)| {
+                quotes.set(quotes.get() && q);
+                next
+            });
+            let here = match skip {
+                Some(_) => Parsed::NotHere,
+                None => {
+                    // The probe's tree (up to about twice the block) is not
+                    // kept alive beside the block's own trees; it is parsed
+                    // again in the rare case this place is refused too.
+                    probe.tree = None;
+                    self.big_piece(text, start, end, start_line, lenient, prev, cancel)?
+                }
             };
+            let skip = skip.unwrap_or(end + 1);
             match here {
                 Parsed::Piece(p) => return Ok(Step::Piece(p)),
                 Parsed::NotHere if end < text.len() => {
                     refused = true;
-                    end = allowed(end + (end - start));
+                    end = allowed((end + (end - start)).max(skip));
                 }
                 Parsed::Error => return Ok(Step::Broken),
                 Parsed::NotHere | Parsed::NoFence => return Ok(Step::TooBig),
@@ -1174,8 +1423,12 @@ impl Highlighter {
     /// Whether no block starts at the top level at `end` in
     /// `text[start..]`, read from the block grammar's parse alone (`probe`,
     /// parsed again twice as far when it does not reach the line at `end`):
-    /// a chunk cannot end there (#805). Never at the end of the text, nor
-    /// when `lenient`: a chunk may then end anywhere a block may start.
+    /// a chunk cannot end there (#805). Then where to look for the next
+    /// place ([`after_refused`]); `None` to try `end`. Never at the end of
+    /// the text, nor when `lenient`: a chunk may then end anywhere a block
+    /// may start. Nor at the place beyond the probe tried after a refusal
+    /// that stopped trying a large quote's paragraphs: it is tried at once.
+    /// With the next place, whether those paragraphs may still be places.
     fn not_top(
         &mut self,
         probe: &mut Probe,
@@ -1184,12 +1437,17 @@ impl Highlighter {
         end: usize,
         lenient: bool,
         cancel: Option<&AtomicUsize>,
-    ) -> Result<bool, HighlightError> {
+    ) -> Result<Option<(usize, bool)>, HighlightError> {
+        let (_, _, max) = self.md_chunks;
         if lenient || end >= text.len() {
-            return Ok(false);
+            return Ok(None);
         }
         let ahead = line_end(text, end);
+        let skipped = probe.skipped_to.take().is_some_and(|s| end >= s);
         if probe.tree.is_none() || ahead > probe.upto {
+            if skipped {
+                return Ok(None);
+            }
             let config = self
                 .config(layers::Grammar::Lang(Lang::Markdown))
                 .ok_or_else(|| HighlightError::Failed("Markdown query did not compile".into()))?;
@@ -1205,10 +1463,34 @@ impl Highlighter {
             )?;
             probe.upto = upto;
         }
-        Ok(probe
-            .tree
+        let Some(root) = probe.tree.as_ref().map(tree_sitter::Tree::root_node) else {
+            return Ok(None);
+        };
+        if block_start_at(root, end - start, quote_line(text, end)) {
+            return Ok(None);
+        }
+        let block = refused_block(root, end - start);
+        let next = block
             .as_ref()
-            .is_some_and(|t| !top_block_at(t.root_node(), end - start)))
+            .map_or(end + 1, |b| (start + b.end).max(end + 1));
+        // The block may run on after the probe when only blanks follow it
+        // there: then nothing is known past it, and the next place is
+        // looked for as before (a long list).
+        let reaches = text[next.min(probe.upto)..probe.upto]
+            .iter()
+            .all(u8::is_ascii_whitespace);
+        if !reaches {
+            return Ok(Some((next, true)));
+        }
+        // Such a block in a quote, already longer than a chunk: no chunk
+        // ends in it, so the quote's paragraphs are not tried further, and
+        // the next place is tried at once (#823 review: the probe was
+        // parsed again twice as far for each).
+        if quote_line(text, end) && block.is_some_and(|b| probe.upto - (start + b.start) > max) {
+            probe.skipped_to = Some(end + 1);
+            return Ok(Some((end + 1, false)));
+        }
+        Ok(Some((end + 1, true)))
     }
 
     /// A Markdown document analysed in chunks from scratch: what is kept,
@@ -1224,6 +1506,7 @@ impl Highlighter {
             starts: Vec::new(),
             other: Vec::new(),
             headings: Vec::new(),
+            quotes: Vec::new(),
             has_error: false,
             approximate: false,
             fences: Vec::new(),
@@ -1241,6 +1524,7 @@ impl Highlighter {
             append(&mut spans, p.spans);
             kept.other.extend(p.other);
             kept.headings.extend(p.headings);
+            kept.quotes.extend(p.quotes);
             kept.fences.extend(p.fence);
             kept.bigs.extend(p.big);
             line += lines(&b[at..p.end]);
@@ -1290,6 +1574,7 @@ impl Highlighter {
             starts: starts[..first].to_vec(),
             other: Vec::new(),
             headings: Vec::new(),
+            quotes: Vec::new(),
             has_error: false,
             approximate: false,
             fences: prev
@@ -1306,7 +1591,7 @@ impl Highlighter {
                 .collect(),
         };
         let mut fresh: Vec<Span> = Vec::new();
-        let (mut other, mut headings) = (Vec::new(), Vec::new());
+        let (mut other, mut headings, mut quotes) = (Vec::new(), Vec::new(), Vec::new());
         let (mut at, mut line) = (start, start_line);
         loop {
             let ends: &[usize] = if later.is_empty() { &[] } else { &later };
@@ -1337,6 +1622,7 @@ impl Highlighter {
             append(&mut fresh, p.spans);
             other.extend(p.other);
             headings.extend(p.headings);
+            quotes.extend(p.quotes);
             kept.fences.extend(p.fence);
             kept.bigs.extend(p.big);
             line += lines(&b[at..p.end]);
@@ -1406,6 +1692,23 @@ impl Highlighter {
                         row: moved(h.row),
                         last: h.last.map(moved),
                         ..*h
+                    }),
+            )
+            .collect();
+        kept.quotes = prev
+            .quotes
+            .iter()
+            .filter(|q| q.row < old_start_line)
+            .copied()
+            .chain(quotes)
+            .chain(
+                prev.quotes
+                    .iter()
+                    .filter(|q| q.row >= old_end_line)
+                    .map(|q| QuotePart {
+                        row: moved(q.row),
+                        end: q.end.map(moved),
+                        ..*q
                     }),
             )
             .collect();
@@ -1631,6 +1934,16 @@ impl Highlighter {
                 f.end = moved(f.end);
             }
         }
+        for q in &mut kept.quotes {
+            if q.row > row {
+                q.row = moved(q.row);
+            }
+            if let Some(e) = &mut q.end
+                && *e > row
+            {
+                *e = moved(*e);
+            }
+        }
         for h in &mut kept.headings {
             if h.row > row {
                 h.row = moved(h.row);
@@ -1673,19 +1986,20 @@ impl Highlighter {
             let mut c = Some(first);
             while let Some(x) = c.filter(|&x| x - at <= max) {
                 let after_break = at > 0 || !opens_with_break(root) || heading_line(b, x);
-                if top_block_at(root, x) && after_break {
+                if block_start_at(root, x, quote_line(b, x)) && after_break {
                     end = x;
                     break;
                 }
-                c = next_boundary(b, x + 1);
+                c = next_boundary(b, after_refused(root, x));
             }
             starts.push(end);
             at = end;
         }
         let kept = Chunked {
             starts,
-            other: folds::collect_with(Lang::Markdown, root, b, true),
+            other: folds::collect_with(Lang::Markdown, root, b, true, &[]),
             headings: folds::markdown_headings(root, b.len()),
+            quotes: Vec::new(),
             has_error: true,
             approximate: false,
             fences: Vec::new(),
@@ -1716,6 +2030,23 @@ impl Chunked {
     fn folds(&self, text: &[u8]) -> Vec<Range<usize>> {
         let mut out = self.other.clone();
         out.extend(folds::markdown_sections(&self.headings, text));
+        // The quotes cut by chunks, from their parts (#760).
+        let mut open: Option<usize> = None;
+        for q in &self.quotes {
+            let first = match open {
+                Some(first) if q.cont => first,
+                _ => q.row,
+            };
+            match q.end {
+                Some(end) => {
+                    if end > first + 1 {
+                        out.push(first..end);
+                    }
+                    open = None;
+                }
+                None => open = Some(first),
+            }
+        }
         folds::sort_folds(&mut out);
         out.shrink_to_fit();
         out
@@ -2067,7 +2398,7 @@ mod tests {
 
     /// Markdown that is easy to get wrong at a chunk's edge, one
     /// construct per document (#642 review).
-    const ADVERSARIAL: [&str; 46] = [
+    const ADVERSARIAL: [&str; 59] = [
         // Setext headings, also right after a blank line.
         "intro\n\nTitle\n=====\n\ntext\n\nSub\n---\n\nmore\n",
         "a\n\nb\n---\nc\n\n---\n\nd\n",
@@ -2137,6 +2468,25 @@ mod tests {
         "- a\n  - b\n # B\ntext\n\nmore\n# C\nx\n",
         // Block quotes with headings and blank lines.
         "> # A\n>\n> b\n\nc\n\n> d\n\n# E\n",
+        // Block quotes whose paragraphs start otherwise than with a letter
+        // (#823 review), and with CRLF line breaks.
+        "> **a**\n>\n> [b](u)\n>\n> \"c\"\n>\n> é ü\n>\n> 🙂 d\n>\n> ***\n>\n> -e\n>\n> _f_\n",
+        "> a\r\n>\r\n> b *c\r\n> d*\r\n>\r\n> - e\r\n>\r\n> f\r\n\r\nafter\r\n",
+        // Block quotes whose paragraphs a chunk may start at (#760):
+        // emphasis and code over lines, lists, fences, HTML, nested
+        // quotes, lazy lines, setext headings, blanks after `>`, a
+        // reference definition, the quote's last lines.
+        "> a *b\n> c* d\n>\n> e `f\n> g` h\n>\n> i\n\nafter\n",
+        "> a\n>\n> - item\n>\n> b\n>\n> 1. x\n>\n> c\n>\n> 2024. y\n",
+        "> a\n>\n> ```\n> code\n>\n> b\n> ```\n>\n> c\n",
+        "> a\n>\n> b\nlazy\n>\n> c\n> ---\n>\n> d\n> ===\n",
+        "# S\n\n> # H\n>\n> a\n>\n> > nested\n> >\n> > n2\n>\n> b\n",
+        "> a\n>\n> <div>\n> x\n>\n> y\n> </div>\n>\n> z\n",
+        "> a\n>   \n> b\n>\t\n> c\n>\n>     code\n>\n> d\n",
+        "> [a]: u\n>\n> [a] b\n>\n> c\n>\n> | t | u |\n> |---|---|\n>\n> e\n",
+        "> a\n>\n> b\n>\n",
+        "- > a\n  >\n  > b\n\n> c\n>\n> d\n}\n",
+        "> a\n>\n> b\n</x>\n\n> c\n>\n> d\n```\n",
         // No final line break.
         "# A\n\ntext\n\n# B",
         "intro\n\npara\n\n## I",
@@ -2156,19 +2506,71 @@ mod tests {
         }
     }
 
+    /// A large block quote is analysed in chunks cut at its paragraphs
+    /// (#760), with no trees kept, and typing in it analyses a chunk or two
+    /// again; the colours and folds (the quote's own fold reaching over
+    /// all its chunks) are the whole document's.
+    #[test]
+    fn a_large_quote_is_cut_at_its_paragraphs() {
+        let mut doc = String::from("# Title\n\nIntro.\n\n");
+        for i in 0..40 {
+            doc.push_str(&format!(
+                "> Paragraph {i} with *emphasis*, `code {i}`\n> and a [link](u{i}).\n>\n"
+            ));
+        }
+        doc.push_str("> End.\n\nAfter.\n");
+        let mut texts = vec![doc.clone()];
+        let mid = doc.find("> Paragraph 20").unwrap();
+        for (k, typed) in ["x", " *y", "`", "\n>\n> # H", "\n>\n> - z"]
+            .iter()
+            .enumerate()
+        {
+            let mut t = texts[k].clone();
+            t.insert_str(mid + 12, typed);
+            texts.push(t);
+        }
+        let refs: Vec<&str> = texts.iter().map(String::as_str).collect();
+        check(256, &refs);
+        let mut h = Highlighter::new();
+        h.set_markdown_chunks(0, 256, 1024);
+        let syn = h.analyze(Lang::Markdown, doc, None, None).unwrap();
+        assert!(syn.is_chunked());
+        assert_eq!(syn.big_chunks(), 0, "no chunk keeps trees");
+        assert!(syn.quote_cuts() > 2, "cut at the quote's paragraphs");
+    }
+
+    /// A heading in a quote opens a section to the quote's end: a chunk
+    /// does not start in it (found by the fuzz, #760). Neither does it at
+    /// a line whose next line makes it a table (its fold is the
+    /// document's).
+    #[test]
+    fn a_quote_is_not_cut_in_its_heading_sections_or_tables() {
+        check(
+            1,
+            &[
+                "> # S\n>\n> > a\n> >\n> > b\n> </x>\n>\n> after\n>\n> text\n>\n> # A\n>\n> te|\n>   |--\n>\n",
+            ],
+        );
+        check(
+            1,
+            &["> a\n>\n> b\n\n| 1 \n>\n> b  | c\n> --|--\n> d | e\n>\n> # A\n>\n> e\n>"],
+        );
+    }
+
     /// Random documents from pieces of [`ADVERSARIAL`] and random edits
     /// (whole pieces in or out, single characters, the last line break
     /// gone), each analysed from the one before in tiny chunks and
     /// checked against the whole document.
     #[test]
     fn edit_fuzz_in_tiny_chunks() {
-        let (chunked, with_errors, trees, approximate, fenced, in_parts) =
+        let (chunked, with_errors, trees, approximate, fenced, in_parts, quoted) =
             edit_fuzz(0x2545_f491_4f6c_dd1d, 60, Fuzz::Plain);
         // Most results are in chunks (60 × 25 in all), some with syntax
         // errors the chunks keep.
         println!(
-            "{chunked} results in chunks ({with_errors} with syntax errors, {approximate} to settle, {in_parts} of them in parts, {fenced} with a fenced block of its own), {trees} with trees"
+            "{chunked} results in chunks ({with_errors} with syntax errors, {approximate} to settle, {in_parts} of them in parts, {fenced} with a fenced block of its own, {quoted} cut in a block quote), {trees} with trees"
         );
+        assert!(quoted > 20, "{quoted} results cut in a block quote");
         assert!(chunked > 1000, "{chunked} results in chunks");
         assert!(in_parts > 20, "{in_parts} results settled in parts");
         assert!(
@@ -2185,7 +2587,7 @@ mod tests {
     /// settled in parts (#577): later edits from it are as exact.
     #[test]
     fn edit_fuzz_from_results_settled_in_parts() {
-        let (chunked, .., in_parts) = edit_fuzz(0x9e37_79b9_7f4a_7c15, 60, Fuzz::FromSettled);
+        let (chunked, .., in_parts, _) = edit_fuzz(0x9e37_79b9_7f4a_7c15, 60, Fuzz::FromSettled);
         assert!(chunked > 1000, "{chunked} results in chunks");
         assert!(in_parts > 20, "{in_parts} results settled in parts");
     }
@@ -2195,7 +2597,7 @@ mod tests {
     /// trees, and was cancelled or discarded (#577 review).
     #[test]
     fn edit_fuzz_after_settling_cancelled_in_place() {
-        let (chunked, .., in_parts) = edit_fuzz(0x3039, 60, Fuzz::InPlace);
+        let (chunked, .., in_parts, _) = edit_fuzz(0x3039, 60, Fuzz::InPlace);
         assert!(chunked > 1000, "{chunked} results in chunks");
         assert!(in_parts > 20, "{in_parts} results settled in parts");
     }
@@ -2353,10 +2755,10 @@ mod tests {
         } else {
             Fuzz::Plain
         };
-        let (chunked, with_errors, trees, approximate, fenced, in_parts) =
+        let (chunked, with_errors, trees, approximate, fenced, in_parts, quoted) =
             edit_fuzz(seed, rounds, mode);
         println!(
-            "seed {seed:#x}, {rounds} rounds: {chunked} results in chunks ({with_errors} with syntax errors, {approximate} to settle, {in_parts} of them in parts, {fenced} with a fenced block of its own), {trees} with trees"
+            "seed {seed:#x}, {rounds} rounds: {chunked} results in chunks ({with_errors} with syntax errors, {approximate} to settle, {in_parts} of them in parts, {fenced} with a fenced block of its own, {quoted} cut in a block quote), {trees} with trees"
         );
     }
 
@@ -2380,7 +2782,7 @@ mod tests {
         seed: u64,
         rounds: usize,
         mode: Fuzz,
-    ) -> (usize, usize, usize, usize, usize, usize) {
+    ) -> (usize, usize, usize, usize, usize, usize, usize) {
         // Fenced blocks larger than a chunk of the rounds that limit them
         // (#716): their content, the lines that might close them, and
         // what follows them.
@@ -2404,7 +2806,7 @@ mod tests {
             .chain(large.iter().map(String::as_str))
             .collect();
         let chars = [
-            "\n", "#", " ", "`", "*", "-", ">", "<", "x", "\n\n", "```\n", "# H\n",
+            "\n", "#", " ", "`", "*", "-", ">", "<", "x", "\n\n", "```\n", "# H\n", "> ", "\n>\n> ",
         ];
         let mut rng = Rng(seed);
         let mut h = Highlighter::new();
@@ -2414,6 +2816,8 @@ mod tests {
         let mut fenced = 0;
         // Results settled in parts (#577).
         let mut in_parts = 0;
+        // Results with a chunk starting or ending in a block quote (#760).
+        let mut quoted = 0;
         let (language, _) = Lang::Markdown.grammar().unwrap();
         let mut parser = tree_sitter::Parser::new();
         parser.set_language(&language).unwrap();
@@ -2424,12 +2828,32 @@ mod tests {
             let max = if round % 2 == 1 { 160 } else { usize::MAX };
             h.set_markdown_chunks(0, [1, 16, 64][round % 3], max);
             let mut text: String = (0..12).map(|_| pieces[rng.below(pieces.len())]).collect();
+            // Two rounds in four one block quote (#760): chunks start and
+            // end at its paragraphs; in one of them (blocks limited) a
+            // quote too large for a chunk is a chunk of its own, beside the
+            // fenced block inserted below.
+            let in_quote = round % 4 >= 2;
+            if in_quote {
+                text = text
+                    .split_inclusive('\n')
+                    .map(|l| {
+                        if l.trim().is_empty() {
+                            format!(">{l}")
+                        } else {
+                            format!("> {l}")
+                        }
+                    })
+                    .collect();
+            }
             if max < usize::MAX {
-                // One fenced block larger than a chunk, at a block start.
+                // One fenced block larger than a chunk, at a block start: in
+                // a quote, after one of its blank lines, which the fence
+                // line ends (#823 review).
+                let after = if in_quote { "\n>\n" } else { "\n\n" };
                 let at = text
-                    .match_indices("\n\n")
+                    .match_indices(after)
                     .nth(rng.below(6))
-                    .map_or(0, |(i, _)| i + 2);
+                    .map_or(0, |(i, _)| i + after.len());
                 text.insert_str(at, &large[round / 2 % large.len()]);
             }
             let mut prev: Option<crate::Syntax> = None;
@@ -2519,6 +2943,7 @@ mod tests {
                     }
                     chunked += 1;
                     fenced += usize::from(syn.fence_chunks() > 0);
+                    quoted += usize::from(syn.quote_cuts() > 0);
                     if parser.parse(&text, None).unwrap().root_node().has_error() {
                         with_errors += 1;
                     }
@@ -2529,7 +2954,15 @@ mod tests {
                 }
             }
         }
-        (chunked, with_errors, trees, approximate, fenced, in_parts)
+        (
+            chunked,
+            with_errors,
+            trees,
+            approximate,
+            fenced,
+            in_parts,
+            quoted,
+        )
     }
 
     /// The process heap in MiB from macOS's `heap` (NaN elsewhere).
@@ -2726,17 +3159,27 @@ mod tests {
     #[test]
     #[ignore = "benchmark; run in release"]
     fn bench_typing_in_large_quote() {
-        for (name, sep) in [("paragraphs", ">\n"), ("one paragraph", "")] {
-            let mut doc = String::new();
+        // Paragraphs (separated by blank quote lines), one paragraph, the
+        // paragraphs in a heading's section inside the quote, a loose
+        // numbered list in the quote (#823 review): none of the last two
+        // can be cut, and the places refused should cost little.
+        for (name, head, sep, item) in [
+            ("paragraphs", "", ">\n", ""),
+            ("one paragraph", "", "", ""),
+            ("in a heading section", "> # Notes\n>\n", ">\n", ""),
+            ("loose numbered list", "", ">\n", "1. "),
+        ] {
+            let mut doc = String::from(head);
             let mut i = 0;
+            let more = if item.is_empty() { "" } else { "   " };
             while doc.len() < 2 << 20 {
                 doc.push_str(&format!(
-                "> Paragraph {i} with *emphasis*, `code {i}` and a [link](u{i}).\n> More text on a second line.\n{sep}"
+                "> {item}Paragraph {i} with *emphasis*, `code {i}` and a [link](u{i}).\n> {more}More text on a second line.\n{sep}"
             ));
                 i += 1;
             }
             let mid = doc.len() / 2;
-            let at = mid + doc[mid..].find("\n> More").unwrap() + 3;
+            let at = mid + doc[mid..].find("More text").unwrap();
             let typed = "typed *text* here";
             let base = heap_mib();
             let mut h = Highlighter::new();
