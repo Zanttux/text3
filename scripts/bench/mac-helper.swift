@@ -109,8 +109,17 @@ func usage(_ pids: [Int]) -> [String: Any] {
 /// blocked in readLine(), never runs on its own: without the short spin it
 /// keeps answering with the app that was in front at the first question.
 func frontApp() -> NSRunningApplication? {
-    RunLoop.main.run(until: Date().addingTimeInterval(0.005))
-    return NSWorkspace.shared.frontmostApplication
+    let ws = NSWorkspace.shared  // registers the notification sources first
+    // Spin until two readings agree (at most about 50 ms), so a switch still
+    // in flight under load is not read half-way.
+    var last = ws.frontmostApplication?.processIdentifier
+    for _ in 0..<10 {
+        RunLoop.main.run(until: Date().addingTimeInterval(0.005))
+        let now = ws.frontmostApplication?.processIdentifier
+        if now == last { break }
+        last = now
+    }
+    return ws.frontmostApplication
 }
 
 func prepare(_ pid: Int, _ part: String) -> [String: Any] {
@@ -126,8 +135,10 @@ func prepare(_ pid: Int, _ part: String) -> [String: Any] {
         AXUIElementSetAttributeValue(w, kAXSizeAttribute as CFString, AXValueCreate(.cgSize, &size)!)
         AXUIElementPerformAction(w, kAXRaiseAction as CFString)
         NSRunningApplication(processIdentifier: pid_t(pid))?.activate()
-        // Run the main run loop while waiting, so frontApp() sees the switch.
-        RunLoop.main.run(until: Date().addingTimeInterval(0.5))
+        // A real 0.5 s settle (run(until:) returns at once while the loop has
+        // no sources yet), then a spin so frontApp() sees the switch.
+        Thread.sleep(forTimeInterval: 0.5)
+        _ = frontApp()
         if let cg = windows().first(where: { ($0["pid"] as! Int) == pid && ($0["name"] as! String).contains(part) }) {
             return cg
         }

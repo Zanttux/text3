@@ -173,10 +173,13 @@ class ExtendedComparison(unittest.TestCase):
         # NSWorkspace.frontmostApplication keeps its first answer unless it
         # is read through frontApp(), which runs the loop first (#833).
         src = (Path(editors.__file__).with_name('mac-helper.swift')).read_text()
-        self.assertEqual(src.count('NSWorkspace.shared.frontmostApplication'), 1)
-        body = src.split('func frontApp()', 1)[1].split('\n}\n', 1)[0]
+        src = '\n'.join(l for l in src.splitlines() if not l.lstrip().startswith('//')) + '\n'
+        head, rest = src.split('func frontApp()', 1)
+        body, tail = rest.split('\n}\n', 1)
         self.assertIn('RunLoop.main.run', body)
-        self.assertIn('NSWorkspace.shared.frontmostApplication', body)
+        self.assertIn('frontmostApplication', body)
+        # No read of the front app anywhere else.
+        self.assertNotIn('frontmostApplication', head + tail)
         self.assertNotIn('.isActive', src)
 
     def test_compose_rejects_mixed_long_line_methods(self):
