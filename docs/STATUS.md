@@ -1,6 +1,6 @@
 # Status
 
-Updated 2026-12-13. Version 0.2.4 (pre-alpha; tagged v0.2.4). `nightly`
+Updated 2026-12-14. Version 0.2.5 (pre-alpha; tagged v0.2.5). `nightly`
 pre-release published automatically from main (D23); its macOS build is
 signed and notarized, Windows and Linux builds are not signed.
 M0 complete except trademark search. M1 and M2 done. M3–M5 features
