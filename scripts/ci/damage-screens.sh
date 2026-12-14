@@ -33,10 +33,20 @@ session() { # NAME ENV...
   mkdir -p "$home/c"
   printf 'text3-settings 1\ncheck_updates=false\ndefault_apps_asked=true\nupdates_asked=true\n' > "$home/c/settings"
   cp "$DOC" "$home/sample.txt"
-  xvfb-run -a -s "-screen 0 1280x900x24" sh -s "$dir" "$home" "$BIN" "$STEPS" "$@" <<'INNER'
+  rc=0
+  xvfb-run -a -s "-screen 0 1280x900x24" sh -s "$dir" "$home" "$BIN" "$STEPS" "$@" <<'INNER' || rc=$?
 dir=$1 home=$2 bin=$3 steps=$4; shift 4
 openbox >/dev/null 2>&1 &
-sleep 1
+# Window activation needs the window manager up: wait for it to answer.
+wm=""
+for _ in $(seq 1 40); do
+  xdotool get_desktop >/dev/null 2>&1 && { wm=1; break; }
+  sleep 0.25
+done
+if [ -z "$wm" ]; then
+  echo "setup failed: the window manager did not answer in 10 s ($dir); environment not ready"
+  exit 75
+fi
 env HOME="$home" TEXT3_CONFIG_DIR="$home/c" TEXT3_RECOVERY_DIR="$home/r" \
   TEXT3_NO_SESSION=1 TEXT3_LOCALE=en-US "$@" "$bin" "$home/sample.txt" \
   >"$dir/stdout.txt" 2>"$dir/stderr.txt" &
@@ -62,7 +72,26 @@ p=$(xdotool getwindowpid "$w")
 grep -o 'lib\(EGL\|GLX\)_mesa[a-z_]*\.so' "/proc/$p/maps" | sort -u > "$dir/gl.txt" || true
 xdotool windowsize "$w" 1000 700
 xdotool windowmove "$w" 100 100
-xdotool windowactivate --sync "$w"
+# Input goes to the focused window, so a session that never got focus draws
+# a different thing in each run. Activate until the window manager says the
+# window is the active one; if it never does the environment is not ready
+# (exit 75), which says nothing about the drawing and is never a pixel result.
+ok=""
+for _ in 1 2 3 4 5 6 7 8 9 10; do
+  timeout 10 xdotool windowactivate --sync "$w" 2>/dev/null || true
+  a=$(xdotool getactivewindow 2>/dev/null) || a=""
+  # The window found may be a sub-window of the one that gets focus: the
+  # active window counts when it is that window or belongs to the same process.
+  if [ -n "$a" ] && { [ "$a" = "$w" ] || [ "$(xdotool getwindowpid "$a" 2>/dev/null)" = "$p" ]; }; then
+    ok=1; break
+  fi
+  sleep 0.5
+done
+if [ -z "$ok" ]; then
+  echo "setup failed: window $w could not be activated ($dir); environment not ready"
+  kill $app 2>/dev/null
+  exit 75
+fi
 sleep 1.5
 xdotool key --window "$w" ctrl+Home
 sleep 1
@@ -76,10 +105,25 @@ done
 kill "$p"
 INNER
   rm -rf "$home"
+  return $rc
 }
 
-session damage env
-session whole env TEXT3_GL_DAMAGE=0
+# A session that could not set up (exit 75) is run again, up to three times;
+# any other failure, and every pixel comparison below, counts at once.
+run_session() {
+  n=1
+  while :; do
+    rc=0
+    session "$@" || rc=$?
+    { [ $rc = 75 ] && [ $n -lt 3 ]; } || break
+    echo "::warning::damage-screens: session $1 setup failed (attempt $n of 3), running it again"
+    n=$((n + 1))
+  done
+  [ $rc = 0 ] || { echo "session $1: failed ($rc)"; exit 1; }
+}
+
+run_session damage env
+run_session whole env TEXT3_GL_DAMAGE=0
 
 rc=0
 grep -q libEGL_mesa "$OUT/damage/gl.txt" || { echo "damage run: not drawn through EGL ($(cat "$OUT/damage/gl.txt"))"; rc=1; }
