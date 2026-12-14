@@ -29,6 +29,8 @@ import statistics
 import sys
 from pathlib import Path
 
+import report
+
 RESULTS = Path(__file__).resolve().parents[2] / "bench" / "results"
 
 
@@ -61,12 +63,9 @@ def compose(manifest):
         res["sources"].update({wl: rel.as_posix() for wl in d["workloads"]})
         dates.append(d["date"])
     res["date"] = max(dates)
-    # One screen comparison for every key run of a result (#750).
-    methods = {("masked" in r, r.get("top"), r.get("limit_rule"), r.get("rounding"))
-               for wl in ("type", "type-10mb", "pagedown-10mb", "type-long-line-end", "scroll-long-line-end")
-               for app in res["workloads"].get(wl, {}).values() for r in app.get("raw", [])
-               # failed runs kept in raw carry no method
-               if "latency_ms" in r and ("masked" in r or "error" not in r)}
+    # One screen comparison for every key run of a result (#750), the
+    # same test as report.py --check.
+    methods = report.key_methods(res)
     if len(methods) > 1:
         raise SystemExit(f"{manifest}: key runs mix screen comparisons {sorted(methods, key=str)}")
     if m.get("host_load"):

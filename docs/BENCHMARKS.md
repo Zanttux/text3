@@ -176,9 +176,16 @@ the largest change from the first frame:
   by more than 3 (`ROUNDING` in `mac-helper.swift`), in every
   comparison: noise, idle mask, response and the old whole-window
   method. "Settled" and "still" mean no *changed* frame (by the same
-  rule) for 0.15 s and 30 ms. A drawn change (a glyph, the caret, a
-  scrolled line) moves its bytes by far more than 3. The same rule
-  applies to every editor on macOS. X11 and Win32 grabs read the
+  rule) for 0.15 s and 30 ms. A frame is a change when it differs from
+  the last frame that counted (not from the frame just before it), so
+  an animation that moves bytes by 3 or less per frame still counts once
+  its total move is larger (`ChangeGate`). A frame with exactly the
+  bytes of the one before is decided by `memcmp` alone. Helper CPU over
+  its 2.9 s settle and idle watch of a bare 2,500 × 1,380 pt window that
+  stays idle (13 MB per frame, about 70 frames a second): main 1.30 s,
+  this rule 0.94 s (first draft without the `memcmp` path: 2.18 s).
+  A drawn change (a glyph, the caret, a scrolled line) moves its bytes
+  by far more than 3. The same rule applies to every editor on macOS. X11 and Win32 grabs read the
   window's pixels directly, do not show this rounding and keep exact
   comparison.
 - Each macOS key run records `rounding: 3`. `report.py --check` and
@@ -190,7 +197,12 @@ the largest change from the first frame:
   → 102, settled median 1,984 → 101 ms, key to screen median 21.3 ms (22.4
   in a second run);
   `scroll-long-line-end` failed (idle changes over 1 %) → 0 missed,
-  timeouts 30 → 0, settled median 1,994 → 16 ms.
+  timeouts 30 → 0, settled median 1,994 → 16 ms. With the reference
+  frame and `memcmp` path (one run each): `type-long-line-end` 0 missed,
+  0 timeouts, settled 101 ms, key to screen 21.5 ms;
+  `scroll-long-line-end` 0 missed, 0 timeouts, 14.5 ms.
+- The published method note says that bytes moving by 3 or less do not
+  count when the runs used this rule.
 
 **Checks.**
 - `report.py --check` and `compose.py` fail when one result's key runs

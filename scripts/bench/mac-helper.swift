@@ -30,6 +30,7 @@
 //   titlebar                     height of a titled window's title bar, pt
 //   idle <wid> <seconds>         per row, the most bytes that changed
 //                                between idle frames and the first one
+//                                (by more than ROUNDING, #835)
 //   selftest                     check the content-area comparison
 //
 // Frames come from ScreenCaptureKit, which delivers a window's frames as
@@ -143,10 +144,10 @@ final class Frames: NSObject, SCStreamOutput {
     var latestTime: UInt64 = 0
     var rowBytes = 0
     var count = 0
-    // Frames that differ from the one before (`same`): ScreenCaptureKit
-    // also delivers frames of an unchanged window, up to the display rate
-    // (#835), so a new frame alone does not mean a change.
-    var changes = 0
+    // Which frames count as changes (#835): ScreenCaptureKit also delivers
+    // frames of an unchanged window, up to the display rate, so a new frame
+    // alone does not mean a change.
+    var gate = ChangeGate()
     // Armed: every changed frame after the key, with how many bytes of its
     // content area (from `from` on, outside `mask`) and of the whole window
     // differ from base (#750).
@@ -173,9 +174,8 @@ final class Frames: NSObject, SCStreamOutput {
         }
         CVPixelBufferUnlockBaseAddress(px, .readOnly)
         lock.lock()
-        let changed = !same(latest, img)
+        let changed = gate.feed(img)
         latest = img; latestTime = when; rowBytes = w4; count += 1
-        if changed { changes += 1 }
         if changed, let b = base {
             if mask.count != img.count { maskSkipped += 1 }
             seen.append((when, diff(b, img, from: from, mask: mask), diff(b, img)))
@@ -203,6 +203,7 @@ let ROUNDING = 3
 /// `mask` (same size, or empty for none).
 func diff(_ a: [UInt8], _ b: [UInt8], from: Int = 0, mask: [UInt8] = []) -> Int {
     if a.count != b.count { return Int.max }
+    if equalBytes(a, b) { return 0 }
     var n = 0
     let masked = mask.count == a.count
     a.withUnsafeBufferPointer { x in b.withUnsafeBufferPointer { y in mask.withUnsafeBufferPointer { m in
@@ -211,13 +212,57 @@ func diff(_ a: [UInt8], _ b: [UInt8], from: Int = 0, mask: [UInt8] = []) -> Int 
     return n
 }
 
+/// Whether two images have exactly the same bytes (memcmp: cheap, the
+/// common case for the repeated frames of an idle window).
+func equalBytes(_ a: [UInt8], _ b: [UInt8]) -> Bool {
+    a.count == b.count && a.withUnsafeBytes { x in b.withUnsafeBytes { y in
+        a.isEmpty || memcmp(x.baseAddress!, y.baseAddress!, a.count) == 0
+    } }
+}
+
 /// Whether two images show the same thing: equal size, no byte differs.
 func same(_ a: [UInt8], _ b: [UInt8]) -> Bool {
     if a.count != b.count { return false }
+    if equalBytes(a, b) { return true }
     return a.withUnsafeBufferPointer { x in b.withUnsafeBufferPointer { y in
         for i in 0..<x.count where differs(x[i], y[i]) { return false }
         return true
     } }
+}
+
+/// Which frames count as a change (#835). A frame counts when it differs
+/// (`same`) from the last frame that counted, not from the frame just
+/// before it: an animation that moves bytes by `ROUNDING` or less per
+/// frame still counts once its total move is larger. The window server's
+/// second composite only toggles between two looks within the rounding,
+/// so it never counts. A frame with the very bytes of the one before it
+/// is decided by memcmp alone, without the per-byte loop.
+struct ChangeGate {
+    /// The last frame that counted.
+    private(set) var ref: [UInt8] = []
+    /// The frame before this one.
+    private var last: [UInt8] = []
+    /// Frames that counted so far.
+    private(set) var changes = 0
+
+    /// Takes the next frame; true when it counts as a change.
+    mutating func feed(_ img: [UInt8]) -> Bool {
+        defer { last = img }
+        // The same bytes as the frame before: decided then already (that
+        // frame counted and is `ref`, or it was within the rounding of it).
+        if !last.isEmpty && equalBytes(img, last) { return false }
+        if same(ref, img) { return false }
+        ref = img
+        changes += 1
+        return true
+    }
+}
+
+/// Whether a key's response has settled: a change over `limit` has been
+/// seen, and no frame has counted as a change (`ChangeGate`) for
+/// `SETTLE_S` (`quiet`: seconds since the last one).
+func settled(_ seen: [(UInt64, Int, Int)], limit: Int, quiet: Double) -> Bool {
+    seen.contains { $0.1 > limit } && quiet >= SETTLE_S
 }
 
 /// Bytes that differ between `first` and `img` set in `mask` (#750).
@@ -276,12 +321,28 @@ func selftest() -> [String: Any] {
         && diff(a, b, mask: mask) == 2 && diff(a, b, from: 16, mask: mask) == 0
         && mask.reduce(0, +) == 1
         // The window server's second composite of an unchanged window
-        // (#835): every byte off by 1 or 2 is no change, by 4 is.
-        && { var r = a; for i in r.indices { r[i] = UInt8(1 + i % 2) }
+        // (#835): every byte off by up to 3 is no change, by 4 is.
+        && { var r = a; for i in r.indices { r[i] = UInt8(1 + i % 3) }
              var m = [UInt8](repeating: 0, count: a.count); accumulate(&m, a, r)
              var d = a; d[7] = 4
+             var e = a; e[7] = 3
              return diff(a, r) == 0 && same(a, r) && m.reduce(0, +) == 0
+                 && diff(a, e) == 0 && same(a, e)
                  && diff(a, d) == 1 && !same(a, d) && !same(a, [0]) }()
+        // Only changes count (#835): repeated frames and the toggling
+        // second composite do not, a slow fade does once its total move is
+        // over the rounding, and a key settles on the changes alone.
+        && { var g = ChangeGate()
+             var counted: [Bool] = [g.feed(a), g.feed(a)]
+             var r = a; for i in r.indices { r[i] = 2 }
+             counted += [g.feed(r), g.feed(r), g.feed(a), g.feed(r)]
+             var fade: [Bool] = []
+             for step in 1...4 { var f = a; f[5] = UInt8(2 * step); fade.append(g.feed(f)) }
+             return counted == [true, false, false, false, false, false]
+                 && fade == [false, true, false, true] && g.changes == 3 && g.ref[5] == 8 }()
+        && settled([(10, 300, 300)], limit: 100, quiet: SETTLE_S)
+        && !settled([(10, 300, 300)], limit: 100, quiet: SETTLE_S / 2)
+        && !settled([(10, 50, 60)], limit: 100, quiet: 1)
         && contentOffset(top: 32, rowBytes: 4000, count: 2_800_000) == 128_000
         && contentOffset(top: 32, rowBytes: 4000, count: 1000) == 1000
         && contentOffset(top: 0, rowBytes: 4000, count: 1000) == 0
@@ -319,9 +380,11 @@ func keys(_ wid: Int, _ key: String, _ count: Int, _ top: Int) -> [String: Any] 
     sem.wait()
     defer { stream.stopCapture { _ in sem.signal() }; sem.wait() }
 
-    func snapshot() -> ([UInt8], UInt64, Int) {
+    /// The latest frame, how many frames counted as changes, and how many
+    /// frames came (a poll that sees no new frame has nothing to compare).
+    func snapshot() -> (img: [UInt8], changes: Int, count: Int) {
         frames.lock.lock(); defer { frames.lock.unlock() }
-        return (frames.latest, frames.latestTime, frames.changes)
+        return (frames.latest, frames.gate.changes, frames.count)
     }
     // Noise floor: until the window shows at most two images over 0.7 s
     // (the whole window: the method before #750, kept for comparison).
@@ -329,10 +392,12 @@ func keys(_ wid: Int, _ key: String, _ count: Int, _ top: Int) -> [String: Any] 
     let settleEnd = Date().addingTimeInterval(6)
     while true {
         var imgs: [[UInt8]] = []
+        var looked = -1
         let stop = Date().addingTimeInterval(0.7)
         while Date() < stop {
-            let (img, _, _) = snapshot()
-            if !img.isEmpty, !imgs.contains(where: { same($0, img) }) { imgs.append(img) }
+            let (img, _, n) = snapshot()
+            if n != looked, !img.isEmpty, !imgs.contains(where: { same($0, img) }) { imgs.append(img) }
+            looked = n
             Thread.sleep(forTimeInterval: 0.02)
         }
         if imgs.count <= 2 || Date() > settleEnd {
@@ -343,16 +408,20 @@ func keys(_ wid: Int, _ key: String, _ count: Int, _ top: Int) -> [String: Any] 
             // IDLE_S more is left out of the comparison, and the largest
             // idle change of the content area (the caret blink) is the
             // noise floor, so a blink at the caret's new place is no hit.
-            let first = imgs.first ?? snapshot().0
+            let first = imgs.first ?? snapshot().img
             mask = [UInt8](repeating: 0, count: first.count)
             for img in imgs.dropFirst() {
                 accumulate(&mask, first, img); noise = max(noise, diff(first, img, from: from))
             }
             let idleEnd = Date().addingTimeInterval(IDLE_S)
+            var looked = -1
             while Date() < idleEnd {
-                let img = snapshot().0
-                accumulate(&mask, first, img)
-                if img.count == first.count { noise = max(noise, diff(first, img, from: from)) }
+                let (img, _, n) = snapshot()
+                if n != looked {
+                    accumulate(&mask, first, img)
+                    if img.count == first.count { noise = max(noise, diff(first, img, from: from)) }
+                }
+                looked = n
                 Thread.sleep(forTimeInterval: 0.02)
             }
             break
@@ -367,10 +436,10 @@ func keys(_ wid: Int, _ key: String, _ count: Int, _ top: Int) -> [String: Any] 
         Thread.sleep(forTimeInterval: 0.12 + Double(i % 5) * 0.017)
         // Still: no changed frame for 30 ms (at most 1 s).
         let stillEnd = Date().addingTimeInterval(1)
-        var (_, _, n) = snapshot()
+        var n = snapshot().changes
         while Date() < stillEnd {
             Thread.sleep(forTimeInterval: 0.03)
-            let (_, _, m) = snapshot()
+            let m = snapshot().changes
             if m == n { break }
             n = m
         }
@@ -384,14 +453,16 @@ func keys(_ wid: Int, _ key: String, _ count: Int, _ top: Int) -> [String: Any] 
         let t0 = mach_absolute_time()
         post(key)
         // Until the window has changed by more than the limit and then shown
-        // no new frame for SETTLE_S (at most 2 s): the settled change.
+        // no changed frame for SETTLE_S (at most 2 s): the settled change.
+        // `seen` holds only frames that counted as changes (`ChangeGate`).
         let end = Date().addingTimeInterval(2)
-        var lastCount = 0, lastChange = Date(), settled = false
+        var lastCount = 0, lastChange = Date(), done = false
         while Date() < end {
             frames.lock.lock(); let seen = frames.seen; frames.lock.unlock()
             if seen.count != lastCount { lastCount = seen.count; lastChange = Date() }
-            if seen.contains(where: { $0.1 > limit }),
-               Date().timeIntervalSince(lastChange) >= SETTLE_S { settled = true; break }
+            if settled(seen, limit: limit, quiet: Date().timeIntervalSince(lastChange)) {
+                done = true; break
+            }
             Thread.sleep(forTimeInterval: 0.002)
         }
         frames.lock.lock(); frames.base = nil; let seen = frames.seen; frames.lock.unlock()
@@ -400,7 +471,7 @@ func keys(_ wid: Int, _ key: String, _ count: Int, _ top: Int) -> [String: Any] 
             guard let t, t > t0 else { return nil }
             return (ms(t - t0) * 100).rounded() / 100
         }
-        if !settled { timeouts += 1 }
+        if !done { timeouts += 1 }
         if let h = after(r.hit) {
             lat.append(h); hitBytes.append(r.bytes); finalBytes.append(r.final)
             halfLat.append(after(r.half) ?? NSNull()); settledLat.append(after(r.settled) ?? NSNull())
@@ -422,6 +493,8 @@ func keys(_ wid: Int, _ key: String, _ count: Int, _ top: Int) -> [String: Any] 
 
 /// Idle frames of a window for `seconds`: per row, the most bytes that
 /// differed from the first frame (rows that never changed are left out).
+/// Since #835 a byte that moved by `ROUNDING` or less does not count,
+/// so the window server's second composite is not in these rows.
 func idle(_ wid: Int, _ seconds: Double) -> [String: Any] {
     let sem = DispatchSemaphore(value: 0)
     var content: SCShareableContent?

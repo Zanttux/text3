@@ -291,6 +291,10 @@ class RowsBehind(unittest.TestCase):
         e = {"workloads": {"type": {"T": {"raw": [exact]}},
                            "type-long-line-end": {"T": {"raw": [rounded]}}}}
         self.assertEqual(len(report.key_methods(e)), 2)
+        # The published note says so when the runs allowed it.
+        self.assertNotIn("#835", report.key_method({"workloads": {"type": {"T": {"raw": [exact]}}}}))
+        note = report.key_method({"workloads": {"type": {"T": {"raw": [rounded]}}}})
+        self.assertIn("moves by 3 or less does not count", note)
 
     def test_committed_results_one_method_each(self):
         self.assertEqual(report.method_problems(), [])
@@ -344,6 +348,29 @@ class Compose(unittest.TestCase):
                 compose.compose(d / "ok.json")  # failed runs do not make it mixed
             with mock.patch.object(compose, "RESULTS", d), self.assertRaises(SystemExit) as cm:
                 compose.compose(d / "manifest.json")
+        self.assertIn("mix screen comparisons", str(cm.exception))
+
+    def test_rounded_and_exact_runs_refused(self):
+        # A macOS run with the #835 rounding and one without do not make
+        # one result.
+        import compose
+        with tempfile.TemporaryDirectory() as tmp:
+            d = Path(tmp).resolve()
+            base = {"kind": "editors", "platform": "macos", "commit": "a", "note": "n",
+                    "date": "2026-12-14", "editors": []}
+            run = {"latency_ms": [1.0], "masked": 3, "top": 32, "limit_rule": "idle-content"}
+            (d / "a.json").write_text(json.dumps(dict(base, workloads={
+                "type": {"T": {"raw": [run]}}})))
+            (d / "b.json").write_text(json.dumps(dict(base, workloads={
+                "type-long-line-end": {"T": {"raw": [dict(run, rounding=3)]}}})))
+            (d / "c.json").write_text(json.dumps(dict(base, workloads={
+                "type-10mb": {"T": {"raw": [dict(run, rounding=3)]}}})))
+            (d / "mixed.json").write_text(json.dumps({"out": "x.json", "parts": ["a.json", "b.json"]}))
+            (d / "ok.json").write_text(json.dumps({"out": "y.json", "parts": ["b.json", "c.json"]}))
+            with mock.patch.object(compose, "RESULTS", d):
+                compose.compose(d / "ok.json")
+            with mock.patch.object(compose, "RESULTS", d), self.assertRaises(SystemExit) as cm:
+                compose.compose(d / "mixed.json")
         self.assertIn("mix screen comparisons", str(cm.exception))
 
     def test_committed_composites_match_parts(self):
