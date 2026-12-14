@@ -81,21 +81,43 @@ fn unsaved_text_is_checkpointed_before_a_native_dialog_opens() {
 /// opens without the checkpoint first (#606).
 #[test]
 fn file_dialogs_are_made_only_in_native_dialog() {
-    // A Windows checkout may have CRLF line endings.
-    let src = include_str!("../shell.rs").replace("\r\n", "\n");
-    let src = src.as_str();
-    let start = src.find("    fn native_dialog<T>(").expect("the helper");
-    let end = start + src[start..].find("\n    }\n").expect("its end");
+    // The shell is `shell.rs` plus every module under `shell/`, except
+    // this file, which holds the needle and the assertion text.
+    let src_dir = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("src");
+    let mut files = vec![src_dir.join("shell.rs")];
+    for e in std::fs::read_dir(src_dir.join("shell")).expect("src/shell") {
+        let p = e.unwrap().path();
+        if p.extension().is_some_and(|x| x == "rs")
+            && p.file_name().is_some_and(|n| n != "native_dialog_tests.rs")
+        {
+            files.push(p);
+        }
+    }
     let needle = ["rfd", "::"].concat();
-    let outside: Vec<usize> = src
-        .match_indices(&needle)
-        .map(|(i, _)| i)
-        .filter(|i| !(start..end).contains(i))
-        .map(|i| src[..i].lines().count())
-        .collect();
-    assert!(
-        outside.is_empty(),
-        "file dialog made outside native_dialog: lines {outside:?}"
-    );
-    assert_eq!(src[start..end].matches(&needle).count(), 2);
+    let mut helper_files = 0;
+    for file in files {
+        // A Windows checkout may have CRLF line endings.
+        let src = std::fs::read_to_string(&file)
+            .unwrap()
+            .replace("\r\n", "\n");
+        let src = src.as_str();
+        let range = src.find("    fn native_dialog<T>(").map(|start| {
+            helper_files += 1;
+            let end = start + src[start..].find("\n    }\n").expect("its end");
+            assert_eq!(src[start..end].matches(&needle).count(), 2);
+            start..end
+        });
+        let outside: Vec<usize> = src
+            .match_indices(&needle)
+            .map(|(i, _)| i)
+            .filter(|i| !range.as_ref().is_some_and(|r| r.contains(i)))
+            .map(|i| src[..i].lines().count())
+            .collect();
+        assert!(
+            outside.is_empty(),
+            "file dialog made outside native_dialog in {}: lines {outside:?}",
+            file.display()
+        );
+    }
+    assert_eq!(helper_files, 1, "native_dialog is defined in one file");
 }

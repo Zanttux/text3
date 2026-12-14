@@ -8,7 +8,11 @@
 use std::path::Path;
 
 fn main() {
-    let locales = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../locales");
+    // Read at run time: `env!` would bake in the path of the checkout the
+    // build script was compiled in, and a target directory shared with a
+    // removed worktree then looks for locales/ there.
+    let manifest = std::env::var_os("CARGO_MANIFEST_DIR").expect("cargo sets CARGO_MANIFEST_DIR");
+    let locales = Path::new(&manifest).join("../../locales");
     let out = std::env::var_os("OUT_DIR").expect("cargo sets OUT_DIR");
     println!("cargo:rerun-if-changed={}", locales.display());
     for entry in std::fs::read_dir(&locales).expect("locales/ is readable") {
