@@ -1981,7 +1981,9 @@ mod tests {
         let mut para = String::new();
         let mut i = 0;
         while para.len() < 40_000 {
-            para.push_str(&format!("word {i} with *emphasis* and `code {i}` here\n"));
+            para.push_str(&format!(
+                "word {i} with *emphasis*, <b>bold</b> and `code {i}` here\n"
+            ));
             i += 1;
         }
         let doc = format!("# Title\n\n{para}\nafter\n");
@@ -2034,6 +2036,28 @@ mod tests {
             .analyze(Lang::Markdown, text.clone(), Some(&settled), None)
             .unwrap();
         assert!(settled.may_differ_from_fresh(), "a window again");
+        // Edits next to the edge of the earlier window (twice the cap,
+        // 400 bytes, each way): flagged and exact around each edit.
+        for d in [380, 399, 400, 401, 420, 800] {
+            let mut t = text.clone();
+            let p = t[at + d..].find("here").unwrap() + at + d;
+            t.insert_str(p, "k ");
+            let w = h
+                .analyze(Lang::Markdown, t.clone(), Some(&settled), None)
+                .unwrap();
+            assert!(w.may_differ_from_fresh(), "{d}");
+            let f = Highlighter::new()
+                .analyze(Lang::Markdown, t.clone(), None, None)
+                .unwrap();
+            let near_p = |spans: &[Span]| -> Vec<Span> {
+                spans
+                    .iter()
+                    .filter(|s| s.range.start + 100 >= p && s.range.end <= p + 100)
+                    .cloned()
+                    .collect()
+            };
+            assert_eq!(near_p(w.spans()), near_p(f.spans()), "{d}");
+        }
         // An edit that is too large for a window parses all of it.
         let big = "p ".repeat(300);
         text.insert_str(at, &big);
@@ -2059,7 +2083,7 @@ mod tests {
             let mut para = String::new();
             let mut i = 0;
             while para.len() < 6_000 {
-                para.push_str(&format!("w{i} *em {i}* `c {i}` [l](u) tail\n"));
+                para.push_str(&format!("w{i} *em {i}* <b>x</b> `c {i}` [l](u) tail\n"));
                 i += 1;
             }
             let mut text = format!("# T\n\n{para}\nend\n");

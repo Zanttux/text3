@@ -1324,7 +1324,11 @@ impl Ctx<'_> {
     /// the edit (the cap of [`crate::incremental`]); the rest keeps its
     /// earlier colours, and the update counts as capped ([`Ctx::partial`])
     /// until the analysis is settled. `None` (nothing done) when the layer
-    /// is not that, or the window would cover all of it.
+    /// is not that, or the window would cover all of it: a paragraph that
+    /// is one huge line cannot be cut (windows are whole lines), so it is
+    /// parsed whole as before. A window layer is parsed from scratch at the
+    /// next edit too (`Layer::partial`, cleared only by that reparse, not
+    /// by settling), so an edit larger than the window parses all of it.
     fn reparse_window(
         &mut self,
         layer: &mut Layer,
@@ -1370,9 +1374,11 @@ impl Ctx<'_> {
             combined: Vec::new(),
         };
         layer.ranges.shrink_to_fit();
-        self.spots.push(highlight);
+        self.spots.push(highlight.clone());
         self.changed.insert(layer.key());
         self.partial = true;
+        // What is injected (inline HTML) only where it is highlighted.
+        self.refresh(&mut layer, Some(highlight), Some(edit))?;
         Ok(Some(layer))
     }
 
@@ -2343,7 +2349,6 @@ impl Layer {
         out
     }
 
-    /// The number of layers and of those without a tree.
     /// How many layers (this and injected ones) were parsed over a window
     /// only ([`Layer::partial`]).
     #[cfg(test)]
@@ -2356,6 +2361,7 @@ impl Layer {
                 .sum::<usize>()
     }
 
+    /// The number of layers and of those without a tree.
     pub(crate) fn tree_counts(&self) -> (usize, usize) {
         let mut n = (1, usize::from(self.tree.is_none()));
         for c in &self.combined {
