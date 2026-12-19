@@ -3392,6 +3392,53 @@ mod tests {
         assert_eq!(syn.big_chunks(), 0);
     }
 
+    /// One huge paragraph in a block quote (#760): a key parses and
+    /// highlights a window of the inline layer around it, the result is
+    /// flagged, equals a fresh analysis around the edit, and settling the
+    /// chunk gives the fresh analysis.
+    #[test]
+    fn a_huge_paragraph_in_a_quote_is_windowed_and_settled() {
+        let line = "> word with *emphasis*, `code` and a [link](u) in a line\n";
+        let quote = line.repeat(500);
+        let filler = "# B\n\nmore *text*\n\n".repeat(150);
+        let doc = format!("# A\n\n{quote}\n{filler}");
+        let mut h = Highlighter::new();
+        h.set_markdown_chunks(0, 16, 64);
+        h.set_cap(1000, 300);
+        let s0 = h.analyze(Lang::Markdown, doc.clone(), None, None).unwrap();
+        assert_eq!(s0.big_chunks(), 1);
+        let at = doc.find("> word").unwrap() + 250 * line.len() + 10;
+        let mut text = doc.clone();
+        let mut s = s0;
+        for (k, c) in "ab *c* d".chars().enumerate() {
+            text.insert(at + k, c);
+            s = h
+                .analyze(Lang::Markdown, text.clone(), Some(&s), None)
+                .unwrap();
+            assert_eq!(s.big_chunks(), 1);
+            assert!(s.may_differ_from_fresh(), "{k}");
+        }
+        let fresh = Highlighter::new()
+            .analyze(Lang::Markdown, text.clone(), None, None)
+            .unwrap();
+        let near = |spans: &[crate::Span]| -> Vec<crate::Span> {
+            spans
+                .iter()
+                .filter(|x| x.range.start + 150 >= at && x.range.end <= at + 150)
+                .cloned()
+                .collect()
+        };
+        assert!(!near(fresh.spans()).is_empty());
+        assert_eq!(near(s.spans()), near(fresh.spans()));
+        let settled = h
+            .settle_parts(&mut s, true, None)
+            .unwrap()
+            .expect("in parts");
+        assert_eq!(settled.spans(), fresh.spans());
+        assert_eq!(settled.folds(), fresh.folds());
+        assert!(!settled.may_differ_from_fresh());
+    }
+
     /// A large block chunk is capped by the document's size, not its own
     /// (#805): a fence in a quote, smaller than the cap but in a document
     /// larger than it, is highlighted only around the edit, as #767 did

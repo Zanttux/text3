@@ -451,6 +451,10 @@ pub(crate) struct Layer {
     /// parse) since the layer was last parsed from scratch; such a tree
     /// can differ from a fresh parse (#594).
     incremental: bool,
+    /// Parsed over a window around an edit only, not all of `ranges` of
+    /// the document's parse (`Ctx::window`): its tree covers just that,
+    /// so it is parsed from scratch when it is parsed again.
+    partial: bool,
 }
 
 #[derive(Clone)]
@@ -479,6 +483,40 @@ struct CombinedNode {
     /// The node's children, left out of the layer unless the pattern
     /// includes them.
     children: Vec<TsRange>,
+}
+
+/// `ranges` cut to `window` (line-aligned, so a range is cut at line
+/// starts and ends only, or kept whole), with the points of the cuts.
+fn clip_ranges(source: &[u8], ranges: &[TsRange], window: &Range<usize>) -> Vec<TsRange> {
+    let mut out = Vec::new();
+    for r in ranges {
+        let start = r.start_byte.max(window.start);
+        let end = r.end_byte.min(window.end);
+        if start >= end {
+            continue;
+        }
+        let at = |b: usize, from: (usize, Point)| {
+            if b == from.0 {
+                return from.1;
+            }
+            let part = &source[from.0..b];
+            let rows = part.iter().filter(|&&c| c == b'\n').count();
+            match part.iter().rposition(|&c| c == b'\n') {
+                Some(i) => Point::new(from.1.row + rows, part.len() - i - 1),
+                None => Point::new(from.1.row, from.1.column + part.len()),
+            }
+        };
+        let from = (r.start_byte, r.start_point);
+        let start_point = at(start, from);
+        let end_point = at(end, (start, start_point));
+        out.push(TsRange {
+            start_byte: start,
+            end_byte: end,
+            start_point,
+            end_point,
+        });
+    }
+    out
 }
 
 /// The whole document, as the top layer's range.
@@ -1032,6 +1070,13 @@ pub(crate) struct Ctx<'a> {
     /// highlights of every other layer are those of before the edit,
     /// shifted, however far a highlighted node reaches (#685).
     pub(crate) changed: HashSet<LayerKey>,
+    /// In a text an update highlights only around the edit (#693): how far
+    /// each way ([`crate::incremental::AROUND`]). A huge Markdown inline
+    /// layer is then parsed only that far, twice over ([`Layer::partial`]).
+    pub(crate) window: Option<usize>,
+    /// A layer was parsed over a window only: the colours outside it are
+    /// those of before the edit, until the analysis is settled.
+    pub(crate) partial: bool,
 }
 
 /// A layer's grammar and where it starts, which tell the layers of one
@@ -1098,6 +1143,7 @@ impl Ctx<'_> {
             error: tree.root_node().has_error(),
             errored: tree.root_node().has_error(),
             incremental: false,
+            partial: false,
             tree: Some(tree),
             anchor,
             injections: Vec::new(),
@@ -1183,14 +1229,18 @@ impl Ctx<'_> {
             shift_layer(&mut layer, edit);
             return Ok(Some(layer));
         }
+        let config = layer.config.clone();
+        if let Some(l) = self.reparse_window(&mut layer, &ranges, edit)? {
+            return Ok(Some(l));
+        }
         normalize(&mut layer);
         // A layer without a tree (see `DROP_TREE_MAX`) is parsed from
-        // scratch.
+        // scratch, as is one whose tree covers only a window.
         let old = layer.tree.take().map(|mut t| {
             t.edit(edit);
             t
         });
-        let config = layer.config.clone();
+        let old = old.filter(|_| !layer.partial);
         let Some(tree) = self.parse(&config, &ranges, old.as_ref())? else {
             self.spots.push(map_range(&old_hull, edit));
             return Ok(None);
@@ -1254,6 +1304,7 @@ impl Ctx<'_> {
         layer.error = tree.root_node().has_error();
         layer.errored = layer.error || (old.is_some() && layer.errored);
         layer.incremental = old.is_some();
+        layer.partial = false;
         layer.tree = Some(tree);
         layer.ranges = ranges;
         if structural {
@@ -1262,6 +1313,72 @@ impl Ctx<'_> {
         let region = region.unwrap_or(edited.start..edited.start);
         let region = whole_lines(self.source, region);
         self.refresh(&mut layer, Some(region), Some(edit))?;
+        Ok(Some(layer))
+    }
+
+    /// A huge Markdown inline layer after a small edit, parsed over a
+    /// window around the edit only (twice [`Ctx::window`] each way, in
+    /// whole lines), not over all its `ranges`: a paragraph of 2 MiB took
+    /// 580 ms a key, as Tree-sitter reuses nothing of the old tree in
+    /// 130 000 children (#760). Highlights are those of the window around
+    /// the edit (the cap of [`crate::incremental`]); the rest keeps its
+    /// earlier colours, and the update counts as capped ([`Ctx::partial`])
+    /// until the analysis is settled. `None` (nothing done) when the layer
+    /// is not that, or the window would cover all of it: a paragraph that
+    /// is one huge line cannot be cut (windows are whole lines), so it is
+    /// parsed whole as before. A window layer is parsed from scratch at the
+    /// next edit too (`Layer::partial`, cleared only by that reparse, not
+    /// by settling), so an edit larger than the window parses all of it.
+    fn reparse_window(
+        &mut self,
+        layer: &mut Layer,
+        ranges: &[TsRange],
+        edit: &InputEdit,
+    ) -> Result<Option<Layer>, HighlightError> {
+        let Some(around) = self.window else {
+            return Ok(None);
+        };
+        let whole = hull(ranges);
+        let small = |n: usize| n <= around;
+        if layer.grammar != Grammar::MdInline
+            || whole.len() <= 4 * around
+            || !small(edit.new_end_byte - edit.start_byte)
+            || !small(edit.old_end_byte - edit.start_byte)
+        {
+            return Ok(None);
+        }
+        let source = self.source;
+        let highlight = crate::incremental::cap_around(source, edit, around);
+        let parse = crate::incremental::cap_around(source, edit, 2 * around);
+        let clipped = clip_ranges(source, ranges, &parse);
+        if clipped.is_empty() || hull(&clipped) == whole {
+            return Ok(None);
+        }
+        let config = layer.config.clone();
+        let Some(tree) = self.parse(&config, &clipped, None)? else {
+            return Ok(None);
+        };
+        let mut layer = Layer {
+            config,
+            grammar: layer.grammar,
+            anchor: clipped
+                .first()
+                .map_or((0, Point::new(0, 0)), |r| (r.start_byte, r.start_point)),
+            ranges: clipped,
+            error: tree.root_node().has_error(),
+            errored: tree.root_node().has_error(),
+            incremental: true,
+            partial: true,
+            tree: Some(tree),
+            injections: Vec::new(),
+            combined: Vec::new(),
+        };
+        layer.ranges.shrink_to_fit();
+        self.spots.push(highlight.clone());
+        self.changed.insert(layer.key());
+        self.partial = true;
+        // What is injected (inline HTML) only where it is highlighted.
+        self.refresh(&mut layer, Some(highlight), Some(edit))?;
         Ok(Some(layer))
     }
 
@@ -1521,6 +1638,8 @@ pub(crate) fn build_fence_chunk(
         host_name: Lang::Markdown.name(),
         spots: Vec::new(),
         changed: HashSet::new(),
+        window: None,
+        partial: false,
     };
     ctx.build(config, grammar, md)
 }
@@ -1548,6 +1667,8 @@ pub(crate) fn inject_fence(
         host_name: Lang::Markdown.name(),
         spots: Vec::new(),
         changed: HashSet::new(),
+        window: None,
+        partial: false,
     };
     let Some(layer) = ctx.build(sub, grammar, vec![content])? else {
         return Ok(false);
@@ -1668,6 +1789,8 @@ pub(crate) fn update_fence_chunk(
         host_name: Lang::Markdown.name(),
         spots: Vec::new(),
         changed: HashSet::new(),
+        window: None,
+        partial: false,
     };
     ctx.spots.push(edit.start_byte..edit.new_end_byte);
     if let Some(mut f) = fence.take() {
@@ -2224,6 +2347,18 @@ impl Layer {
             out.extend(i.layer.ranged_dump(source));
         }
         out
+    }
+
+    /// How many layers (this and injected ones) were parsed over a window
+    /// only ([`Layer::partial`]).
+    #[cfg(test)]
+    pub(crate) fn partial_layers(&self) -> usize {
+        usize::from(self.partial)
+            + self
+                .injections
+                .iter()
+                .map(|i| i.layer.partial_layers())
+                .sum::<usize>()
     }
 
     /// The number of layers and of those without a tree.
