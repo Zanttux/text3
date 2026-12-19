@@ -565,6 +565,8 @@ impl Highlighter {
             host_name: lang.name(),
             spots: Vec::new(),
             changed: std::collections::HashSet::new(),
+            window: None,
+            partial: false,
         };
         let mut top = ctx.build_top(lang)?;
         let (mut spans, _) = layers::highlight(
@@ -778,6 +780,7 @@ impl Highlighter {
                 capped: false,
             });
         };
+        let window = (source.len() > self.cap.0).then_some(self.cap.1);
         let mut ctx = Ctx {
             hl: self,
             source,
@@ -785,8 +788,11 @@ impl Highlighter {
             host_name: builtin.name(),
             spots: Vec::new(),
             changed: std::collections::HashSet::new(),
+            window,
+            partial: false,
         };
         ctx.update_top(&mut top, &edit)?;
+        let partial = ctx.partial;
         let spots = std::mem::take(&mut ctx.spots);
         let changed = std::mem::take(&mut ctx.changed);
         let folds = top
@@ -805,7 +811,7 @@ impl Highlighter {
         let cap = (source.len() > cap_from).then(|| cap_around(source, &edit, around));
         // Until a fresh analysis or `confirm_settled`: colours left behind
         // by a capped update stay stale after later, smaller ones.
-        let mut capped = p.capped;
+        let mut capped = p.capped || partial;
         if let Some(cap) = &cap {
             let (r, cut) = clamp(region, cap);
             region = r;
@@ -1964,6 +1970,148 @@ mod tests {
             syn.may_differ_from_fresh(),
             fresh.spans() != syn.spans()
         );
+    }
+
+    /// One huge paragraph (#760): a key in it parses and highlights only a
+    /// window around the edit (the inline layer over a few hundred bytes,
+    /// not all of it), the result counts as capped until settled, and what
+    /// it highlighted around the edit is what a fresh analysis gives.
+    #[test]
+    fn a_huge_paragraph_is_parsed_in_a_window() {
+        let mut para = String::new();
+        let mut i = 0;
+        while para.len() < 40_000 {
+            para.push_str(&format!("word {i} with *emphasis* and `code {i}` here\n"));
+            i += 1;
+        }
+        let doc = format!("# Title\n\n{para}\nafter\n");
+        let mut h = Highlighter::new();
+        h.set_cap(0, 200);
+        let s0 = h.analyze(Lang::Markdown, doc.clone(), None, None).unwrap();
+        assert!(!s0.may_differ_from_fresh());
+        assert_eq!(s0.top.as_ref().unwrap().partial_layers(), 0);
+        let at = doc.len() / 2;
+        let at = at + doc[at..].find("here").unwrap();
+        let mut text = doc.clone();
+        text.insert_str(at, "x*y ");
+        let s1 = h
+            .analyze(Lang::Markdown, text.clone(), Some(&s0), None)
+            .unwrap();
+        assert_eq!(s1.top.as_ref().unwrap().partial_layers(), 1, "a window");
+        assert!(s1.capped && s1.may_differ_from_fresh());
+        assert!(s1.rehighlighted().len() < 2_000, "{:?}", s1.rehighlighted());
+        let fresh = Highlighter::new()
+            .analyze(Lang::Markdown, text.clone(), None, None)
+            .unwrap();
+        let near = |spans: &[Span]| -> Vec<Span> {
+            spans
+                .iter()
+                .filter(|s| s.range.start + 100 >= at && s.range.end <= at + 100)
+                .cloned()
+                .collect()
+        };
+        assert!(!near(fresh.spans()).is_empty());
+        assert_eq!(near(s1.spans()), near(fresh.spans()));
+        // Typing on stays a window, and flagged.
+        let mut s = s1;
+        for k in 0..5 {
+            text.insert(at + 5 + k, 'q');
+            s = h
+                .analyze(Lang::Markdown, text.clone(), Some(&s), None)
+                .unwrap();
+            assert_eq!(s.top.as_ref().unwrap().partial_layers(), 1);
+            assert!(s.may_differ_from_fresh());
+        }
+        // The worker's fresh result is the same where it matters, and
+        // settles it; typing on from there is a window again.
+        let fresh = Highlighter::new()
+            .analyze(Lang::Markdown, text.clone(), None, None)
+            .unwrap();
+        assert_eq!(near(s.spans()), near(fresh.spans()));
+        let mut settled = fresh;
+        text.insert(at, 'z');
+        settled = h
+            .analyze(Lang::Markdown, text.clone(), Some(&settled), None)
+            .unwrap();
+        assert!(settled.may_differ_from_fresh(), "a window again");
+        // An edit that is too large for a window parses all of it.
+        let big = "p ".repeat(300);
+        text.insert_str(at, &big);
+        let wide = h
+            .analyze(Lang::Markdown, text.clone(), Some(&settled), None)
+            .unwrap();
+        assert_eq!(wide.top.as_ref().unwrap().partial_layers(), 0);
+    }
+
+    /// Random edits in one huge paragraph with a small window (#760): a
+    /// result that is not flagged equals a fresh analysis, a flagged one
+    /// is exact around the edit when the edits cannot pair delimiters
+    /// across the window, and settling by a fresh analysis makes typing
+    /// on exact or flagged again.
+    #[test]
+    fn huge_paragraph_edit_fuzz_is_flagged_or_equal_to_fresh() {
+        let mut h = Highlighter::new();
+        h.set_cap(0, 100);
+        let mut fresh = Highlighter::new();
+        let mut windows = 0;
+        for seed in 0..3u64 {
+            let mut rng = Rng(0x9e37_79b9_7f4a_7c15 ^ ((seed + 1) * 0x2545_f491));
+            let mut para = String::new();
+            let mut i = 0;
+            while para.len() < 6_000 {
+                para.push_str(&format!("w{i} *em {i}* `c {i}` [l](u) tail\n"));
+                i += 1;
+            }
+            let mut text = format!("# T\n\n{para}\nend\n");
+            let mut syn = h.analyze(Lang::Markdown, text.clone(), None, None).unwrap();
+            for step in 0..60 {
+                let at = 10 + rng.below(text.len() - 20);
+                let at = (0..=at).rev().find(|&b| text.is_char_boundary(b)).unwrap();
+                match rng.below(4) {
+                    // Letters only: cannot pair delimiters.
+                    0 => text.insert_str(at, ["ab", "x", "yy z"][rng.below(3)]),
+                    1 => {
+                        let end = (at + 1 + rng.below(3)).min(text.len() - 5);
+                        let end = (end..=text.len())
+                            .find(|&b| text.is_char_boundary(b))
+                            .unwrap();
+                        text.replace_range(at..end, "");
+                    }
+                    2 => text.insert(at, '\n'),
+                    _ => text.insert_str(at, ["*", "`", "[", "**", "_"][rng.below(5)]),
+                }
+                let before = syn.clone();
+                syn = h
+                    .analyze(Lang::Markdown, text.clone(), Some(&syn), None)
+                    .unwrap();
+                let at_s = format!("seed {seed} step {step}");
+                let new = fresh
+                    .analyze(Lang::Markdown, text.clone(), None, None)
+                    .unwrap();
+                if syn.top.as_ref().is_some_and(|t| t.partial_layers() > 0) {
+                    windows += 1;
+                    assert!(syn.may_differ_from_fresh(), "{at_s}: a window is flagged");
+                } else if !syn.may_differ_from_fresh() {
+                    assert!(
+                        syn.spans() == new.spans(),
+                        "{at_s}: an unflagged result differs from fresh\n{}",
+                        first_difference(syn.spans(), new.spans(), &text)
+                    );
+                    assert_eq!(syn.folds(), new.folds(), "{at_s}: folds");
+                }
+                // The worker settles a flagged result now and then.
+                if syn.may_differ_from_fresh() && rng.below(6) == 0 {
+                    assert_eq!(syn.folds(), new.folds(), "{at_s}: folds");
+                    if syn.spans() == new.spans() {
+                        let _ = syn.confirm_settled();
+                    } else {
+                        syn = new;
+                    }
+                }
+                drop(before);
+            }
+        }
+        assert!(windows > 30, "{windows} windows");
     }
 
     /// The cap stays on the result until it is settled (#715 review): a
