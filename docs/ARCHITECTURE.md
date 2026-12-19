@@ -43,3 +43,45 @@ Persist journal/snapshots atomically with versioned schema and checksums; recove
 
 ## GUI spike gate
 Implement same small editor in GPUI and one fallback: typing, selection, clipboard, IME, Unicode, screen reader, 100k lines, tabs, dark/light, packaging. Record startup/RSS/input latency, build size, accessibility gaps, OS results, dependency licenses. Select only after human review. Native rendering does not imply native widgets. Do not reuse Zed editor code without license analysis.
+
+## Code map
+Where to look first; paths are under `crates/`, `A/` = `text3-app/src/`. Briefs
+should link a row here instead of searching. A PR that moves or renames code
+listed here updates this table (check a name with `grep -n "fn name" file`).
+
+| Area | Files | Entry points |
+| --- | --- | --- |
+| Editor state, commands | `A/editor.rs` | `Editor`, `Command`, `Editor::apply_replacement`, `insert_at_cursors` |
+| Edits, undo | `text3-core/src/transaction.rs`, `selection.rs`, `lines.rs` | `Transaction`, `Change`, `Selection`, `delete_line`, `move_line`, `toggle_comment` |
+| Revision, line endings | `text3-core/src/document.rs` | `Revision`, `LineEnding::detect`, `LineEndingScan` |
+| Wrap, rows, folding | `text3-core/src/wrap.rs`, `folding.rs` | `RowMap::build`, `RowMap::update`, `wrap_line`, `FoldMap` |
+| Find / replace | `text3-core/src/search.rs`, `A/find.rs`, `A/filesearch.rs` | `Query`, `Matcher`, `Matcher::replace_all`, `find_all_cancellable` |
+| Counts, status numbers | `text3-core/src/stats.rs`, `A/counts.rs` | `stats::document`, `stats::update`, `Count` |
+| Load, save, encodings | `text3-io/src/file.rs`, `encoding.rs` | `load`, `load_as`, `save`, `save_replacing`, `write_atomic`, `decode`, `encode`, `TextEncoding` |
+| Save flow in the app | `A/editor.rs` | `Editor::open`, `open_as`, `save`, `save_as`, `save_overwrite`, `SaveOutcome` |
+| Recovery, history | `text3-io/src/recovery.rs`, `history.rs`, `A/recovery.rs` | `RecoveryStore`, `Snapshot`, `HistoryStore::record_save` |
+| Huge / log files | `text3-io/src/logfile.rs`, `A/logview.rs` | `LineIndex`, `starts_in`, `detect` |
+| Tabs, session, start-up | `A/workspace.rs`, `A/session.rs`, `A/main.rs` | `Workspace::startup`, `open_preloaded`, `Preload`, `main` |
+| Syntax highlighting | `text3-language/src/lib.rs`, `incremental.rs`, `layers.rs`, `lexer.rs`, `A/syntax.rs` | `Lang::from_path`, `Syntax`, `Layer`, `SyntaxWorker::submit` |
+| Large-file chunks | `text3-language/src/chunked.rs` | `Chunked`, `chunked_fresh`, `chunked_update`, `chunked_settle` |
+| Folds, outline | `text3-language/src/folds.rs`, `symbols.rs` | `collect`, `markdown_fold_end` |
+| User languages | `text3-language/src/user.rs`, `A/languages.rs`, `A/shell/user_languages.rs` | `UserLanguage`, `parse`, `detect` |
+| Markdown model | `text3-markdown/src/lib.rs`, `reparse.rs` | `parse`, `outline`, `classify_link`, `reparse`, `Splice::apply` |
+| Mermaid diagrams | `text3-markdown/src/mermaid.rs`, `mermaid/*.rs` | one file per diagram type |
+| Markdown preview, edits | `A/preview.rs`, `A/mdparse.rs`, `text3-core/src/markdown_edit.rs` | `digest`, `Digest` |
+| Markdown print/PDF | `A/shell/mdprint.rs` | `MdPrint` |
+| Print / PDF export | `text3-core/src/print.rs`, `A/print.rs`, `A/shell/print.rs`, `text3-platform/src/print.rs`, `print/{macos,win,gtk}.rs` | `paginate`, `Layout`, `PrintSource`, `export_chosen`; ADR 0005 |
+| Fonts, CJK | `A/fonts.rs`, `docs/FONTS.md` | `arrange`, `load_family`, `cjk_face`, `cjk_metrics`, `cjk_file` |
+| Spell check | `A/spell.rs`, `A/shell/spelling.rs`, `A/wordlist.rs` | `spell::word`, `Engine`, `Personal`, `match_language` |
+| Status bar | `A/shell/status_bar.rs`, `A/barwidgets.rs` | `status_bar`, `status_chip`, `status_panel`, `count_summary` |
+| Settings | `A/settings.rs`, `A/shell/settings_ui.rs`, `A/defaults.rs` | `Settings::load`, `save`, `encode`, `decode` |
+| Menus, keys, palette | `A/menu.rs`, `A/keymap.rs`, `A/palette.rs`, `A/toolbar.rs`, `A/toolbarview.rs` | `MenuAction`, `chord_to_egui`, `apply_import` |
+| Editor view, painting | `A/view.rs`, `A/theme.rs`, `A/themes.rs` | `view.rs` functions; `minimap_blocks` |
+| Shell (window, frame loop) | `A/shell.rs` | `impl eframe::App for Shell` (`update`) |
+| CSV / JSON / XML / YAML | `text3-tools/src/*.rs`, `A/structured.rs` | `GridState`, `GridAction`, `csv` |
+| Diff | `text3-tools/src/diff.rs`, `A/diffview.rs` | |
+| Localization | `text3-i18n/src/lib.rs`, `locales/*/main.ftl` | `Localizer::new`, `get`, `format`, `build_bundle` |
+| Platform shims (unsafe, audited) | `text3-platform/src/lib.rs`, `title_bar.rs`, `keyfast.rs`, `unmap.rs`, `drawables.rs`, `recent_documents.rs`, `signals.rs` | `warm_opengl`, `warm_keyboard_layout`, `repaint_caption`; ADR 0003 |
+| macOS / Windows / Linux | `text3-platform/src/print/macos.rs`, `text3-platform/src/title_bar.rs`, `scripts/macos-bundle.sh`, `scripts/make-msix.py`, `scripts/package.py` | `cfg(target_os)` blocks inside each file |
+| Benchmarks, comparison | `scripts/bench/{editors,workloads,compare,report,history,compose}.py`, `scripts/measure-startup.py`, `A/shell/frame_bench.rs`, `A/shell/preview_bench.rs`, `.github/workflows/editors.yml`, `docs/BENCHMARKS.md` | `editors.X11`, `editors.Win32`, `editors.Mac` |
+| Checks, release | `scripts/check.sh`, `scripts/collate-changes.py`, `changelog.d/`, `docs/QUALITY_GATES.md`, `docs/RELEASE.md` | |
