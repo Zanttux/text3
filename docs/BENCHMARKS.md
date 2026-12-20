@@ -78,9 +78,13 @@ the largest change from the first frame:
   - rows 676–699 (the status bar's rows): 254 bytes.
 
   In the second round the three add up to 8,632, the old floor. No
-  caret blink shows. Whether Text³ itself redraws rows 31–35 or 676–699
-  while idle is not known yet (issue filed by the PM); this text does
-  not call them system flicker.
+  caret blink shows. Measured later (2026-12-20, main 3fe89759, macOS
+  27.2, #757): unfocused, 36 s of CPU time stayed flat at 0.32 s with 0
+  idle wakeups; focused, 30 s of CPU time stayed flat with 0–1 wakeups
+  per 3 s sample. A 5 s `sample` shows the main thread parked in
+  `__CFRunLoopRun` / `mach_msg` in 4047 of 4047 samples, 0 in `text3_app`.
+  So Text³ does not redraw while idle; the bands are the window
+  server's recomposite, which #835 already ignores.
 - **TextEdit and VS Code** changed in title-bar rows 3–28, up to about
   200 bytes per row, plus their caret blink.
 - **CotEditor** changed in rows 13–38, its taller title bar and
