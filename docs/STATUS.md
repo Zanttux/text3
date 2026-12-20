@@ -1,5 +1,24 @@
 # Status
 
+## Issue #772 — shell module split (2026-12-20)
+
+- Completed the remaining split into `shell/frame.rs` and `shell/window.rs`;
+  `shell.rs` is now 2,514 lines (was 3,184). Function bodies and regression
+  tests are unchanged; visibility is limited to the shell module where needed.
+- Updated the architecture map and changelog fragment. No dependencies,
+  public API, assets or UI strings changed (G1/G3/G5/G7); all 26 locales remain
+  unchanged. G4/G6: no file lifecycle or security behavior changes. G9/G10:
+  maintenance-only moves of Text³'s own code, performed by Codex agents;
+  no external code or assets used.
+- G2: benchmarks and GUI runs omitted at the owner's request; no measured
+  performance claim. G8: independent review found no issues;
+  `scripts/check.sh --full` passed (fmt, workspace clippy, locales, cargo deny)
+  with advisory-cache access. `cargo test --workspace --locked` passed with
+  macOS system-service access after the sandbox blocked three platform tests
+  (bookmark round trips and default-editor lookup). Existing ignored tests
+  and the unconfigured disk-full drill remain unrun; `git diff --check` passed.
+  No push; Linux/Windows runtime and CI checks not run in this session.
+
 Updated 2026-12-14. Version 0.2.5 (pre-alpha; tagged v0.2.5). `nightly`
 pre-release published automatically from main (D23); its macOS build is
 signed and notarized, Windows and Linux builds are not signed.

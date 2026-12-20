@@ -77,7 +77,9 @@ listed here updates this table (check a name with `grep -n "fn name" file`).
 | Settings | `A/settings.rs`, `A/shell/settings_ui.rs`, `A/defaults.rs` | `Settings::load`, `save`, `encode`, `decode` |
 | Menus, keys, palette | `A/menu.rs`, `A/keymap.rs`, `A/palette.rs`, `A/toolbar.rs`, `A/toolbarview.rs` | `MenuAction`, `chord_to_egui`, `apply_import` |
 | Editor view, painting | `A/view.rs`, `A/theme.rs`, `A/themes.rs` | `view.rs` functions; `minimap_blocks` |
-| Shell (window, frame loop) | `A/shell.rs` | `impl eframe::App for Shell` (`update`) |
+| Shell state, construction | `A/shell.rs` | `Shell`, `Shell::new` |
+| Shell: frame loop | `A/shell/frame.rs` | `impl eframe::App for Shell` (`logic`, `ui`, `raw_input_hook`) |
+| Shell: window placement | `A/shell/window.rs` | `WindowPlace`, `set_window_start`, `track_window`, `fit_to_screen` |
 | Shell: menu actions, enabled state | `A/shell/dispatch.rs`, `toolbar.rs`, `goto_palette.rs` | `Shell::dispatch`, `enabled`, `item_state` |
 | Shell: tabs, panes, split | `A/shell/tab_bar.rs`, `panes.rs`, `compare.rs` | `tab_bar`, `split_area`, `compare_area` |
 | Shell: views of a tab | `A/shell/structured_view.rs`, `preview_pane.rs`, `syntax_jobs.rs` | `structured_area`, `preview_area`, `request_syntax` |
