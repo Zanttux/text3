@@ -101,7 +101,7 @@ fn file_dialogs_are_made_only_in_native_dialog() {
             .unwrap()
             .replace("\r\n", "\n");
         let src = src.as_str();
-        let range = src.find("    fn native_dialog<T>(").map(|start| {
+        let range = src.find("fn native_dialog<T>(").map(|start| {
             helper_files += 1;
             let end = start + src[start..].find("\n    }\n").expect("its end");
             assert_eq!(src[start..end].matches(&needle).count(), 2);

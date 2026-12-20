@@ -78,6 +78,11 @@ listed here updates this table (check a name with `grep -n "fn name" file`).
 | Menus, keys, palette | `A/menu.rs`, `A/keymap.rs`, `A/palette.rs`, `A/toolbar.rs`, `A/toolbarview.rs` | `MenuAction`, `chord_to_egui`, `apply_import` |
 | Editor view, painting | `A/view.rs`, `A/theme.rs`, `A/themes.rs` | `view.rs` functions; `minimap_blocks` |
 | Shell (window, frame loop) | `A/shell.rs` | `impl eframe::App for Shell` (`update`) |
+| Shell: menu actions, enabled state | `A/shell/dispatch.rs`, `toolbar.rs`, `goto_palette.rs` | `Shell::dispatch`, `enabled`, `item_state` |
+| Shell: tabs, panes, split | `A/shell/tab_bar.rs`, `panes.rs`, `compare.rs` | `tab_bar`, `split_area`, `compare_area` |
+| Shell: views of a tab | `A/shell/structured_view.rs`, `preview_pane.rs`, `syntax_jobs.rs` | `structured_area`, `preview_area`, `request_syntax` |
+| Shell: files, quit, history | `A/shell/file_ops.rs`, `session.rs`, `history_ui.rs`, `updates.rs`, `macros.rs` | `save`, `open`, `request_quit`, `record_history` |
+| Shell: dialogs, sidebar, look | `A/shell/dialogs.rs`, `sidebar.rs`, `chrome.rs`, `fonts.rs`, `fonts_glue.rs`, `pickers.rs` | `dialogs`, `sidebar_panel`, `apply_theme`, `UiFonts` |
 | CSV / JSON / XML / YAML | `text3-tools/src/*.rs`, `A/structured.rs` | `GridState`, `GridAction`, `csv` |
 | Diff | `text3-tools/src/diff.rs`, `A/diffview.rs` | |
 | Localization | `text3-i18n/src/lib.rs`, `locales/*/main.ftl` | `Localizer::new`, `get`, `format`, `build_bundle` |
