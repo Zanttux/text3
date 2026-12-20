@@ -122,6 +122,18 @@ agent rules, rewritten for Text³:
 - **Workflows separately.** A feature or fix PR does not touch
   `.github/workflows/`; CI changes get their own PR and review.
 - **Local checks.** Run `scripts/check.sh` before pushing (`--full` for all crates; `--quick` skips clippy); install the quick pre-push hook with `git config core.hooksPath scripts/hooks`.
+- **Shared build cache (optional, local only; proposal, #776).** On a
+  machine that has `sccache` installed (`brew install sccache`, not
+  installed by the repo), an agent may export `RUSTC_WRAPPER=sccache`
+  and `SCCACHE_DIR=$HOME/.cache/text3-sccache` in its own shell before
+  `cargo build`/`clippy`/`test` in a worktree, so worktrees reuse
+  compiled dependency crates. Use only the local disk backend: no
+  network backend, no secrets, nothing committed to `.cargo/config.toml`
+  or CI. Do not set it for release packaging, `scripts/package.py` or
+  benchmark builds; those stay clean builds so binaries and timings
+  are unaffected. `--locked` behaves the same. Unmeasured: sccache was
+  not installed when this was written, so no speedup is claimed yet;
+  measure a cold vs warm worktree build before relying on it.
 - **No hook bypass.** Never commit or push with `--no-verify`.
 - **Security reports in private.** A vulnerability is reported through
   GitHub's private security advisory, never in a public issue or PR.
