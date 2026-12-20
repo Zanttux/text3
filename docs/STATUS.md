@@ -39,6 +39,9 @@ verification and the public launch.
 - Local disk: removed unused worktrees and old project folders (~113 GB).
 
 
+## Done
+- Earlier entries: docs/archive/STATUS-2026-12.md. New entries are added here by scripts/collate-changes.py.
+
 ## Rebrand to Text³ (2026-11-27)
 Owner approved the rename to Text³ (handoff package, D27) and the
 repository rename to Zanttux/text3. Branch `rebrand/text3`: assets,
