@@ -44,9 +44,19 @@ D30). No bloatware:
 4. **Review.** Every PR: CI green on all platforms, one reviewer pass for
    anything beyond a small fix, gates listed in the PR. Findings go back
    to the developer or become issues.
-5. **Merge and report.** Squash merge only after all checks pass (never
-   `--admin`), check main's Package run, update STATUS. A short owner
-   summary: what now works, what is next, what needs the owner.
+5. **Merge and report.** Queue the reviewed PR with GitHub auto-merge, so
+   the required checks gate the merge and no serial queue script is needed:
+   `gh pr merge <n> --auto --squash --author-email 1517334+Zanttux@users.noreply.github.com`
+   (never `--admin`, never the REST/web merge, which leaks the Gmail
+   address; `--author-email` is mandatory). Auto-merge does not refresh a
+   stale branch: the ruleset requires up-to-date branches, so when main
+   moved, merge main into the PR once (`gh pr update-branch <n>`) and
+   auto-merge continues on its own. After the first auto-merge of a session
+   check `git log -1 --format=%ae origin/main` shows the noreply address;
+   if it shows anything else, `gh pr merge <n> --disable-auto` and merge by
+   hand with the same flag, and report it. Then check main's Package run,
+   update STATUS. A short owner summary: what now works, what is next, what
+   needs the owner.
 
 ## Token budget
 The owner's weekly model budget must last the whole week (owner
