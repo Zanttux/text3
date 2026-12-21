@@ -55,3 +55,39 @@ Moving to a new eframe: copy the new crates.io source over
 diff above) in the next; `cargo test -p text3-app damage` and the
 screenshot comparison in docs/BENCHMARKS.md check the result. Drop the
 patch when upstream eframe offers damage-limited drawing itself.
+
+## winit 0.30.13 (#849)
+
+Source: the published crates.io archive
+<https://static.crates.io/crates/winit/winit-0.30.13.crate>, upstream
+<https://github.com/rust-windowing/winit> commit
+`e9809ef54b18499bb4f2cac945719ecc2a61061b` (recorded in
+`.cargo_vcs_info.json`). Before extraction, its SHA-256 was checked against
+the existing registry entry in Text³'s `Cargo.lock`:
+`a6755fa58a9f8350bd1e472d4c3fcc25f824ec358933bba33306d0b63df5978d`.
+The complete published archive is retained as a separate Cargo dependency,
+under the patched-dependency exception in docs/CLEAN_ROOM.md, as with D51's
+eframe fork. Its Apache-2.0 `LICENSE`, original authors in both manifests
+and upstream provenance remain unchanged.
+
+Only two upstream files differ, marked `Text³ patch (#849)`:
+
+- `src/platform_impl/macos/ffi.rs`: remove the declarations for
+  `CGSMainConnectionID` and `CGSSetWindowBackgroundBlurRadius` and their
+  now-unused imports.
+- `src/platform_impl/macos/window_delegate.rs`: make `set_blur` a no-op
+  for both values of its argument. Text³ does not use window background
+  blur; keeping the function preserves callers without importing private
+  macOS symbols. Other platforms are unchanged.
+
+This retains the already-locked version and dependency graph; the vendored
+source occupies about 3 MiB on disk. It adds no dependency or runtime work.
+Keeping the registry crate would retain the private API imports. Binary
+size and start-up measurements are separate checks, not inferred here.
+
+To update, verify the new published archive against its registry checksum,
+compare its macOS implementation, and reapply only these changes if still
+needed. Remove `vendor/winit` and its Cargo patch when the selected upstream
+release no longer imports private macOS APIs for window blur (by removing
+blur, implementing it entirely with public APIs, or offering a feature
+flag that excludes those imports with Text³'s selected features).

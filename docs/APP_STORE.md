@@ -188,6 +188,34 @@ answers have no API anyway. Until then, for each version:
    Not tried yet.
 
 ## Uploading a build
+### Private API rejection (#849)
+
+Apple rejected 0.2.5 build 728 on 2026-12-21 for the unused winit import
+`_CGSSetWindowBackgroundBlurRadius`. D53 removes the private blur calls in
+the separately vendored dependency. `scripts/package-mas.sh` now runs
+`scripts/check-mas-api.py` against the bundled executable before embedding
+the provisioning profile or signing for distribution, also when
+`TEXT3_NO_BUILD` uses a prebuilt executable. Both `nm -u` and `strings -a`
+must succeed and contain neither private blur symbol. This guard catches
+the known regression; it is not an exhaustive private-API certification.
+
+Headless verification, without signing credentials or launching the app:
+
+```sh
+TEXT3_CARGO_FEATURES=store TEXT3_SIGN_IDENTITY= sh scripts/macos-bundle.sh release
+python3 scripts/check-mas-api.py 'target/release/Text³.app/Contents/MacOS/text3'
+python3 -m unittest discover -s scripts -p test_check_mas_api.py
+```
+
+Before resubmitting, the owner/PM must choose an unused `TEXT3_MAS_BUILD`
+above 728 (CI uses its increasing run number), sign and upload the new
+package, then submit it for review. The local fix does not upload a build
+or change the public version. Review all undefined imports with `nm -u`
+against the public SDK framework/library exports when dependencies change;
+do not infer Apple approval from the known-symbol guard alone.
+
+### Signing and upload
+
 The `package (Mac App Store)` job in `.github/workflows/package.yml` runs
 in the `signing` environment, never for pull requests or pushes to main:
 - **Push a `v*` tag:** it builds and signs the package with

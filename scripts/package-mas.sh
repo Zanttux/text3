@@ -19,6 +19,9 @@ version=$(sed -n 's/^version = "\(.*\)"/\1/p' Cargo.toml | head -1)
 # The ad-hoc seal from the bundle script is replaced below.
 TEXT3_CARGO_FEATURES=store TEXT3_SIGN_IDENTITY= sh scripts/macos-bundle.sh release >/dev/null
 app="target/release/Text³.app"
+# Check the actual bundled executable, including TEXT3_NO_BUILD builds,
+# before using provisioning material or signing a distributable (#849).
+python3 scripts/check-mas-api.py "$app/Contents/MacOS/text3"
 work="target/mas"
 rm -rf "$work"
 mkdir -p "$work" target/dist
