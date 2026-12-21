@@ -4,6 +4,24 @@ All notable changes are listed here. Versions follow Semantic Versioning.
 
 ## [Unreleased]
 
+## [0.2.6] — 2026-12-21
+
+Mac App Store build without private macOS window APIs (rejected 0.2.5 build); see Fixed below.
+
+### Fixed
+- Removed an unused private macOS window-blur API that caused Apple to
+  reject the Mac App Store build (#849).
+- Typing in a Markdown paragraph of 2 MiB (alone or inside a block quote) no longer parses all of it at every key: the inline text is parsed and coloured in a window around the cursor, and the rest is settled when typing pauses. A key went from about 1.1 s to about 0.36 s there; the rest is the block grammar. A paragraph that is one single huge line is still parsed whole (#760).
+
+### Internal
+- docs/TEAM.md: optional local-only sccache setup for agent worktrees, with the rules that keep release and benchmark builds clean (#776). Not yet measured; sccache was not installed.
+- shell.rs split into 20 more modules under shell/ (dialogs, tab bar, panes, dispatch, file operations and others); no behaviour change (part of #772).
+- docs/BENCHMARKS.md: the macOS idle probe now records the measured answer. Text³ does not redraw while idle (flat CPU time, 0–1 wakeups per 3 s, main thread parked in the run loop); the changed bands are the window server's recomposite (#757, #835).
+- The Windows editor-comparison script prints a line per step and skips unpacking a download it already unpacked, so a cached run no longer looks hung for minutes (#777).
+- Editor comparison on macOS: the window server's second composite of an idle window (bytes off by 1 or 2) no longer counts as a change, and a key has settled when the window stops changing rather than when frames stop coming; the long-line workloads measure Text³ again (#835).
+- Editor comparison on macOS: the focus check reads the app that is in front now. The helper never ran its main run loop, so it kept reporting the app that was in front at its first question and failed every key workload with "another window took the keyboard". A run that does lose the keyboard names the app that took it (#807, #833).
+- Editor comparison: a run that loses the keyboard names the app in front, so a run disturbed by someone using the machine says so (#807).
+
 ## [0.2.5] — 2026-12-14
 
 ### Internal
