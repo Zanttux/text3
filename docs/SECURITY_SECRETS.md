@@ -28,8 +28,12 @@ artifacts.
    (also on failure).
 3. Signed artifacts contain only public material: the signature names the
    certificate holder and team ID, as every signed Mac app does.
-4. The API key has the Developer role (notarization and uploads), not
-   Admin: it cannot change the account, users, agreements or payments.
+4. The upload/notarization API key keeps the Developer role, not Admin.
+   For the owner-requested local review submission helper (#847), the
+   owner provisions a separate App Manager team key (Admin also works,
+   but is broader than needed), stored only in the private signing folder.
+   It is never added to CI or used from unreviewed code. Provisioning and
+   real submissions remain owner-authorized; see docs/APP_STORE.md.
 5. `scripts/check-secrets.py` runs in CI on every change (and can run as a
    pre-commit hook with `--staged`); `.gitignore` excludes key, certificate,
    profile and keychain files. GitHub secret scanning with push protection

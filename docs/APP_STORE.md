@@ -194,7 +194,7 @@ in the `signing` environment, never for pull requests or pushes to main:
   `scripts/package-mas.sh` and uploads it to App Store Connect
   (`xcrun altool --upload-app` with the API key). The build then appears
   in App Store Connect › Text³ › TestFlight/builds after Apple processes
-  it; choosing it for a version and submitting for review stays manual.
+  it; an owner-authorized local submission uses the helper below.
 - **Dry run:** Actions › Package › Run workflow (on `main`). Same build
   and signature, then `xcrun altool --validate-app` instead of the upload:
   Apple checks the package, nothing is stored.
@@ -215,3 +215,115 @@ first `v*` tag (or a dry run) is the first test.
 Keys and certificates live only in `~/.config/text3-signing` on the
 owner's machine and in the GitHub environment `signing`
 (docs/SECURITY_SECRETS.md). Nothing secret is in the repository.
+
+
+## Submitting for review (#847)
+
+`scripts/store/mas-submit.py` is an operator tool for the owner, using
+Python 3.9+ and `/usr/bin/openssl` on macOS (no pip packages). It does not
+upload builds, create store versions, change listing metadata, or publish
+an approved app. Run it only from reviewed, trusted code, never from a
+pull request checkout with access to signing material. No workflow or CI
+credentials are changed by this helper.
+
+### Owner provisions a separate submission key
+
+The existing **Developer** API key is for notarization and build uploads;
+it cannot submit for review. In App Store Connect → Users and Access →
+Integrations, the owner creates a **team API key with App Manager access**
+(Admin also works, but is broader than needed). Creating/downloading this
+key and granting app access are owner-only steps. Keep the existing
+Developer key unchanged. Do not paste either key into chat, issues, logs,
+or the repository, and do not give this key to CI.
+
+Inside `~/.config/text3-signing` (owner-owned, mode 700), the owner places
+the downloaded `.p8` file and creates `mas-api-key.json` (both mode 600).
+The JSON fields are `key_id` (the ten-character key ID), `issuer_id`
+(the team issuer UUID), and `private_key` (only the `.p8` filename in that
+same directory). Use the actual values locally; no populated example is
+kept here. Symlinks and path traversal in the filename are refused.
+`--credentials-dir` can select another private directory for this same
+layout. The helper does not source shell files or search for other keys.
+
+It signs a ten-minute ES256 JWT with OpenSSL; the private key is passed
+through stdin and the token stays in memory. Credentials, review contact
+values, response bodies and OpenSSL diagnostics are never printed. API
+requests are HTTPS-only to Apple's fixed API host; redirects are refused.
+Each response is limited to 4 MiB, each collection to 100 pages, and a run
+to 1,000 requests/eight minutes (an in-flight socket operation has a
+30-second timeout). There are no automatic write retries.
+
+### Check, then submit after owner authorization
+
+The requested version must already exist in App Store Connect and must
+exactly match the uploaded build's marketing version. For example:
+
+```sh
+python3 scripts/store/mas-submit.py --version 0.2.5 --dry-run
+```
+
+This is an **authenticated, read-only** check, not an offline simulation.
+It only sends GET requests. It finds Text³ by its store bundle ID, selects
+the matching macOS version, then the newest uploaded `VALID`, unexpired,
+App Store eligible build in the matching macOS prerelease version. It
+never substitutes a build from a different marketing version: the old
+prepared `1.0` version and uploaded `0.2.4` build mentioned in STATUS need
+to be reconciled in App Store Connect or by a new upload first.
+
+The checklist checks the primary locale's HTTPS privacy-policy URL, a
+current manual price entry, at least one enabled territory, all four
+review-contact fields, and a complete Mac screenshot set in the primary
+locale. It follows pagination, including screenshots and submission items.
+These are presence/readiness checks: the owner still verifies the
+4.99 EUR tier and intended territories, privacy declarations, age rating,
+agreements, accurate metadata, and the suitability of the actual build
+and screenshots. Apple performs the final submission validation. A failed
+check exits nonzero and makes no changes. The URL is not fetched, and
+contact values are not displayed.
+
+After the dry run and the owner's authorization to submit:
+
+```sh
+python3 scripts/store/mas-submit.py --version 0.2.5 --submit
+```
+
+The helper sets `releaseType` to `MANUAL`, attaches the selected build,
+creates a `reviewSubmissions` resource, adds the version through
+`reviewSubmissionItems`, and patches the submission with `submitted=true`.
+It rechecks the item list, attached build and manual release setting before
+the final write. **Approval does not publish the app**: the owner releases
+it in App Store Connect on launch day.
+
+A stopped run may have completed some writes. Run `--dry-run` again and
+inspect App Store Connect before retrying. The helper reuses one empty
+macOS draft or one containing only this version. A version already in
+review, unrelated items, multiple drafts, unresolved issues or an existing
+item with a different build/release setting stops the run instead of
+creating duplicates or submitting other work. It does not cancel reviews
+or delete drafts. Avoid concurrent edits/submissions: Apple has no atomic
+transaction covering these separate requests. Authentication/role errors
+explain the required owner action without exposing Apple's response body.
+
+### Checks and protocol provenance
+
+```sh
+python3 -m unittest discover -s scripts -p 'test_mas_submit.py'
+```
+
+Tests use original synthetic API fixtures and a disposable generated P-256
+key, verifying the JWT signature with OpenSSL. They require no account,
+real signing material, network requests or desktop access. Live submission
+and real-account readiness remain unverified until the owner runs the tool.
+
+Implementation written for Text³ from Apple's official documentation,
+checked 2026-12-21 (no external source code or fixtures):
+
+- [API token requirements](https://developer.apple.com/documentation/appstoreconnectapi/generating-tokens-for-api-requests),
+  and RFC 7518 §3.4 for the JWT ES256 signature representation.
+- [Prerelease versions](https://developer.apple.com/documentation/appstoreconnectapi/get-v1-prereleaseversions)
+  and [builds](https://developer.apple.com/documentation/appstoreconnectapi/get-v1-builds).
+- [Review submissions](https://developer.apple.com/documentation/appstoreconnectapi/review-submissions)
+  and [submission items](https://developer.apple.com/documentation/appstoreconnectapi/review-submission-items).
+- [Manual prices](https://developer.apple.com/documentation/appstoreconnectapi/get-v1-apppriceschedules-_id_-manualprices)
+  and [territory availability](https://developer.apple.com/documentation/appstoreconnectapi/get-v2-appavailabilities-_id_-territoryavailabilities).
+- [Submission permissions and owner steps](https://developer.apple.com/help/app-store-connect/manage-submissions-to-app-review/submit-an-app/).
