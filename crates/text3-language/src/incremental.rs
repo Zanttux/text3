@@ -249,6 +249,14 @@ impl Syntax {
         self.chunked.as_ref().map_or(0, |c| c.big_count())
     }
 
+    /// The analyses of the chunks holding a large block.
+    #[cfg(test)]
+    pub(crate) fn big_syntaxes(&self) -> Vec<&Syntax> {
+        self.chunked
+            .as_ref()
+            .map_or_else(Vec::new, |c| c.big_syntaxes())
+    }
+
     /// The parts of block quotes that chunks start or end in (#760).
     #[cfg(test)]
     pub(crate) fn quote_cuts(&self) -> usize {
@@ -549,7 +557,77 @@ pub(crate) fn splice(
     out
 }
 
+/// [`Highlighter::analyze_paragraph`]'s result: the analysis, and the spans
+/// of the region highlighted again ([`Syntax::rehighlighted`]).
+pub(crate) type ParagraphUpdate = (Syntax, Vec<Span>);
+
 impl Highlighter {
+    /// `prev`, of a Markdown document with trees, updated for an edit in a
+    /// line of a paragraph that cannot change the document's blocks
+    /// ([`layers::paragraph_of`], #760): the block grammar, whose parse
+    /// again takes in all of a huge paragraph, is not run, and the folds
+    /// stay as they are (the edit adds and takes no line). With `around`,
+    /// only that far each way of the edit is highlighted, and in a huge
+    /// paragraph twice that parsed. `None` when the edit may change blocks.
+    pub(crate) fn analyze_paragraph(
+        &mut self,
+        prev: &Syntax,
+        text: &str,
+        edit: &InputEdit,
+        around: Option<usize>,
+        cancel: Option<&AtomicUsize>,
+    ) -> Result<Option<ParagraphUpdate>, HighlightError> {
+        // A large paste is left to the usual update, as in
+        // `Ctx::reparse_window`.
+        let size = edit.old_end_byte.max(edit.new_end_byte) - edit.start_byte;
+        if around.is_some_and(|a| size > a) {
+            return Ok(None);
+        }
+        let typed = text.get(edit.start_byte..edit.new_end_byte);
+        let found = prev.top.as_ref().zip(typed).and_then(|(top, typed)| {
+            Some((top, layers::paragraph_of(top, &prev.text, typed, edit)?))
+        });
+        let Some((top, k)) = found else {
+            return Ok(None);
+        };
+        #[cfg(test)]
+        {
+            self.paragraph_updates += 1;
+        }
+        let mut top = top.clone();
+        let source = text.as_bytes();
+        let Some((region, cut)) =
+            layers::update_paragraph(self, source, cancel, &mut top, k, edit, around)?
+        else {
+            return Ok(None);
+        };
+        let (fresh, _) = layers::highlight(
+            &mut top,
+            &mut self.parser,
+            &mut self.cursor,
+            source,
+            region.clone(),
+            None,
+            cancel,
+        )?;
+        let mut spans = prev.spans.clone();
+        splice_in_place(&mut spans, fresh.clone(), &region, edit);
+        let syn = Syntax {
+            lang: prev.lang.clone(),
+            text: text.to_owned(),
+            top: Some(top),
+            chunked: None,
+            spans,
+            folds: prev.folds.clone(),
+            rehighlighted: region,
+            incremental: true,
+            // What `prev` had to settle in the tree or elsewhere is still
+            // there, though the inline text is parsed from scratch here.
+            capped: cut || prev.may_differ_from_fresh(),
+        };
+        Ok(Some((syn, fresh)))
+    }
+
     /// Parse `source` with everything injected into it and highlight it
     /// from scratch.
     pub(crate) fn analyze_fresh(
