@@ -163,7 +163,11 @@ day. Engine (D54): Codex by default; Claude Sonnet (`claude -p`, auto
 permission mode, weekly budget hook) for `ux` issues (ui-ux-designer review
 first, G1) and `performance` issues (headless A/B, G2), and while Codex is at
 its usage limit. PRs touching workflows or secret handling stay drafts for the
-PM; a missing review verdict opens no PR. Stop it with
+PM; a missing review verdict opens no PR.
+Model by difficulty (owner 2026-12-22): Opus for the hardest issues (size L,
+concurrency, data safety G4, encoding/line endings, parsing or rendering
+internals, unsafe code, idle memory and latency) and for a retry after a
+failed attempt; Sonnet otherwise; reviews on Sonnet. Stop it with
 `touch ~/.local/state/text3-auto/STOP`; logs are in the same folder. The
 PM session refills the `ready` backlog (a few issues a week); when no
 issue is eligible, the loop asks Codex once a day to file at most 3 small,
