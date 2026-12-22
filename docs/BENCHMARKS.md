@@ -1341,6 +1341,46 @@ event clears it; later posted keys then carry ⌘ (and fn after Page
 Down) and take the menu path in both variants. The driver now posts a
 flags-changed key-up with no flags after each run.
 
+## Key to screen: what is left after the two macOS fixes (2026-12-22, #492)
+No new measurement and no code change: this collects the re-measure
+posted on #492 (2026-12-06, main 3748572, before #651), the fast path's
+own runs (#649, above) and a reading of the Windows and Linux code.
+
+**macOS, Page Down, keys 300 ms apart.** Medians in ms, the traced build,
+Apple M5, on main before the fast path:
+
+| Step | ProMotion | LG 60 Hz | Text³ can change it? |
+|---|---|---|---|
+| key posted → `sendEvent:` | 2.6 | 2.8 | no: the system's routing |
+| `sendEvent:` → `keyDown:` | 3.4 | 3.1 | done: 0.12 / 0.15 with #651 |
+| `keyDown:` → frame start | 0.6 | 0.6 | little to win |
+| frame start → tessellation | 1.8 | 1.9 | Text³'s own work (#311) |
+| tessellate, acquire, encode, present | 0.9 | 0.9 | acquiring the drawable is 0.05: no wait |
+| present → `presentedTime` | 3.3 | 17.7 | no: GPU about 1.1, then the display's refresh |
+
+- The issue's "11.5 ms in presenting" was mostly the measuring method.
+  With ScreenCaptureKit streaming the window, as `editors.py` does, a
+  drawable on ProMotion reached the screen 18.8–21.0 ms after present
+  instead of 3.3. Such numbers compare editors measured the same way;
+  they do not split the time inside one.
+- Present settings tried and rejected in the same runs, key posted → on
+  screen, median ProMotion / LG, against main's 13.7 / 27.9 ms: Fifo
+  47.9 / 34.9; three drawables 12.4 / 29.8, with a drawable more memory;
+  no hold (before D44) 13.4 / 30.6, with 30 of 66 input frames never
+  shown on the LG. `presentsWithTransaction` was slower in #311.
+- Text³ does not wait for a refresh before it draws an input's frame:
+  `pace_frame` never delays a frame with input, and a key ends the hold
+  of the frame after it (#751).
+
+**Windows and Linux: read, not measured.** Both draw with OpenGL (D36)
+and eframe's default `vsync`, so the buffer swap has interval 1 on
+Windows and X11, and 0 on Wayland, where winit paces by the compositor's
+frame callbacks. The macOS steps do not carry over: there is no menu
+search and no Metal drawable. Whether interval 0 on Windows would show a
+key sooner is an open question. It needs key-to-screen runs on a PC with a
+graphics driver, tearing and idle CPU included; headless benchmarks have
+no swap to time, so the setting was not changed.
+
 ## Windows VM: OpenGL (GLOn12) against wgpu (2026-12-03, #353)
 Since 2026-12-02 the Windows test VM has OpenGL through Microsoft's
 OpenCL/OpenGL Compatibility Pack (docs/TESTING.md, "Virtual machines"),
