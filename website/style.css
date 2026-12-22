@@ -55,7 +55,7 @@ table.dl code { font: 12px/1.5 var(--mono); overflow-wrap: anywhere; }
 .warn ul { padding-left: var(--space-2); margin: 0 0 var(--space-2); }
 .warn li { margin-bottom: var(--space-1); }
 .warn p { margin: 0; }
-.nightly { font-size: 14px; color: var(--muted); }
+.stores, .nightly { font-size: 14px; color: var(--muted); }
 footer { padding-block: var(--space-4); border-top: 1px solid var(--border); background: var(--surface); font-size: 13px; color: var(--muted); }
 footer a { display: inline-block; padding-block: 4px; }
 footer .featured { margin: var(--space-3) 0 0; }
