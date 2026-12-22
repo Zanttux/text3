@@ -17,6 +17,13 @@ artifacts.
   `MAS_PROVISIONING_PROFILE` (docs/APP_STORE.md). Only jobs that run
   for `main` or a `v*` tag can use it (deployment branch policy); pull
   requests, forks and other branches cannot.
+- **Microsoft Store updates:** `TEXT3_MS_TENANT_ID`, `TEXT3_MS_CLIENT_ID`
+  and `TEXT3_MS_CLIENT_SECRET` are also held only as secrets in `signing`.
+  The dedicated tag-only Store submission job exposes them only to the
+  upload step, after package builds and offline tests. The client keeps
+  tokens in memory, rejects redirects, and never logs response bodies or
+  SAS upload URLs. The owner manages Entra application association,
+  submission permissions and secret expiry; no account setup is automated.
 - Account passwords, two-factor codes, payment and tax details are never
   handled by Claude or stored anywhere in the project. The owner signs in.
 

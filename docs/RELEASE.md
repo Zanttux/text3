@@ -173,6 +173,60 @@ the public `.cer` next to it. Trust it once (elevated:
 Cert:\LocalMachine\TrustedPeople`), then `Add-AppxPackage <msix>`; remove
 both afterwards. Never ship a test-signed package.
 
+### Automatic Microsoft Store updates (#417)
+Submissions run one at a time (concurrency group `microsoft-store-submission`); if several tags queue behind a running one, GitHub keeps only the newest pending run, which is fine because a later version supersedes the skipped one.
+
+After the first manual submission, the Package workflow submits both MSIX
+architectures on `v*` tag pushes in `Zanttux/text3`. The dedicated
+`submit-msstore` job waits for both builds, downloads only that run's
+artifacts, and uses the protected `signing` environment. It does not run
+on pull requests, main pushes or manual workflow runs, and does not block
+the GitHub downloads. Store submissions are serialized across tags and
+tag reruns do not cancel an active submission.
+
+The owner supplies `TEXT3_MS_TENANT_ID` (directory GUID), `TEXT3_MS_CLIENT_ID` and
+`TEXT3_MS_CLIENT_SECRET` as environment secrets (never repository files).
+The Entra application must be associated with the Partner Center account
+and authorized to submit updates. Local credential availability does not
+configure GitHub: the owner must also provision these environment secrets.
+The existing MSIX identity variables above must contain the real Store
+identity. The script defaults to Text³'s Store ID `9PN9HLX007P7`.
+
+`scripts/store/ms-submit.py` checks the packages before creating a draft,
+keeps the existing submission's listings and other metadata, replaces the
+packages through a ZIP upload, commits, then polls until Store ingestion
+accepts the commit. Certification and publication continue asynchronously;
+a successful job does not mean the version is certified or live.
+The tag version must match both packages. Existing pending submissions
+and versions that do not advance the published version are rejected;
+the script never deletes a submission to make room for a rerun.
+
+Publication is automatic after certification (TEAM.md, owner 2026-12-22).
+For a launch hold, set the `signing` environment variable
+`TEXT3_MS_HOLD_PUBLISH` to `true` **before** tagging; the local equivalent
+is `--hold-publish`. This sends the submission to certification with a
+manual publication hold. Clearing the variable affects future submissions,
+not an already-held submission.
+
+For an authorized local release with credentials already exported by the
+owner, pass the two MSIX paths and `--expected-version X.Y.Z` to the script.
+Do not enable shell tracing. Do not edit an API-created draft in Partner
+Center: it can no longer be committed through the API. On an interrupted
+run, use the printed submission ID with `--poll-only SUBMISSION_ID` to
+inspect progress without creating, changing or committing anything. A
+polling timeout is an incomplete check, not proof of failure. The default
+poll limit is 60 attempts, ten seconds apart, with a 120-second request
+timeout. An uncommitted draft or a failed submission
+needs operator investigation before a new upload; there is no automatic
+deletion or blind retry of a mutation.
+
+The implementation and synthetic regression fixtures were written for
+Text³ by Codex from Microsoft's [submission API specification](https://learn.microsoft.com/en-us/windows/uwp/monetize/manage-app-submissions)
+and [Azure Blob upload specification](https://learn.microsoft.com/en-us/rest/api/storageservices/put-blob),
+without copying sample or library code. Offline tests:
+`python3 -m unittest discover -s scripts -p 'test_ms_submit.py'`.
+These tests do not establish live Partner Center permissions or certification.
+
 ## Windows signing through SignPath Foundation (owner steps, #174)
 Status 2026-12-03: the owner applied; SignPath declined (project too new,
 too little public history and visibility). Reapply with the same steps
@@ -198,4 +252,3 @@ Foundation asks for: what is signed, team roles, privacy).
    `SignPath/github-action-submit-signing-request` v2, pinned to commit
    c92b958760219087e01f8d67a1669ed57afe2627), tests it on a manual run and
    adds SignPath's attribution line to CODE_SIGNING_POLICY.md.
-

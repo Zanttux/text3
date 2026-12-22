@@ -1,0 +1,261 @@
+#!/usr/bin/env python3
+"""Submit Text³ updates using Microsoft Store submission API v1.0.
+
+Original implementation from Microsoft's protocol documentation (no sample code):
+https://learn.microsoft.com/windows/uwp/monetize/manage-app-submissions
+https://learn.microsoft.com/windows/uwp/monetize/create-and-manage-submissions-using-windows-store-services
+https://learn.microsoft.com/rest/api/storageservices/put-blob (2019-12-12)
+Only commit acceptance is awaited; certification/publication remains asynchronous.
+"""
+
+import argparse
+import copy
+import json
+import http.client
+import os
+from pathlib import Path
+import re
+import sys
+import tempfile
+import time
+import urllib.error
+import urllib.parse
+import urllib.request
+import xml.etree.ElementTree as ET
+import zipfile
+
+API = "https://manage.devcenter.microsoft.com/v1.0/my/"
+MAX_JSON = 8 * 1024 * 1024
+MAX_PACKAGE = 512 * 1024 * 1024
+MANIFEST = "{http://schemas.microsoft.com/appx/manifest/foundation/windows10}Identity"
+ACCEPTED = {"PreProcessing", "Certification", "PendingPublication", "Publishing", "Published", "Release"}
+FAILED = {"Canceled", "CommitFailed", "PreProcessingFailed", "CertificationFailed", "PublishFailed", "ReleaseFailed"}
+
+
+class StoreError(Exception):
+    """A safe diagnostic: never includes response bodies, credentials or URLs."""
+
+
+def identifier(value):
+    if not isinstance(value, str) or not re.fullmatch(r"[A-Za-z0-9-]{1,80}", value):
+        raise StoreError("Invalid application, tenant or submission identifier")
+    return value
+
+
+def version(value):
+    if not isinstance(value, str) or not re.fullmatch(r"\d{1,5}(?:\.\d{1,5}){3}", value):
+        raise StoreError("Invalid four-part package version")
+    result = tuple(map(int, value.split(".")))
+    if any(part > 65535 for part in result):
+        raise StoreError("Package version component exceeds 65535")
+    return result
+
+
+def packages(paths, expected_version=None):
+    if len(paths) != 2:
+        raise StoreError("Exactly two MSIX files (x64 and arm64) are required")
+    result = []
+    for path in map(Path, paths):
+        if not re.fullmatch(r"[A-Za-z0-9_.-]+\.msix", path.name) or not path.is_file():
+            raise StoreError("Invalid MSIX path or file name")
+        if not 0 < path.stat().st_size <= MAX_PACKAGE:
+            raise StoreError("MSIX file exceeds the 512 MiB limit or is empty")
+        try:
+            with zipfile.ZipFile(path) as archive:
+                entries = [item for item in archive.infolist() if item.filename == "AppxManifest.xml"]
+                if len(entries) != 1 or entries[0].file_size > 1024 * 1024:
+                    raise StoreError("MSIX must contain one bounded AppxManifest.xml")
+                raw = archive.read(entries[0])
+                if b"<!DOCTYPE" in raw.upper() or b"<!ENTITY" in raw.upper():
+                    raise StoreError("MSIX manifest declarations are not supported")
+                identity = ET.fromstring(raw).find(MANIFEST)
+                if identity is None:
+                    raise StoreError("MSIX identity is missing")
+                values = identity.attrib
+                result.append({"path": path, "name": values["Name"],
+                               "publisher": values["Publisher"],
+                               "version": version(values["Version"]),
+                               "architecture": values["ProcessorArchitecture"]})
+        except (OSError, KeyError, ValueError, ET.ParseError, zipfile.BadZipFile, RuntimeError):
+            raise StoreError("Cannot read MSIX manifest") from None
+    if {item["architecture"] for item in result} != {"x64", "arm64"}:
+        raise StoreError("MSIX architectures must be x64 and arm64")
+    if len({item["path"].name.lower() for item in result}) != 2:
+        raise StoreError("MSIX archive names must be distinct")
+    for field in ("name", "publisher", "version"):
+        if result[0][field] != result[1][field]:
+            raise StoreError("MSIX identities and versions must match")
+    if expected_version:
+        if not re.fullmatch(r"\d{1,5}\.\d{1,5}\.\d{1,5}", expected_version):
+            raise StoreError("Expected version must be a three-part release version")
+        if result[0]["version"] != version(expected_version + ".0"):
+            raise StoreError("MSIX version does not match the release tag")
+    return result
+
+
+class NoRedirect(urllib.request.HTTPRedirectHandler):
+    def redirect_request(self, req, fp, code, msg, headers, newurl):
+        raise StoreError("HTTP redirects are refused")
+
+
+class Client:
+    def __init__(self, environment=None):
+        env = os.environ if environment is None else environment
+        keys = ("TEXT3_MS_TENANT_ID", "TEXT3_MS_CLIENT_ID", "TEXT3_MS_CLIENT_SECRET")
+        if not all(env.get(key) for key in keys):
+            raise StoreError("Required TEXT3_MS credentials are missing")
+        self.tenant, self.client_id, self.secret = (env[key] for key in keys)
+        identifier(self.tenant)  # Use the Entra tenant GUID, not a directory domain.
+        self.opener = urllib.request.build_opener(NoRedirect())
+        self.token = None
+        self.expires = 0
+
+    def request(self, method, url, data=None, headers=None, raw=False):
+        try:
+            request = urllib.request.Request(url, data=data, headers=headers or {}, method=method)
+            with self.opener.open(request, timeout=120) as response:
+                body = response.read(MAX_JSON + 1)
+                if len(body) > MAX_JSON:
+                    raise StoreError("HTTP response exceeds the size limit")
+                if raw or not body:
+                    return {}
+                decoded = json.loads(body)
+                if not isinstance(decoded, dict):
+                    raise StoreError("Expected an object in the API response")
+                return decoded
+        except urllib.error.HTTPError as error:
+            code = error.code
+            error.close()
+            raise StoreError(f"HTTP {code}; inspect Partner Center before retrying") from None
+        except (OSError, ValueError, urllib.error.URLError, http.client.HTTPException):
+            raise StoreError("Request failed; inspect Partner Center before retrying") from None
+
+    def api(self, method, path, body=None):
+        if self.token is None or time.monotonic() >= self.expires:
+            form = urllib.parse.urlencode({"grant_type": "client_credentials", "client_id": self.client_id,
+                                          "client_secret": self.secret,
+                                          "resource": "https://manage.devcenter.microsoft.com"}).encode()
+            auth = self.request("POST", f"https://login.microsoftonline.com/{self.tenant}/oauth2/token", form,
+                                {"Content-Type": "application/x-www-form-urlencoded"})
+            token = auth.get("access_token")
+            if not isinstance(token, str) or not token or any(ord(char) < 33 or ord(char) > 126 for char in token):
+                raise StoreError("Authentication response has no valid access token")
+            self.token = token
+            self.expires = time.monotonic() + 3000
+        data = json.dumps(body).encode() if body is not None else (b"" if method == "POST" else None)
+        return self.request(method, API + path, data,
+                            {"Authorization": "Bearer " + self.token, "Content-Type": "application/json"})
+
+    def upload(self, url, archive):
+        validate_upload_url(url)
+        with archive.open("rb") as stream:
+            self.request("PUT", url, stream, {"Content-Type": "application/zip",
+                         "Content-Length": str(archive.stat().st_size), "x-ms-blob-type": "BlockBlob",
+                         "x-ms-version": "2019-12-12"}, raw=True)
+
+
+def validate_upload_url(url):
+    if not isinstance(url, str):
+        raise StoreError("Missing Azure upload URL")
+    parsed = urllib.parse.urlsplit(url)
+    if (parsed.scheme != "https" or not re.fullmatch(r"[a-z0-9]+\.blob\.core\.windows\.net", parsed.netloc)
+            or not parsed.path or parsed.fragment or not urllib.parse.parse_qs(parsed.query).get("sig")):
+        raise StoreError("Unsafe Azure upload URL")
+
+
+def poll(client, app_id, submission_id, attempts=60, interval=10):
+    path = f"applications/{identifier(app_id)}/submissions/{identifier(submission_id)}/status"
+    for attempt in range(attempts):
+        status = client.api("GET", path).get("status")
+        if not isinstance(status, str):
+            raise StoreError(f"Submission {submission_id}: invalid status; inspect Partner Center")
+        if status in ACCEPTED:
+            print(f"Submission {submission_id}: {status}; commit accepted (not a certification guarantee).")
+            return status
+        if status in FAILED:
+            raise StoreError(f"Submission {submission_id}: {status}; inspect Partner Center")
+        if status not in {"CommitStarted", "PendingCommit"}:
+            raise StoreError(f"Submission {submission_id}: unexpected status; inspect Partner Center")
+        if attempt + 1 < attempts:
+            time.sleep(interval)
+    raise StoreError(f"Submission {submission_id}: polling timed out; use --poll-only {submission_id}")
+
+
+def submit(client, app_id, items, hold_publish=False, attempts=60, interval=10):
+    base = f"applications/{identifier(app_id)}"
+    app = client.api("GET", base)
+    if app.get("pendingApplicationSubmission"):
+        raise StoreError("An existing pending submission was left untouched. Recovery: open Partner Center > Text³ > the pending submission; if it is an abandoned draft, choose Delete, then rerun the failed job; if it is in certification, run with --poll-only ID")
+    published = app.get("lastPublishedApplicationSubmission")
+    if not isinstance(published, dict) or not published.get("id"):
+        raise StoreError("A first published submission must be completed manually in Partner Center")
+    if items[0]["name"] != app.get("packageIdentityName") or items[0]["publisher"] != app.get("publisherName"):
+        raise StoreError("MSIX identity does not match the Partner Center application")
+    previous = client.api("GET", base + "/submissions/" + identifier(published["id"]))
+    old_packages = previous.get("applicationPackages")
+    if not isinstance(old_packages, list) or not old_packages:
+        raise StoreError("Published submission has no package version to compare")
+    if any(not isinstance(item, dict) or items[0]["version"] <= version(item.get("version")) for item in old_packages):
+        raise StoreError("MSIX version must exceed every published package version")
+    # Build first so local packaging failures cannot strand a remote draft.
+    with tempfile.TemporaryDirectory(prefix="text3-store-") as temporary:
+        archive = Path(temporary) / "packages.zip"
+        with zipfile.ZipFile(archive, "w", compression=zipfile.ZIP_STORED) as output:
+            for item in items:
+                output.write(item["path"], item["path"].name)
+        draft = client.api("POST", base + "/submissions")
+        submission_id = identifier(draft.get("id"))
+        print(f"Created submission {submission_id}; preserve this ID for recovery.", flush=True)
+        upload_url = draft.get("fileUploadUrl")
+        validate_upload_url(upload_url)
+        update = copy.deepcopy(draft)
+        existing = update.get("applicationPackages")
+        if not isinstance(existing, list) or any(not isinstance(item, dict) for item in existing):
+            raise StoreError("Draft package data is invalid; inspect Partner Center")
+        for item in existing:
+            item["fileStatus"] = "PendingDelete"
+        existing.extend({"fileName": item["path"].name, "fileStatus": "PendingUpload",
+                         "minimumDirectXVersion": "None", "minimumSystemRam": "None"} for item in items)
+        update["targetPublishMode"] = "Manual" if hold_publish else "Immediate"
+        # Response-only fields include a SAS credential; never send it back in metadata.
+        for field in ("id", "fileUploadUrl", "status", "statusDetails"):
+            update.pop(field, None)
+        path = base + "/submissions/" + submission_id
+        client.api("PUT", path, update)
+        client.upload(upload_url, archive)
+        client.api("POST", path + "/commit")
+    return poll(client, app_id, submission_id, attempts, interval)
+
+
+def main(argv=None):
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("packages", nargs="*")
+    parser.add_argument("--app-id", default="9PN9HLX007P7")
+    parser.add_argument("--expected-version")
+    parser.add_argument("--hold-publish", action="store_true", help="Require manual publication after certification")
+    parser.add_argument("--poll-only", metavar="SUBMISSION_ID", help="Read an existing submission's status without changing it")
+    parser.add_argument("--poll-attempts", type=int, default=60)
+    parser.add_argument("--poll-interval", type=int, default=10)
+    args = parser.parse_args(argv)
+    try:
+        identifier(args.app_id)
+        if not 1 <= args.poll_attempts <= 180 or not 1 <= args.poll_interval <= 60:
+            raise StoreError("Polling requires 1–180 attempts and a 1–60 second interval")
+        if args.poll_only:
+            identifier(args.poll_only)
+            if args.packages or args.hold_publish or args.expected_version:
+                raise StoreError("--poll-only cannot be combined with submission options")
+            poll(Client(), args.app_id, args.poll_only, args.poll_attempts, args.poll_interval)
+        else:
+            items = packages(args.packages, args.expected_version)
+            submit(Client(), args.app_id, items, args.hold_publish, args.poll_attempts, args.poll_interval)
+        return 0
+    except (StoreError, OSError):
+        # OSError messages can contain sensitive URLs in lower-level networking.
+        error = sys.exc_info()[1]
+        print("Store submission failed: " + (str(error) if isinstance(error, StoreError) else "local I/O failed"), file=sys.stderr)
+        return 1
+
+
+if __name__ == "__main__":
+    sys.exit(main())
