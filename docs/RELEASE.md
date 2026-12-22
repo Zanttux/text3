@@ -174,6 +174,7 @@ Cert:\LocalMachine\TrustedPeople`), then `Add-AppxPackage <msix>`; remove
 both afterwards. Never ship a test-signed package.
 
 ### Automatic Microsoft Store updates (#417)
+Submissions run one at a time (concurrency group `microsoft-store-submission`); if several tags queue behind a running one, GitHub keeps only the newest pending run, which is fine because a later version supersedes the skipped one.
 
 After the first manual submission, the Package workflow submits both MSIX
 architectures on `v*` tag pushes in `Zanttux/text3`. The dedicated

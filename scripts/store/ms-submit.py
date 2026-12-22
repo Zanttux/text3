@@ -185,7 +185,7 @@ def submit(client, app_id, items, hold_publish=False, attempts=60, interval=10):
     base = f"applications/{identifier(app_id)}"
     app = client.api("GET", base)
     if app.get("pendingApplicationSubmission"):
-        raise StoreError("An existing pending submission was left untouched; inspect Partner Center, then use --poll-only ID or remove the abandoned draft manually")
+        raise StoreError("An existing pending submission was left untouched. Recovery: open Partner Center > Text³ > the pending submission; if it is an abandoned draft, choose Delete, then rerun the failed job; if it is in certification, run with --poll-only ID")
     published = app.get("lastPublishedApplicationSubmission")
     if not isinstance(published, dict) or not published.get("id"):
         raise StoreError("A first published submission must be completed manually in Partner Center")
