@@ -4,6 +4,7 @@ use std::path::{Path, PathBuf};
 use std::time::SystemTime;
 
 use crate::encoding::{DecodeError, EncodeError, TextEncoding, decode, decode_as, encode};
+use crate::fnv;
 
 /// What the editor knew about a file's on-disk state.
 ///
@@ -23,7 +24,7 @@ impl Fingerprint {
         Self {
             len: bytes.len() as u64,
             modified: meta.modified().ok(),
-            hash: fnv1a(bytes),
+            hash: fnv::hash(bytes),
         }
     }
 
@@ -57,20 +58,6 @@ impl Fingerprint {
     pub fn same_content(&self, other: &Self) -> bool {
         self.len == other.len && self.hash == other.hash
     }
-}
-
-/// 64-bit FNV-1a.
-pub(crate) fn fnv1a(bytes: &[u8]) -> u64 {
-    fnv1a_from(FNV_OFFSET, bytes)
-}
-
-const FNV_OFFSET: u64 = 0xcbf2_9ce4_8422_2325;
-
-/// Continue an FNV-1a hash over more bytes.
-fn fnv1a_from(hash: u64, bytes: &[u8]) -> u64 {
-    bytes.iter().fold(hash, |h, b| {
-        (h ^ u64::from(*b)).wrapping_mul(0x0100_0000_01b3)
-    })
 }
 
 #[derive(Debug)]
@@ -160,9 +147,8 @@ pub struct LoadInfo {
 const LOAD_CHUNK: usize = 1 << 20;
 
 /// Files at least this large are hashed on a second thread while the text
-/// is decoded and passed on (#312): FNV-1a takes a few cycles per byte one
-/// after the other, about as long as decoding and building the rope
-/// together, so the two overlap instead of adding up.
+/// is decoded and passed on (#312), so the two overlap instead of adding
+/// up.
 const HASH_APART_BYTES: u64 = 4 << 20;
 
 /// Pieces waiting for the hashing thread at most. Memory: this many
@@ -235,7 +221,7 @@ fn load_into_chunked(
     };
     let chunk = chunk.max(1);
     // The BOM is part of the hash, not of the text.
-    let mut hash = fnv1a_from(FNV_OFFSET, &head);
+    let mut hash = fnv::update(fnv::OFFSET, &head);
     let mut len = head.len() as u64;
     let mut stream = Utf8Stream::new(base);
     for part in head[base.min(head.len())..].chunks(chunk) {
@@ -271,7 +257,7 @@ fn load_into_chunked(
                     assert!(!fail, "hashing thread failed (test)");
                     let mut hash = start;
                     for piece in pieces {
-                        hash = fnv1a_from(hash, &piece);
+                        hash = fnv::update(hash, &piece);
                         let _ = give_back.send(piece);
                     }
                     hash
@@ -306,14 +292,14 @@ fn load_into_chunked(
                 // The hashing thread failed: hash the same handle again
                 // here, from its start (BOM included).
                 file.rewind().map_err(io_err)?;
-                hash = FNV_OFFSET;
+                hash = fnv::OFFSET;
                 let mut buf = Vec::new();
                 loop {
                     read(&mut file, &mut buf)?;
                     if buf.is_empty() {
                         break;
                     }
-                    hash = fnv1a_from(hash, &buf);
+                    hash = fnv::update(hash, &buf);
                 }
             }
         },
@@ -324,7 +310,7 @@ fn load_into_chunked(
                 if buf.is_empty() {
                     break;
                 }
-                hash = fnv1a_from(hash, &buf);
+                hash = fnv::update(hash, &buf);
                 len += buf.len() as u64;
                 stream.feed(&buf, sink).map_err(decode_err)?;
             }
