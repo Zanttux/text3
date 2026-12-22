@@ -5,7 +5,7 @@ name: Package
 # version (owner decision D23, docs/RELEASE.md). Pull requests build
 # unsigned; pushes also build a signed and notarized macOS package (D28),
 # which is the one published. Windows signing follows (#174). v* tags
-# also upload the Mac App Store package; manual runs validate it (#79).
+# also upload both stores' packages; manual runs validate the Mac package.
 on:
   workflow_dispatch:
   push:
@@ -25,6 +25,8 @@ on:
       - scripts/macos-bundle.sh
       - scripts/third-party-notices.py
       - scripts/make-msix.py
+      - scripts/store/ms-submit.py
+      - scripts/test_ms_submit.py
       - packaging/**
       - .github/workflows/package.yml
 
@@ -33,7 +35,8 @@ permissions:
 
 concurrency:
   group: package-${{ github.ref }}
-  cancel-in-progress: true
+  # Never interrupt a Store commit on a tag rerun.
+  cancel-in-progress: ${{ !startsWith(github.ref, 'refs/tags/v') }}
 
 jobs:
   package:
@@ -130,7 +133,53 @@ jobs:
           if-no-files-found: error
           retention-days: 14
 
-  # Signed and notarized macOS build (#174, D28). The only job with the
+  # Store submission is separate from compilation and never sees PR builds.
+  # A single app-wide lock also serializes different release tags (#417).
+  submit-msstore:
+    name: submit (Microsoft Store)
+    needs: [package-msix]
+    if: >-
+      github.repository == 'Zanttux/text3' &&
+      github.event_name == 'push' && startsWith(github.ref, 'refs/tags/v')
+    runs-on: ubuntu-latest
+    timeout-minutes: 65
+    environment: signing
+    concurrency:
+      group: microsoft-store-submission
+      cancel-in-progress: false
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Submission regression tests (offline)
+        run: python3 -m unittest discover -s scripts -p 'test_ms_submit.py'
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: text3-msix-x64
+          path: dist
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: text3-msix-arm64
+          path: dist
+      - name: Upload packages and commit submission
+        env:
+          TEXT3_MS_TENANT_ID: ${{ secrets.TEXT3_MS_TENANT_ID }}
+          TEXT3_MS_CLIENT_ID: ${{ secrets.TEXT3_MS_CLIENT_ID }}
+          TEXT3_MS_CLIENT_SECRET: ${{ secrets.TEXT3_MS_CLIENT_SECRET }}
+          HOLD_PUBLISH: ${{ vars.TEXT3_MS_HOLD_PUBLISH }}
+          RELEASE_TAG: ${{ github.ref_name }}
+        run: |
+          set -eu
+          args=()
+          # Fail closed: an unrecognised value never means "publish now".
+          case "$(printf '%s' "$HOLD_PUBLISH" | tr '[:upper:]' '[:lower:]' | tr -d '[:space:]')" in
+            true|1|yes) args+=(--hold-publish) ;;
+            ""|false|0|no) ;;
+            *) echo "TEXT3_MS_HOLD_PUBLISH must be true or false" >&2; exit 1 ;;
+          esac
+          python3 scripts/store/ms-submit.py --expected-version "${RELEASE_TAG#v}" "${args[@]}" dist/*.msix
+
+  # Signed and notarized macOS build (#174, D28). A dedicated job with the
   # signing secrets: environment "signing" is limited to main and v* tags,
   # so pull requests and forks never reach it (docs/SECURITY_SECRETS.md).
   package-macos-signed:
