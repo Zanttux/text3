@@ -2883,6 +2883,28 @@ background measuring loop looked at the clock for each known block,
 which after an edit near the top was every block below it; it now
 passes known blocks without that.
 
+## Page Down against VS Code: why #311's target is not met (2026-12-22)
+The last macOS editor comparison
+(bench/results/2026-12-06-editors-macos.json, main 998952d, which already
+had #338, #491 and #651) has Text³ at 19.3 / 27.6 ms median / p95 and VS
+Code at 9.4 / 15.7 ms (13 of 90 keys without a visible response, left out
+as for every editor; see the #750 note on an early small change).
+
+Text³'s own frame is a small part of that. One run of
+`pagedown_frame_times` on main 63103bc (Apple M5, release, load average
+4.7 just after it, so no p95 is quoted): Page Down `ui` + tessellation
+p50 0.43 ms, of which the discarded first pass is about 0.14 ms. In a
+real window Text³'s own work was about 1.3 ms (traced build, 2026-12-01,
+#311 comments). Removing all of it would not close a gap of about 10 ms.
+
+The rest is event delivery and present to screen. Present variants were
+tried on 2026-12-01 on the ProMotion display and none was adopted (#311
+comments). D44 changed the path afterwards: since 2026-12-04 macOS holds
+the frame after an input frame one display refresh (see "macOS key to
+screen in the window", #492, above). The 2026-12-06 comparison includes
+that change and ran on a 60 Hz display, so it is not directly comparable
+with the 12-01 trace.
+
 ## Earlier informal observations
 Single runs, not baselines:
 - 2026-11-29, system interface font and CJK font (#185, branch
