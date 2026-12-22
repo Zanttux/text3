@@ -1118,6 +1118,17 @@ impl Ctx<'_> {
         grammar: Grammar,
         ranges: Vec<TsRange>,
     ) -> Result<Option<Layer>, HighlightError> {
+        self.build_in(config, grammar, ranges, None)
+    }
+
+    /// [`Self::build`], looking for injections in `region` only when given.
+    fn build_in(
+        &mut self,
+        config: Arc<LangConfig>,
+        grammar: Grammar,
+        ranges: Vec<TsRange>,
+        region: Option<Range<usize>>,
+    ) -> Result<Option<Layer>, HighlightError> {
         let top = ranges.first() == Some(&FULL);
         let Some(tree) = self.parse(&config, if top { &[] } else { &ranges }, None)? else {
             return Ok(None);
@@ -1149,7 +1160,7 @@ impl Ctx<'_> {
             injections: Vec::new(),
             combined,
         };
-        self.refresh(&mut layer, None, None)?;
+        self.refresh(&mut layer, region, None)?;
         Ok(Some(layer))
     }
 
@@ -1615,6 +1626,287 @@ impl Ctx<'_> {
         }
         Ok(())
     }
+}
+
+/// Whether the start of a paragraph's line, `head` (after the markers of
+/// the blocks it is in), tells that the line starts no other block and is
+/// no underline or delimiter row, whatever follows: a letter, a quotation
+/// mark or parenthesis, a number that is not a list's, or punctuation right
+/// before a letter or digit (`*word`, `#tag`). Not HTML's `<`, a quote's
+/// `>`, what may be a code fence, nor a bracket that would close a fold.
+fn starts_text(head: impl Iterator<Item = char> + Clone) -> bool {
+    let mut chars = head.clone();
+    let Some(first) = chars.next() else {
+        return false;
+    };
+    if first.is_alphabetic() || matches!(first, '(' | '"' | '\'') {
+        return true;
+    }
+    if first.is_ascii_digit() {
+        return chars
+            .find(|c| !c.is_ascii_digit())
+            .is_some_and(|c| !matches!(c, '.' | ')'));
+    }
+    let run = head.clone().take_while(|&c| c == first).count();
+    first.is_ascii_punctuation()
+        && !matches!(first, '<' | '>' | ']' | ')' | '}')
+        && !(run > 2 && matches!(first, '`' | '~'))
+        && head.clone().nth(run).is_some_and(char::is_alphanumeric)
+}
+
+/// The injection of `top`, a Markdown document's layer of the text `old`,
+/// that holds the inline text of the paragraph `edit` is in, when the edit
+/// cannot change the document's blocks (#760): it is inside one line of the
+/// paragraph, that line is seen to be the paragraph's text before and after it
+/// ([`starts_text`]), and neither a link definition nor a table can come of
+/// it. The block grammar would then find the same named nodes, moved
+/// (its tokens for punctuation in the text nothing here reads).
+/// `None` when that is not certain. `typed` is the text put in.
+pub(crate) fn paragraph_of(top: &Layer, old: &str, typed: &str, edit: &InputEdit) -> Option<usize> {
+    let b = old.as_bytes();
+    let breaks = |t: &[u8]| t.iter().any(|&c| matches!(c, b'\n' | b'\r'));
+    let (start, end) = (edit.start_byte, edit.old_end_byte);
+    if breaks(b.get(start..end)?) || breaks(typed.as_bytes()) {
+        return None;
+    }
+    // The only layer there: a paragraph can also be read as YAML.
+    let edited = start..end;
+    if top
+        .combined
+        .iter()
+        .flat_map(|c| &c.nodes)
+        .any(|n| touches(&n.root, &edited))
+    {
+        return None;
+    }
+    let mut here = top
+        .injections
+        .iter()
+        .enumerate()
+        .filter(|(_, i)| touches(&i.content, &edited));
+    let (k, inj) = here.next()?;
+    if here.next().is_some()
+        || inj.layer.grammar != Grammar::MdInline
+        || inj.content.start >= start
+        || inj.content.end <= end
+    {
+        return None;
+    }
+    let root = top.tree.as_ref()?.root_node();
+    let node = root.descendant_for_byte_range(inj.content.start, inj.content.end)?;
+    let paragraph = node.parent()?;
+    if node.kind() != "inline"
+        || node.byte_range() != inj.content
+        || paragraph.kind() != "paragraph"
+        || paragraph.has_error()
+    {
+        return None;
+    }
+    // `[label]: …` at its start would be a definition.
+    if b[inj.content.start..start].trim_ascii_start().first() == Some(&b'[') {
+        return None;
+    }
+    // The line, after the markers (`>`) and indents of the blocks around.
+    let line = b[..start]
+        .iter()
+        .rposition(|&c| matches!(c, b'\n' | b'\r'))
+        .map_or(0, |i| i + 1)
+        .max(inj.content.start);
+    let marks = b[line..start]
+        .iter()
+        .take_while(|&&c| matches!(c, b' ' | b'\t' | b'>'))
+        .count();
+    let len = b[end..]
+        .iter()
+        .position(|&c| matches!(c, b'\n' | b'\r'))
+        .unwrap_or(b.len() - end);
+    let kept = old.get(line + marks..start)?;
+    let rest = old.get(end..end + len)?;
+    let replaced = old.get(start..end)?;
+    for middle in [replaced, typed] {
+        let head = [kept, middle, rest].into_iter().flat_map(str::chars);
+        if !starts_text(head) {
+            return None;
+        }
+    }
+    // A next line that may be a table's delimiter row would make this one
+    // the table's header, by its number of cells.
+    let after = &b[end..];
+    let next = match after.iter().position(|&c| matches!(c, b'\n' | b'\r')) {
+        Some(i) if after[i..].starts_with(b"\r\n") => &after[i + 2..],
+        Some(i) => &after[i + 1..],
+        None => &[],
+    };
+    let row = next
+        .iter()
+        .take_while(|&&c| !matches!(c, b'\n' | b'\r'))
+        .try_fold(false, |dash, &c| match c {
+            b'-' => Some(true),
+            b'|' | b':' | b' ' | b'\t' | b'>' => Some(dash),
+            _ => None,
+        });
+    (row != Some(true)).then_some(k)
+}
+
+/// The bytes `around` each way of `edit` (of the new text): in whole lines,
+/// or in a line reaching much further cut after a blank near there.
+fn window(source: &[u8], edit: &InputEdit, around: usize) -> Range<usize> {
+    let raw = edit.start_byte.saturating_sub(around)
+        ..edit.new_end_byte.saturating_add(around).min(source.len());
+    let lines = whole_lines(source, raw.clone());
+    // Where a long line is cut: UTF-8 characters stay whole.
+    let blank = |b: &u8| matches!(b, b' ' | b'\t' | b'\n');
+    let boundary = |b: &u8| b & 0xc0 != 0x80;
+    let start = if raw.start - lines.start <= around / 2 {
+        lines.start
+    } else {
+        let near = &source[raw.start..edit.start_byte];
+        near.iter()
+            .take(around / 4)
+            .position(blank)
+            .map(|i| i + 1)
+            .or_else(|| near.iter().position(boundary))
+            .map_or(edit.start_byte, |i| raw.start + i)
+    };
+    let end = if lines.end - raw.end <= around / 2 {
+        lines.end
+    } else {
+        let near = &source[edit.new_end_byte..=raw.end];
+        let far = near.len().saturating_sub(around / 4);
+        near[far..]
+            .iter()
+            .rposition(blank)
+            .map(|i| far + i)
+            .or_else(|| near.iter().rposition(boundary))
+            .map_or(edit.new_end_byte, |i| edit.new_end_byte + i)
+    };
+    start..end
+}
+
+/// `top` ([`paragraph_of`] gave `k` for `edit`) updated without the block
+/// grammar (#760): its tree and what is injected are moved, and only the
+/// paragraph's inline text is parsed again, from scratch, all of it or, in
+/// a huge one, twice `around` each way of the edit. The bytes to highlight
+/// again, and whether that leaves some of the paragraph out. `None` when
+/// Tree-sitter refuses the ranges (`top` is then of no use).
+pub(crate) fn update_paragraph(
+    hl: &mut Highlighter,
+    source: &[u8],
+    cancel: Option<&AtomicUsize>,
+    top: &mut Layer,
+    k: usize,
+    edit: &InputEdit,
+    around: Option<usize>,
+) -> Result<Option<(Range<usize>, bool)>, HighlightError> {
+    let Some(tree) = &mut top.tree else {
+        return Ok(None);
+    };
+    // Tree-sitter takes text put in where a node ends for that node's: a
+    // `>` marker would grow. The tree is told that it came after the next
+    // character instead (there is one: the line has text after the edit);
+    // nodes end up at the same places, and the text there counts as
+    // changed for the next parse all the same.
+    let mut told = *edit;
+    if edit.old_end_byte == edit.start_byte {
+        let next = source.get(edit.new_end_byte..).unwrap_or_default();
+        let n = 1 + next
+            .iter()
+            .skip(1)
+            .take_while(|&&b| b & 0xc0 == 0x80)
+            .count();
+        if !matches!(next.first(), None | Some(b'\n' | b'\r')) {
+            told.start_byte += n;
+            told.old_end_byte += n;
+            told.new_end_byte += n;
+            told.start_position.column += n;
+            told.old_end_position.column += n;
+            told.new_end_position.column += n;
+        }
+    }
+    tree.edit(&told);
+    for (i, inj) in top.injections.iter_mut().enumerate() {
+        if i != k {
+            shift_injection(inj, edit);
+        }
+    }
+    for c in &mut top.combined {
+        for n in &mut c.nodes {
+            shift_node(n, edit);
+        }
+        if let Some(l) = &mut c.layer {
+            shift_layer(l, edit);
+        }
+    }
+    let Some(inj) = top.injections.get_mut(k) else {
+        return Ok(None);
+    };
+    inj.root = map_range(&inj.root, edit);
+    inj.content = map_range(&inj.content, edit);
+    let content = inj.content.clone();
+    let lines = whole_lines(source, content.clone());
+    let within = |r: Range<usize>| r.start.max(content.start)..r.end.min(content.end);
+    // What to parse, and what to highlight.
+    let (parse, region) = match around {
+        Some(a) => {
+            let near = window(source, edit, a);
+            let region = near.start.max(lines.start)..near.end.min(lines.end);
+            if content.len() <= 4 * a {
+                (content.clone(), region)
+            } else {
+                let parse = within(window(source, edit, 2 * a));
+                (parse, region)
+            }
+        }
+        None => (content.clone(), lines.clone()),
+    };
+    let partial = parse != content;
+    let region = if partial {
+        // Not before or after what is parsed, but for the paragraph's
+        // first and last lines, which its markers are on.
+        let from = if parse.start == content.start {
+            lines.start
+        } else {
+            parse.start
+        };
+        let to = if parse.end == content.end {
+            lines.end
+        } else {
+            parse.end
+        };
+        region.start.max(from)..region.end.min(to)
+    } else {
+        region
+    };
+    // The inline text as `Ctx::refresh` takes it (with the block grammar's
+    // nodes in it), as far as it is parsed.
+    let Some(node) = tree
+        .root_node()
+        .descendant_for_byte_range(content.start, content.end)
+        .filter(|n| n.byte_range() == content)
+    else {
+        return Ok(None);
+    };
+    let ranges = clip_ranges(source, &[node.range()], &parse);
+    let mut ctx = Ctx {
+        hl,
+        source,
+        cancel,
+        host_name: Lang::Markdown.name(),
+        spots: Vec::new(),
+        changed: HashSet::new(),
+        window: None,
+        partial: false,
+    };
+    let config = inj.layer.config.clone();
+    let html_in = partial.then(|| region.clone());
+    let Some(mut layer) = ctx.build_in(config, Grammar::MdInline, ranges, html_in)? else {
+        return Ok(None);
+    };
+    layer.partial = partial;
+    layer.incremental = partial;
+    *inj.layer = layer;
+    let cut = partial || region != lines;
+    Ok(Some((region, cut)))
 }
 
 /// A Markdown chunk holding a fenced block too large for a chunk (#716):

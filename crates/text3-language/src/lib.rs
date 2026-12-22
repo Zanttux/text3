@@ -1099,6 +1099,10 @@ pub struct Highlighter {
     /// Bytes analysed with trees for large block chunks (tests, #805).
     #[cfg(test)]
     big_bytes: usize,
+    /// Tests: how many edits were analysed without the block grammar
+    /// ([`Self::analyze_paragraph`]).
+    #[cfg(test)]
+    paragraph_updates: usize,
 }
 
 impl std::fmt::Debug for Highlighter {
@@ -1125,6 +1129,8 @@ impl Highlighter {
             deep: layers::DEEP,
             #[cfg(test)]
             big_bytes: 0,
+            #[cfg(test)]
+            paragraph_updates: 0,
         }
     }
 
