@@ -31,6 +31,12 @@ Text³ is pronounced “Text Cubed”. Written in Rust for Windows, macOS and Li
 > Windows 11; Linux is built and tested in CI but not yet tried
 > interactively.
 
+**Free on GitHub, or a support build from a store.** The download above
+is always free, with every feature. The
+[Microsoft Store](https://apps.microsoft.com/detail/9PN9HLX007P7) version
+is a support build: same features, installs and updates through the
+store; buying it supports development. Mac App Store: coming soon.
+
 ## Fast and light
 
 Measured, not claimed: Text³'s rank against other editors in every test,
