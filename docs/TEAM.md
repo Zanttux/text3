@@ -162,4 +162,37 @@ and merged only after CI passes (noreply author email). At most 3 issues a
 day, no Claude tokens. UI (G1), performance (G2), workflow-permission and
 secret-related work stay with the interactive PM session. Stop it with
 `touch ~/.local/state/text3-auto/STOP`; logs are in the same folder. The
-PM session refills the `ready` backlog (a few issues a week).
+PM session refills the `ready` backlog (a few issues a week); when no
+issue is eligible, the loop asks Codex once a day to file at most 3 small,
+fully specified `ready` issues (no UI, performance, store or secrets work).
+
+A second launchd job (`fi.text3.watch`, hourly, no AI;
+`~/.claude/scripts/text3-watch.sh`) merges green `auto/*` and Dependabot
+minor/patch PRs, updates branches that are behind, reruns failed CI jobs
+once per PR, files an issue when CI on main is red, and shows a macOS
+notification for merge conflicts and App Store state changes. The same STOP
+file halts it.
+
+## Routing work (owner 2026-12-22, D54)
+The PM session decides who does each task; the owner is not asked. Aim: spread
+token use across Claude and Codex, keep Claude for judgement.
+
+| Work | Who |
+| --- | --- |
+| UI/UX design review (G1) and UI code | `ui-ux-designer` first, then `senior-developer` (Sonnet) builds; PM checks screenshots |
+| Easy code changes: bug fixes, tests, small refactors, localization, docs, changelog, conflicts | Codex (unattended loop or `codex exec`) or a Sonnet agent; Haiku for mechanical edits |
+| Larger features, performance work | `senior-developer`; Opus only for concurrency, data safety (G4), parsing/rendering internals or a failed Sonnet attempt |
+| Review (G8) | `code-reviewer` in a fresh context; Codex as a second independent reviewer on Codex-built PRs |
+| Benchmarks, regressions | `qa-performance` |
+| Launch texts, store listing wording | `marketing-strategist` (drafts only) |
+| Backlog, merges, store ops, releases | PM session or the watcher (`text3-watch.sh`), no AI needed for routine merges |
+
+Rules of thumb: pick the cheapest agent that can do the job well; UI and
+performance never go to the unattended loop; if Codex produces no commit or
+fails twice, hand the issue to a Sonnet agent; keep Claude at or below the
+weekly budget by sending every issue that is small and fully specified to Codex.
+
+Releases are automatic (owner 2026-12-22): the PM tags and publishes
+pre-alpha releases; the Mac App Store version uses release type
+`AFTER_APPROVAL` (no Release button); the Microsoft Store step is submitted
+through the Store API (#417). Posts to Reddit/Mastodon stay with the owner.
