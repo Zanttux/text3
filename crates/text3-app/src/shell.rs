@@ -106,6 +106,8 @@ mod goto_anything;
 mod goto_palette;
 mod history_ui;
 mod language_pick;
+#[cfg(test)]
+mod locale_memory_tests;
 mod macros;
 mod mdprint;
 mod pacing;
