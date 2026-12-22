@@ -20,6 +20,24 @@ verification and the public launch.
 - Full history before 2026-12-20: docs/archive/STATUS-2026-12.md. Read
   only the first 80 lines of this file at session start.
 
+## Issue #417 verification (2026-12-22, Codex)
+
+- Store submission automation is scoped to release-tag packages, with
+  credentials supplied only to the upload step in `signing`; existing
+  workflow permissions and environment protection are unchanged.
+- `scripts/check.sh` passed: fragments, fmt, locale tests and cargo-deny;
+  clippy skipped automatically because no Rust crate changed. Cargo-deny
+  needed access outside the sandbox to lock its advisory database.
+- Workflow syntax passed `actionlint -shellcheck=`. Full actionlint reports
+  the same two shell warnings as the unchanged base, in macOS signing.
+- All 12 offline submission regression tests passed, including credential
+  isolation, metadata preservation, package bytes, draft/version guards,
+  publication holds and recovery. Independent G6/G8 review found no
+  blocking issues; hosted CI and live upload compatibility remain untested.
+- No GUI runs, benchmarks, live Store calls or publication performed.
+  GitHub environment secret provisioning and live certification remain
+  unverified. No application strings changed; all 26 locales are untouched.
+
 ## Day summary (2026-12-13)
 
 - Merged: #803, #761 (macOS idle wait for input), #759, #764, #768 (preview
