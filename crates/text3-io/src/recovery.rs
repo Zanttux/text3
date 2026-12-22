@@ -26,7 +26,8 @@ use std::path::{Path, PathBuf};
 use std::time::{SystemTime, UNIX_EPOCH};
 
 use crate::encoding::TextEncoding;
-use crate::file::{Fingerprint, fnv1a, write_atomic};
+use crate::file::{Fingerprint, write_atomic};
+use crate::fnv;
 
 const MAGIC: &[u8; 8] = b"TEXT3RCV";
 const VERSION: u32 = 1;
@@ -405,7 +406,7 @@ fn encode_owned(s: &Snapshot, saved: SystemTime, owner: Option<&str>) -> Vec<u8>
     out.extend_from_slice(header.as_bytes());
     out.extend_from_slice(&(s.text.len() as u64).to_le_bytes());
     out.extend_from_slice(s.text.as_bytes());
-    let sum = fnv1a(&out);
+    let sum = fnv::hash(&out);
     out.extend_from_slice(&sum.to_le_bytes());
     out
 }
@@ -417,7 +418,7 @@ fn decode(bytes: &[u8]) -> Result<(SystemTime, Snapshot), &'static str> {
 
 fn decode_owned(bytes: &[u8]) -> Result<Decoded, &'static str> {
     let (body, sum) = bytes.split_last_chunk::<8>().ok_or("truncated")?;
-    if fnv1a(body) != u64::from_le_bytes(*sum) {
+    if fnv::hash(body) != u64::from_le_bytes(*sum) {
         return Err("checksum mismatch");
     }
     let rest = body
@@ -694,7 +695,7 @@ mod tests {
         let store = RecoveryStore::open(dir.path()).unwrap();
         let mut old = encode_owned(&sample(), SystemTime::now(), None);
         old[..8].copy_from_slice(LEGACY_MAGIC);
-        let sum = fnv1a(&old[..old.len() - 8]);
+        let sum = fnv::hash(&old[..old.len() - 8]);
         let n = old.len();
         old[n - 8..].copy_from_slice(&sum.to_le_bytes());
         let old_file = dir.path().join(format!("a.{LEGACY_EXTENSION}"));

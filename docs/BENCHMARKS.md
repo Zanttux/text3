@@ -1746,6 +1746,43 @@ much faster and has 12 cores for the row map, so the change should show
 more there; `scripts/bench/run-windows.ps1 -Only open-10mb,open-100mb`
 on the PC decides #312.
 
+## Opening 100 MB: the content hash in lanes (2026-12-22, #312)
+The second look above says FNV-1a "is serial (one multiply per byte), so
+it cannot be split". That was wrong. A byte changes only the low 8 bits
+before the multiplication, so a part of the file can be hashed on its own
+once the low byte it starts with is known, and that byte can be found
+ahead with bit operations on 512 bytes at a time. `text3-io/src/fnv.rs`
+explains it (our own derivation; constants from RFC 9923). The value is
+the same, so stored fingerprints and recovery snapshots stay valid; the
+hash still runs on the one `text3-hash` thread.
+
+Headless, `open_wrapped_ready_times` (whole window's `ui`), Apple M5,
+release, main `cced2c73` and this change, 8 rounds with the order swapped
+each round, 8 runs each (64 per build), load average 2-4. Median (p95), ms:
+
+| File | | main | branch |
+|---|---|---|---|
+| 100 MB | open call | 113.5 (116.2) | **62.7 (65.7)** |
+| | first frame with the text | 117.0 (121.6) | **66.4 (69.5)** |
+| | ready | 140.7 (144.6) | **90.2 (93.9)** |
+| | process CPU | 200 (210) | **150 (160)** |
+| 10 MB | open call | 21.1 (24.2) | **14.1 (18.0)** |
+| | ready | 47.4 (60.3) | **38.5 (51.8)** |
+| 1 MB | open call | 4.0 (5.8) | 3.7 (5.0) |
+| | ready | 14.8 (29.3) | 13.8 (29.0) |
+
+The hash alone (`cargo test -p text3-io --release --lib probe_hash_time
+-- --ignored --nocapture`, 100 MiB): 99 → 46 ms. A first version that
+took 64 bytes at a time was dropped: 100 MB opened faster, but 10 MB
+opened about 2.5 ms slower than main, as it gained nothing on a slow or
+idle-clocked core.
+
+Not measured: Windows, Linux and any x86-64 processor. On the owner's PC
+the load runs beside the window's creation, so *ready* can gain at most
+the time the window waits for the load there, which is not known.
+`scripts/bench/run-windows.ps1 -Only open-10mb,open-100mb` on that PC
+decides #312.
+
 ## Spell check of huge Markdown lines and Next Spelling Error (2026-12-04, #502)
 After #493 (blocks of long lines) and #519 (lines above the view), a
 Markdown file's spell check still copied a line longer than the view
