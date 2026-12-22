@@ -17,6 +17,10 @@ REPO = "https://github.com/Zanttux/text3"
 API_RELEASES = "https://api.github.com/repos/Zanttux/text3/releases?per_page=30"
 SITE = "https://zanttux.github.io/text3/"
 NIGHTLY = REPO + "/releases/tag/nightly"
+MS_STORE = "https://apps.microsoft.com/detail/9PN9HLX007P7"
+# Mac App Store: set to "https://apps.apple.com/app/id6840298000" once the
+# listing is live (#856); while None the page says "coming soon", no link.
+MAC_STORE = None
 # Release tags only: v1.2.3. Not nightly, not v1.2.3-rc1, not peeled
 # "v1.2.3^{}" refs; ASCII digits only.
 TAG_RE = re.compile(r"v(\d+)\.(\d+)\.(\d+)", re.ASCII)
@@ -188,6 +192,11 @@ T = {
             ("Windows", "not code-signed yet. SmartScreen may warn on the first start: choose More info, then Run anyway."),
             ("Linux", "not signed."),
         ],
+        "dl_support_p": "The free download above is always on GitHub, with every feature.",
+        "dl_support": "Support build: same features, installs and updates through the store; buying it supports development.",
+        "dl_ms": "Microsoft Store",
+        "dl_mac": "Mac App Store",
+        "dl_soon": "coming soon",
         "dl_check": "Each file has a SHA-256 checksum next to it. Text³ is tested by hand on macOS and Windows 11; Linux is built and tested automatically on every change but has not yet been tried by a person.",
         "priv_h": "Privacy",
         "priv_p": "Text³ works offline by default and collects no telemetry. There are no accounts or ads. File contents never leave your computer. The only network use is an update check you can turn on, which asks GitHub whether a newer version exists; the store versions have none.",
@@ -389,6 +398,8 @@ def feature_icon(index):
             'aria-hidden="true" focusable="false">' + FEATURE_ICONS[index] + '</svg>')
 
 def page(t, tag, sb=None):
+    mac = (f'<a href="{MAC_STORE}">{e(t["dl_mac"])}</a>. {e(t["dl_support"])}' if MAC_STORE
+           else f'{e(t["dl_mac"])}: {e(t["dl_soon"])}')
     sb = sb if sb is not None else load_scoreboard()
     r = t["root"]
     release = REPO + "/releases/tag/" + tag
@@ -487,6 +498,7 @@ def page(t, tag, sb=None):
   <p><a class="release-link" href="{release}">{e(cta)}</a></p>
   <div class="table-scroll" tabindex="0" role="region" aria-label="{e(t['dl_h'])}"><table class="dl"><thead><tr><th>{e(t['dl_head'][0])}</th><th>{e(t['dl_head'][1])}</th><th>{e(t['dl_head'][2])}</th></tr></thead><tbody>{rows}</tbody></table></div>
   <div class="warn"><ul>{sign}</ul><p>{e(t['dl_check'])}</p></div>
+  <p class="stores">{e(t['dl_support_p'])}<br><a href="{MS_STORE}">{e(t['dl_ms'])}</a>. {e(t['dl_support'])}<br>{mac}</p>
   <p class="nightly">{e(t['dl_nightly'][0])} <a href="{NIGHTLY}">{e(t['dl_nightly'][1])}</a> {e(t['dl_nightly'][2])}</p>
 </section>
 
