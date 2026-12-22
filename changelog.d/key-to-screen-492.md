@@ -1,0 +1,2 @@
+## Status
+- #492: docs only. The macOS causes are fixed by #496 (D44) and #651 (`sendEvent:` → `keyDown:` 3.45 → 0.12 ms); the rest is system routing, the GPU and the display's refresh, and the other present settings tried were slower or cost memory (docs/BENCHMARKS.md, "Key to screen: what is left"). Left: key-to-screen on Windows and Linux with a graphics driver, including swap interval 0 on Windows, needs a GUI run. No benchmarks run for this step.
