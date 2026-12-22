@@ -162,7 +162,16 @@ and merged only after CI passes (noreply author email). At most 3 issues a
 day, no Claude tokens. UI (G1), performance (G2), workflow-permission and
 secret-related work stay with the interactive PM session. Stop it with
 `touch ~/.local/state/text3-auto/STOP`; logs are in the same folder. The
-PM session refills the `ready` backlog (a few issues a week).
+PM session refills the `ready` backlog (a few issues a week); when no
+issue is eligible, the loop asks Codex once a day to file at most 3 small,
+fully specified `ready` issues (no UI, performance, store or secrets work).
+
+A second launchd job (`fi.text3.watch`, hourly, no AI;
+`~/.claude/scripts/text3-watch.sh`) merges green `auto/*` and Dependabot
+minor/patch PRs, updates branches that are behind, reruns failed CI jobs
+once per PR, files an issue when CI on main is red, and shows a macOS
+notification for merge conflicts and App Store state changes. The same STOP
+file halts it.
 
 ## Routing work (owner 2026-12-22, D54)
 The PM session decides who does each task; the owner is not asked. Aim: spread
