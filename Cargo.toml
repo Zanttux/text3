@@ -1,11 +1,11 @@
 [workspace]
 resolver = "3"
 members = ["crates/*"]
-# A patched copy of eframe (see vendor/README.md), not a member.
+# Patched dependencies (see vendor/README.md), not workspace members.
 exclude = ["vendor"]
 
 [workspace.package]
-version = "0.2.5"
+version = "0.2.6"
 edition = "2024"
 rust-version = "1.88"
 license = "MPL-2.0"
@@ -137,3 +137,5 @@ strip = false
 # move it to a new eframe.
 [patch.crates-io]
 eframe = { path = "vendor/eframe" }
+# winit 0.30.13 without private macOS blur APIs (#849).
+winit = { path = "vendor/winit" }
