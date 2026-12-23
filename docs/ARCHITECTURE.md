@@ -80,6 +80,7 @@ listed here updates this table (check a name with `grep -n "fn name" file`).
 | Shell (window, frame loop) | `A/shell.rs` | `impl eframe::App for Shell` (`update`) |
 | Shell: menu actions, enabled state | `A/shell/dispatch.rs`, `toolbar.rs`, `goto_palette.rs` | `Shell::dispatch`, `enabled`, `item_state` |
 | Shell: tabs, panes, split | `A/shell/tab_bar.rs`, `panes.rs`, `compare.rs` | `tab_bar`, `split_area`, `compare_area` |
+| Shell: window place, floating windows, closing tabs | `A/shell/window_place.rs`, `floating_windows.rs`, `tab_close.rs` | `fit_to_screen`, `track_window`, `one_floating_window`, `request_close_tab`, `proceed`, `reveal_path` |
 | Shell: views of a tab | `A/shell/structured_view.rs`, `preview_pane.rs`, `syntax_jobs.rs` | `structured_area`, `preview_area`, `request_syntax` |
 | Shell: files, quit, history | `A/shell/file_ops.rs`, `session.rs`, `history_ui.rs`, `updates.rs`, `macros.rs` | `save`, `open`, `request_quit`, `record_history` |
 | Shell: dialogs, sidebar, look | `A/shell/dialogs.rs`, `sidebar.rs`, `chrome.rs`, `fonts.rs`, `fonts_glue.rs`, `pickers.rs` | `dialogs`, `sidebar_panel`, `apply_theme`, `UiFonts` |

@@ -1,0 +1,2 @@
+## Status
+- #772 finished: `shell.rs` is about 2.8k lines (from 3.2k; 10k at the start). The window's size and place, the floating windows and closing tabs (with copy path and show in the file manager) moved to `shell/window_place.rs`, `floating_windows.rs` and `tab_close.rs`. Pure move with `pub(super)` where the shell calls it: no behaviour change, no test changed, no new public API, crate, setting or string. Code map updated.

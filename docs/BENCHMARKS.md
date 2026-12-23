@@ -1341,6 +1341,46 @@ event clears it; later posted keys then carry ⌘ (and fn after Page
 Down) and take the menu path in both variants. The driver now posts a
 flags-changed key-up with no flags after each run.
 
+## Key to screen: what is left after the two macOS fixes (2026-12-22, #492)
+No new measurement and no code change: this collects the re-measure
+posted on #492 (2026-12-06, main 3748572, before #651), the fast path's
+own runs (#649, above) and a reading of the Windows and Linux code.
+
+**macOS, Page Down, keys 300 ms apart.** Medians in ms, the traced build,
+Apple M5, on main before the fast path:
+
+| Step | ProMotion | LG 60 Hz | Text³ can change it? |
+|---|---|---|---|
+| key posted → `sendEvent:` | 2.6 | 2.8 | no: the system's routing |
+| `sendEvent:` → `keyDown:` | 3.4 | 3.1 | done: 0.12 / 0.15 with #651 |
+| `keyDown:` → frame start | 0.6 | 0.6 | little to win |
+| frame start → tessellation | 1.8 | 1.9 | Text³'s own work (#311) |
+| tessellate, acquire, encode, present | 0.9 | 0.9 | acquiring the drawable is 0.05: no wait |
+| present → `presentedTime` | 3.3 | 17.7 | no: GPU about 1.1, then the display's refresh |
+
+- The issue's "11.5 ms in presenting" was mostly the measuring method.
+  With ScreenCaptureKit streaming the window, as `editors.py` does, a
+  drawable on ProMotion reached the screen 18.8–21.0 ms after present
+  instead of 3.3. Such numbers compare editors measured the same way;
+  they do not split the time inside one.
+- Present settings tried and rejected in the same runs, key posted → on
+  screen, median ProMotion / LG, against main's 13.7 / 27.9 ms: Fifo
+  47.9 / 34.9; three drawables 12.4 / 29.8, with a drawable more memory;
+  no hold (before D44) 13.4 / 30.6, with 30 of 66 input frames never
+  shown on the LG. `presentsWithTransaction` was slower in #311.
+- Text³ does not wait for a refresh before it draws an input's frame:
+  `pace_frame` never delays a frame with input, and a key ends the hold
+  of the frame after it (#751).
+
+**Windows and Linux: read, not measured.** Both draw with OpenGL (D36)
+and eframe's default `vsync`, so the buffer swap has interval 1 on
+Windows and X11, and 0 on Wayland, where winit paces by the compositor's
+frame callbacks. The macOS steps do not carry over: there is no menu
+search and no Metal drawable. Whether interval 0 on Windows would show a
+key sooner is an open question. It needs key-to-screen runs on a PC with a
+graphics driver, tearing and idle CPU included; headless benchmarks have
+no swap to time, so the setting was not changed.
+
 ## Windows VM: OpenGL (GLOn12) against wgpu (2026-12-03, #353)
 Since 2026-12-02 the Windows test VM has OpenGL through Microsoft's
 OpenCL/OpenGL Compatibility Pack (docs/TESTING.md, "Virtual machines"),
@@ -1745,6 +1785,43 @@ WARP's painting after it. The owner's PC with a graphics card paints
 much faster and has 12 cores for the row map, so the change should show
 more there; `scripts/bench/run-windows.ps1 -Only open-10mb,open-100mb`
 on the PC decides #312.
+
+## Opening 100 MB: the content hash in lanes (2026-12-22, #312)
+The second look above says FNV-1a "is serial (one multiply per byte), so
+it cannot be split". That was wrong. A byte changes only the low 8 bits
+before the multiplication, so a part of the file can be hashed on its own
+once the low byte it starts with is known, and that byte can be found
+ahead with bit operations on 512 bytes at a time. `text3-io/src/fnv.rs`
+explains it (our own derivation; constants from RFC 9923). The value is
+the same, so stored fingerprints and recovery snapshots stay valid; the
+hash still runs on the one `text3-hash` thread.
+
+Headless, `open_wrapped_ready_times` (whole window's `ui`), Apple M5,
+release, main `cced2c73` and this change, 8 rounds with the order swapped
+each round, 8 runs each (64 per build), load average 2-4. Median (p95), ms:
+
+| File | | main | branch |
+|---|---|---|---|
+| 100 MB | open call | 113.5 (116.2) | **62.7 (65.7)** |
+| | first frame with the text | 117.0 (121.6) | **66.4 (69.5)** |
+| | ready | 140.7 (144.6) | **90.2 (93.9)** |
+| | process CPU | 200 (210) | **150 (160)** |
+| 10 MB | open call | 21.1 (24.2) | **14.1 (18.0)** |
+| | ready | 47.4 (60.3) | **38.5 (51.8)** |
+| 1 MB | open call | 4.0 (5.8) | 3.7 (5.0) |
+| | ready | 14.8 (29.3) | 13.8 (29.0) |
+
+The hash alone (`cargo test -p text3-io --release --lib probe_hash_time
+-- --ignored --nocapture`, 100 MiB): 99 → 46 ms. A first version that
+took 64 bytes at a time was dropped: 100 MB opened faster, but 10 MB
+opened about 2.5 ms slower than main, as it gained nothing on a slow or
+idle-clocked core.
+
+Not measured: Windows, Linux and any x86-64 processor. On the owner's PC
+the load runs beside the window's creation, so *ready* can gain at most
+the time the window waits for the load there, which is not known.
+`scripts/bench/run-windows.ps1 -Only open-10mb,open-100mb` on that PC
+decides #312.
 
 ## Spell check of huge Markdown lines and Next Spelling Error (2026-12-04, #502)
 After #493 (blocks of long lines) and #519 (lines above the view), a
@@ -2882,6 +2959,28 @@ first run of the branch was 1.49 / 2.91 ms in the typing row: the
 background measuring loop looked at the clock for each known block,
 which after an edit near the top was every block below it; it now
 passes known blocks without that.
+
+## Page Down against VS Code: why #311's target is not met (2026-12-22)
+The last macOS editor comparison
+(bench/results/2026-12-06-editors-macos.json, main 998952d, which already
+had #338, #491 and #651) has Text³ at 19.3 / 27.6 ms median / p95 and VS
+Code at 9.4 / 15.7 ms (13 of 90 keys without a visible response, left out
+as for every editor; see the #750 note on an early small change).
+
+Text³'s own frame is a small part of that. One run of
+`pagedown_frame_times` on main 63103bc (Apple M5, release, load average
+4.7 just after it, so no p95 is quoted): Page Down `ui` + tessellation
+p50 0.43 ms, of which the discarded first pass is about 0.14 ms. In a
+real window Text³'s own work was about 1.3 ms (traced build, 2026-12-01,
+#311 comments). Removing all of it would not close a gap of about 10 ms.
+
+The rest is event delivery and present to screen. Present variants were
+tried on 2026-12-01 on the ProMotion display and none was adopted (#311
+comments). D44 changed the path afterwards: since 2026-12-04 macOS holds
+the frame after an input frame one display refresh (see "macOS key to
+screen in the window", #492, above). The 2026-12-06 comparison includes
+that change and ran on a 60 Hz display, so it is not directly comparable
+with the 12-01 trace.
 
 ## Earlier informal observations
 Single runs, not baselines:

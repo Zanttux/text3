@@ -21,6 +21,11 @@
 //! parses as a quote of its own but for the quote's node. Its fold
 //! reaches over the chunks and is made from their parts ([`QuotePart`]).
 //!
+//! A paragraph cannot be cut. In a block too large for a chunk, an edit in
+//! a paragraph's line that cannot change the blocks moves the block tree
+//! instead of parsing it again, and parses the inline text only around the
+//! edit ([`Highlighter::paragraph_update`], #760).
+//!
 //! Folds: those inside a chunk come from its parse; Markdown's heading
 //! sections reach over chunks and are folded from the list of headings
 //! ([`folds::markdown_sections`]).
@@ -45,6 +50,12 @@ pub(crate) const TARGET: usize = 8 * 1024;
 /// list or table, a fence left open while typing) as a document of its
 /// own (#647).
 pub(crate) const MAX: usize = 4 * TARGET;
+
+/// A key in a paragraph of a large block highlights this part of
+/// `incremental::AROUND` each way of it, 8 KiB, more than a screen, and
+/// parses twice that (#760): Markdown's inline grammar takes about 0.3 ms
+/// a KiB, whatever was parsed before. The rest is settled later.
+const PARAGRAPH_PART: usize = 4;
 
 /// A chunk holding a fenced block too large for a chunk (#716): the
 /// block grammar parses the chunk without the block's content, and the
@@ -186,6 +197,11 @@ impl Chunked {
     #[cfg(test)]
     pub(crate) fn big_count(&self) -> usize {
         self.bigs.len()
+    }
+
+    #[cfg(test)]
+    pub(crate) fn big_syntaxes(&self) -> Vec<&crate::Syntax> {
+        self.bigs.iter().map(|g| &*g.syn).collect()
     }
 
     #[cfg(test)]
@@ -1556,6 +1572,9 @@ impl Highlighter {
         if let Some(done) = self.fence_update(prev, prev_spans, old_b, b, edit, cancel)? {
             return Ok(Some(done));
         }
+        if let Some(done) = self.paragraph_update(prev, prev_spans, old, text, edit, cancel)? {
+            return Ok(Some(done));
+        }
         let starts = &prev.starts;
         let mut first = starts.partition_point(|&s| s <= edit.start_byte).max(1) - 1;
         if first > 0 && edit.start_byte < line_end(old_b, starts[first]) {
@@ -1964,6 +1983,92 @@ impl Highlighter {
             }
         }
         let folds = kept.folds(text);
+        Ok(Some(((kept, spans, folds), region)))
+    }
+
+    /// An edit in a line of a paragraph in a large block's chunk that cannot
+    /// change the blocks (#760): only the paragraph's inline text around it
+    /// is parsed again ([`Self::analyze_paragraph`]); chunks, headings and
+    /// folds stay where they are, but for the bytes the edit adds. `None`
+    /// when the edit is another. `prev_spans` as in
+    /// [`Self::chunked_update`].
+    fn paragraph_update(
+        &mut self,
+        prev: &Chunked,
+        prev_spans: &mut Vec<Span>,
+        old: &str,
+        text: &str,
+        edit: &InputEdit,
+        cancel: Option<&AtomicUsize>,
+    ) -> Result<Option<(Analysis, Range<usize>)>, HighlightError> {
+        if prev.approximate || prev.has_error {
+            return Ok(None);
+        }
+        let chunk = prev.starts.partition_point(|&s| s <= edit.start_byte);
+        let Some(&start) = chunk.checked_sub(1).and_then(|c| prev.starts.get(c)) else {
+            return Ok(None);
+        };
+        let end = prev.starts.get(chunk).copied().unwrap_or(old.len());
+        let Some(k) = prev.bigs.iter().position(|g| g.start == start) else {
+            return Ok(None);
+        };
+        if edit.old_end_byte >= end {
+            return Ok(None);
+        }
+        // Its text, with the line after it. That line may have changed
+        // since: then the usual update, which compares the texts.
+        let ahead = if end < old.len() {
+            line_end(old.as_bytes(), end)
+        } else {
+            end
+        };
+        let syn = &prev.bigs[k].syn;
+        if old.get(start..ahead) != Some(syn.text()) {
+            return Ok(None);
+        }
+        let delta = |b: usize| b - edit.old_end_byte + edit.new_end_byte;
+        let Some(source) = text.get(start..delta(ahead)) else {
+            return Ok(None);
+        };
+        // The edit in the chunk's own bytes and lines (it starts a line).
+        let row = lines(&old.as_bytes()[..start]);
+        let up = |p: Point| Point::new(p.row - row, p.column);
+        let own = InputEdit {
+            start_byte: edit.start_byte - start,
+            old_end_byte: edit.old_end_byte - start,
+            new_end_byte: edit.new_end_byte - start,
+            start_position: up(edit.start_position),
+            old_end_position: up(edit.old_end_position),
+            new_end_position: up(edit.new_end_position),
+        };
+        let around = (text.len() > self.cap.0).then_some(self.cap.1 / PARAGRAPH_PART);
+        let Some((syn, mut fresh)) = self.analyze_paragraph(syn, source, &own, around, cancel)?
+        else {
+            return Ok(None);
+        };
+        for s in &mut fresh {
+            s.range = s.range.start + start..s.range.end + start;
+        }
+        let region = syn.rehighlighted();
+        let region = region.start + start..region.end + start;
+        let mut kept = prev.clone();
+        for s in &mut kept.starts[chunk..] {
+            *s = delta(*s);
+        }
+        for f in kept.fences.iter_mut().filter(|f| f.start > start) {
+            f.start = delta(f.start);
+            f.hole = delta(f.hole.start)..delta(f.hole.end);
+            if let Some(l) = &mut f.layer {
+                layers::shift(l, edit);
+            }
+        }
+        for g in kept.bigs.iter_mut().filter(|g| g.start > start) {
+            g.start = delta(g.start);
+        }
+        kept.bigs[k].syn = std::sync::Arc::new(syn);
+        crate::incremental::splice_in_place(prev_spans, fresh, &region, edit);
+        let spans = std::mem::take(prev_spans);
+        let folds = kept.folds(text.as_bytes());
         Ok(Some(((kept, spans, folds), region)))
     }
 
@@ -3204,6 +3309,7 @@ mod tests {
         for (name, head, sep, item) in [
             ("paragraphs", "", ">\n", ""),
             ("one paragraph", "", "", ""),
+            ("one line", "", "", ""),
             ("in a heading section", "> # Notes\n>\n", ">\n", ""),
             ("loose numbered list", "", ">\n", "1. "),
         ] {
@@ -3215,6 +3321,9 @@ mod tests {
                 "> {item}Paragraph {i} with *emphasis*, `code {i}` and a [link](u{i}).\n> {more}More text on a second line.\n{sep}"
             ));
                 i += 1;
+            }
+            if name == "one line" {
+                doc = doc.trim_end().replace("\n> ", " ") + "\n";
             }
             let mid = doc.len() / 2;
             let at = mid + doc[mid..].find("More text").unwrap();
@@ -3437,6 +3546,257 @@ mod tests {
         assert_eq!(settled.spans(), fresh.spans());
         assert_eq!(settled.folds(), fresh.folds());
         assert!(!settled.may_differ_from_fresh());
+    }
+
+    /// Every named node of a Markdown block tree: kind, bytes and points.
+    fn nodes(tree: &tree_sitter::Tree) -> Vec<(String, tree_sitter::Range)> {
+        let mut out = Vec::new();
+        let mut stack = vec![tree.root_node()];
+        while let Some(n) = stack.pop() {
+            out.push((n.kind().to_owned(), n.range()));
+            let mut walk = n.walk();
+            stack.extend(n.named_children(&mut walk));
+        }
+        out
+    }
+
+    /// Random edits in paragraphs of large blocks (#760): where the block
+    /// grammar is not run again, its tree, only moved, has the named nodes of
+    /// a fresh parse of the text, and the folds are those of a fresh
+    /// analysis; so are the colours, or the result is flagged and settles
+    /// to them. With and without a window.
+    fn fuzz_paragraph_edits(seeds: std::ops::Range<u64>, steps: usize) -> (usize, usize) {
+        let bits = [
+            "a", "b c", " ", "  ", "*", "**", "`", "```", "~~~", "[", "]", "[x]: y", "(", "|", "-",
+            "---", "=", "===", "#", "# ", ">", "> ", "<", "<b>", "</b>", "<!--", "1", "1. ", "2) ",
+            ".", ":", "\\", "&amp;", "+ ", "- ", "é", "漢字", "\u{a0}", "\t", "$", "!", "\n", "\r",
+            "\r\n",
+        ];
+        let line_bits = [
+            "word and *some* text",
+            "*em* first",
+            "**b** `c`",
+            "`code` x",
+            "[link](u) y",
+            "[label]: not one",
+            "12 monkeys",
+            "#tag here",
+            "a | b",
+            "x | y | z",
+            "(note) z",
+            "\"q\" w",
+            "ä non-ascii",
+            "<i>t</i> u",
+            "last \\",
+            "two  ",
+            "~sub~ v",
+            "-dash",
+        ];
+        let after = [
+            "\n",
+            "===\n\n",
+            "--- | ---\n1 | 2\n\n",
+            "|-|\n\n",
+            "```\ncode\n```\n\n",
+            "# H\n\n",
+            "- item\n\n",
+            "\nx\n\n",
+        ];
+        let (language, _) = Lang::Markdown.grammar().unwrap();
+        let mut parser = tree_sitter::Parser::new();
+        parser.set_language(&language).unwrap();
+        let mut whole = Highlighter::new();
+        let (mut quick, mut exact, mut drifted) = (0, 0, 0);
+        for seed in seeds {
+            let mut rng = Rng(0x9e37_79b9_7f4a_7c15 ^ ((seed + 1) * 0x2545_f491));
+            let mut h = Highlighter::new();
+            h.set_markdown_chunks(0, 16, 64);
+            if seed % 2 == 0 {
+                h.set_cap(0, 160);
+            }
+            // The first line's and the other lines' markers.
+            let (first, rest) = [
+                ("", ""),
+                ("> ", "> "),
+                ("> ", ""),
+                ("- ", "  "),
+                ("1. ", "   "),
+                ("> - ", ">   "),
+                ("> > ", "> > "),
+                ("- > ", "  > "),
+            ][rng.below(8)];
+            let eol = if seed % 5 == 4 { "\r\n" } else { "\n" };
+            let mut text = String::from(if seed % 3 == 0 { "" } else { "# T\n\n" });
+            for _ in 0..3 {
+                for l in 0..8 {
+                    text.push_str(if l == 0 { first } else { rest });
+                    text.push_str(line_bits[rng.below(line_bits.len())]);
+                    text.push_str(if seed % 7 == 6 && l > 0 { " " } else { eol });
+                }
+                if seed % 7 == 6 {
+                    text.push_str(eol);
+                }
+                text.push_str(rest);
+                text.push_str(after[rng.below(after.len())]);
+            }
+            if seed % 4 == 3 {
+                text.truncate(text.trim_end().len());
+            }
+            let mut syn = h.analyze(Lang::Markdown, text.clone(), None, None).unwrap();
+            for step in 0..steps {
+                let before = text.clone();
+                let mut at = rng.below(text.len() + 1);
+                while !text.is_char_boundary(at) {
+                    at -= 1;
+                }
+                let mut end = at;
+                if rng.below(3) == 0 {
+                    end = (at + 1 + rng.below(4)).min(text.len());
+                    while !text.is_char_boundary(end) {
+                        end += 1;
+                    }
+                }
+                let new = if end > at && rng.below(2) == 0 {
+                    ""
+                } else {
+                    bits[rng.below(bits.len())]
+                };
+                text.replace_range(at..end, new);
+                // The usual update can leave nodes at other places than a
+                // fresh parse (Tree-sitter's, always flagged): a tree that
+                // had such before this edit still has them after it.
+                let mut parse = |g: &crate::Syntax| nodes(&parser.parse(g.text(), None).unwrap());
+                let mut as_parsed = |s: &crate::Syntax| -> bool {
+                    s.big_syntaxes()
+                        .into_iter()
+                        .all(|g| nodes(g.tree().unwrap()) == parse(g))
+                };
+                let was_parsed = as_parsed(&syn);
+                let count = h.paragraph_updates;
+                syn = h
+                    .analyze(Lang::Markdown, text.clone(), Some(&syn), None)
+                    .unwrap();
+                let at = format!("seed {seed} step {step}: {before:?}\nto {text:?}");
+                let fresh = whole
+                    .analyze(Lang::Markdown, text.clone(), None, None)
+                    .unwrap();
+                if h.paragraph_updates > count {
+                    quick += 1;
+                    if was_parsed {
+                        assert_eq!(syn.folds(), fresh.folds(), "folds, {at}");
+                        assert!(as_parsed(&syn), "blocks, {at}");
+                    }
+                    drifted += usize::from(!was_parsed);
+                    if !syn.may_differ_from_fresh() {
+                        exact += 1;
+                        assert_eq!(syn.spans(), fresh.spans(), "spans, {at}");
+                        assert_eq!(syn.folds(), fresh.folds(), "folds, {at}");
+                    }
+                    let settled = settle(&mut h, &syn);
+                    assert_eq!(settled.spans(), fresh.spans(), "settled spans, {at}");
+                    assert_eq!(settled.folds(), fresh.folds(), "settled folds, {at}");
+                }
+                if !syn.is_chunked() || rng.below(8) == 0 {
+                    syn = h.analyze(Lang::Markdown, text.clone(), None, None).unwrap();
+                }
+            }
+        }
+        assert!(drifted * 20 <= quick, "{drifted} of {quick}");
+        (quick, exact)
+    }
+
+    #[test]
+    fn paragraph_edits_without_the_block_grammar_equal_a_fresh_parse() {
+        let (quick, exact) = fuzz_paragraph_edits(0..60, 40);
+        assert!(quick > 200 && exact > 50, "{quick} quick, {exact} exact");
+    }
+
+    /// Edits in a paragraph's line that do change the blocks or folds
+    /// (#760, several found by the stress test): they take the
+    /// usual update and give the fresh analysis.
+    #[test]
+    fn paragraph_edits_that_change_blocks_are_not_shortcut() {
+        let tail = "word and more text\n".repeat(8);
+        for (before, after) in [
+            // A marker in a quote's line without one.
+            ("> word\na b\n", "> word\n>b\n"),
+            // A line that closes the quote's fold.
+            ("> word\na b\n", "> word\n]a b\n"),
+            // More blanks after a marker.
+            ("> word\n> a b\n", "> word\n>  a b\n"),
+            // A link definition.
+            (">   [l]: a b\n>    c\n", ">   [l]: ab\n>    c\n"),
+            // A table's header, by its number of cells.
+            ("word\nx y\n--|--\n", "word\nx | y\n--|--\n"),
+            ("word\nab c\n", "word\n# ab c\n"),
+            ("word\n1x c\n", "word\n1. c\n"),
+            ("word\nab c\n", "word\n<!-- c\n"),
+        ] {
+            let (a, b) = (
+                format!("{before}{tail}\nend\n"),
+                format!("{after}{tail}\nend\n"),
+            );
+            let mut h = Highlighter::new();
+            h.set_markdown_chunks(0, 16, 64);
+            let syn = h.analyze(Lang::Markdown, a, None, None).unwrap();
+            assert_eq!(syn.big_chunks(), 1, "{before:?}");
+            let syn = h
+                .analyze(Lang::Markdown, b.clone(), Some(&syn), None)
+                .unwrap();
+            assert_eq!(h.paragraph_updates, 0, "{after:?}");
+            let fresh = Highlighter::new()
+                .analyze(Lang::Markdown, b, None, None)
+                .unwrap();
+            let settled = settle(&mut h, &syn);
+            assert_eq!(settled.folds(), fresh.folds(), "{after:?}");
+            assert_eq!(settled.spans(), fresh.spans(), "{after:?}");
+        }
+    }
+
+    /// The same, wide: `cargo test --release -p text3-language --lib
+    /// stress_paragraph_edits -- --ignored --nocapture`.
+    #[test]
+    #[ignore = "slow; run in release"]
+    fn stress_paragraph_edits() {
+        println!("{:?}", fuzz_paragraph_edits(1000..9000, 60));
+    }
+
+    /// A paragraph that is one huge line (#760): a key parses and
+    /// highlights a part of the line around it, exact there, and settles
+    /// to the fresh analysis.
+    #[test]
+    fn a_huge_line_is_windowed_and_settled() {
+        let word = "wörd *emph* and `code` <b>b</b> ";
+        let mut text = format!("# A\n\n{}\n\nend\n", word.repeat(400).trim_end());
+        let mut h = Highlighter::new();
+        h.set_markdown_chunks(0, 16, 64);
+        h.set_cap(1000, 1200);
+        let mut syn = h.analyze(Lang::Markdown, text.clone(), None, None).unwrap();
+        let at = text.find("wörd").unwrap() + 200 * word.len();
+        for (k, c) in "ab *c* d ".chars().enumerate() {
+            text.insert(at + k, c);
+            syn = h
+                .analyze(Lang::Markdown, text.clone(), Some(&syn), None)
+                .unwrap();
+            assert_eq!(h.paragraph_updates, k + 1);
+            assert!(syn.may_differ_from_fresh());
+            assert!(syn.rehighlighted().len() < 1200);
+        }
+        let fresh = Highlighter::new()
+            .analyze(Lang::Markdown, text.clone(), None, None)
+            .unwrap();
+        let near = |s: &crate::Syntax| -> Vec<crate::Span> {
+            s.spans()
+                .iter()
+                .filter(|x| x.range.start + 150 >= at && x.range.end <= at + 150)
+                .cloned()
+                .collect()
+        };
+        assert!(near(&fresh).len() > 5);
+        assert_eq!(near(&syn), near(&fresh));
+        let settled = settle(&mut h, &syn);
+        assert_eq!(settled.spans(), fresh.spans());
+        assert_eq!(settled.folds(), fresh.folds());
     }
 
     /// A large block chunk is capped by the document's size, not its own
