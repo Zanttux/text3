@@ -18,6 +18,10 @@ class CheckTests(unittest.TestCase):
         (self.root / 'scripts').mkdir()
         shutil.copy(ROOT / 'scripts/check.sh', self.root / 'scripts/check.sh')
         (self.root / 'scripts/collate-changes.py').write_text('print("quiet success")\n')
+        (self.root / 'scripts/bench').mkdir()
+        (self.root / 'scripts/bench/report.py').write_text('print("quiet success")\n')
+        (self.root / 'scripts/bench/test_stub.py').write_text(
+            'import unittest\nclass T(unittest.TestCase):\n    def test(self): pass\n')
         for name in ('one', 'two'):
             directory = self.root / 'crates' / name
             directory.mkdir(parents=True)

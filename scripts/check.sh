@@ -30,6 +30,10 @@ run() {
 }
 run 'change fragments' python3 scripts/collate-changes.py --check
 run 'cargo fmt' cargo fmt --all --check
+# ci.yml's bench checks: PERFORMANCE.md is what report.py writes (#490).
+# (scripts/test_*.py tests this script itself, so CI runs it alone.)
+run 'bench script tests' python3 -m unittest discover -s scripts/bench -p 'test_*.py'
+run 'performance page current' python3 scripts/bench/report.py --check
 if [ "$quick" = 1 ]; then
     echo 'SKIP clippy (--quick)'
 elif [ "$full" = 1 ]; then
