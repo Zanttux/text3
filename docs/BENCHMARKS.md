@@ -51,6 +51,25 @@ The `text3` binary inside the bundle (`Text³.app/Contents/MacOS/text3`) is
 accepted and stands for its bundle. On Linux and Windows `--text3` is the
 `text3` / `text3.exe` executable (`target/release/`).
 
+## Editor comparison: weekly hosted-runner run (#775)
+
+`.github/workflows/editors.yml` runs the comparison every Monday (and on
+demand) on `ubuntu-24.04` and `windows-latest`, in the workload groups of
+`scripts/bench/hosted.py`, one runner per group. Its `editors-results`
+artifact holds a patch with the raw files, `bench/results/hosted/` and the
+regenerated docs/PERFORMANCE.md. The workflow's token is read-only, so the
+PR is opened from the patch:
+
+    gh run download <run id> -n editors-results -D <new empty folder>
+    git switch -c bench/hosted-<date> origin/main
+    git apply <new empty folder>/editors-results.patch
+    python3 scripts/bench/report.py    # again, in case main moved
+
+Hosted rows are named by runner, are not ranked and never enter the
+scoreboard or a table with a local machine's results (G2, #734). A system
+with a missing workload is left out and the run fails. macOS stays a manual
+run while the owner is away.
+
 ## Editor comparison: content area for key latency (#750, from 2026-12-07)
 Written before any run that counts with it. It applies to `type`,
 `type-10mb` and `pagedown-10mb` of `scripts/bench/editors.py`, the same

@@ -6,7 +6,11 @@ name: Editor comparison
 # Nothing is installed on a developer's machine. Hosted runners have no
 # GPU (Linux: Xvfb and Mesa; Windows: Direct3D's software adapter), so
 # compare editors within one run, not with docs/PERFORMANCE.md's machines.
-# Results: the run's summary page and the editors-* artifacts.
+# The workloads run in groups (scripts/bench/hosted.py), one runner each:
+# together they outgrew one job's time limit (#775).
+# Results: the run's summary page, the editors-* artifacts and, from weekly
+# and manual runs, editors-results: a patch adding bench/results/hosted/
+# and the regenerated docs/PERFORMANCE.md, to apply and open as a PR.
 
 on:
   workflow_dispatch:
@@ -16,6 +20,7 @@ on:
   pull_request:
     paths:
       - scripts/bench/editors.py
+      - scripts/bench/hosted.py
       - .github/workflows/editors.yml
   schedule:
     - cron: "17 3 * * 1" # Mondays
@@ -29,12 +34,18 @@ concurrency:
 
 env:
   SMOKE: ${{ github.event_name == 'pull_request' && '--only start type --runs 1' || '' }}
+  # Both systems' editors.py gets the same commit name.
+  COMMIT: ${{ github.sha }}
 
 jobs:
   linux:
-    name: editors (Linux)
+    name: editors (Linux, ${{ matrix.group }})
+    strategy:
+      fail-fast: false
+      matrix:
+        group: ${{ fromJSON(github.event_name == 'pull_request' && '["main"]' || '["main", "long"]') }}
     runs-on: ubuntu-24.04
-    timeout-minutes: 120
+    timeout-minutes: 350
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -59,26 +70,35 @@ jobs:
           sudo apt-get update
           sudo apt-get install -y "$RUNNER_TEMP/code.deb" sublime-text
       - name: compare
+        env:
+          GROUP: ${{ matrix.group }}
         run: |
-          export SHORT_SHA="$(echo "$GITHUB_SHA" | cut -c1-7)"
+          SHORT_SHA="$(echo "$COMMIT" | cut -c1-7)"
+          names="$(python3 scripts/bench/hosted.py only "$GROUP")"
+          ONLY="${SMOKE:---only $names}"
+          export SHORT_SHA ONLY
           xvfb-run -a -s "-screen 0 1280x900x24" sh -c '
             openbox >/dev/null 2>&1 &
             sleep 1
-            python3 scripts/bench/editors.py $SMOKE --commit "$SHORT_SHA" \
+            python3 scripts/bench/editors.py $ONLY --commit "$SHORT_SHA" \
               --note "GitHub-hosted ubuntu-24.04 runner (x86_64), Xvfb 1280x900 with openbox, Mesa software rendering" \
-              --json target/editors-linux.json --md target/editors-linux.md'
-          cat target/editors-linux.md >> "$GITHUB_STEP_SUMMARY"
+              --json "target/editors-linux-$GROUP.json" --md "target/editors-linux-$GROUP.md"'
+          cat "target/editors-linux-$GROUP.md" >> "$GITHUB_STEP_SUMMARY"
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         if: always()
         with:
-          name: editors-linux
-          path: target/editors-linux.*
+          name: editors-linux-${{ matrix.group }}
+          path: target/editors-linux-*
           if-no-files-found: ignore
 
   windows:
-    name: editors (Windows)
+    name: editors (Windows, ${{ matrix.group }})
+    strategy:
+      fail-fast: false
+      matrix:
+        group: ${{ fromJSON(github.event_name == 'pull_request' && '["main"]' || '["main", "long"]') }}
     runs-on: windows-latest
-    timeout-minutes: 120
+    timeout-minutes: 350
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -113,19 +133,56 @@ jobs:
           Get-Checked https://vscode.download.prss.microsoft.com/dbazure/download/stable/661626d0e72f97806550790a98fb87116c9db825/VSCode-win32-x64-1.148.0.zip 56ee0e1f9bd36c55c84bfc435971c9a95802a80197f7cc13c009bf686187abc7 vscode
       - name: compare
         shell: pwsh
+        env:
+          GROUP: ${{ matrix.group }}
         run: |
           $env:PYTHONIOENCODING = 'utf-8'
-          $smoke = if ($env:SMOKE) { $env:SMOKE -split ' ' } else { @() }
-          python scripts/bench/editors.py @smoke --npp "$env:RUNNER_TEMP\npp\notepad++.exe" `
+          $only = if ($env:SMOKE) { $env:SMOKE -split ' ' } `
+            else { @('--only') + ((python scripts/bench/hosted.py only $env:GROUP) -split ' ') }
+          python scripts/bench/editors.py @only --npp "$env:RUNNER_TEMP\npp\notepad++.exe" `
             --subl "$env:RUNNER_TEMP\subl\sublime_text.exe" --code "$env:RUNNER_TEMP\vscode\Code.exe" `
-            --commit $env:GITHUB_SHA.Substring(0, 7) `
+            --commit $env:COMMIT.Substring(0, 7) `
             --note "GitHub-hosted windows-latest runner (x86_64), Direct3D software adapter (WARP)" `
-            --json target/editors-windows.json --md target/editors-windows.md
+            --json "target/editors-windows-$env:GROUP.json" --md "target/editors-windows-$env:GROUP.md"
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
-          Get-Content target/editors-windows.md | Add-Content $env:GITHUB_STEP_SUMMARY
+          Get-Content "target/editors-windows-$env:GROUP.md" | Add-Content $env:GITHUB_STEP_SUMMARY
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         if: always()
         with:
-          name: editors-windows
-          path: target/editors-windows.*
+          name: editors-windows-${{ matrix.group }}
+          path: target/editors-windows-*
+          if-no-files-found: ignore
+
+  # One patch for the week: the raw files, the merged results and the
+  # regenerated page. The token stays read-only, so the PR is opened from
+  # the patch outside the workflow (docs/BENCHMARKS.md).
+  results:
+    name: editors (results)
+    needs: [linux, windows]
+    if: ${{ !cancelled() && github.event_name != 'pull_request' }}
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          pattern: editors-*
+          path: target/downloads
+      - name: merge and report
+        run: |
+          status=0
+          python3 scripts/bench/hosted.py collect target/downloads || status=1
+          python3 scripts/bench/report.py
+          git add -A bench/results docs/performance docs/PERFORMANCE.md
+          git diff --cached --binary > target/editors-results.patch
+          git diff --cached --stat >> "$GITHUB_STEP_SUMMARY"
+          # An incomplete system is left out of the patch and fails the run.
+          exit $status
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        if: always()
+        with:
+          name: editors-results
+          path: target/editors-results.patch
           if-no-files-found: ignore
