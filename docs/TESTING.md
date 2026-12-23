@@ -1,5 +1,58 @@
 # Quality gates
 
+## CodeQL Rust extraction diagnostics (#855)
+
+Investigated 2026-12-23 with CodeQL 2.27.7, Rust query pack 0.1.48,
+and the default setup's Linux `build-mode: none` analysis. Successful
+analysis/upload and empty API `error`/`warning` fields do **not** mean
+complete extraction. The configuration banner concerns partially extracted
+files; security alerts and extractor diagnostics are separate results.
+
+The [December 14 Rust job](https://github.com/Zanttux/text3/actions/runs/49361415020/job/151909260608)
+reports three files with errors. The [December 21 Rust job](https://github.com/Zanttux/text3/actions/runs/50843654957/job/156922102020)
+(commit `41a7c7ec62e455ff72f94745b7060b5c2d1db4de`) reports four after
+vendoring winit. Locations below are from those jobs, not stable line
+numbers for future revisions.
+
+| File | Extractor diagnostic and disposition |
+| --- | --- |
+| `crates/text3-app/tests/print_pdf.rs:510:9` | Our code. Could not expand `$crate::panic::panic_2021` in an `assert!` under `#[cfg(target_os = "macos")]`, which the Linux extractor compiles out. The likely cause is the inactive code, so the test now uses `cfg!` inside the assertion (same behaviour on every platform). Not yet confirmed by a CodeQL run. |
+| `vendor/eframe/src/epi.rs:638:9` | Reports that neither rendering backend is enabled. The extractor discovers the vendored manifest separately and reports no extra Cargo features. Text³'s application manifest enables `wgpu_no_default_features` and, on Linux/Windows, `glow`; this diagnostic concerns the extractor's feature context, not a missing backend in the application build. |
+| `vendor/eframe/src/lib.rs:419:9` | Cannot expand `$crate::panic::panic_2021` in vendored code. This is a macro extraction limitation, not evidence that Text³ fails to compile. |
+| `vendor/winit/build.rs:11:29, 15:22, 16:26, 20:29, 21:33` | Five `$crate::cfg_aliases` expansion failures: the expansion is an error node where an expression is expected. These are five diagnostics in **one** file, accounting for the increase from three files to four. |
+
+The banner remains explained, **not cleared**: the three vendored files
+still fail. Keep the default setup and security queries. An advanced setup
+with `paths-ignore: [vendor]` might clear the banner once the print-test
+diagnostic is gone, but it would stop scanning our patched dependencies, so
+#855 does not do it. Do not remove assertions, disable queries or suppress
+diagnostics to hide the banner.
+
+[GitHub's Rust build documentation](https://docs.github.com/en/code-security/reference/code-scanning/codeql/build-options-for-compiled-languages)
+describes macro/build-script processing through rust-analyzer without a full
+application build. A successful Cargo check is therefore useful evidence of
+valid code, but cannot prove complete CodeQL extraction. The exact upstream
+implementation defect is not established by these diagnostics.
+
+### Rechecking after an extractor update
+
+Read the Rust job, rather than only its green conclusion:
+
+```sh
+gh run view 50843654957 --job 156922102020 --log > /tmp/text3-codeql-rust.log
+rg 'WARN|extracted with errors' /tmp/text3-codeql-rust.log
+```
+
+Match distinct warned file paths to the reported file count; do not count
+each macro warning as a separate file. Informational messages about an
+unavailable semantic analyzer are separate from these four error-bearing
+files. Compare against the same revision and record the CodeQL version.
+After the print-test change, three files are expected. Revisit this section
+if `print_pdf.rs` is still listed or the others disappear. Investigate any
+new file or diagnostic; this is not an allow-list.
+
+## Local and CI checks
+
 Run locally and in CI:
 
     cargo fmt --all -- --check
