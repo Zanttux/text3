@@ -91,6 +91,7 @@ mod fonts;
 mod pickers;
 use fonts::*;
 use pickers::*;
+use window_place::WindowPlace;
 mod bench;
 mod chrome;
 mod compare;
@@ -99,6 +100,7 @@ mod dialogs;
 mod dispatch;
 pub(crate) mod end_session;
 mod file_ops;
+mod floating_windows;
 mod fonts_glue;
 #[cfg(test)]
 mod frame_bench;
@@ -124,6 +126,7 @@ mod syntax_jobs;
 mod syntax_tests;
 mod system_recent;
 mod tab_bar;
+mod tab_close;
 mod terminate;
 #[cfg(test)]
 mod test_render;
@@ -134,6 +137,7 @@ mod toolbar_tests;
 mod updates;
 mod user_languages;
 mod user_themes;
+mod window_place;
 mod words;
 
 /// A theme choice as applied: Text³ theme, colour theme, and the
@@ -1180,70 +1184,6 @@ impl Shell {
         self.split = split.filter(|s| s.is_split());
     }
 
-    /// How the window was created from the session's window lines `saved`
-    /// (`None`: the default window); with `keep_visible` it is at its saved
-    /// place. The saved frame is kept until the window shows a normal one
-    /// (with its place on Linux and Wayland, which do not report it).
-    pub fn set_window_start(
-        &mut self,
-        start: text3_app::screenfit::Start,
-        saved: Option<text3_app::screenfit::Saved>,
-        keep_visible: bool,
-    ) {
-        self.window.start = saved.map(|_| start);
-        self.window.keep_visible = keep_visible;
-        self.window.tracker = text3_app::screenfit::Tracker::new(saved);
-    }
-
-    /// Follow the window's last normal frame and whether it is maximized,
-    /// for the session (#421). Reads what the window library reported for
-    /// this frame; nothing is asked of the system unless the frame changed
-    /// (macOS).
-    fn track_window(&mut self, ctx: &egui::Context) {
-        let (outer, inner, minimized, maximized, fullscreen) = ctx.input(|i| {
-            let v = i.viewport();
-            (
-                v.outer_rect,
-                v.inner_rect
-                    .map_or_else(|| i.viewport_rect().size(), |r| r.size()),
-                v.minimized == Some(true),
-                v.maximized == Some(true),
-                v.fullscreen == Some(true),
-            )
-        });
-        // macOS reports the maximized (zoomed) state only when the window
-        // is made: a frame that fills a work area counts as zoomed.
-        #[cfg(target_os = "macos")]
-        let maximized = {
-            let _ = maximized;
-            let w = &mut self.window;
-            if outer.is_some() && outer != w.last_outer {
-                w.zoomed = match (w.last_outer, outer) {
-                    (None, _) => w.start.is_some_and(|s| s.maximized),
-                    (_, Some(o)) => {
-                        text3_app::screenfit::fills(o.min.into(), o.size().into(), &work_areas(ctx))
-                    }
-                    _ => w.zoomed,
-                };
-                w.last_outer = outer;
-            }
-            w.zoomed
-        };
-        // Windows keeps the place in physical pixels (see `screenfit::pixels`).
-        let scale = if cfg!(windows) {
-            ctx.pixels_per_point()
-        } else {
-            1.0
-        };
-        self.window.tracker.see(text3_app::screenfit::Seen {
-            outer_pos: outer.map(|r| text3_app::screenfit::pixels(r.min.into(), scale)),
-            inner_size: inner.into(),
-            minimized,
-            maximized,
-            fullscreen,
-        });
-    }
-
     pub fn new(
         ws: Workspace,
         l10n: Localizer,
@@ -1574,67 +1514,6 @@ impl Shell {
         }
     }
 
-    /// Close a tab, asking first if it has unsaved changes.
-    fn request_close_tab(&mut self, id: TabId, ctx: &egui::Context) {
-        // Not while a quit waits for what it keeps (#604).
-        if self.quit_wait.is_some() {
-            return;
-        }
-        let Some(i) = self.ws.position(id) else {
-            return;
-        };
-        if self.ws.tabs()[i].editor.document().is_dirty() {
-            self.ws.activate(i);
-            self.dialog = Some(Dialog::Unsaved(Then::CloseTab(id)));
-        } else {
-            self.proceed(Then::CloseTab(id), ctx);
-        }
-    }
-
-    /// Close every tab except `keep` (or all), leaving pinned tabs and tabs
-    /// with unsaved changes open; the status bar says how many stayed.
-    fn close_many(&mut self, keep: Option<TabId>, ctx: &egui::Context) {
-        if self.quit_wait.is_some() {
-            return;
-        }
-        let ids: Vec<(TabId, bool)> = self
-            .ws
-            .tabs()
-            .iter()
-            .filter(|t| Some(t.id) != keep && !t.pinned)
-            .map(|t| (t.id, t.editor.document().is_dirty()))
-            .collect();
-        let mut kept = 0i64;
-        for (id, dirty) in ids {
-            if dirty {
-                kept += 1;
-            } else {
-                self.proceed(Then::CloseTab(id), ctx);
-            }
-        }
-        if let Some(i) = keep.and_then(|id| self.ws.position(id)) {
-            self.ws.activate(i);
-        }
-        self.status = (kept > 0).then(|| {
-            (
-                self.t("tabs-kept-unsaved", &[("count", kept.into())]),
-                false,
-            )
-        });
-        self.focus_active();
-    }
-
-    /// Put a tab's file path on the clipboard.
-    /// The file a tab shows: its document's, or a log tab's log.
-    fn tab_path(&self, id: TabId) -> Option<std::path::PathBuf> {
-        if let Some(log) = self.logs.get(&id) {
-            return Some(log.path.clone());
-        }
-        self.ws
-            .position(id)
-            .and_then(|i| self.ws.tabs()[i].editor.file().map(|f| f.path.clone()))
-    }
-
     /// Whether `action` works in a viewer tab (#187): file, window and app
     /// commands; for a log also Find (its filter), Go to Line and the
     /// path commands. Commands on the document are disabled.
@@ -1678,196 +1557,12 @@ impl Shell {
         }
     }
 
-    fn copy_path(&mut self, id: TabId) {
-        if let Some(path) = self.tab_path(id) {
-            self.copy_path_of(&path);
-        }
-    }
-
-    fn copy_path_of(&mut self, path: &Path) {
-        let text = path.to_string_lossy().into_owned();
-        if arboard::Clipboard::new()
-            .and_then(|mut c| c.set_text(text))
-            .is_ok()
-        {
-            self.status = Some((self.t("status-path-copied", &[]), false));
-        }
-    }
-
-    /// Show a tab's file in the system file manager.
-    fn reveal(&mut self, id: TabId) {
-        if let Some(path) = self.tab_path(id) {
-            self.reveal_path(&path);
-        }
-    }
-
-    fn reveal_path(&mut self, path: &Path) {
-        let path = path.to_owned();
-        // System programs by full path: a bare name is looked up in the
-        // folder of text3.exe first on Windows (planted explorer.exe).
-        use text3_platform::{SystemDir, system_program};
-        let missing = || std::io::Error::other("the system folder was not found");
-        // macOS: ask Finder through NSWorkspace (also inside the App Store
-        // sandbox, which cannot start programs); `open -R` as a fallback.
-        if cfg!(target_os = "macos") && text3_platform::reveal_in_finder(&path) {
-            return;
-        }
-        let spawned = if cfg!(target_os = "macos") {
-            system_program("open", SystemDir::System)
-                .ok_or_else(missing)
-                .and_then(|open| {
-                    std::process::Command::new(open)
-                        .arg("-R")
-                        .arg(&path)
-                        .spawn()
-                })
-        } else if cfg!(windows) {
-            let mut arg = std::ffi::OsString::from("/select,");
-            arg.push(&path);
-            system_program("explorer.exe", SystemDir::Windows)
-                .ok_or_else(missing)
-                .and_then(|explorer| std::process::Command::new(explorer).arg(arg).spawn())
-        } else {
-            let dir = path.parent().unwrap_or(&path).to_owned();
-            std::process::Command::new("xdg-open").arg(dir).spawn()
-        };
-        if let Err(e) = spawned {
-            self.status = Some((e.to_string(), true));
-        }
-    }
-
-    /// Continue after the active tab was saved or its changes declined.
-    fn proceed(&mut self, then: Then, ctx: &egui::Context) {
-        match then {
-            Then::CloseTab(id) => {
-                if let Some(i) = self.ws.position(id) {
-                    self.ws.close(i);
-                    self.views.remove(&id);
-                    self.pane_views.retain(|(_, t), _| *t != id);
-                    self.spans.remove(&id);
-                    self.requested.remove(&id);
-                    if let Some(w) = &self.syntax {
-                        w.forget(id);
-                    }
-                    self.words.forget(id);
-                    if let Some(c) = &mut self.counts {
-                        c.forget(id);
-                    }
-                    self.spell_forget(id);
-                    if let Some(model) = self.md_cache.remove(&id)
-                        && let Some(parser) = &self.md_parser
-                    {
-                        parser.retire(model);
-                    }
-                    self.md_requested.retain(|(t, _), _| *t != id);
-                    self.md_modes.remove(&id);
-                    self.md_auto_source.remove(&id);
-                    self.md_synced.retain(|(t, _), _| *t != id);
-                    self.md_layout.retain(|(t, _), _| *t != id);
-                    self.md_anchor.remove(&id);
-                    self.structured.remove(&id);
-                    self.structured_cache.remove(&id);
-                    self.csv_delimiter.remove(&id);
-                    self.csv_grids.remove(&id);
-                    self.trees.remove(&id);
-                    self.logs.remove(&id);
-                    self.compares.remove(&id);
-                    self.indent_override.remove(&id);
-                    self.indent_converts.remove(&id);
-                    // Comparisons of this tab close with it (#187).
-                    let gone: Vec<TabId> = self
-                        .compares
-                        .iter()
-                        .filter(|(_, c)| c.left == id || matches!(c.right, Side::Tab(r) if r == id))
-                        .map(|(&t, _)| t)
-                        .collect();
-                    for t in gone {
-                        self.proceed(Then::CloseTab(t), ctx);
-                    }
-                }
-            }
-            Then::Quit => {
-                let id = self.ws.active().id;
-                let i = self.ws.active_index();
-                self.ws.close(i);
-                self.views.remove(&id);
-                self.request_quit(ctx);
-                return;
-            }
-        }
-        self.status = None;
-        self.focus_active();
-    }
-
     fn save_settings(&mut self) {
         if let Some(dir) = &self.settings_dir
             && let Err(e) = self.settings.save(dir)
         {
             let msg = self.t("settings-save-failed", &[("reason", e.to_string().into())]);
             self.status = Some((msg, true));
-        }
-    }
-
-    /// Remember which floating window has keyboard focus this frame: Close
-    /// Tab then closes it instead of a tab (#192).
-    fn note_floating(&mut self, kind: Floating, shown: crate::floating::Shown) {
-        if shown.focused {
-            self.floating_now = Some(kind);
-        }
-    }
-
-    /// The floating windows open now.
-    fn open_floating(&self) -> Vec<Floating> {
-        [
-            (Floating::Settings, self.settings_open),
-            (Floating::Encoding, self.encoding_pick.is_some()),
-            (Floating::History, self.history_open),
-            (Floating::About, self.about_open),
-            (Floating::ReplacePreview, self.replace_preview.is_some()),
-            (Floating::DefaultApps, self.default_apps.is_some()),
-        ]
-        .into_iter()
-        .filter_map(|(k, open)| open.then_some(k))
-        .collect()
-    }
-
-    /// One floating window at a time (#192), so Escape and Close Tab act on
-    /// the one in front: a window that just opened closes the others.
-    fn one_floating_window(&mut self) {
-        let now = self.open_floating();
-        if now.len() > 1
-            && let Some(&newest) = now.iter().find(|k| !self.floating_open.contains(k))
-        {
-            for k in now.iter().copied().filter(|k| *k != newest) {
-                self.shut_floating(k);
-            }
-        }
-        self.floating_open = self.open_floating();
-    }
-
-    /// Close a floating window (Close Tab while it has focus) and go back
-    /// to the editor.
-    fn close_floating(&mut self, kind: Floating) {
-        self.shut_floating(kind);
-        self.focus_active();
-    }
-
-    fn shut_floating(&mut self, kind: Floating) {
-        match kind {
-            Floating::Settings => self.settings_open = false,
-            Floating::Encoding => {
-                self.encoding_pick = None;
-                self.ctx
-                    .data_mut(|d| d.remove::<bool>(egui::Id::unique("text3-encoding-shown")));
-            }
-            Floating::History => self.history_open = false,
-            Floating::About => self.about_open = false,
-            Floating::ReplacePreview => self.replace_preview = None,
-            Floating::DefaultApps => {
-                if let Some(state) = self.default_apps.take() {
-                    self.setup_answered(&state);
-                }
-            }
         }
     }
 
@@ -2880,125 +2575,6 @@ pub fn describe_load_error(l10n: &Localizer, path: &Path, e: &LoadError) -> Stri
     };
     l10n.format(id, Some(&args))
         .replace(['\u{2068}', '\u{2069}'], "")
-}
-
-/// The window's size and place (#421).
-#[derive(Debug, Default)]
-struct WindowPlace {
-    /// How the window was created from the session; `None` for the
-    /// default window. Linux: the window manager keeps it on the screen.
-    #[cfg_attr(not(any(windows, target_os = "macos")), allow(dead_code))]
-    start: Option<text3_app::screenfit::Start>,
-    /// A restored window at its saved place (no other instance running).
-    #[cfg_attr(not(any(windows, target_os = "macos")), allow(dead_code))]
-    keep_visible: bool,
-    tracker: text3_app::screenfit::Tracker,
-    /// macOS: the last frame seen, and whether it filled a work area.
-    #[cfg(target_os = "macos")]
-    last_outer: Option<egui::Rect>,
-    #[cfg(target_os = "macos")]
-    zoomed: bool,
-}
-
-/// The monitors' work areas in points (#342, #421). Windows gives physical
-/// pixels, converted with the window's own scale, as egui converts the
-/// window's place; macOS already gives points.
-#[cfg(any(target_os = "windows", target_os = "macos"))]
-fn work_areas(ctx: &egui::Context) -> Vec<text3_app::screenfit::Area> {
-    let scale = if cfg!(windows) {
-        ctx.pixels_per_point() as f64
-    } else {
-        1.0
-    };
-    text3_platform::work_areas()
-        .into_iter()
-        .map(|[l, t, r, b]| text3_app::screenfit::Area {
-            pos: [(l / scale) as f32, (t / scale) as f32],
-            size: [((r - l) / scale) as f32, ((b - t) / scale) as f32],
-        })
-        .collect()
-}
-
-impl Shell {
-    /// First frame, Windows and macOS: keep the window on a connected
-    /// screen. The default window (Windows only: small or scaled screens,
-    /// where Windows cascades it partly off the screen, #342) and a window
-    /// restored from the session (#421: a monitor that is gone, a scale
-    /// change, another instance's shift) are moved back inside a work area
-    /// and shrunk only if moving is not enough; a restored window at its
-    /// saved place stays while its title bar can be grabbed. eframe keeps
-    /// the window hidden until the first frame is drawn, so the change does
-    /// not show. If the window's place is not known yet, nothing is done.
-    #[cfg(any(target_os = "windows", target_os = "macos"))]
-    fn fit_to_screen(&mut self, ctx: &egui::Context) {
-        use text3_app::screenfit::{Window, check};
-        let start = self.window.start;
-        // macOS places a default window well itself.
-        if cfg!(target_os = "macos") && start.is_none() {
-            return;
-        }
-        let (outer, inner, full) = ctx.input(|i| {
-            let v = i.viewport();
-            (v.outer_rect, v.inner_rect, v.fullscreen == Some(true))
-        });
-        let (Some(outer), Some(inner)) = (outer, inner) else {
-            return;
-        };
-        if full {
-            return;
-        }
-        let areas = work_areas(ctx);
-        let keep = self.window.keep_visible;
-        // A maximized window is placed by the system; the normal frame it
-        // returns to must be reachable too.
-        if let Some(s) = start.filter(|s| s.maximized) {
-            let Some(saved_pos) = s.outer_pos else { return };
-            // Windows: saved in pixels; this window's points.
-            let scale = if cfg!(windows) {
-                ctx.pixels_per_point()
-            } else {
-                1.0
-            };
-            let pos = text3_app::screenfit::points(saved_pos, scale);
-            let frame = (outer.size() - inner.size()).max(egui::Vec2::ZERO);
-            let normal = Window {
-                outer_pos: pos,
-                outer_size: [s.inner_size[0] + frame.x, s.inner_size[1] + frame.y],
-                inner_size: s.inner_size,
-            };
-            let Some(fit) = check(normal, &areas, keep) else {
-                return;
-            };
-            // Rare (its monitor is gone): leave and re-enter maximized.
-            let size = fit.inner_size.unwrap_or(s.inner_size);
-            let pos = fit.outer_pos.unwrap_or(pos);
-            ctx.send_viewport_cmd(egui::ViewportCommand::Maximized(false));
-            ctx.send_viewport_cmd(egui::ViewportCommand::InnerSize(size.into()));
-            ctx.send_viewport_cmd(egui::ViewportCommand::OuterPosition(pos.into()));
-            ctx.send_viewport_cmd(egui::ViewportCommand::Maximized(true));
-            self.window.tracker =
-                text3_app::screenfit::Tracker::new(Some(text3_app::screenfit::Saved {
-                    outer_pos: text3_app::screenfit::pixels(pos, scale),
-                    inner_size: size,
-                    maximized: true,
-                }));
-            return;
-        }
-        let window = Window {
-            outer_pos: outer.min.into(),
-            outer_size: outer.size().into(),
-            inner_size: inner.size().into(),
-        };
-        let Some(fit) = check(window, &areas, keep && start.is_some()) else {
-            return;
-        };
-        if let Some(size) = fit.inner_size {
-            ctx.send_viewport_cmd(egui::ViewportCommand::InnerSize(size.into()));
-        }
-        if let Some(pos) = fit.outer_pos {
-            ctx.send_viewport_cmd(egui::ViewportCommand::OuterPosition(pos.into()));
-        }
-    }
 }
 
 #[cfg(test)]
