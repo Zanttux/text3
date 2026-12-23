@@ -29,10 +29,10 @@
 //! in broken or ambiguous code, so [`Syntax::is_fresh`] tells callers when
 //! to analyse again from scratch to get the canonical result. Without
 //! syntax errors they differ only where Tree-sitter's own incremental
-//! parse does (#594: which node a JavaScript line comment after a
-//! declaration without a semicolon belongs to, Markdown emphasis lost
-//! after an edit); the tests reproduce each with Tree-sitter alone and
-//! fail on any other difference.
+//! parse does (#594: Markdown emphasis lost after an edit; JavaScript's
+//! comment placement no longer since Tree-sitter 0.27.3, #851); the tests
+//! reproduce each with Tree-sitter alone and fail on any other
+//! difference.
 
 use std::ops::{ControlFlow, Range};
 use std::sync::atomic::{AtomicUsize, Ordering};
@@ -1320,25 +1320,12 @@ mod tests {
     /// A tree-sitter quirk an incremental parse is known to show (#594):
     /// valid trees that differ from a fresh parse in a way our edit
     /// bookkeeping cannot cause. Each is reproduced with Tree-sitter alone
-    /// in `known_quirks_come_from_tree_sitter_itself`.
+    /// in `known_quirks_come_from_tree_sitter_itself`. JavaScript's and
+    /// Tsx's comment placement and JavaScript's `<!--` line (#594, #626)
+    /// were dropped when Tree-sitter 0.27.3 no longer reproduced them
+    /// (#851): the stress test fails if they come back.
     #[derive(Debug, Clone, Copy, PartialEq, Eq)]
     enum Quirk {
-        /// JavaScript: a `//` comment right after a declaration without a
-        /// semicolon, anywhere in the file, belongs to the declaration in
-        /// a fresh parse and to the enclosing block after an edit before
-        /// it (automatic semicolon insertion in the external scanner).
-        /// The same comments, under another parent. Colours or folds can
-        /// differ too (the end of a fold; 38 of 1696 release stress
-        /// results, #577 review), so JavaScript results are always
-        /// settled. Tsx does the same, but only after a syntax error
-        /// (#626), so its results are settled only then.
-        JsCommentPlacement,
-        /// JavaScript: after a chain of edits, a `<!--` line is kept as an
-        /// `html_comment` where a fresh parse finds an `ERROR` (the external
-        /// scanner's state at the reused token); the rest of the tree is
-        /// the same. Found by #577's wider stress run; Tree-sitter alone
-        /// does the same (`testdata/js_html_comment_chain.txt`).
-        JsHtmlComment,
         /// PowerShell and Diff: a node's bounds differ by whitespace from a
         /// fresh parse (an operator taking the space before it, a hunk
         /// header leaving out the space after it), the same node kinds in
@@ -1424,21 +1411,6 @@ mod tests {
                 return None;
             }
             let this = match a.0 {
-                Grammar::Lang(Lang::JavaScript | Lang::Tsx)
-                    if count_nodes(&a.2, "comment") == count_nodes(&b.2, "comment")
-                        && sexp_without(&a.2, &["comment"], &[])
-                            == sexp_without(&b.2, &["comment"], &[]) =>
-                {
-                    Quirk::JsCommentPlacement
-                }
-                Grammar::Lang(Lang::JavaScript)
-                    if count_nodes(&a.2, "html_comment") > count_nodes(&b.2, "html_comment")
-                        && count_nodes(&b.2, "ERROR") > count_nodes(&a.2, "ERROR")
-                        && sexp_without(&a.2, &["html_comment", "ERROR"], &[])
-                            == sexp_without(&b.2, &["html_comment", "ERROR"], &[]) =>
-                {
-                    Quirk::JsHtmlComment
-                }
                 Grammar::MdInline => {
                     let unwrap = ["emphasis", "strong_emphasis"];
                     let drop = ["emphasis_delimiter"];
@@ -1663,16 +1635,12 @@ mod tests {
                                 layer_difference(&inc, &fresh),
                                 excerpt(&text, edited)
                             ),
-                            // The comment can move the end of a fold (#577
-                            // review): JavaScript is untrusted, so settled.
-                            Some(
-                                Quirk::JsCommentPlacement
-                                | Quirk::JsHtmlComment
-                                | Quirk::NodeExtent,
-                            ) => {
+                            // Node bounds follow a fixed syntax error (#626):
+                            // such layers are settled.
+                            Some(Quirk::NodeExtent) => {
                                 assert!(
                                     syn.may_differ_from_fresh(),
-                                    "{at}: a JavaScript quirk in a result that counts as equal to fresh"
+                                    "{at}: a node extent quirk in a result that counts as equal to fresh"
                                 );
                                 counts.diverged += 1;
                                 if syn.spans() != new.spans() || syn.folds() != new.folds() {
@@ -1742,7 +1710,8 @@ mod tests {
         assert!(long.confirm_settled());
         assert!(!long.may_differ_from_fresh(), "confirmed by settling");
         // HTML with a script: JavaScript is untrusted (its comment quirk
-        // can move the end of a fold); HTML alone is trusted.
+        // could move the end of a fold before Tree-sitter 0.27.3, #851);
+        // HTML alone is trusted.
         let html = "<p>Hi</p>\n<script>let a = 1;</script>\n".repeat(10);
         let html = update(&mut h, Lang::Html, &html, "Hi", "Ho");
         assert!(html.may_differ_from_fresh(), "JavaScript inside HTML");
@@ -2962,8 +2931,9 @@ mod tests {
     /// The same with many more edits: `cargo test --release -p
     /// text3-language -- --ignored stress --nocapture`. Like the quick
     /// run, it fails on a tree unlike a fresh parse that is not a known
-    /// [`Quirk`]; the known ones are counted (on 2026-12-04: JavaScript
-    /// 81, Markdown 7, every other language 0).
+    /// [`Quirk`]; the known ones are counted (on 2026-12-23 with
+    /// Tree-sitter 0.27.3: PowerShell 24, Diff 6, Markdown 6, every other
+    /// language 0; JavaScript was 81 before, #851).
     #[test]
     #[ignore = "slow; run in release"]
     fn stress_incremental_equals_fresh() {
@@ -3028,126 +2998,41 @@ mod tests {
     /// catches it coming back.
     #[test]
     fn known_quirks_come_from_tree_sitter_itself() {
-        let js = Grammar::Lang(Lang::JavaScript);
-        let cases = [
-            (
-                // A line comment after a declaration without a semicolon,
-                // more code after it, a line inserted above (as in the
-                // stress test's `const r26 = /a+b/g//;`).
-                Lang::JavaScript,
-                "const r = /a+b/g//;\nfunction f(x) {}\n",
-                insertion((0, 0, 0), 1, (1, 0)),
-                "\nconst r = /a+b/g//;\nfunction f(x) {}\n",
-                js,
-                Quirk::JsCommentPlacement,
-            ),
-            (
-                // The same at the end of the file, without a newline.
-                Lang::JavaScript,
-                "const r=g//",
-                insertion((0, 0, 0), 1, (1, 0)),
-                "\nconst r=g//",
-                js,
-                Quirk::JsCommentPlacement,
-            ),
-            (
-                // Emphasis after a space; a character typed after it.
-                Lang::Markdown,
-                " */*",
-                insertion((4, 0, 4), 1, (0, 5)),
-                " */*<",
-                Grammar::MdInline,
-                Quirk::MdEmphasis,
-            ),
-        ];
+        // Emphasis after a space; a character typed after it.
+        let (a, edit, b) = (" */*", insertion((4, 0, 4), 1, (0, 5)), " */*<");
+        let quirk = Quirk::MdEmphasis;
+        let (ts_inc, ts_fresh) =
+            tree_sitter_only(tree_sitter_md::INLINE_LANGUAGE.into(), a, &edit, b);
+        assert_ne!(
+            ts_inc, ts_fresh,
+            "{quirk:?}: fixed upstream? drop the quirk"
+        );
+        // Our edit is the one written out above.
+        assert_eq!(input_edit(a, b, diff(a, b).unwrap()), edit, "{quirk:?}");
         let mut h = Highlighter::new();
-        for (lang, a, edit, b, layer, quirk) in cases {
-            let grammar = match layer {
-                Grammar::MdInline => tree_sitter_md::INLINE_LANGUAGE.into(),
-                _ => tree_sitter_javascript::LANGUAGE.into(),
-            };
-            let (ts_inc, ts_fresh) = tree_sitter_only(grammar, a, &edit, b);
-            assert_ne!(
-                ts_inc, ts_fresh,
-                "{quirk:?}: fixed upstream? drop the quirk"
-            );
-            // Our edit is the one written out above.
-            assert_eq!(input_edit(a, b, diff(a, b).unwrap()), edit, "{quirk:?}");
-            let prev = h.analyze(lang, a.into(), None, None).unwrap();
-            let syn = h.analyze(lang, b.into(), Some(&prev), None).unwrap();
-            let fresh = h.analyze(lang, b.into(), None, None).unwrap();
-            let inc = syn.top.as_ref().unwrap().fingerprint(b.as_bytes());
-            let new = fresh.top.as_ref().unwrap().fingerprint(b.as_bytes());
-            let ours = |fp: &[(Grammar, Vec<Range<usize>>, String)]| {
-                fp.iter().find(|l| l.0 == layer).unwrap().2.clone()
-            };
-            if layer == Grammar::MdInline {
-                // Small inline layers keep no trees between analyses and
-                // are parsed again from scratch when an edit reaches them
-                // (#576): Tree-sitter's quirk does not reach ours.
-                assert_eq!(ours(&inc), ts_fresh, "{quirk:?}: ours is the fresh tree");
-                assert_eq!(inc, new, "{quirk:?}: no difference left");
-                continue;
-            }
-            assert_eq!(ours(&inc), ts_inc, "{quirk:?}: ours is Tree-sitter's");
-            assert_eq!(ours(&new), ts_fresh, "{quirk:?}");
-            assert_eq!(known_quirk(&inc, &new), Some(quirk));
-            if quirk == Quirk::JsCommentPlacement {
-                assert_eq!(syn.spans(), fresh.spans(), "{quirk:?}: same colours");
-                assert_eq!(syn.folds(), fresh.folds(), "{quirk:?}");
-            }
-        }
-    }
-
-    /// The `html_comment` quirk needs a chain of edits; its reproduction
-    /// is the recorded chain (#577 review): Tree-sitter alone, updating
-    /// from the first version's fresh tree, keeps the `<!--` line as an
-    /// `html_comment` where a fresh parse of the last one finds an
-    /// `ERROR`, and our analysis does the same.
-    #[test]
-    fn js_html_comment_comes_from_tree_sitter_itself() {
-        let all = include_str!("testdata/js_html_comment_chain.txt");
-        let texts: Vec<&str> = all.split("\n~~~~ next version ~~~~\n").collect();
-        assert_eq!(texts.len(), 3);
-        let js: tree_sitter::Language = tree_sitter_javascript::LANGUAGE.into();
-        let mut p = Parser::new();
-        p.set_language(&js).unwrap();
-        let mut tree = p.parse(texts[0], None).unwrap();
-        let mut h = Highlighter::new();
-        let mut syn = h
-            .analyze(Lang::JavaScript, texts[0].into(), None, None)
+        let prev = h.analyze(Lang::Markdown, a.into(), None, None).unwrap();
+        let syn = h
+            .analyze(Lang::Markdown, b.into(), Some(&prev), None)
             .unwrap();
-        for w in texts.windows(2) {
-            tree.edit(&input_edit(w[0], w[1], diff(w[0], w[1]).unwrap()));
-            tree = p.parse(w[1], Some(&tree)).unwrap();
-            syn = h
-                .analyze(Lang::JavaScript, w[1].into(), Some(&syn), None)
-                .unwrap();
-        }
-        let last = texts[2];
-        p.reset();
-        let ts_fresh = p.parse(last, None).unwrap().root_node().to_sexp();
-        let ts_inc = tree.root_node().to_sexp();
-        assert_ne!(ts_inc, ts_fresh, "fixed upstream? drop the quirk");
-        let fresh = h
-            .analyze(Lang::JavaScript, last.into(), None, None)
-            .unwrap();
-        let inc = syn.top.as_ref().unwrap().fingerprint(last.as_bytes());
-        let new = fresh.top.as_ref().unwrap().fingerprint(last.as_bytes());
-        assert_eq!(inc[0].2, ts_inc, "ours is Tree-sitter's");
-        assert_eq!(new[0].2, ts_fresh);
-        assert_eq!(known_quirk(&inc, &new), Some(Quirk::JsHtmlComment));
-        // JavaScript results are always settled.
-        assert!(syn.may_differ_from_fresh());
+        let fresh = h.analyze(Lang::Markdown, b.into(), None, None).unwrap();
+        let inc = syn.top.as_ref().unwrap().fingerprint(b.as_bytes());
+        let new = fresh.top.as_ref().unwrap().fingerprint(b.as_bytes());
+        let ours = inc.iter().find(|l| l.0 == Grammar::MdInline).unwrap();
+        // Small inline layers keep no trees between analyses and are
+        // parsed again from scratch when an edit reaches them (#576):
+        // Tree-sitter's quirk does not reach ours.
+        assert_eq!(ours.2, ts_fresh, "{quirk:?}: ours is the fresh tree");
+        assert_eq!(inc, new, "{quirk:?}: no difference left");
     }
 
     /// The quirks behind #626, minimised from the release stress test's
     /// cases: each needs a syntax error that a later edit fixes. With
     /// Tree-sitter alone, given the edits written out here (so our edit
     /// bookkeeping is not involved), the tree after the fix has other node
-    /// bounds (PowerShell, Diff) or another comment placement (Tsx) than a
-    /// fresh parse; our analysis gives Tree-sitter's tree and is settled
-    /// because a layer had an error since its last fresh parse.
+    /// bounds (PowerShell, Diff) than a fresh parse; our analysis gives
+    /// Tree-sitter's tree and is settled because a layer had an error
+    /// since its last fresh parse. Tsx's comment placement after an error
+    /// was dropped when Tree-sitter 0.27.3 no longer reproduced it (#851).
     #[test]
     fn issue_626_quirks_come_from_tree_sitter_itself() {
         let insert = |at: usize, s: &str| InputEdit {
@@ -3158,7 +3043,7 @@ mod tests {
             old_end_position: Point::new(0, at),
             new_end_position: Point::new(0, at + s.len()),
         };
-        let cases: [(Lang, &[&str], Vec<InputEdit>, Quirk); 3] = [
+        let cases: [(Lang, &[&str], Vec<InputEdit>, Quirk); 2] = [
             (
                 // The backtick (an error) replaced by `""}}`, a line break
                 // and `{f(`: `-eq`
@@ -3186,38 +3071,6 @@ mod tests {
                 &["@@1@@ ", "@@-3+1@@ "],
                 vec![insert(2, "-3+")],
                 Quirk::NodeExtent,
-            ),
-            (
-                // A line being typed (`<o`, then `<`) replaced by a
-                // function: the second `//` comment stays in the first
-                // function's body instead of the program. Like
-                // JavaScript's comment placement (#594), but only after an
-                // error.
-                Lang::Tsx,
-                &[
-                    "function A(){return</>}//\n//\n<o",
-                    "function A(){return</>}//\n//\n<",
-                    "function A(){return</>}//\n//\nexport function A(){</>}//",
-                ],
-                vec![
-                    InputEdit {
-                        start_byte: 30,
-                        old_end_byte: 31,
-                        new_end_byte: 30,
-                        start_position: Point::new(2, 1),
-                        old_end_position: Point::new(2, 2),
-                        new_end_position: Point::new(2, 1),
-                    },
-                    InputEdit {
-                        start_byte: 29,
-                        old_end_byte: 30,
-                        new_end_byte: 55,
-                        start_position: Point::new(2, 0),
-                        old_end_position: Point::new(2, 1),
-                        new_end_position: Point::new(2, 26),
-                    },
-                ],
-                Quirk::JsCommentPlacement,
             ),
         ];
         let ranged = |t: &tree_sitter::Tree| {
@@ -3256,13 +3109,7 @@ mod tests {
             let src = last.as_bytes();
             let ours = syn.top.as_ref().unwrap().ranged_dump(src);
             assert_eq!(ours[0].1, ranged(&tree), "{lang:?}: ours is Tree-sitter's");
-            let named = (
-                syn.top.as_ref().unwrap().fingerprint(src),
-                fresh.top.as_ref().unwrap().fingerprint(src),
-            );
-            let found = known_quirk(&named.0, &named.1).or_else(|| {
-                extent_quirk(&ours, &fresh.top.as_ref().unwrap().ranged_dump(src), src)
-            });
+            let found = extent_quirk(&ours, &fresh.top.as_ref().unwrap().ranged_dump(src), src);
             assert_eq!(found, Some(quirk), "{lang:?}");
             assert!(
                 syn.spans() != fresh.spans() || syn.folds() != fresh.folds(),
@@ -3304,9 +3151,9 @@ mod tests {
         };
         let a = js("(program (expression_statement (identifier)) (comment))");
         let b = js("(program (expression_statement (identifier) (comment)))");
-        assert_eq!(known_quirk(&a, &b), Some(Quirk::JsCommentPlacement));
-        let c = js("(program (expression_statement (number)) (comment))");
-        assert_eq!(known_quirk(&a, &c), None, "another node");
+        // JavaScript's comment placement is no quirk since Tree-sitter
+        // 0.27.3 (#851): a moved comment is a real difference.
+        assert_eq!(known_quirk(&a, &b), None, "a comment moved");
         let md = |s: &str| {
             vec![(
                 Grammar::MdInline,
@@ -3337,8 +3184,6 @@ mod tests {
             None,
             "two inline layers at once"
         );
-        let d = js("(program (expression_statement (identifier) (comment) (comment)))");
-        assert_eq!(known_quirk(&a, &d), None, "a comment more");
         assert_eq!(known_quirk(&a, &md("(inline)")), None, "other grammar");
         // Node bounds: only whitespace between the two bounds of a node.
         let ps = |op: (usize, usize)| {
