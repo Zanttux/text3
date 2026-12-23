@@ -11,6 +11,7 @@ pub use dictionary_names::dictionary_names;
 
 use fluent_bundle::FluentResource;
 use fluent_bundle::concurrent::FluentBundle;
+use std::sync::OnceLock;
 use unic_langid::LanguageIdentifier;
 
 pub use fluent_bundle::{FluentArgs, FluentValue};
@@ -135,22 +136,36 @@ pub fn build_bundle(
     Ok(bundle)
 }
 
+type Bundle = FluentBundle<FluentResource>;
+
 pub struct Localizer {
-    /// Bundles in lookup order, ending with en-US.
-    chain: Vec<FluentBundle<FluentResource>>,
+    /// The chosen locale's bundle, or `None` when the interface is in
+    /// en-US.
+    primary: Option<Bundle>,
+    /// en-US. Parsed at start only when it is the interface language;
+    /// otherwise on the first message `primary` lacks or cannot format.
+    /// Every shipped locale is complete, so a translated interface does
+    /// not keep a second parsed copy of every string (#309). `None` inside
+    /// means en-US did not load (a build bug; tests check the resources).
+    fallback: OnceLock<Option<Bundle>>,
+    resources: &'static [(&'static str, &'static [u8])],
 }
 
 impl std::fmt::Debug for Localizer {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
-        let locales: Vec<String> = self
-            .chain
-            .iter()
-            .filter_map(|b| b.locales.first().map(ToString::to_string))
-            .collect();
         f.debug_struct("Localizer")
-            .field("chain", &locales)
+            .field("locale", &self.locale())
+            .field("fallback_loaded", &self.fallback.get().is_some())
             .finish()
     }
+}
+
+fn load(resources: &[(&str, &[u8])], tag: &str) -> Result<Bundle, ResourceError> {
+    let text = inflate(resources, tag).ok_or_else(|| ResourceError {
+        locale: tag.to_owned(),
+        message: "embedded resource does not inflate".to_owned(),
+    })?;
+    build_bundle(tag, text)
 }
 
 impl Localizer {
@@ -158,37 +173,59 @@ impl Localizer {
     /// (e.g. OS preferences or the user's explicit choice).
     ///
     /// A requested locale that does not inflate or parse is left out, so
-    /// the interface falls back to en-US; only a broken en-US is an error.
+    /// the interface falls back to en-US; a broken en-US is an error when
+    /// it is the interface language.
     pub fn new(requested: &[&str]) -> Result<Self, ResourceError> {
         Self::with_resources(requested, RESOURCES)
     }
 
     fn with_resources(
         requested: &[&str],
-        resources: &[(&str, &[u8])],
+        resources: &'static [(&'static str, &'static [u8])],
     ) -> Result<Self, ResourceError> {
-        let load = |tag: &str| {
-            let text = inflate(resources, tag).ok_or_else(|| ResourceError {
-                locale: tag.to_owned(),
-                message: "embedded resource does not inflate".to_owned(),
-            })?;
-            build_bundle(tag, text)
+        let primary = match negotiate(requested).filter(|t| *t != FALLBACK) {
+            Some(tag) => match load(resources, tag) {
+                Ok(bundle) => Some(bundle),
+                Err(e) => {
+                    eprintln!("text3: {e:?}; using {FALLBACK}");
+                    None
+                }
+            },
+            None => None,
         };
-        let mut chain = Vec::new();
-        if let Some(tag) = negotiate(requested).filter(|t| *t != FALLBACK) {
-            match load(tag) {
-                Ok(bundle) => chain.push(bundle),
-                Err(e) => eprintln!("text3: {e:?}; using {FALLBACK}"),
-            }
+        let fallback = OnceLock::new();
+        if primary.is_none() {
+            let _ = fallback.set(Some(load(resources, FALLBACK)?));
         }
-        chain.push(load(FALLBACK)?);
-        Ok(Self { chain })
+        Ok(Self {
+            primary,
+            fallback,
+            resources,
+        })
     }
 
-    /// The locale actually selected (first in the chain).
+    fn fallback(&self) -> Option<&Bundle> {
+        self.fallback
+            .get_or_init(|| match load(self.resources, FALLBACK) {
+                Ok(bundle) => Some(bundle),
+                Err(e) => {
+                    eprintln!("text3: {e:?}");
+                    None
+                }
+            })
+            .as_ref()
+    }
+
+    /// Whether the en-US bundle has been parsed: always for an en-US
+    /// interface, otherwise only after a message the chosen locale lacks.
+    pub fn fallback_loaded(&self) -> bool {
+        self.fallback.get().is_some()
+    }
+
+    /// The locale actually selected.
     pub fn locale(&self) -> String {
-        self.chain
-            .first()
+        self.primary
+            .as_ref()
             .and_then(|b| b.locales.first())
             .map_or_else(|| FALLBACK.to_owned(), ToString::to_string)
     }
@@ -211,17 +248,17 @@ impl Localizer {
     }
 
     pub fn format(&self, id: &str, args: Option<&FluentArgs<'_>>) -> String {
-        for bundle in &self.chain {
-            let Some(pattern) = bundle.get_message(id).and_then(|m| m.value()) else {
-                continue;
-            };
+        let try_bundle = |bundle: &Bundle| {
+            let pattern = bundle.get_message(id).and_then(|m| m.value())?;
             let mut errors = Vec::new();
             let text = bundle.format_pattern(pattern, args, &mut errors);
-            if errors.is_empty() {
-                return text.into_owned();
-            }
-        }
-        id.to_owned()
+            errors.is_empty().then(|| text.into_owned())
+        };
+        self.primary
+            .as_ref()
+            .and_then(try_bundle)
+            .or_else(|| self.fallback().and_then(try_bundle))
+            .unwrap_or_else(|| id.to_owned())
     }
 }
 
@@ -273,19 +310,64 @@ mod tests {
         s.replace(['\u{2068}', '\u{2069}'], "")
     }
 
+    fn deflated(text: &str) -> &'static [u8] {
+        Box::leak(miniz_oxide::deflate::compress_to_vec(text.as_bytes(), 6).into_boxed_slice())
+    }
+
     /// A locale whose embedded bytes do not inflate falls back to en-US
-    /// (#310); a broken en-US is an error.
+    /// (#310); a broken en-US is an error when it is the UI language, and
+    /// otherwise shows message IDs where a translation is missing (#309).
     #[test]
     fn broken_locale_falls_back_and_broken_en_us_fails() {
-        let en = miniz_oxide::deflate::compress_to_vec(b"hello = Hello\n", 6);
+        let en = deflated("hello = Hello\n");
         let broken: &[u8] = b"not deflate data";
-        let resources: &[(&str, &[u8])] = &[("en-US", &en), ("fi-FI", broken)];
+        let resources: &'static [(&str, &[u8])] =
+            Box::leak(vec![("en-US", en), ("fi-FI", broken)].into_boxed_slice());
         let l = Localizer::with_resources(&["fi-FI"], resources).unwrap();
         assert_eq!(l.locale(), "en-US");
         assert_eq!(l.get("hello"), "Hello");
-        let resources: &[(&str, &[u8])] = &[("en-US", broken), ("fi-FI", &en)];
-        let err = Localizer::with_resources(&["fi-FI"], resources).unwrap_err();
+        let err = Localizer::with_resources(
+            &["en-US"],
+            Box::leak(vec![("en-US", broken), ("fi-FI", en)].into_boxed_slice()),
+        )
+        .unwrap_err();
         assert_eq!(err.locale, "en-US");
+        let fi = deflated("hello = Hei\n");
+        let l = Localizer::with_resources(
+            &["fi-FI"],
+            Box::leak(vec![("en-US", broken), ("fi-FI", fi)].into_boxed_slice()),
+        )
+        .unwrap();
+        assert_eq!(l.get("hello"), "Hei");
+        assert_eq!(l.get("missing"), "missing");
+    }
+
+    /// Every shipped locale is complete, so a non-English interface never
+    /// needs en-US: it is parsed only on the first message the chosen
+    /// locale lacks or cannot format (#309, about 0.5 MiB of heap).
+    #[test]
+    fn en_us_fallback_is_parsed_only_when_needed() {
+        let en = Localizer::new(&["en-US"]).unwrap();
+        assert!(en.primary.is_none());
+        assert_eq!(en.get("file-save"), "Save");
+        let fi = Localizer::new(&["fi-FI"]).unwrap();
+        assert!(fi.fallback.get().is_none());
+        assert_eq!(fi.get("file-save"), "Tallenna");
+        assert_eq!(fi.number(3456), "3\u{a0}456");
+        assert!(
+            fi.fallback.get().is_none(),
+            "a complete locale loaded en-US"
+        );
+        assert_eq!(fi.get("no-such-message"), "no-such-message");
+        assert!(fi.fallback.get().is_some());
+        let only_en = deflated("only-en = Only in English\n");
+        let fi_text = deflated("hello = Hei\n");
+        let l = Localizer::with_resources(
+            &["fi-FI"],
+            Box::leak(vec![("en-US", only_en), ("fi-FI", fi_text)].into_boxed_slice()),
+        )
+        .unwrap();
+        assert_eq!(l.get("only-en"), "Only in English");
     }
 
     #[test]

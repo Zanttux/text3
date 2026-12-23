@@ -667,7 +667,7 @@ fn shell_registration(l10n: &Localizer, register: bool) -> i32 {
     }
 }
 
-/// Window and taskbar icon: the T³ tile (packaging/icons/text3-256.png, drawn by
+/// Window and taskbar icon: the T³ tile ([`ICON_PNG`], drawn by
 /// scripts/make-icons.py).
 /// Inside Text³.app the Dock already shows the bundle's icon (sharper
 /// than this 256 px one); the empty icon tells eframe to leave it alone,
@@ -686,11 +686,22 @@ fn app_icon() -> std::sync::Arc<eframe::egui::IconData> {
     png_icon()
 }
 
-/// The 256 px window icon, decoded (empty if it cannot be). Windows also
-/// falls back to it when the executable's icon cannot be loaded (#529).
+/// The window icon's PNG. Linux: 128 px, the most a window manager draws
+/// a window's own icon at (title bar, switcher, taskbar; at most 64 pt at
+/// 2x), as docks take the installed icon by app id; it keeps 192 KiB less
+/// memory than 256 px and decodes in about a third of the time (#309).
+/// macOS (the bare binary's Dock icon, magnified) and Windows (the large
+/// icon when the executable's cannot be loaded, up to 256 px at high DPI):
+/// 256 px.
+#[cfg(target_os = "linux")]
+const ICON_PNG: &[u8] = include_bytes!("../../../packaging/icons/text3-128.png");
+#[cfg(not(target_os = "linux"))]
+const ICON_PNG: &[u8] = include_bytes!("../../../packaging/icons/text3-256.png");
+
+/// The window icon, decoded (empty if it cannot be). Windows also falls
+/// back to it when the executable's icon cannot be loaded (#529).
 fn png_icon() -> std::sync::Arc<eframe::egui::IconData> {
-    let png = include_bytes!("../../../packaging/icons/text3-256.png");
-    let icon = image::load_from_memory(png)
+    let icon = image::load_from_memory(ICON_PNG)
         .map(|i| i.into_rgba8())
         .map_or_else(
             |_| eframe::egui::IconData::default(),
@@ -769,6 +780,19 @@ fn renderer_description(cc: &eframe::CreationContext<'_>) -> String {
 #[cfg_attr(target_os = "macos", allow(dead_code))]
 fn remembered(version: &str) -> String {
     format!("wgpu {version}\n")
+}
+
+#[cfg(test)]
+mod icon_tests {
+    /// #309: the embedded icon decodes (a wrong file would leave the window
+    /// without one, silently) at the size its platform needs.
+    #[test]
+    fn window_icon_decodes_at_its_platform_size() {
+        let icon = super::png_icon();
+        let side = if cfg!(target_os = "linux") { 128 } else { 256 };
+        assert_eq!((icon.width, icon.height), (side, side));
+        assert_eq!(icon.rgba.len(), (side * side * 4) as usize);
+    }
 }
 
 #[cfg(test)]

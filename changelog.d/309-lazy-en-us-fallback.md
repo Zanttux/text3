@@ -1,0 +1,4 @@
+### Performance
+- In every language except English, Text³ uses about 0.5 MiB less memory and starts about half a millisecond sooner: it no longer keeps a second copy of the user interface's text in English alongside the translation.
+## Status
+- #309 (slice): text3-i18n parses the en-US fallback bundle lazily (only on the first message the chosen locale lacks or cannot format); all 26 locales are complete, so it stays unloaded. Measured headlessly: heap after `Localizer::new` fi-FI 1.08 → 0.54 MiB, ja-JP 1.07 → 0.53, en-US unchanged; build 1.19 → 0.54 ms (fi-FI median). Regression tests in text3-i18n and text3-app (Finnish, German and Japanese windows draw, open and type without parsing en-US). Windows (≤ 58 MiB working set) still open: driver-owned, needs #327 on the owner's PC; macOS target met since #673.
