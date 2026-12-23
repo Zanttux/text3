@@ -31,6 +31,14 @@ class Summary(unittest.TestCase):
         self.assertNotIn("full_latency_ms_median", s)
 
 
+class StartMarks(unittest.TestCase):
+    def test_marks_missing_from_the_first_run_are_kept_in_order(self):
+        runs = [{"window_ms": 100, "marks_ms": {"files": 2, "window": 60}},
+                {"window_ms": 100, "marks_ms": {"files": 4, "gl_driver": 30, "window": 70}}]
+        marks = editors.summarize("start", runs)["marks_ms_median"]
+        self.assertEqual(list(marks.items()), [("files", 3), ("gl_driver", 30), ("window", 65)])
+
+
 class RequireText3(unittest.TestCase):
     def test_missing_is_an_error(self):
         with tempfile.TemporaryDirectory() as tmp:

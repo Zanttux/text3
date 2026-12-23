@@ -1525,7 +1525,10 @@ def summarize(kind, runs):
             s[k + "_median"] = med([r.get(k) for r in ok])
     marks = [r["marks_ms"] for r in ok if "marks_ms" in r]
     if marks:
-        s["marks_ms_median"] = {k: med([m.get(k) for m in marks]) for k in marks[0]}
+        # Every mark any run has (some depend on timing or a warm-up), in
+        # the order they were reached.
+        medians = {k: med([m.get(k) for m in marks]) for k in {k: 0 for m in marks for k in m}}
+        s["marks_ms_median"] = dict(sorted(medians.items(), key=lambda kv: kv[1]))
     return s
 
 

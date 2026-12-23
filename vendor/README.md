@@ -50,6 +50,14 @@ after each). Drawing only the changed tiles cut a typed key from about
 90 to 15 ms of CPU time in the Linux VM and its first frame from 9.5 to
 2.6 ms (docs/BENCHMARKS.md "Damage-limited frames", #742).
 
+A second, separate patch, marked `Text³ patch (#554)`, only measures:
+`src/start_steps.rs` (new, public) holds a function the application may
+install before `run_native`, and `src/native/run.rs` and
+`src/native/glow_integration.rs` call it when a step of the OpenGL start
+or of a frame has finished. Text³ installs it only with
+`TEXT3_MEASURE_STARTUP`; otherwise each step is one check of an unset
+`OnceLock`. The order of work is unchanged.
+
 Moving to a new eframe: copy the new crates.io source over
 `vendor/eframe/` in one commit, then re-apply the marked changes (the
 diff above) in the next; `cargo test -p text3-app damage` and the

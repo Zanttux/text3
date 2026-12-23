@@ -17,9 +17,17 @@
 //! (first frame laid out, before it is painted), `first_frame` (first
 //! frame presented) and, when a file was opened, `text_frame` (first
 //! frame showing its text presented). Windows with OpenGL adds
-//! `gl_driver` (the driver loaded, on its own thread) and `keys_table`
-//! (winit's keyboard table built ahead, #554); either is missing when that
-//! warm-up did not happen.
+//! `gl_driver` (the driver loaded, on its own thread), `main_window` (the
+//! hidden window made, OpenGL next) and `keys_table` (winit's keyboard
+//! table built ahead, #554); they are missing when that warm-up did not
+//! happen.
+//!
+//! With OpenGL the time inside eframe is split too (#554). Before `window`:
+//! `event_loop`, `gl_config` (window made, driver loaded, pixel format
+//! chosen), `gl_context`, `gl_surface` (made current), `gl_painter`
+//! (functions loaded, shaders compiled), `accesskit`. Between `first_ui`
+//! and `first_frame`: `painted`, `shown` (the window made visible) and
+//! `swapped`. Each mark is the moment the step ended.
 //!
 //! "Presented": egui paints and presents a frame after the app's `ui`
 //! returns, so the start of the next frame is the first moment the app
@@ -93,6 +101,13 @@ pub fn mark(name: &'static str) {
     });
 }
 
+/// Note that a step of the window and OpenGL start, or of the first frame,
+/// has finished (eframe calls this through `eframe::start_steps`, #554).
+/// Later frames repeat their steps: only the first time counts.
+pub fn step(name: &'static str) {
+    with(|p| p.step(name, p.t0.elapsed()));
+}
+
 /// A file was opened at start-up: also wait for the first frame showing
 /// its text.
 pub fn expect_text() {
@@ -126,6 +141,12 @@ pub fn frame_end(text_shown: bool) -> bool {
 }
 
 impl Probe {
+    fn step(&mut self, name: &'static str, now: Duration) {
+        if self.marks.iter().all(|(n, _)| *n != name) {
+            self.marks.push((name, now));
+        }
+    }
+
     /// A frame starts `now` after [`start`]: the previous one is on
     /// screen. Returns the line once everything has been recorded.
     fn begin(&mut self, now: Duration) -> Option<String> {
@@ -245,6 +266,22 @@ mod tests {
         assert_eq!(
             line,
             "main_epoch_us=7 first_ui_ms=15.000 first_frame_ms=20.000 text_frame_ms=40.000"
+        );
+    }
+
+    /// Every frame paints, shows and swaps; the line has the first one's.
+    #[test]
+    fn steps_of_later_frames_do_not_replace_the_first() {
+        let mut p = probe(true);
+        p.end(Duration::from_millis(10), false);
+        p.step("swapped", Duration::from_millis(12));
+        p.begin(Duration::from_millis(13));
+        p.end(Duration::from_millis(20), true);
+        p.step("swapped", Duration::from_millis(22));
+        assert_eq!(
+            p.begin(Duration::from_millis(23)).unwrap(),
+            "main_epoch_us=7 first_ui_ms=10.000 swapped_ms=12.000 \
+             first_frame_ms=13.000 text_frame_ms=23.000"
         );
     }
 

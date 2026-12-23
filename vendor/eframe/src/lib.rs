@@ -213,6 +213,10 @@ pub mod icon_data;
 #[cfg(all(feature = "glow", not(target_arch = "wasm32")))]
 pub mod glow_damage;
 
+// Text³ patch (#554).
+#[cfg(all(feature = "glow", not(target_arch = "wasm32")))]
+pub mod start_steps;
+
 // ----------------------------------------------------------------------------
 
 /// Attach an [`egui_inspection::InspectionPlugin`] to `ctx` when enabled via the environment.
