@@ -299,6 +299,14 @@ The en-US set is kept in `store/msstore/en-US/screenshots/` (like
 `store/mas/en-US/`). First taken 2026-12-03 from v0.2.4
 (`text3-0.2.4-windows-aarch64.msix`, Package run 47044982417, SHA-256
 `e9e70742…24167`) on Windows 11 26H2 arm64 in UTM.
+Retaken 2026-12-23 from v0.2.6 (`text3-0.2.6-windows-aarch64.msix`,
+Package run 51404458128 on main e0cb3cdf, SHA-256 `44ff1100…cff1bd`, checked
+on the Mac and in the VM): the window now has the T³ icon (#736). The
+VM display follows the UTM window size (1920×909 at first), so set 1920×1080
+again with `ChangeDisplaySettings` from a scheduled task. The script finds
+the window by process id and title (`MainWindowHandle` named an auxiliary
+window that `PrintWindow` captured black); `6-log` sometimes catches the
+palette before the Open dialog: run it again with `-Scene 6-log`.
 
 ### Extended editor-comparison harness (#783)
 
