@@ -2297,10 +2297,13 @@ pub(crate) fn highlight_injected(
 /// Grammars whose results are always settled (#577 review): Tree-sitter
 /// quirks can give their incremental results other colours or folds than
 /// a fresh analysis even in code that never had a syntax error.
-/// JavaScript: a comment's placement (#594) and a `<!--` line. The quirks
-/// of PowerShell, Diff and Tsx follow a syntax error and are covered by
-/// [`after_error_quirk`] (#626). The stress test fails on any other
-/// difference.
+/// JavaScript: a comment's placement (#594) and a `<!--` line. Tree-sitter
+/// 0.27.3 no longer reproduces either (#851; the release stress test finds
+/// no JavaScript tree unlike a fresh parse), so the tests no longer
+/// tolerate them; trusting JavaScript is left for a separate change. The
+/// quirks of PowerShell and Diff (and Tsx before 0.27.3) follow a syntax
+/// error and are covered by [`after_error_quirk`] (#626). The stress test
+/// fails on any other difference.
 fn untrusted(grammar: Grammar) -> bool {
     grammar == Grammar::Lang(Lang::JavaScript)
 }
