@@ -88,7 +88,7 @@
      "other_word": "best",
      "other": "Notepad++",
      "other_value": "15 ms",
-     "reason": 8
+     "reason": 6
     }
    }
   },
@@ -96,17 +96,17 @@
    "name": "macOS",
    "editors": 4,
    "machine": "Apple M5 MacBook",
-   "date": "2026-12-06",
-   "version": "0.2.4",
-   "commit": "998952d",
+   "date": "2026-12-23",
+   "version": "0.2.6",
+   "commit": "f3ccd54",
    "cells": {
     "Start-up": {
      "rank": 1,
      "of": 4,
-     "value": "276 ms",
+     "value": "286 ms",
      "other_word": "next",
      "other": "TextEdit",
-     "other_value": "296 ms",
+     "other_value": "306 ms",
      "reason": null
     },
     "Memory, small file": {
@@ -115,61 +115,61 @@
      "value": "106 MiB",
      "other_word": "best",
      "other": "TextEdit",
-     "other_value": "66 MiB",
+     "other_value": "67 MiB",
      "reason": null
     },
     "Open a 10 MB file": {
      "rank": 1,
      "of": 4,
-     "value": "295 ms",
+     "value": "279 ms",
      "other_word": "next",
      "other": "TextEdit",
-     "other_value": "309 ms",
+     "other_value": "315 ms",
      "reason": null
     },
     "Open a 100 MB file": {
      "rank": 1,
      "of": 4,
-     "value": "404 ms",
+     "value": "323 ms",
      "other_word": "next",
      "other": "TextEdit",
-     "other_value": "538 ms",
+     "other_value": "552 ms",
      "reason": null
     },
     "Memory, 100 MB file": {
      "rank": 2,
      "of": 4,
-     "value": "244 MiB",
+     "value": "261 MiB",
      "other_word": "best",
      "other": "TextEdit",
-     "other_value": "168 MiB",
+     "other_value": "169 MiB",
      "reason": null
     },
     "Typing latency": {
-     "rank": 3,
+     "rank": 1,
      "of": 4,
-     "value": "20 ms",
-     "other_word": "best",
-     "other": "TextEdit",
-     "other_value": "17 ms",
-     "reason": 4
+     "value": "12 ms",
+     "other_word": "next",
+     "other": "CotEditor",
+     "other_value": "19 ms",
+     "reason": null
     },
     "Typing, 10 MB file": {
-     "rank": 3,
+     "rank": 1,
      "of": 4,
-     "value": "17 ms",
-     "other_word": "best",
-     "other": "Visual Studio Code",
-     "other_value": "16 ms",
-     "reason": 6
+     "value": "13 ms",
+     "other_word": "next",
+     "other": "TextEdit",
+     "other_value": "20 ms",
+     "reason": null
     },
     "Page Down, 10 MB file": {
-     "rank": 2,
+     "rank": 1,
      "of": 4,
-     "value": "19 ms",
-     "other_word": "best",
+     "value": "14 ms",
+     "other_word": "next",
      "other": "Visual Studio Code",
-     "other_value": "9.4 ms",
+     "other_value": "27 ms",
      "reason": null
     }
    }
@@ -178,23 +178,23 @@
    "name": "Linux",
    "editors": 8,
    "machine": "VM, no GPU",
-   "date": "2026-12-06",
-   "version": "0.2.4",
-   "commit": "998952d",
+   "date": "2026-12-23",
+   "version": "0.2.6",
+   "commit": "f3ccd54",
    "cells": {
     "Start-up": {
      "rank": 1,
      "of": 8,
-     "value": "124 ms",
+     "value": "500 ms",
      "other_word": "next",
      "other": "Geany",
-     "other_value": "126 ms",
+     "other_value": "574 ms",
      "reason": null
     },
     "Memory, small file": {
      "rank": 5,
      "of": 8,
-     "value": "145 MiB",
+     "value": "142 MiB",
      "other_word": "best",
      "other": "Geany",
      "other_value": "77 MiB",
@@ -203,56 +203,56 @@
     "Open a 10 MB file": {
      "rank": 2,
      "of": 8,
-     "value": "284 ms",
+     "value": "1.1 s",
      "other_word": "best",
      "other": "Geany",
-     "other_value": "150 ms",
+     "other_value": "750 ms",
      "reason": null
     },
     "Open a 100 MB file": {
      "rank": 1,
-     "of": 8,
-     "value": "366 ms",
+     "of": 7,
+     "value": "1.7 s",
      "other_word": "next",
      "other": "Geany",
-     "other_value": "520 ms",
+     "other_value": "3.4 s",
      "reason": null
     },
     "Memory, 100 MB file": {
      "rank": 1,
-     "of": 8,
-     "value": "281 MiB",
+     "of": 7,
+     "value": "282 MiB",
      "other_word": "next",
      "other": "Geany",
-     "other_value": "298 MiB",
+     "other_value": "295 MiB",
      "reason": null
     },
     "Typing latency": {
-     "rank": 7,
+     "rank": 5,
      "of": 8,
-     "value": "18 ms",
+     "value": "28 ms",
      "other_word": "best",
-     "other": "Mousepad",
-     "other_value": "7.2 ms",
-     "reason": 5
+     "other": "gedit",
+     "other_value": "14 ms",
+     "reason": 4
     },
     "Typing, 10 MB file": {
-     "rank": 7,
+     "rank": 6,
      "of": 8,
-     "value": "20 ms",
+     "value": "34 ms",
      "other_word": "best",
-     "other": "Mousepad",
-     "other_value": "7.9 ms",
-     "reason": 7
+     "other": "gedit",
+     "other_value": "19 ms",
+     "reason": 5
     },
     "Page Down, 10 MB file": {
-     "rank": 7,
+     "rank": 6,
      "of": 8,
-     "value": "22 ms",
+     "value": "41 ms",
      "other_word": "best",
-     "other": "Mousepad",
-     "other_value": "8.9 ms",
-     "reason": 9
+     "other": "Kate",
+     "other_value": "30 ms",
+     "reason": 7
     }
    }
   }
@@ -274,19 +274,9 @@
    "text": "0.4 ms behind Notepad++ at the median; measured before #662 and #726"
   },
   {
-   "system": "macOS",
-   "row": "Typing latency",
-   "text": "more of Text³'s keys reach the 60 Hz display a refresh later than TextEdit's (#737)"
-  },
-  {
    "system": "Linux",
    "row": "Typing latency",
    "text": "no GPU: Mesa redraws the whole window in software; slower first frame since #521 (#742, #741)"
-  },
-  {
-   "system": "macOS",
-   "row": "Typing, 10 MB file",
-   "text": "the first three are within a millisecond, less than one 60 Hz refresh (#738)"
   },
   {
    "system": "Linux",
