@@ -869,6 +869,41 @@ def latest_editors():
     return editors
 
 
+HOSTED = {"linux": "hosted ubuntu-24.04 runner", "windows": "hosted windows-latest runner"}
+
+
+def hosted_section():
+    """The latest weekly run on each GitHub-hosted runner (#775,
+    bench/results/hosted/, written by hosted.py): tables named by runner,
+    unranked, apart from the scoreboard and the local machines' rows."""
+    import editors
+
+    latest = {}
+    for f in sorted((RESULTS / "hosted").glob("*.json")):
+        e = json.loads(f.read_text(encoding="utf-8"))
+        latest[e["platform"]] = (f.name, e)
+    if not latest:
+        return []
+    md = [
+        "## Hosted runners (weekly)",
+        "",
+        "GitHub-hosted runners without a GPU, measured by",
+        "`.github/workflows/editors.yml`. Compare editors within one table only:",
+        "these are not the machines above, and no rank or scoreboard cell comes",
+        "from them.",
+        "",
+    ]
+    for plat, runner in HOSTED.items():
+        if plat not in latest:
+            continue
+        name, e = latest[plat]
+        for line in editors.markdown(e).rstrip("\n").split("\n"):
+            md.append(f"{line} ({runner})" if line.startswith("### ") else line)
+        md += ["", f"{e.get('note')}. {measured_build(e)}. "
+               f"Raw data: `bench/results/hosted/{name}`.", ""]
+    return md
+
+
 def generate(out, charts_dir):
     """Write the page to `out` and its charts to `charts_dir`. The
     hand-written parts are always read from docs/performance/."""
@@ -951,6 +986,7 @@ def generate(out, charts_dir):
     for plat in ("macos", "linux", "windows"):
         if plat in editors:
             md += editors_section(editors[plat], charts_dir)
+    md += hosted_section()
     loads = [json.loads(f.read_text(encoding="utf-8")) for f in files]
     loads = [w for w in loads if w.get("kind") == "workloads" and w.get("set") == "full"]
     mac = [w for w in loads if w["machine"].get("os", "").startswith("macOS")]
