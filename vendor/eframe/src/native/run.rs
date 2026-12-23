@@ -56,7 +56,11 @@ fn create_event_loop(native_options: &mut epi::NativeOptions) -> Result<EventLoo
     }
 
     profiling::scope!("EventLoopBuilder::build");
-    Ok(builder.build()?)
+    // Text³ patch (#554): `start_steps`.
+    let event_loop = builder.build()?;
+    #[cfg(feature = "glow")]
+    crate::start_steps::done("event_loop");
+    Ok(event_loop)
 }
 
 /// Access a thread-local event loop.

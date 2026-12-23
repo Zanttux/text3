@@ -133,7 +133,7 @@ inherits = "release"
 strip = false
 
 # eframe 0.37.0 with Text³'s patch: damage-limited OpenGL frames and EGL
-# first on Linux (#742). vendor/README.md says what changed and how to
+# first on Linux (#742); start-up step marks (#554). vendor/README.md says what changed and how to
 # move it to a new eframe.
 [patch.crates-io]
 eframe = { path = "vendor/eframe" }

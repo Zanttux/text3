@@ -333,6 +333,11 @@ fn main() -> eframe::Result {
     // it. Keys held down at that moment get release events, which egui
     // ignores. Done once the app is being built.
     let warm_keys = warm.then(|| text3_platform::warm_keyboard_layout(text3_app::startprobe::mark));
+    // When measuring: the steps inside eframe too (#554).
+    #[cfg(not(target_os = "macos"))]
+    if text3_app::startprobe::active() {
+        eframe::start_steps::set(text3_app::startprobe::step);
+    }
     text3_app::startprobe::mark("options");
     // Linux and the BSDs under X11 without a DRM render node (Mesa can
     // only draw in software there): OpenGL through EGL, which tells the

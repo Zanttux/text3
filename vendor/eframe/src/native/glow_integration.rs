@@ -307,6 +307,7 @@ impl<'app> GlowWinitApp<'app> {
                 native_options.glow_options.shader_version,
                 native_options.dithering,
             )?;
+            crate::start_steps::done("gl_painter"); // Text³ patch (#554).
             Ok((context, painter))
         };
         let egl_first = cfg!(all(feature = "x11", unix, not(target_vendor = "apple")))
@@ -420,6 +421,7 @@ impl<'app> GlowWinitApp<'app> {
             } = viewport
             {
                 egui_winit.init_accesskit(event_loop, window, event_loop_proxy);
+                crate::start_steps::done("accesskit"); // Text³ patch (#554).
             }
         }
 
@@ -994,7 +996,9 @@ impl GlowWinitRunning<'_> {
                     }
                 }
 
+                crate::start_steps::done("painted"); // Text³ patch (#554).
                 integration.post_rendering(&window);
+                crate::start_steps::done("shown"); // Text³ patch (#554).
             }
 
             {
@@ -1013,6 +1017,7 @@ impl GlowWinitRunning<'_> {
                 // egui-wgpu does the same. A no-op on other platforms.
                 window.pre_present_notify();
                 gl_surface.swap_buffers(context)?;
+                crate::start_steps::done("swapped"); // Text³ patch (#554).
                 frame_timer.resume();
             }
 
@@ -1323,6 +1328,7 @@ impl GlutinWindowContext {
                 )
                 .map_err(|e| crate::Error::NoGlutinConfigs(config_template_builder.build(), e))?
         };
+        crate::start_steps::done("gl_config"); // Text³ patch (#554).
         if let Some(window) = &window {
             egui_winit::apply_viewport_builder_to_window(egui_ctx, window, &viewport_builder);
         }
@@ -1352,6 +1358,7 @@ impl GlutinWindowContext {
                     .create_context(&gl_config, context_attributes)
             },
         )?;
+        crate::start_steps::done("gl_context"); // Text³ patch (#554).
         let not_current_gl_context = Some(gl_context);
 
         let mut viewport_from_window = HashMap::default();
@@ -1414,6 +1421,7 @@ impl GlutinWindowContext {
         };
 
         slf.initialize_window(ViewportId::ROOT, event_loop)?;
+        crate::start_steps::done("gl_surface"); // Text³ patch (#554).
 
         Ok(slf)
     }

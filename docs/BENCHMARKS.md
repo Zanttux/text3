@@ -1593,6 +1593,33 @@ and WGL extensions 7.6 ms, the real context 6.8, shaders 5.0, AccessKit
 could build the table on the first key instead of on focus; glutin
 could skip its helper context when the extensions are already known.
 
+### Steps recorded by every build (2026-12-23, #554)
+The tables above needed instrumented copies of eframe, so the owner's PC,
+the only machine here with a real Windows OpenGL driver, never had its
+span split. The vendored eframe (D51) now reports its steps to
+`TEXT3_MEASURE_STARTUP`; without that variable nothing is installed. Each
+mark is the time a step ended; its cost is the gap from the mark before it
+on the main thread (`gl_driver` is on its own thread):
+
+| Mark | Step that ended |
+|---|---|
+| `options` → `event_loop` | winit event loop |
+| `main_window` | main window created, hidden (with the warm-up only) |
+| `keys_table` | winit's keyboard table (with the warm-up only) |
+| `gl_config` | wait for the driver, helper context, pixel format; without the warm-up also the window |
+| `gl_context` | OpenGL context |
+| `gl_surface` | surface, make current, swap interval |
+| `gl_painter` | GL functions, shaders |
+| `accesskit` → `window` | AccessKit adapter |
+| `first_ui` → `painted` | first frame drawn |
+| `shown` | window made visible |
+| `swapped` → `first_frame` | buffers swapped |
+
+On the owner's PC, once a nightly has this:
+`powershell -ExecutionPolicy Bypass -File run-windows.ps1 -Only start`.
+The report's "Text³ inside" line lists the medians. Not measured yet: no
+start-up numbers were taken for this change.
+
 ## Memory of a large highlighted file (2026-12-04, #570)
 Why a 2 MiB Markdown file in Source view sat at ~387 MiB RSS in the
 headless test process (found while measuring #387's split view). New bench `preview_bench::source_memory`

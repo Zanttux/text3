@@ -46,7 +46,8 @@ const HELPER_CLASS: &str = "WglDummy Window";
 const WINDOW_CLASS: &str = "Window Class";
 
 static HOOK: AtomicPtr<c_void> = AtomicPtr::new(std::ptr::null_mut());
-/// Called with `"keys_table"` once winit has built its table.
+/// Called with `"main_window"` when glutin turns from the window it made to
+/// its helper window, and `"keys_table"` once winit has built its table.
 static NOTE: Mutex<Option<fn(&'static str)>> = Mutex::new(None);
 
 /// While this lives, the calling thread's next glutin helper window makes
@@ -69,8 +70,9 @@ impl Drop for KeyboardWarm {
 }
 
 /// Install the hook on the calling thread (see [`KeyboardWarm`]).
-/// `note("keys_table")` is called on this thread once the table is built
-/// (for the start-up timings).
+/// For the start-up timings `note` is called on this thread with
+/// `"main_window"` when the hook fires (the window exists, OpenGL is next)
+/// and with `"keys_table"` once the table is built.
 pub fn warm_keyboard_layout(note: fn(&'static str)) -> KeyboardWarm {
     unhook();
     *NOTE
@@ -119,6 +121,12 @@ unsafe extern "system" fn on_cbt(code: i32, wparam: WPARAM, lparam: LPARAM) -> L
         // which `wide_equals` does not read).
         if class.is_some_and(|c| unsafe { wide_equals(c, HELPER_CLASS) }) {
             unhook();
+            let note = *NOTE
+                .lock()
+                .unwrap_or_else(std::sync::PoisonError::into_inner);
+            if let Some(note) = note {
+                note("main_window");
+            }
             if let Some(window) = thread_window(WINDOW_CLASS)
                 // SAFETY: plain queries about a window of this thread.
                 && unsafe { IsWindowVisible(window) == 0 && GetFocus() != window }
@@ -127,9 +135,6 @@ unsafe extern "system" fn on_cbt(code: i32, wparam: WPARAM, lparam: LPARAM) -> L
                 // window procedure here and now; WM_KILLFOCUS with no
                 // window getting focus.
                 unsafe { SendMessageW(window, WM_KILLFOCUS, 0, 0) };
-                let note = *NOTE
-                    .lock()
-                    .unwrap_or_else(std::sync::PoisonError::into_inner);
                 if let Some(note) = note {
                     note("keys_table");
                 }
@@ -300,13 +305,16 @@ mod tests {
         KILLFOCUS.store(0, Ordering::SeqCst);
         MARKS.store(0, Ordering::SeqCst);
         let warm = warm_keyboard_layout(|name| {
-            assert_eq!(name, "keys_table");
-            MARKS.fetch_add(1, Ordering::SeqCst);
+            let before = MARKS.fetch_add(1, Ordering::SeqCst);
+            assert_eq!(
+                Some(&name),
+                ["main_window", "keys_table"].get(before as usize)
+            );
         });
         let helper = window(&helper_class, WS_POPUP);
         assert!(!helper.is_null());
         assert_eq!(KILLFOCUS.load(Ordering::SeqCst), 1);
-        assert_eq!(MARKS.load(Ordering::SeqCst), 1);
+        assert_eq!(MARKS.load(Ordering::SeqCst), 2);
         assert!(HOOK.load(Ordering::SeqCst).is_null());
         let again = window(&helper_class, WS_POPUP);
         assert_eq!(KILLFOCUS.load(Ordering::SeqCst), 1);
