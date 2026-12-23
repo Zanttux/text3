@@ -19,9 +19,18 @@ docs/PERFORMANCE.md. Decided before a workload's results are read:
   1-minute load average is below 5, and it counts only if the load
   average at its end (recorded by editors.py) is below 10. A run stops at
   once, and its editors are quit, if the owner comes back.
-- **Linux and Windows VMs:** the host's 1-minute load average is sampled
-  every 30 s (`sysctl -n vm.loadavg`); a workload counts only if no sample
-  between its start and 30 s after its end reached 10.
+- **Linux and Windows VMs (UTM on the owner's Mac, #755):** the VM shares
+  the Mac's CPU, so the host's load counts as much as the guest's. The
+  host's 1-minute load average is sampled every 30 s (`sysctl -n
+  vm.loadavg`, written to `host-load.log`) for the whole run, and a
+  workload counts only if no sample between its start and 30 s after its
+  end reached 10. The same start condition as on macOS applies before the
+  run: owner idle for 3 minutes, host 1-minute load below 5. During the
+  run no builds, no other agents and no other VM run on the host, and the
+  VM is started for the run and stopped afterwards. Anything else still
+  running on the host (other apps, emulators) is listed in the run's
+  reading. All editors of a platform are measured in the same run, so
+  they see the same host load.
 - A workload that does not count is run again on its own (`--only`) and
   the attempt is kept in `bench/results/set-aside/`; a result built from
   several runs keeps the raw files, the host-load log and a manifest in
