@@ -123,18 +123,27 @@ agent rules, rewritten for Text³:
 - **Workflows separately.** A feature or fix PR does not touch
   `.github/workflows/`; CI changes get their own PR and review.
 - **Local checks.** Run `scripts/check.sh` before pushing (`--full` for all crates; `--quick` skips clippy); install the quick pre-push hook with `git config core.hooksPath scripts/hooks`.
-- **Shared build cache (optional, local only; proposal, #776).** On a
-  machine that has `sccache` installed (`brew install sccache`, not
-  installed by the repo), an agent may export `RUSTC_WRAPPER=sccache`
-  and `SCCACHE_DIR=$HOME/.cache/text3-sccache` in its own shell before
-  `cargo build`/`clippy`/`test` in a worktree, so worktrees reuse
-  compiled dependency crates. Use only the local disk backend: no
-  network backend, no secrets, nothing committed to `.cargo/config.toml`
-  or CI. Do not set it for release packaging, `scripts/package.py` or
-  benchmark builds; those stay clean builds so binaries and timings
-  are unaffected. `--locked` behaves the same. Unmeasured: sccache was
-  not installed when this was written, so no speedup is claimed yet;
-  measure a cold vs warm worktree build before relying on it.
+- **Shared build cache (optional, local only; #776).** On a machine that
+  has `sccache` (`brew install sccache`; the repo does not install it), an
+  agent may export, in its own shell only,
+  `RUSTC_WRAPPER=sccache SCCACHE_DIR=$HOME/.cache/text3-sccache` before
+  building in a worktree. `SCCACHE_DIR` takes effect when the sccache
+  server starts (`sccache --stop-server` to change it). Local disk backend
+  only: no network backend, nothing in `.cargo/config.toml` or CI. Unset
+  it for release and benchmark builds; those stay clean builds.
+  Measured 2026-12-23 (sccache 0.22.0, macOS arm64, two worktrees, empty
+  target, `clippy --workspace --all-targets` + `test --workspace --no-run`,
+  one run each, other builds running so times are approximate): without
+  sccache 87 s and 88 s; first build filling the cache 104 s; second
+  worktree with a warm cache 57 s (96 % cache hits, 517 MB cache). It saves
+  time, not disk: each target stays about 4.4-4.8 GB. Clippy passed both
+  ways and `cargo test --workspace` gave the same result (1482 passed, 53
+  ignored). Outputs are not byte-identical: in a debug `-p text3-app`
+  build at one path, 32 of 309 dependency libraries differed from the
+  plain build (2 differ between two plain builds). The one tree-sitter
+  library inspected had identical object code (only the archive file
+  mode differed); eframe differed in one metadata member (and unit
+  suffixes); the rest were not inspected.
 - **No hook bypass.** Never commit or push with `--no-verify`.
 - **Security reports in private.** A vulnerability is reported through
   GitHub's private security advisory, never in a public issue or PR.
