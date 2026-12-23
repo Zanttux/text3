@@ -1,19 +1,10 @@
 {
  "macos": {
-  "result": "2026-12-06-editors-macos.json",
-  "rows": {
-   "Typing latency": {
-    "short": "more of Text³'s keys reach the 60 Hz display a refresh later than TextEdit's (#737)",
-    "note": "Text³'s own work for a key is under a millisecond (#311), but more of its keys than TextEdit's reached this 60 Hz display a refresh or more later. Being worked on in #737."
-   },
-   "Typing, 10 MB file": {
-    "short": "the first three are within a millisecond, less than one 60 Hz refresh (#738)",
-    "note": "The first three are within a millisecond, less than one 60 Hz refresh; Text³ had more keys a refresh late than TextEdit. #738."
-   }
-  }
+  "result": "2026-12-23-editors-macos.json",
+  "rows": {}
  },
  "linux": {
-  "result": "2026-12-06-editors-linux-vm.json",
+  "result": "2026-12-23-editors-linux-vm.json",
   "rows": {
    "Memory, small file": {
     "short": "about half is Mesa's software OpenGL, not loaded with a graphics driver (#740)",
