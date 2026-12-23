@@ -504,9 +504,10 @@ fn drawn_export() {
         selection_only: false,
     };
     text3_platform::print::print(job, to, done).expect("the export starts");
-    #[cfg(target_os = "macos")]
+    // `cfg!`, not `#[cfg]`: CodeQL's Linux extractor cannot expand a macro
+    // in compiled-out code and counts the file as broken (#855).
     assert!(
-        text3_platform::print::wait(Duration::from_secs(60)),
+        !cfg!(target_os = "macos") || text3_platform::print::wait(Duration::from_secs(60)),
         "the export ended"
     );
     let start = std::time::Instant::now();
