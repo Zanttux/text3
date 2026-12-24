@@ -1052,3 +1052,77 @@ fn typing_with_counts_frame_times() {
     stop.store(true, std::sync::atomic::Ordering::Relaxed);
     spinner.join().unwrap();
 }
+
+/// Without a GPU every redrawn pixel is rasterised on the CPU (#742,
+/// #874): with the whole window's real frames, a typed key redraws a small
+/// part of it (its line and the status bar), and so do the frames egui
+/// draws after it.
+#[test]
+fn a_typed_key_redraws_a_small_part_of_the_window() {
+    use text3_app::damage::{Damage, Frame};
+    const SIZE: [u32; 2] = [1000, 700];
+    let mut h = Harness::new(100_000);
+    let mut damage = Damage::default();
+    // The atlas as a renderer got it in the harness's earlier frames.
+    let atlas = h.ctx.fonts(|f| f.font_image_size());
+    let mut uploaded = vec![(egui::TextureId::default(), None, atlas)];
+    // Pixels redrawn by the next frame; the whole window counts for one.
+    let mut redrawn = |h: &mut Harness, events: Vec<Event>| -> u32 {
+        h.time += 1.0 / 60.0;
+        let input = egui::RawInput {
+            screen_rect: Some(egui::Rect::from_min_size(
+                egui::Pos2::ZERO,
+                egui::vec2(SIZE[0] as f32, SIZE[1] as f32),
+            )),
+            time: Some(h.time),
+            events,
+            ..Default::default()
+        };
+        let (shell, frame) = (&mut h.shell, &mut h.frame);
+        let mut out = h.ctx.run_ui(input, |ui| eframe::App::ui(shell, ui, frame));
+        for (id, deltas) in &out.textures_delta.set {
+            uploaded.extend(deltas.iter().map(|d| (*id, d.pos, d.image.size())));
+        }
+        out.textures_delta.clear();
+        let shapes = std::mem::take(&mut out.shapes);
+        let primitives = h.ctx.tessellate(shapes, out.pixels_per_point);
+        let rects = damage.frame(&Frame {
+            viewport: egui::ViewportId::ROOT,
+            size_px: SIZE,
+            pixels_per_point: out.pixels_per_point,
+            clear_color: [0.0; 4],
+            primitives: &primitives,
+            texture_updates: &std::mem::take(&mut uploaded),
+            writes_elsewhere: 0,
+            buffer_age: 1,
+        });
+        rects.map_or(SIZE[0] * SIZE[1], |r| {
+            r.iter().map(|r| (r[2] - r[0]) * (r[3] - r[1])).sum()
+        })
+    };
+    // Settle at this scale.
+    for _ in 0..10 {
+        redrawn(&mut h, Vec::new());
+    }
+    let key = |pressed| Event::Key {
+        key: Key::M,
+        physical_key: None,
+        pressed,
+        repeat: false,
+        modifiers: Modifiers::NONE,
+    };
+    let mut small_keys = 0;
+    for _ in 0..4 {
+        let frames = [
+            redrawn(&mut h, vec![key(true), Event::Text("m".into())]),
+            redrawn(&mut h, Vec::new()),
+            redrawn(&mut h, vec![key(false)]),
+            redrawn(&mut h, Vec::new()),
+        ];
+        // A tenth of the window. One key may grow the font atlas, which
+        // redraws everything once.
+        small_keys += u32::from(frames.iter().all(|&px| px < SIZE[0] * SIZE[1] / 10));
+        assert!(frames[0] > 0, "the typed character was not drawn");
+    }
+    assert!(small_keys >= 3, "{small_keys} of 4 keys redrew little");
+}
