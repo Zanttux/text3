@@ -176,6 +176,19 @@ class NoOtherSites(unittest.TestCase):
                     self.assertIn(url, workflow)
 
 
+class SigningNotes(unittest.TestCase):
+    def test_readme_and_website_say_the_same(self):
+        """#372: the README's signing list is the website's, per platform."""
+        path = os.path.join(os.path.dirname(_PATH), "..", "README.md")
+        with open(path, encoding="utf-8") as f:
+            readme = " ".join(f.read().split())
+        notes = build.T["en"]["dl_sign"]
+        self.assertEqual({name for name, _ in notes}, {"macOS", "Windows", "Linux"})
+        for name, text in notes:
+            with self.subTest(platform=name):
+                self.assertIn(f"- **{name}**: {text}", readme)
+
+
 class Speed(unittest.TestCase):
     """#739: the "Fast and light" section is the README scoreboard's data
     as a table (cards on phones), rank in text, reasons with issue links;
