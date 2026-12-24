@@ -54,6 +54,19 @@ public static class W {
     var vis = all.Clone(new System.Drawing.Rectangle(v.l - w.l, v.t - w.t, v.r - v.l, v.b - v.t), all.PixelFormat);
     all.Dispose(); return vis;
   }
+  // The visible, titled top-level window of a process. MainWindowHandle can
+  // name an auxiliary window (winit creates one) that PrintWindow shows black.
+  delegate bool EnumProc(IntPtr h, IntPtr l);
+  [DllImport("user32.dll")] static extern bool EnumWindows(EnumProc p, IntPtr l);
+  [DllImport("user32.dll")] static extern bool IsWindowVisible(IntPtr h);
+  [DllImport("user32.dll")] static extern int GetWindowTextLength(IntPtr h);
+  [DllImport("user32.dll")] static extern uint GetWindowThreadProcessId(IntPtr h, out uint pid);
+  public static IntPtr FindMain(uint pid) {
+    IntPtr found = IntPtr.Zero;
+    EnumWindows((h, l) => { uint p; GetWindowThreadProcessId(h, out p);
+      if (p == pid && IsWindowVisible(h) && GetWindowTextLength(h) > 0) { found = h; return false; } return true; }, IntPtr.Zero);
+    return found;
+  }
   public static void Front(IntPtr h) { keybd_event(0x12, 0, 0, UIntPtr.Zero); keybd_event(0x12, 0, 2, UIntPtr.Zero); SetForegroundWindow(h); }
   // egui needs the pointer move, the press and the release in separate frames.
   public static void Click(int x, int y) {
@@ -115,12 +128,12 @@ function Start-Text3([string]$name, [string[]]$arguments) {
     $p = @{ FilePath = $Exe; PassThru = $true }
     if ($arguments) { $p.ArgumentList = $arguments }
     $script:proc = Start-Process @p
-    for ($i = 0; $i -lt 100 -and $script:proc.MainWindowHandle -eq [IntPtr]::Zero; $i++) {
-        Start-Sleep -Milliseconds 100; $script:proc.Refresh()
+    $script:hwnd = [IntPtr]::Zero
+    for ($i = 0; $i -lt 100 -and $script:hwnd -eq [IntPtr]::Zero; $i++) {
+        Start-Sleep -Milliseconds 100; $script:hwnd = [W]::FindMain([uint32]$script:proc.Id)
     }
-    $script:hwnd = $script:proc.MainWindowHandle
     if ($script:hwnd -eq [IntPtr]::Zero) { throw "$name`: no window" }
-    Start-Sleep -Seconds 2
+    Start-Sleep -Seconds 5  # a restored session may still resize the window
     for ($i = 0; $i -lt 10 -and -not [W]::IsZoomed($script:hwnd); $i++) {
         [W]::ShowWindow($script:hwnd, 3) | Out-Null  # SW_MAXIMIZE
         Start-Sleep -Milliseconds 500
@@ -136,6 +149,7 @@ function Start-Text3([string]$name, [string[]]$arguments) {
 }
 
 function Shoot([string]$name) {
+    if (-not [W]::IsZoomed($script:hwnd)) { [W]::ShowWindow($script:hwnd, 3) | Out-Null; Start-Sleep -Seconds 2 }
     [W]::SetCursorPos(1000, 700) | Out-Null
     Start-Sleep -Seconds 1
     # PrintWindow now and then returns an all-black image; take it again.
