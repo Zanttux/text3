@@ -29,7 +29,9 @@ Text³ is pronounced “Text Cubed”. Written in Rust for Windows, macOS and Li
 > Developer ID and notarized by Apple; Windows and Linux builds are not
 > signed yet (Windows SmartScreen may warn). Tested by hand on macOS and
 > Windows 11; Linux is built and tested in CI but not yet tried
-> interactively.
+> interactively. Builds: Windows x64 and Arm64, macOS Apple silicon and
+> Intel, Linux x64 and Arm64. The Intel Mac, Windows Arm64 and Linux Arm64
+> builds are made natively in CI and have not yet been tried by a person.
 
 **Free on GitHub, or a support build from a store.** The download above
 is always free, with every feature. The
