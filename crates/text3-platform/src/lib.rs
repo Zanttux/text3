@@ -804,18 +804,19 @@ pub fn input_since(since: std::time::Instant) -> Option<bool> {
 }
 
 /// Wait up to `max` on the main thread, ending as soon as the user presses
-/// a key or a mouse button or scrolls; the input is left for the event loop
-/// to deliver. `true` when such input came. macOS: one wait in AppKit's
+/// a key or a mouse button, scrolls or makes a trackpad gesture; the input is
+/// left for the event loop to deliver. The kinds match what the shell's
+/// `user_input` counts (IME composition arrives as key events). macOS: one wait in AppKit's
 /// event queue (`nextEventMatchingMask:untilDate:inMode:dequeue:NO`) in a
 /// run-loop mode of its own, so no other run-loop work runs meanwhile;
 /// elsewhere, and off the main thread, a plain sleep (#751).
-pub fn wait_for_input(max: std::time::Duration) -> bool {
+pub fn wait_for_input(max: std::time::Duration) {
     #[cfg(target_os = "macos")]
     if let Some(mtm) = objc2::MainThreadMarker::new() {
-        return input_wait::wait(mtm, max);
+        input_wait::wait(mtm, max);
+        return;
     }
     std::thread::sleep(max);
-    false
 }
 
 #[cfg(target_os = "macos")]
@@ -824,19 +825,34 @@ mod input_wait {
     use objc2_app_kit::{NSApplication, NSEventMask};
     use objc2_foundation::{NSDate, NSString};
 
-    pub(super) fn wait(mtm: MainThreadMarker, max: std::time::Duration) -> bool {
+    /// The event kinds that end the wait: typing (also IME composition,
+    /// which AppKit delivers as key events), mouse buttons, scrolling and
+    /// trackpad gestures (pinch, swipe, rotate, smart zoom).
+    pub(super) fn input_mask() -> NSEventMask {
+        NSEventMask::KeyDown
+            | NSEventMask::LeftMouseDown
+            | NSEventMask::RightMouseDown
+            | NSEventMask::OtherMouseDown
+            | NSEventMask::ScrollWheel
+            | NSEventMask::Magnify
+            | NSEventMask::Swipe
+            | NSEventMask::Rotate
+            | NSEventMask::SmartMagnify
+            | NSEventMask::Gesture
+    }
+
+    pub(super) fn wait(mtm: MainThreadMarker, max: std::time::Duration) {
         let app = NSApplication::sharedApplication(mtm);
         let until = NSDate::dateWithTimeIntervalSinceNow(max.as_secs_f64());
         // A mode only this wait runs in: AppKit adds its event source to
         // it; winit's observers and timers stay on the common modes.
         let mode = NSString::from_str("Text3InputWait");
-        let mask = NSEventMask::KeyDown
-            | NSEventMask::LeftMouseDown
-            | NSEventMask::RightMouseDown
-            | NSEventMask::OtherMouseDown
-            | NSEventMask::ScrollWheel;
-        app.nextEventMatchingMask_untilDate_inMode_dequeue(mask, Some(&until), &mode, false)
-            .is_some()
+        let _ = app.nextEventMatchingMask_untilDate_inMode_dequeue(
+            input_mask(),
+            Some(&until),
+            &mode,
+            false,
+        );
     }
 }
 
@@ -2102,8 +2118,35 @@ mod tests {
     #[test]
     fn waiting_for_input_off_the_main_thread_sleeps() {
         let t = std::time::Instant::now();
-        assert!(!wait_for_input(std::time::Duration::from_millis(20)));
+        wait_for_input(std::time::Duration::from_millis(20));
         assert!(t.elapsed() >= std::time::Duration::from_millis(20));
+    }
+
+    /// #804: the macOS wait ends for every kind of event the shell counts
+    /// as input beyond keys, clicks and scrolling: trackpad gestures.
+    #[cfg(target_os = "macos")]
+    #[test]
+    fn input_wait_mask_covers_gestures_and_typing() {
+        use objc2_app_kit::NSEventMask as M;
+        let mask = input_wait::input_mask();
+        for kind in [
+            M::KeyDown,
+            M::LeftMouseDown,
+            M::RightMouseDown,
+            M::OtherMouseDown,
+            M::ScrollWheel,
+            M::Magnify,
+            M::Swipe,
+            M::Rotate,
+            M::SmartMagnify,
+            M::Gesture,
+        ] {
+            assert!(mask.contains(kind), "{kind:?}");
+        }
+        // Not input: movement, key release, button release.
+        for kind in [M::MouseMoved, M::KeyUp, M::LeftMouseUp, M::FlagsChanged] {
+            assert!(!mask.contains(kind), "{kind:?}");
+        }
     }
 
     /// #448: the call path works for a window on a monitor. The test
