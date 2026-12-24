@@ -104,6 +104,11 @@ pub enum SaveMode<'a> {
 }
 
 /// Load with an encoding the user chose (e.g. "Reopen with Encoding").
+///
+/// # Errors
+///
+/// [`LoadError::Io`] when the file or its metadata cannot be read.
+/// [`LoadError::Decode`] when [`decode_as`] rejects the bytes.
 pub fn load_as(path: &Path, encoding: TextEncoding) -> Result<Loaded, LoadError> {
     let io_err = |source| LoadError::Io {
         path: path.to_owned(),
@@ -122,6 +127,9 @@ pub fn load_as(path: &Path, encoding: TextEncoding) -> Result<Loaded, LoadError>
     })
 }
 
+/// # Errors
+///
+/// As [`load_into`].
 pub fn load(path: &Path) -> Result<Loaded, LoadError> {
     let mut text = String::with_capacity(
         fs::metadata(path)
@@ -162,6 +170,13 @@ const HASH_QUEUE: usize = 2;
 /// errors as [`load`]. On an error `sink` may already have received the
 /// start of the text; discard it. UTF-16 files are decoded whole and
 /// passed on in one piece.
+///
+/// # Errors
+///
+/// [`LoadError::Io`] when the file cannot be opened, read or rewound, or
+/// its metadata cannot be read. [`LoadError::Decode`] when the bytes are not
+/// valid for the detected encoding (the cases of [`decode`]), including a
+/// UTF-8 character cut off at the end of the file.
 pub fn load_into(path: &Path, sink: &mut dyn FnMut(&str)) -> Result<LoadInfo, LoadError> {
     load_into_chunked(path, sink, LOAD_CHUNK, HASH_APART_BYTES)
 }
@@ -332,6 +347,11 @@ const BOM_LEN: usize = 3;
 
 /// [`load`], also returning the bytes that were read (one read, so the
 /// bytes and the fingerprint describe the same file contents).
+///
+/// # Errors
+///
+/// [`LoadError::Io`] when the file or its metadata cannot be read.
+/// [`LoadError::Decode`] when [`decode`] rejects the bytes.
 pub fn load_with_bytes(path: &Path) -> Result<(Loaded, Vec<u8>), LoadError> {
     let io_err = |source| LoadError::Io {
         path: path.to_owned(),
@@ -360,6 +380,10 @@ pub fn load_with_bytes(path: &Path) -> Result<(Loaded, Vec<u8>), LoadError> {
 /// Existing permissions are copied to the new file where the platform allows.
 /// Read-only targets are refused. Known limit: hard links are split (the
 /// other names keep the old content) and Unix owner/group are not copied.
+///
+/// # Errors
+///
+/// As [`save_replacing`].
 pub fn save(
     path: &Path,
     text: &str,
@@ -384,6 +408,20 @@ pub struct Written {
 /// [`save`], also returning the bytes it replaced and wrote, which it
 /// holds anyway, so keeping them costs no extra I/O. Local history uses
 /// them to keep the version that was replaced and the saved one.
+///
+/// # Errors
+///
+/// [`SaveError::ExternalChange`] when `mode` is [`SaveMode::Expect`] and the
+/// file is missing or no longer matches, or [`SaveMode::CreateNew`] and it
+/// exists. [`SaveError::ReadOnly`] when the existing file is read-only.
+/// [`SaveError::Unencodable`] when `text` has a character `encoding` cannot
+/// represent. Nothing is written in these cases.
+///
+/// [`SaveError::Io`] when the symlink chain cannot be followed (unreadable
+/// link, or too long), the existing file or its metadata cannot be read, or
+/// writing fails. The target is then unchanged, except when an in-place write
+/// of a hard-linked file fails and restoring the old contents fails too: the
+/// error message then names the backup that holds them.
 pub fn save_replacing(
     path: &Path,
     text: &str,
@@ -531,6 +569,12 @@ fn write_in_place(
 /// Write `bytes` to `target` via a synced temporary file in the same
 /// directory and an atomic rename. Returns the new file's metadata, read
 /// before the rename so nothing can fail after the file is replaced.
+///
+/// # Errors
+///
+/// Fails when the temporary file cannot be created, written, given
+/// `permissions`, synced or inspected, or cannot be renamed over `target`.
+/// The target is then unchanged.
 pub fn write_atomic(
     target: &Path,
     bytes: &[u8],
@@ -559,6 +603,13 @@ pub fn write_atomic(
 /// links are not supported the temporary file is renamed instead, after
 /// checking the name is free (not atomic against other processes). Returns
 /// the path written.
+///
+/// # Errors
+///
+/// Fails when the temporary file cannot be created, written, given
+/// `permissions` or synced, or when the rename used without hard link support
+/// fails. [`io::ErrorKind::AlreadyExists`] when every name in `names` is taken
+/// (also when `names` is empty).
 pub fn write_new(
     dir: &Path,
     bytes: &[u8],
@@ -677,6 +728,11 @@ fn resolve_symlink(path: &Path) -> io::Result<PathBuf> {
 
 /// The file a symlink chain at `path` ends in (`path` itself when it is
 /// not a symlink), so that writing replaces the file and keeps the link.
+///
+/// # Errors
+///
+/// Fails when a symlink in the chain cannot be read, or the chain has 40 or
+/// more links.
 pub fn resolve_target(path: &Path) -> io::Result<PathBuf> {
     resolve_symlink(path)
 }
@@ -686,6 +742,12 @@ pub fn resolve_target(path: &Path) -> io::Result<PathBuf> {
 /// this process and is created with `create_new`, so it never replaces
 /// anything. Errors (no permission, read-only folder) come out here,
 /// before any work is done.
+///
+/// # Errors
+///
+/// Fails when the symlink chain at `target` cannot be followed (see
+/// [`resolve_target`]) or the file cannot be created for a reason other than
+/// its name being taken.
 pub fn new_partial(target: &Path, suffix: &str) -> io::Result<PathBuf> {
     static COUNTER: std::sync::atomic::AtomicU32 = std::sync::atomic::AtomicU32::new(0);
     let target = resolve_symlink(target)?;
@@ -731,6 +793,12 @@ pub fn new_partial(target: &Path, suffix: &str) -> io::Result<PathBuf> {
 /// file; the folder is synced after. A read-only target is refused, as
 /// [`save`] refuses it. On failure `temp` stays for the caller to remove
 /// and the target is unchanged.
+///
+/// # Errors
+///
+/// Fails when the symlink chain at `target` cannot be followed,
+/// [`io::ErrorKind::PermissionDenied`] when the target is read-only, and when
+/// `temp` cannot be given the target's permissions or renamed over it.
 pub fn replace_with_flushed(temp: &Path, target: &Path) -> io::Result<()> {
     let target = resolve_symlink(target)?;
     if let Ok(meta) = fs::metadata(&target) {

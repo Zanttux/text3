@@ -77,6 +77,10 @@ pub struct Version {
 }
 
 impl Version {
+    /// # Errors
+    ///
+    /// Fails when the version file cannot be read, e.g. it was pruned or cleared
+    /// after it was listed.
     pub fn read(&self) -> io::Result<Vec<u8>> {
         fs::read(&self.file)
     }
@@ -221,6 +225,9 @@ fn private_file() -> Option<fs::Permissions> {
 }
 
 impl HistoryStore {
+    /// # Errors
+    ///
+    /// Fails when `root` cannot be created or (on Unix) made owner-only.
     pub fn open(root: impl Into<PathBuf>) -> io::Result<Self> {
         let root = root.into();
         fs::create_dir_all(&root)?;
@@ -368,6 +375,10 @@ impl HistoryStore {
 
     /// Record `bytes` as the newest version of `path`: [`Self::record_save`]
     /// with nothing replaced. Returns whether a version was added.
+    ///
+    /// # Errors
+    ///
+    /// As [`Self::record_save`].
     pub fn record(&self, path: &Path, bytes: &[u8], retention: Retention) -> io::Result<bool> {
         let generation = self.generation();
         Ok(self.record_save(generation, path, None, Some(bytes), retention)? > 0)
@@ -384,6 +395,16 @@ impl HistoryStore {
     /// `generation` is [`Self::generation`] when the save was made: if
     /// history was cleared since, nothing is recorded. Returns how many
     /// versions were added.
+    ///
+    /// # Errors
+    ///
+    /// Fails when a history folder cannot be created, made owner-only (Unix) or
+    /// listed, the newest version cannot be read, the `path` file or a version
+    /// cannot be written (including when 10 000 successive millisecond names are
+    /// taken), or pruning fails. If history was cleared during the call, also
+    /// when removing what it just wrote fails. Versions written before the error
+    /// stay. Errors of a pending clear are not returned here (see
+    /// [`Self::finish_purge`]).
     pub fn record_save(
         &self,
         generation: u64,
@@ -484,6 +505,11 @@ impl HistoryStore {
     }
 
     /// Versions of `path`, newest first (none while a clear is pending).
+    ///
+    /// # Errors
+    ///
+    /// Fails when the file's history folder exists but cannot be listed, or an
+    /// entry or a version's metadata cannot be read.
     pub fn list(&self, path: &Path) -> io::Result<Vec<Version>> {
         if self.purge_pending() {
             return Ok(Vec::new());
@@ -516,6 +542,11 @@ impl HistoryStore {
     }
 
     /// Remove versions beyond the retention limits.
+    ///
+    /// # Errors
+    ///
+    /// Fails when the versions cannot be listed (see [`Self::list`]) or one
+    /// cannot be removed; later ones are then left in place.
     pub fn prune(&self, path: &Path, retention: Retention) -> io::Result<()> {
         let _guard = self.lock();
         self.prune_unlocked(path, retention)
@@ -536,6 +567,10 @@ impl HistoryStore {
 
     /// Delete all local history for every file: [`Self::begin_purge`]
     /// then [`Self::finish_purge`].
+    ///
+    /// # Errors
+    ///
+    /// As [`Self::finish_purge`].
     pub fn purge_all(&self) -> io::Result<()> {
         self.begin_purge();
         self.finish_purge()
@@ -549,6 +584,13 @@ impl HistoryStore {
     /// even before it started deleting, resumes at the next open. Returns
     /// the first error of a clear asked for here and not reported yet,
     /// also one another call finished.
+    ///
+    /// # Errors
+    ///
+    /// The first unreported error of deleting for a clear asked for here: the
+    /// history folder cannot be listed, a file cannot be inspected or removed, or
+    /// a clear marker cannot be written or removed. Without one, fails if the
+    /// marker this call wrote for an already finished clear cannot be removed.
     pub fn finish_purge(&self) -> io::Result<()> {
         let at = self.cutoff(self.generation());
         let marker = self.marker(at);
@@ -567,6 +609,12 @@ impl HistoryStore {
     /// Finish the clears inherited at open (see [`Self::open`]), if no
     /// other call has yet, and return their first error not reported yet.
     /// Their errors are never reported as those of a clear asked for here.
+    ///
+    /// # Errors
+    ///
+    /// The first unreported error of deleting for an inherited clear: the
+    /// history folder cannot be listed, or a file or old marker cannot be
+    /// inspected or removed.
     pub fn resume_purge(&self) -> io::Result<()> {
         self.lock().inherited.take().map_or(Ok(()), Err)
     }
