@@ -44,7 +44,9 @@ This cadence is for versioned pre-releases; the automatic nightly builds
 continue under D23. Follow the release steps above for each version.
 
 ## Distribution
-Candidate targets: Windows x64/ARM64, macOS Apple Silicon/Intel, Linux x64.
+Built natively in CI (#379): Windows x64 and Arm64, macOS Apple Silicon and
+Intel (separate signed, notarized downloads), Linux x64 and Arm64. Only the
+x64, Apple Silicon and Windows 11 targets have been tried by hand.
 Advertise only tested targets. Windows installer and portable build; macOS
 signed and notarized bundle; Linux archive or AppImage first. Verify signing
 costs, store requirements and licenses before committing to a channel.
@@ -74,7 +76,7 @@ keeps the archives as workflow artifacts for 14 days. Since 2026-11-26
 (D23) it also runs on every push to main and publishes them: a `publish`
 job (the only one with `contents: write`, pushes only) replaces the
 `nightly` pre-release, or creates a pre-release for a `v*` tag, with the
-archives and `SHA256SUMS`. Since 2026-11-28 (D28, #174) pushes also run a `package (macOS, signed)`
+archives and `SHA256SUMS`. Since 2026-11-28 (D28, #174) pushes also run a `package (macOS, signed, aarch64|x86_64)`
 job in the `signing` environment (main and `v*` tags only): Developer ID
 signature with the hardened runtime and a secure timestamp, notarization of
 the DMG and of the portable app (`xcrun notarytool`, App Store Connect API

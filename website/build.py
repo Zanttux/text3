@@ -184,8 +184,11 @@ T = {
         "dl_head": ["System", "Installer", "Portable"],
         "dl_rows": [
             ("Windows 10/11 (x64)", "text3-…-windows-x86_64-setup.exe", "text3-…-windows-x86_64-portable.zip"),
+            ("Windows 11 (Arm64)", "text3-…-windows-aarch64-setup.exe", "text3-…-windows-aarch64-portable.zip"),
             ("macOS 11+ (Apple Silicon)", "text3-…-macos-aarch64.dmg", "text3-…-macos-aarch64-portable.zip"),
+            ("macOS 11+ (Intel)", "text3-…-macos-x86_64.dmg", "text3-…-macos-x86_64-portable.zip"),
             ("Linux (x86-64)", "text3_…_amd64.deb", "text3-…-linux-x86_64-portable.tar.xz"),
+            ("Linux (Arm64)", "text3_…_arm64.deb", "text3-…-linux-aarch64-portable.tar.xz"),
         ],
         "dl_sign": [
             ("macOS", "signed with an Apple Developer ID and notarized by Apple, so it opens normally."),
@@ -197,7 +200,7 @@ T = {
         "dl_ms": "Microsoft Store",
         "dl_mac": "Mac App Store",
         "dl_soon": "coming soon",
-        "dl_check": "Each file has a SHA-256 checksum next to it. Text³ is tested by hand on macOS and Windows 11; Linux is built and tested automatically on every change but has not yet been tried by a person.",
+        "dl_check": "Each file has a SHA-256 checksum next to it. Text³ is tested by hand on macOS and Windows 11; Linux, and the Intel Mac, Windows Arm64 and Linux Arm64 builds, are built natively and tested automatically on every change but have not yet been tried by a person.",
         "priv_h": "Privacy",
         "priv_p": "Text³ works offline by default and collects no telemetry. There are no accounts or ads. File contents never leave your computer. The only network use is an update check you can turn on, which asks GitHub whether a newer version exists; the store versions have none.",
         "made_h": "About the project",
