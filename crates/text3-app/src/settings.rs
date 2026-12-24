@@ -251,6 +251,14 @@ impl Default for Settings {
     }
 }
 
+/// Whether the one-time "Go to Anything moved" notice stays done: only
+/// while Mod+P prints here. On Linux that depends on GTK 3 being
+/// installed, so where it is gone Mod+P is Go to Anything again and the
+/// notice is due for the next switch to Print (G1 on #468, finding 1).
+fn notice_done(shown: bool, prints: bool) -> bool {
+    shown && prints
+}
+
 impl Settings {
     /// Per-user configuration directory, e.g.
     /// `~/Library/Application Support/text3` on macOS. `TEXT3_CONFIG_DIR`
@@ -465,6 +473,7 @@ impl Settings {
         } else {
             UpdateChannel::Off
         });
+        s.goto_moved_notice = notice_done(s.goto_moved_notice, text3_platform::print::available());
         Some(s)
     }
 
@@ -514,6 +523,20 @@ mod tests {
         let back = Settings::decode(&s.encode()).unwrap();
         assert_eq!(back.print, s.print);
         assert_eq!(back.goto_moved_notice, s.goto_moved_notice);
+    }
+
+    /// G1 on #468 (finding 1): on Linux Mod+P prints only while GTK 3 is
+    /// installed, so the notice is done only while it prints. A machine
+    /// where Mod+P is Go to Anything again keeps the notice for the next
+    /// time Mod+P switches to Print.
+    #[test]
+    fn goto_notice_is_done_only_where_it_prints() {
+        assert!(notice_done(true, true));
+        assert!(!notice_done(true, false), "GTK 3 removed: due again");
+        assert!(!notice_done(false, true));
+        assert!(!notice_done(false, false));
+        let s = Settings::decode(&format!("{HEADER}\ngoto_moved_notice=1\n")).unwrap();
+        assert_eq!(s.goto_moved_notice, text3_platform::print::available());
     }
 
     #[test]

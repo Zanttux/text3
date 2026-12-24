@@ -138,7 +138,8 @@ it, Ctrl+P prints and Go to Anything is Ctrl+T. A system with only
 GTK 4 has no Print… yet. To add GTK 3 on Debian or Ubuntu, install the
 `libgtk-3-0t64` package (Ubuntu 24.04, Debian 13 and later) or
 `libgtk-3-0` (older releases), then start Text³ again. The Text³
-package recommends it.
+package recommends it. The first time you then press Ctrl+P, it prints
+and the status bar says once that Go to Anything is now Ctrl+T.
 
 Text³ loads GTK the first time you print or export, not before, so
 it costs nothing until then. After that GTK stays loaded until you quit
