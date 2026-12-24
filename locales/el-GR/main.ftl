@@ -117,6 +117,7 @@ view-zoom-out = Σμίκρυνση
 view-zoom-reset = Πραγματικό μέγεθος
 settings-title = Ρυθμίσεις
 settings-font-size = Μέγεθος γραμματοσειράς
+settings-font-size-value = { $size } στ.
 settings-tab-width = Πλάτος Tab
 settings-insert-spaces = Εισαγωγή κενών με το πλήκτρο Tab
 settings-theme = Θέμα

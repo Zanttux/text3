@@ -117,6 +117,7 @@ view-zoom-out = Kicsinyítés
 view-zoom-reset = Eredeti méret
 settings-title = Beállítások
 settings-font-size = Betűméret
+settings-font-size-value = { $size } pt
 settings-tab-width = Tabulátor szélessége
 settings-insert-spaces = Szóközök beszúrása a Tab lenyomásakor
 settings-theme = Téma

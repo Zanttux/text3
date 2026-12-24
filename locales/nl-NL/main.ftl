@@ -117,6 +117,7 @@ view-zoom-out = Zoom uit
 view-zoom-reset = Werkelijke grootte
 settings-title = Instellingen
 settings-font-size = Lettergrootte
+settings-font-size-value = { $size } pt
 settings-tab-width = Tabbreedte
 settings-insert-spaces = Spaties invoegen bij drukken op Tab
 settings-theme = Thema

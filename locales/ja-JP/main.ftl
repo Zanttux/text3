@@ -113,6 +113,7 @@ view-zoom-out = 縮小
 view-zoom-reset = 実際のサイズ
 settings-title = 設定
 settings-font-size = フォントサイズ
+settings-font-size-value = { $size } pt
 settings-tab-width = タブ幅
 settings-insert-spaces = Tab キーでスペースを挿入
 settings-theme = テーマ
