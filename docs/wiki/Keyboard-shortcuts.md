@@ -132,7 +132,9 @@ familiar shortcuts.
 Choose **Settings › Keyboard shortcuts › Preset** and then Notepad++.
 The preset changes only these commands; all others keep the shortcuts
 above. "—" means the command has no shortcut in the preset (Ctrl+D
-duplicates the line, as in Notepad++).
+duplicates the line, as in Notepad++). On macOS, Cmd+H is the system's
+Hide, so Replace keeps `Cmd+Option+F` and Fold and Unfold move to
+`Cmd+Option+[` and `Cmd+Option+]`.
 
 | Command | Windows and Linux | macOS |
 |---|---|---|
@@ -143,12 +145,12 @@ duplicates the line, as in Notepad++).
 | Move Line Down | `Ctrl+Shift+Down` | `Cmd+Shift+Down` |
 | Find Next | `F3` | `F3` |
 | Find Previous | `Shift+F3` | `Shift+F3` |
-| Replace… | `Ctrl+H` | `Cmd+H` |
+| Replace… | `Ctrl+H` | `Cmd+Option+F` |
 | Upper Case | `Ctrl+Shift+U` | `Cmd+Shift+U` |
 | Lower Case | `Ctrl+U` | `Cmd+U` |
 | Unfold All | `Alt+Shift+0` | `Option+Shift+0` |
-| Fold | `Ctrl+Alt+F` | `Cmd+Option+F` |
-| Unfold | `Ctrl+Alt+Shift+F` | `Cmd+Option+Shift+F` |
+| Fold | `Ctrl+Alt+F` | `Cmd+Option+[` |
+| Unfold | `Ctrl+Alt+Shift+F` | `Cmd+Option+]` |
 | Complete Word | `Ctrl+Enter` | `Cmd+Enter` |
 
 ### Import your Notepad++ shortcuts
