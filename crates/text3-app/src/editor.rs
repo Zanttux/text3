@@ -187,6 +187,15 @@ pub struct Editor {
     /// Syntax fold ranges for a revision (see [`Self::set_syntax_folds`]);
     /// indentation folding applies when absent or stale.
     syntax_folds: Option<(text3_core::Revision, Vec<std::ops::Range<usize>>)>,
+    /// `syntax_folds` are those last given to [`Self::set_syntax_folds`],
+    /// carried through edits without moving (see
+    /// [`Self::syntax_folds_unchanged`]).
+    syntax_folds_as_set: bool,
+    /// `(from, to)`: every edit from revision `from` to `to`, the current
+    /// one when `to` is, kept every line where it was (typing within a
+    /// line), so folds found for any of them are this revision's
+    /// (`syntax_folds_current`).
+    lines_kept: Option<(text3_core::Revision, text3_core::Revision)>,
     /// The bound file was not on disk when this buffer was restored.
     missing: bool,
     /// What the last save replaced and wrote, for local history, until
@@ -215,6 +224,8 @@ impl Editor {
             fold_tab: 4,
             fold_cache: None,
             syntax_folds: None,
+            syntax_folds_as_set: false,
+            lines_kept: None,
             missing: false,
             saved_bytes: None,
         }
@@ -348,6 +359,8 @@ impl Editor {
             fold_tab: 4,
             fold_cache: None,
             syntax_folds: None,
+            syntax_folds_as_set: false,
+            lines_kept: None,
             missing: false,
             saved_bytes: None,
             doc: Document::from_saved_rope(rope),
@@ -979,10 +992,20 @@ impl Editor {
         // always within bounds; a failure here is a bug, and the document
         // is left unchanged by `apply` in that case.
         // Cheap: ropes share structure.
-        let before = self.syntax_folds.is_some().then(|| self.doc.rope().clone());
+        let before = self.doc.rope().clone();
+        let was = self.doc.revision();
         if self.doc.apply(&tx).is_ok() {
             self.sels = next;
-            if let Some(before) = before {
+            let now = self.doc.revision();
+            self.lines_kept = if keeps_lines(&before, self.doc.rope(), &tx) {
+                match self.lines_kept {
+                    Some((from, to)) if to == was => Some((from, now)),
+                    _ => Some((was, now)),
+                }
+            } else {
+                Some((now, now))
+            };
+            if self.syntax_folds.is_some() {
                 self.map_syntax_folds(&before, &tx);
             }
             let rope = self.doc.rope();
@@ -1006,25 +1029,68 @@ impl Editor {
 
     /// Use syntax-tree fold ranges computed for `revision` (from
     /// [`text3_language::Highlighter::folds`]: each range starts a fold
-    /// on `start` and hides `start + 1..end`). Results for another
-    /// revision are ignored; `None` returns to indentation folding.
+    /// on `start` and hides `start + 1..end`). Results for an earlier
+    /// revision are taken when every edit since kept every line where it
+    /// was (typing faster than the worker, #821), else ignored; `None`
+    /// returns to indentation folding.
     pub fn set_syntax_folds(
         &mut self,
         revision: text3_core::Revision,
         folds: Option<Vec<std::ops::Range<usize>>>,
     ) {
-        if revision != self.doc.revision() {
+        if !self.syntax_folds_current(revision) {
+            // The folds held are no longer the latest given.
+            self.syntax_folds_as_set = false;
             return;
         }
         match folds {
-            Some(f) => self.syntax_folds = Some((revision, f)),
+            Some(f) => {
+                self.syntax_folds = Some((self.doc.revision(), f));
+                self.syntax_folds_as_set = true;
+            }
             None => self.clear_syntax_folds(),
         }
         self.fold_cache = None;
     }
 
+    /// Whether syntax folds found for `revision` are this revision's.
+    fn syntax_folds_current(&self, revision: text3_core::Revision) -> bool {
+        let now = self.doc.revision();
+        revision == now
+            || self
+                .lines_kept
+                .is_some_and(|(from, to)| to == now && (from.0..=to.0).contains(&revision.0))
+    }
+
+    /// Whether the folds held are those last given to
+    /// [`Self::set_syntax_folds`], carried through the edits since
+    /// without moving: the syntax worker then sends no copy of unchanged
+    /// folds (#821).
+    pub fn syntax_folds_held(&self) -> bool {
+        self.syntax_folds_as_set
+            && self
+                .syntax_folds
+                .as_ref()
+                .is_some_and(|(r, _)| *r == self.doc.revision())
+    }
+
+    /// For syntax folds found for `revision` that equal those last given
+    /// to [`Self::set_syntax_folds`] (the syntax worker sends no copy
+    /// then, #821): whether nothing is to be done, the folds held being
+    /// those ([`Self::syntax_folds_held`]); else they must be given again.
+    /// A result that would be ignored there is ignored here too, and the
+    /// folds held are then no longer the latest given.
+    pub fn syntax_folds_unchanged(&mut self, revision: text3_core::Revision) -> bool {
+        if !self.syntax_folds_current(revision) {
+            self.syntax_folds_as_set = false;
+            return true;
+        }
+        self.syntax_folds_held()
+    }
+
     /// Fold by indentation (no syntax tree for this buffer).
     pub fn clear_syntax_folds(&mut self) {
+        self.syntax_folds_as_set = false;
         if self.syntax_folds.take().is_some() {
             self.fold_cache = None;
         }
@@ -1036,6 +1102,8 @@ impl Editor {
         let Some((rev, folds)) = self.syntax_folds.take() else {
             return;
         };
+        // Unless the folds come back unmoved below.
+        let as_set = std::mem::take(&mut self.syntax_folds_as_set);
         let rope = self.doc.rope();
         // Mapping costs folds × changes; large edits wait for the parse.
         if rev.0 + 1 != self.doc.revision().0 || folds.len() * tx.changes().len() > 1 << 20 {
@@ -1065,6 +1133,8 @@ impl Editor {
             }
             _ => exact(line),
         };
+        let count = folds.len();
+        let mut moved = false;
         let mut mapped: Vec<std::ops::Range<usize>> = folds
             .into_iter()
             .map(|r| {
@@ -1073,13 +1143,16 @@ impl Editor {
                 } else {
                     map(r.end)
                 };
-                map(r.start)..end
+                let m = map(r.start)..end;
+                moved |= m != r;
+                m
             })
             .filter(|r| r.end > r.start + 1)
             .collect();
         // Unstable: equal ranges are alike, and it needs no buffer (#821).
         mapped.sort_unstable_by(|a, b| a.start.cmp(&b.start).then(b.end.cmp(&a.end)));
         mapped.dedup_by_key(|r| r.start);
+        self.syntax_folds_as_set = as_set && !moved && mapped.len() == count;
         self.syntax_folds = Some((self.doc.revision(), mapped));
     }
 
@@ -1407,6 +1480,25 @@ fn preferred_newline(text: &str) -> &'static str {
         Some(_) => "\n",
         None => platform_newline(),
     }
+}
+
+/// Whether `tx`, which turned `before` into `after`, kept every line
+/// where it was: it took and put no line break, and no `\r\n` was split
+/// or joined (the line count is the same).
+fn keeps_lines(before: &ropey::Rope, after: &ropey::Rope, tx: &Transaction) -> bool {
+    let breaks = |c: char| {
+        matches!(
+            c,
+            '\n' | '\r' | '\u{0B}' | '\u{0C}' | '\u{85}' | '\u{2028}' | '\u{2029}'
+        )
+    };
+    before.len_lines() == after.len_lines()
+        && tx.changes().iter().all(|c| {
+            !c.text.chars().any(breaks)
+                && before
+                    .get_slice(c.range.clone())
+                    .is_some_and(|s| !s.chars().any(breaks))
+        })
 }
 
 #[cfg(test)]
@@ -2219,6 +2311,54 @@ mod tests {
         // Back to indentation folding.
         ed.clear_syntax_folds();
         assert!(!ed.is_fold_start(3, 4));
+    }
+
+    /// Syntax folds found for an earlier revision are taken while every
+    /// edit since kept every line where it was, and folds the syntax worker
+    /// reports unchanged stay only while those held are the ones it last
+    /// gave, not moved by an edit since (#821).
+    #[test]
+    fn syntax_folds_of_earlier_revisions_and_unchanged_ones() {
+        let src = "int main(void)\n{\nif (x) {\nreturn 1;\n}\n  return 0;\n    }\n";
+        let mut ed = Editor::new();
+        ed.execute(Command::Insert(src.into()));
+        let folds = text3_language::Highlighter::new()
+            .folds(text3_language::Lang::C, src.as_bytes(), None)
+            .unwrap();
+        let typed = |ed: &mut Editor, at: usize, s: &str| {
+            ed.execute(Command::PlaceCaret { at, extend: false });
+            ed.execute(Command::Insert(s.into()));
+            ed.document().revision()
+        };
+        let rev = ed.document().revision();
+        assert!(!ed.syntax_folds_held(), "none held");
+        assert!(!ed.syntax_folds_unchanged(rev));
+        ed.set_syntax_folds(rev, Some(folds.clone()));
+        assert!(ed.syntax_folds_held() && ed.syntax_folds_unchanged(rev));
+        // Typing within a line moves no fold: an earlier result is this
+        // revision's.
+        let typed_rev = typed(&mut ed, 4, "x");
+        assert!(ed.syntax_folds_held());
+        assert!(ed.syntax_folds_unchanged(rev) && ed.syntax_folds_unchanged(typed_rev));
+        ed.clear_syntax_folds();
+        ed.set_syntax_folds(rev, Some(folds.clone()));
+        assert!(ed.is_fold_start(2, 4), "taken from the earlier revision");
+        assert!(ed.syntax_folds_held());
+        // A line added above them moves them: they are no longer those
+        // given, and a result from before it is ignored.
+        let moved = typed(&mut ed, 0, "\n");
+        assert!(!ed.syntax_folds_held() && !ed.syntax_folds_unchanged(moved));
+        ed.set_syntax_folds(typed_rev, Some(std::iter::once(0..5).collect()));
+        assert!(!ed.is_fold_start(0, 4) && ed.is_fold_start(3, 4), "ignored");
+        assert!(ed.syntax_folds_unchanged(typed_rev), "ignored there too");
+        let shifted: Vec<_> = folds.iter().map(|r| r.start + 1..r.end + 1).collect();
+        ed.set_syntax_folds(moved, Some(shifted.clone()));
+        assert!(ed.syntax_folds_held() && ed.syntax_folds_unchanged(moved));
+        // An ignored result leaves the folds held as not the latest given.
+        ed.set_syntax_folds(typed_rev, Some(shifted));
+        assert!(!ed.syntax_folds_held());
+        ed.clear_syntax_folds();
+        assert!(!ed.syntax_folds_held());
     }
 
     #[test]

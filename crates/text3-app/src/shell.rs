@@ -631,6 +631,9 @@ pub struct Shell {
     /// Latest highlight result, with its request's sequence number, and
     /// the request made last, per tab.
     spans: HashMap<TabId, (u64, Vec<CharSpan>)>,
+    /// The result each tab's `spans` came from (`Highlighted::id`): the
+    /// worker sends a typing key's change to them (#821).
+    span_ids: HashMap<TabId, u64>,
     requested: HashMap<TabId, SyntaxAsk>,
     /// Character and word counts (status bar), counted in the background;
     /// started when the status bar first shows them.
@@ -1222,6 +1225,7 @@ impl Shell {
             print: print::PrintState::default(),
             print_keyed: false,
             spans: HashMap::new(),
+            span_ids: HashMap::new(),
             requested: HashMap::new(),
             counts: None,
             counts_open: false,
