@@ -553,6 +553,20 @@ pub fn skip_menu_search_for_plain_keys(window: NativeWindow) {
     let _ = window;
 }
 
+/// The key equivalent to give a menu item (through the menu library, with
+/// Shift+Option+Control+Command) to have [`clear_marked_menu_keys`] empty
+/// it. The menu library cannot clear a key equivalent itself (#652).
+#[cfg(target_os = "macos")]
+pub const MENU_CLEAR_MARK: char = '\u{F8FF}';
+
+/// Empties every main-menu item marked with [`MENU_CLEAR_MARK`]. Main
+/// thread only; call after marking, then re-read the menu with
+/// [`skip_menu_search_for_plain_keys`].
+#[cfg(target_os = "macos")]
+pub fn clear_marked_menu_keys() {
+    keyfast::clear_marked();
+}
+
 /// Text³'s main window as the system knows it, made once from the window
 /// library's borrowed handles ([`Self::new`]) and used for
 /// [`hide_window`], [`skip_menu_search_for_plain_keys`] and as the owner
