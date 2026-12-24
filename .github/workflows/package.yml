@@ -53,12 +53,33 @@ jobs:
             python: python
           - os: macos-latest
             python: python3
+          # Native builds on GitHub's Arm and Intel runners (#379). Linux
+          # Arm is built on 22.04 for the same glibc floor as x64.
+          - os: ubuntu-22.04-arm
+            python: python3
+          - os: windows-11-arm
+            python: python
+          # Pull-request coverage of the Intel Mac build; the signed Intel
+          # package comes from package-macos-signed below.
+          - os: macos-15-intel
+            python: python3
     runs-on: ${{ matrix.os }}
     timeout-minutes: 40
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
+      # The Arm image may come without rustup (as in ci.yml).
+      - name: rustup (Windows Arm)
+        if: matrix.os == 'windows-11-arm'
+        shell: pwsh
+        run: |
+          if (-not (Get-Command rustup -ErrorAction SilentlyContinue)) {
+            Invoke-WebRequest https://static.rust-lang.org/rustup/dist/aarch64-pc-windows-msvc/rustup-init.exe -OutFile "$env:RUNNER_TEMP\rustup-init.exe"
+            & "$env:RUNNER_TEMP\rustup-init.exe" -y --default-toolchain none --profile minimal
+            if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+            "$env:USERPROFILE\.cargo\bin" | Out-File -Append -Encoding utf8 $env:GITHUB_PATH
+          }
       - run: rustup toolchain install
       # hdiutil until a signed, notarized and laid-out DMG made with
       # `diskutil image` has been checked (#515); package.py logs the tool.
@@ -67,7 +88,7 @@ jobs:
           TEXT3_DMG_TOOL: hdiutil
       # The installer and text3.exe carry the icon, small sizes as bitmaps
       # (#313); text3.exe also its application manifest (#533).
-      - if: matrix.os == 'windows-latest'
+      - if: startsWith(matrix.os, 'windows-')
         shell: bash
         run: ${{ matrix.python }} scripts/check-windows-icon.py target/dist/*-setup.exe target/dist/*-portable.zip
       # Lightness: downloads must stay within bench/budgets.json (#179).
@@ -182,10 +203,20 @@ jobs:
   # Signed and notarized macOS build (#174, D28). A dedicated job with the
   # signing secrets: environment "signing" is limited to main and v* tags,
   # so pull requests and forks never reach it (docs/SECURITY_SECRETS.md).
+  # Apple silicon and Intel each build natively on their own runner (#379);
+  # separate downloads, no universal binary.
   package-macos-signed:
-    name: package (macOS, signed)
+    name: package (macOS, signed, ${{ matrix.arch }})
     if: github.event_name == 'push' && github.repository == 'Zanttux/text3'
-    runs-on: macos-latest
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - os: macos-latest
+            arch: aarch64
+          - os: macos-15-intel
+            arch: x86_64
+    runs-on: ${{ matrix.os }}
     timeout-minutes: 60
     environment: signing
     steps:
@@ -245,7 +276,7 @@ jobs:
           rm -f "$RUNNER_TEMP/notary.p8" "$RUNNER_TEMP/cert.p12"
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
-          name: text3-macos-signed
+          name: text3-macos-signed-${{ matrix.arch }}
           path: target/dist/*
           if-no-files-found: error
           retention-days: 14
@@ -374,8 +405,9 @@ jobs:
           merge-multiple: true
       - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
         with:
-          name: text3-macos-signed
+          pattern: text3-macos-signed-*
           path: dist
+          merge-multiple: true
       - name: Assemble release checksums
         run: cat dist/*.sha256 > dist/SHA256SUMS
       # Attest the exact files uploaded below, including checksums and SBOMs.
