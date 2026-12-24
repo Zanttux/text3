@@ -44,7 +44,9 @@ This cadence is for versioned pre-releases; the automatic nightly builds
 continue under D23. Follow the release steps above for each version.
 
 ## Distribution
-Candidate targets: Windows x64/ARM64, macOS Apple Silicon/Intel, Linux x64.
+Built natively in CI (#379): Windows x64 and Arm64, macOS Apple Silicon and
+Intel (separate signed, notarized downloads), Linux x64 and Arm64. Only the
+x64, Apple Silicon and Windows 11 targets have been tried by hand.
 Advertise only tested targets. Windows installer and portable build; macOS
 signed and notarized bundle; Linux archive or AppImage first. Verify signing
 costs, store requirements and licenses before committing to a channel.
