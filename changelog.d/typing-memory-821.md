@@ -1,5 +1,5 @@
 ### Performance
-- Typing in a large Markdown file keeps less memory: each key sends the
+- Typing in a large Markdown file keeps less memory when the machine is busy: each key sends the
   window only the colours it changed, not a new copy of the whole
   document's colours and folds, and the highlighter reuses its buffers
   between keys instead of making new ones.
