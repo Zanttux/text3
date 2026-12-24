@@ -1,6 +1,6 @@
 # Status
 
-Updated 2026-12-20. Version 0.2.5 (pre-alpha; tagged v0.2.5). `nightly`
+Updated 2026-12-24. Version 0.2.6 (pre-alpha; tagged v0.2.6). `nightly`
 pre-release published automatically from main (D23); its macOS build is
 signed and notarized, Windows and Linux builds are not signed.
 M0 complete except trademark search. M1 and M2 done. M3–M5 features
@@ -9,35 +9,32 @@ in M6 (packaging, docs, beta): store releases, printing, Windows
 verification and the public launch.
 
 
-## Release and launch state (2026-12-20)
-- GitHub: v0.2.5 pre-alpha published 2026-12-14; `nightly` follows main.
-- Microsoft Store: submission 1 (0.2.4) passed certification, ready to
-  publish. The owner presses Publish now on launch day.
-- Mac App Store: version 1.0 prepared, never submitted; build 261
-  (0.2.4) is valid but not attached. Submitting it is the launch blocker.
+## Release and launch state (2026-12-24)
+- GitHub: v0.2.6 pre-alpha published 2026-12-21; `nightly` follows main.
+- Microsoft Store: owner pressed Publish for the first submission (0.2.4)
+  on 2026-12-20. New versions upload through the Store API (#857); no
+  live upload has been run from the workflow yet.
+- Mac App Store: 0.2.5 was rejected for a private API (#850, fixed by
+  #849). 0.2.6 is waiting for review (watcher state, 2026-12-24).
+  Versions are submitted through the App Store Connect API (#848).
 - Clearance (#591) is done. Launch point is when the store builds are
   live (#366); the owner writes and posts Reddit/Mastodon himself.
 - Full history before 2026-12-20: docs/archive/STATUS-2026-12.md. Read
   only the first 80 lines of this file at session start.
 
-## Day summary (2026-12-13)
-
-- Merged: #803, #761 (macOS idle wait for input), #759, #764, #768 (preview
-  measures in fewer frames; deterministic budget test), #769 (editor
-  comparison noise limit), #747 (Linux without a GPU draws only damage; D51
-  vendored eframe), #580 (wiki published from docs/wiki after merge), #811
-  (Markdown preview reparses only touched blocks), #814 (large syntax blocks
-  capped by the document), #810 (wiki case collisions), #809 (a missing
-  Text³ stops the editor comparison; macOS takes Text³.app), #815 (preview
-  block tops moved by an edit).
-- Filed: #804, #805 (fixed by #814), #807 (macOS editor comparison must be
-  re-run with Text³.app; next GUI window 07:00–16:00), #808, #812, #813
-  (damage-screens CI flake: window activation), #816 (macOS preview test
-  flake).
-- Pending decision: Dependabot egui/eframe 0.38 (#790, #791, #792, #351)
-  conflicts with the vendored eframe (D51); #797 asked to rebase.
-- Local disk: removed unused worktrees and old project folders (~113 GB).
-
+## Since 2026-12-20 (to 2026-12-24)
+- Automation: PM routes work to agents and Codex (D54); watcher every
+  15 min; weekly hosted-runner editor comparison (#870, #775).
+- Performance: Page Down in a 10 MB file (#862), 100 MB open on Windows
+  (#863), 2 MiB Markdown paragraph (#865), less idle memory (#860, #861),
+  comparison re-measured on macOS and the Linux VM (#871).
+- Code: shell.rs split further (#866); README, website and store
+  screenshots retaken from 0.2.6 (#873).
+- Not fixed: #874 (typing and Page Down under llvmpipe) was closed by
+  #876, which added a test and findings only. Passing X11 Expose through
+  to eframe and measuring skipped presents needs the Linux VM.
+- Next: store screenshot upload through the APIs (#875, ready); owner's
+  Windows PC benchmarks 2026-12-28 (#306, #327, #663).
 
 ## Done
 - #849 (Codex): winit 0.30.13 is a separately vendored dependency with
