@@ -174,6 +174,8 @@ so take them again on another machine or after a visible UI change.
   (MPL-2.0); the same features are in the free download.
 
 ### Entering the listing (manual)
+Screenshots can be uploaded with `scripts/store/screenshots.py mas`
+(docs/RELEASE.md, "Store screenshots"); the texts are still entered by hand.
 Pushing the texts and screenshots from CI is not set up: it needs an App
 Store version in "Prepare for Submission" and a tool (fastlane `deliver`
 or the App Store Connect API) on the runner, and the privacy and age
