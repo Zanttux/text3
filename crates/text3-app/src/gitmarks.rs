@@ -43,18 +43,6 @@ pub enum Committed {
     Text(String),
 }
 
-/// Read `path`'s version in `HEAD`, decoded like the document. Blocks on
-/// file reads: the shell calls it only for an explicit command.
-pub fn committed(path: &Path, encoding: TextEncoding) -> Committed {
-    let Some((repo, rel)) = Repo::discover(path) else {
-        return Committed::None;
-    };
-    match repo.head() {
-        Ok(Some(commit)) => read(&repo, &commit, &rel, encoding),
-        _ => Committed::None,
-    }
-}
-
 fn read(repo: &Repo, commit: &ObjectId, rel: &[String], encoding: TextEncoding) -> Committed {
     match repo.file_at(commit, rel, MAX_BYTES) {
         Ok(FileAt::Blob(bytes)) => match text3_io::decode_as(&bytes, encoding) {
@@ -85,11 +73,16 @@ pub struct Job {
     pub path: PathBuf,
     pub encoding: TextEncoding,
     pub rope: ropey::Rope,
-    /// Read `HEAD` again (after a save or when the window comes back):
-    /// it may have moved.
-    pub refresh: bool,
+    /// The shell's `HEAD` generation: bumped after a save or when the
+    /// window comes back (`HEAD` may have moved). A file whose committed
+    /// version was looked up at an older generation is looked up again,
+    /// whichever tab asks next.
+    pub generation: u64,
     /// A command waits for it: do not wait for typing to pause.
     pub now: bool,
+    /// Compare with Committed Version waits for the committed text, with
+    /// its line breaks made this (the document's), if any.
+    pub compare: Option<Option<&'static str>>,
 }
 
 /// A finished comparison.
@@ -98,6 +91,8 @@ pub struct Done {
     pub tab: TabId,
     pub revision: Revision,
     pub outcome: Outcome,
+    /// The committed text, for a job with [`Job::compare`].
+    pub committed: Option<Committed>,
 }
 
 /// The background thread making marks.
@@ -131,35 +126,73 @@ impl Worker {
     }
 }
 
+/// Committed versions kept on the worker (at most 2 MiB each).
+const CACHE_MAX: usize = 8;
+
 /// A file's committed version as last read.
 struct Base {
     commit: Option<ObjectId>,
     text: Result<Arc<str>, Outcome>,
+    /// The generation `HEAD` was last looked at in.
+    generation: u64,
+    /// When it was last used (for dropping the least recently used).
+    used: u64,
 }
 
-/// The committed version of `job`'s file: read again only when `HEAD`
-/// moved (or on the first look), else from `cache`.
-fn base_of(job: &Job, cache: &mut HashMap<PathBuf, Base>) -> Result<Arc<str>, Outcome> {
-    if !job.refresh
-        && let Some(b) = cache.get(&job.path)
+/// The committed versions of the files asked about most recently.
+#[derive(Default)]
+struct Cache {
+    files: HashMap<PathBuf, Base>,
+    tick: u64,
+}
+
+impl Cache {
+    fn put(&mut self, path: &Path, mut base: Base) {
+        self.tick += 1;
+        base.used = self.tick;
+        if !self.files.contains_key(path) && self.files.len() >= CACHE_MAX {
+            let oldest = self
+                .files
+                .iter()
+                .min_by_key(|(_, b)| b.used)
+                .map(|(p, _)| p.clone());
+            if let Some(p) = oldest {
+                self.files.remove(&p);
+            }
+        }
+        self.files.insert(path.to_path_buf(), base);
+    }
+}
+
+/// The committed version of `job`'s file: from `cache` when `HEAD` was
+/// looked at in this generation; else `HEAD` is read again, and the file
+/// only when the commit moved.
+fn base_of(job: &Job, cache: &mut Cache) -> Result<Arc<str>, Outcome> {
+    cache.tick += 1;
+    let tick = cache.tick;
+    if let Some(b) = cache.files.get_mut(&job.path)
+        && b.generation >= job.generation
     {
+        b.used = tick;
         return b.text.clone();
     }
     let Some((repo, rel)) = Repo::discover(&job.path) else {
-        cache.insert(
-            job.path.clone(),
-            Base {
-                commit: None,
-                text: Err(Outcome::None),
-            },
-        );
+        let base = Base {
+            commit: None,
+            text: Err(Outcome::None),
+            generation: job.generation,
+            used: 0,
+        };
+        cache.put(&job.path, base);
         return Err(Outcome::None);
     };
     let commit = repo.head().ok().flatten();
-    if let Some(b) = cache.get(&job.path)
+    if let Some(b) = cache.files.get_mut(&job.path)
         && b.commit.is_some()
         && b.commit == commit
     {
+        b.generation = job.generation;
+        b.used = tick;
         return b.text.clone();
     }
     let text = match &commit {
@@ -170,37 +203,51 @@ fn base_of(job: &Job, cache: &mut HashMap<PathBuf, Base>) -> Result<Arc<str>, Ou
             Committed::None => Err(Outcome::None),
         },
     };
-    cache.insert(
-        job.path.clone(),
-        Base {
-            commit,
-            text: text.clone(),
-        },
-    );
+    let base = Base {
+        commit,
+        text: text.clone(),
+        generation: job.generation,
+        used: 0,
+    };
+    cache.put(&job.path, base);
     text
 }
 
-/// The marks for one document.
-fn compare(job: &Job, cache: &mut HashMap<PathBuf, Base>) -> Outcome {
+/// The marks for one document, and its committed text when asked for.
+fn compare(job: &Job, cache: &mut Cache) -> (Outcome, Option<Committed>) {
     let rope = &job.rope;
     if too_large(rope.len_bytes(), rope.len_lines()) {
-        return Outcome::TooLarge;
+        return (Outcome::TooLarge, job.compare.map(|_| Committed::TooLarge));
     }
     match base_of(job, cache) {
-        Ok(base) => Outcome::Marks(Arc::new(changes(&base, &rope.to_string()))),
-        Err(o) => o,
+        Ok(base) => {
+            let marks = Outcome::Marks(Arc::new(changes(&base, &rope.to_string())));
+            let text = job.compare.map(|brk| {
+                Committed::Text(match brk {
+                    Some(b) => text3_tools::changes::with_line_breaks(&base, b),
+                    None => base.to_string(),
+                })
+            });
+            (marks, text)
+        }
+        Err(o) => {
+            let text = job.compare.map(|_| match o {
+                Outcome::TooLarge => Committed::TooLarge,
+                _ => Committed::None,
+            });
+            (o, text)
+        }
     }
 }
 
 fn run(jobs: Receiver<Job>, out: Sender<Done>, wake: impl Fn()) {
     let mut pending: HashMap<TabId, Job> = HashMap::new();
-    let mut cache: HashMap<PathBuf, Base> = HashMap::new();
+    let mut cache = Cache::default();
     let add = |pending: &mut HashMap<TabId, Job>, mut job: Job| {
         if let Some(old) = pending.remove(&job.tab) {
             job.now |= old.now;
-            job.refresh |= old.refresh;
-            // Another file in the same tab (Save As): read it afresh.
-            job.refresh |= old.path != job.path;
+            job.generation = job.generation.max(old.generation);
+            job.compare = job.compare.or(old.compare);
         }
         pending.insert(job.tab, job);
     };
@@ -226,18 +273,13 @@ fn run(jobs: Receiver<Job>, out: Sender<Done>, wake: impl Fn()) {
         }
         let mut batch: Vec<Job> = pending.drain().map(|(_, j)| j).collect();
         batch.sort_by_key(|j| !j.now);
-        // Files no tab asked about for a while are not kept: only the
-        // ones in this batch and those asked about since start stay, up
-        // to a few dozen.
-        if cache.len() > 64 {
-            cache.clear();
-        }
         for job in batch {
-            let outcome = compare(&job, &mut cache);
+            let (outcome, committed) = compare(&job, &mut cache);
             let sent = out.send(Done {
                 tab: job.tab,
                 revision: job.revision,
                 outcome,
+                committed,
             });
             if sent.is_err() {
                 return;
@@ -259,8 +301,9 @@ mod tests {
             path: path.to_path_buf(),
             encoding: TextEncoding::Utf8,
             rope: ropey::Rope::from_str(text),
-            refresh: false,
+            generation: 0,
             now,
+            compare: None,
         }
     }
 
@@ -273,6 +316,31 @@ mod tests {
             }
             thread::sleep(Duration::from_millis(5));
         }
+    }
+
+    /// The worker keeps the committed versions of at most `CACHE_MAX`
+    /// files, dropping the least recently used.
+    #[test]
+    fn cache_keeps_the_most_recent_files() {
+        let mut c = Cache::default();
+        let base = || Base {
+            commit: None,
+            text: Err(Outcome::None),
+            generation: 0,
+            used: 0,
+        };
+        for i in 0..CACHE_MAX {
+            c.put(Path::new(&format!("/f{i}")), base());
+        }
+        // f0 used again: f1 is now the oldest.
+        c.tick += 1;
+        if let Some(b) = c.files.get_mut(Path::new("/f0")) {
+            b.used = c.tick;
+        }
+        c.put(Path::new("/new"), base());
+        assert_eq!(c.files.len(), CACHE_MAX);
+        assert!(c.files.contains_key(Path::new("/f0")));
+        assert!(!c.files.contains_key(Path::new("/f1")));
     }
 
     /// Outside a repository the result is silent, and an over-limit

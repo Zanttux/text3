@@ -2084,7 +2084,7 @@ impl EditorView {
                 // row stands for the lines it hides.
                 if let Some(ch) = &opts.changes {
                     use text3_tools::changes::{deleted_before, kind_at, kind_in};
-                    let wide = palette.border == palette.text;
+                    let wide = palette.high_contrast;
                     let next_line = if seg.last {
                         if row + 1 < rows.count() {
                             rows.at(row + 1).line

@@ -56,12 +56,22 @@ and measured as a dependency, its source not read).
 - It never starts a program, reads only `HEAD`, refs, `packed-refs`,
   `gitdir:`/`commondir` files, the `extensions.objectFormat` line of
   `config` and objects, and acts on nothing in the configuration.
-- Every read is bounded: object size (64 MiB for trees, commits and
-  delta bases; the caller's limit, 2 MiB, for the blob), delta chain
-  depth (1000), ref chain (5), small files (4 KiB), list files
-  (32 MiB), pack count (1000); ref names may not leave `refs/`. A
-  malformed or hostile repository makes the read fail, which shows as
-  "no committed version".
+- What is bounded, per object read: its inflated size (64 MiB for
+  trees, commits and delta bases; the caller's limit, 2 MiB, for the
+  blob); the inflated delta data kept for its chain (64 MiB together);
+  the bytes delta application writes (256 MiB together); the chain depth
+  (4095, Git's largest `--depth`), and a chain that comes back to a
+  (pack, offset) already on it fails at once. Also bounded: the symbolic
+  ref chain (5), `HEAD`, ref, `gitdir:` and `commondir` files (4 KiB),
+  `packed-refs` and `config` (32 MiB), packs looked at (1000); pack index
+  tables must fit their file; ref names may not leave `refs/`; only
+  regular files are opened (a FIFO or device would block). Not bounded:
+  the folders `discover` walks up (one metadata call each, to the root).
+  A malformed or hostile repository makes the read fail or costs the
+  change-marks thread bounded time (the limits above; the worst case was
+  not measured), which shows as
+  "no committed version"; the interface thread never reads the
+  repository (Compare with Committed Version is read on the worker too).
 - Object ids are not re-hashed (no SHA-1 code is needed); a corrupt
   object can give wrong marks, never a write.
 - It runs only on the change-marks thread (`text3_app::gitmarks`),
@@ -81,7 +91,10 @@ alternative of not adding a crate, and here it is small and testable.
   `.idx` files, and blobs missing from a partial clone, get no marks. If
   users report these, extend the reader or revisit A.
 - `HEAD` is read again after every save and when the window regains
-  focus; the committed text is cached per file and commit on the worker.
+  focus (a generation counter: every file's `HEAD` is looked at again,
+  background tabs included, when next compared); the committed text is
+  cached per file and commit on the worker for the 8 most recently used
+  files (at most 2 MiB each).
 - The reader's tests build repositories byte by byte (loose objects,
   packs with both delta kinds, `packed-refs`, linked work trees,
   SHA-256), never by running `git`.

@@ -11,7 +11,7 @@ use std::fs;
 struct Fixture {
     dir: tempfile::TempDir,
     git: PathBuf,
-    next: u8,
+    next: u32,
     hash_len: usize,
     /// Objects for a pack: id, pack type, payload (already a delta for
     /// types 6 and 7: for 6 the base's id, resolved to an offset).
@@ -52,8 +52,8 @@ impl Fixture {
     fn id(&mut self) -> ObjectId {
         let mut b = vec![0u8; self.hash_len];
         // Spread the first byte so the fan-out table is exercised.
-        b[0] = self.next.wrapping_mul(37);
-        b[1] = self.next;
+        b[0] = (self.next as u8).wrapping_mul(37);
+        b[1..5].copy_from_slice(&self.next.to_be_bytes());
         b[self.hash_len - 1] = 0xab;
         self.next += 1;
         ObjectId::from_bytes(&b).unwrap()
@@ -99,6 +99,23 @@ impl Fixture {
         let id = self.id();
         self.packed.push((id, kind, body.to_vec(), base));
         id
+    }
+
+    /// A reference delta whose base is itself.
+    fn pack_self_ref(&mut self, body: &[u8]) -> ObjectId {
+        let id = self.id();
+        self.packed.push((id, 7, body.to_vec(), Some(id)));
+        id
+    }
+
+    fn odb(&self) -> Odb {
+        Odb::new(&self.git.join("objects"), self.hash_len)
+    }
+
+    fn pack_path(&self, ext: &str) -> PathBuf {
+        self.git
+            .join("objects/pack")
+            .join(format!("pack-test.{ext}"))
     }
 
     /// Write the queued objects as `pack-test.pack` and its v2 index.
@@ -360,4 +377,177 @@ fn hostile_refs_and_objects_fail_without_harm() {
     let (repo, rel) = Repo::discover(&p).unwrap();
     let head = repo.head().unwrap().unwrap();
     assert!(repo.file_at(&head, &rel, 100).is_err());
+}
+
+/// A delta header claiming `base` → `target` bytes, then inserts of `n`
+/// zero bytes (well compressible, so a small pack claims a lot).
+fn zero_delta(base: usize, n: usize) -> Vec<u8> {
+    let mut d = Vec::new();
+    for mut v in [base, n] {
+        loop {
+            let b = (v & 0x7f) as u8;
+            v >>= 7;
+            if v == 0 {
+                d.push(b);
+                break;
+            }
+            d.push(b | 0x80);
+        }
+    }
+    let mut left = n;
+    while left > 0 {
+        let k = left.min(127);
+        d.push(k as u8);
+        d.extend(std::iter::repeat_n(0u8, k));
+        left -= k;
+    }
+    d
+}
+
+/// #896 review: a reference delta that is its own base fails at once
+/// instead of keeping a copy of its data per step.
+#[test]
+fn self_referential_delta_fails_at_once() {
+    let mut f = Fixture::new();
+    let id = f.pack_self_ref(&zero_delta(1 << 20, 1 << 20));
+    f.write_pack();
+    let t = std::time::Instant::now();
+    let err = f.odb().read(&id, 8 << 20).unwrap_err();
+    assert!(err.to_string().contains("loops"), "{err}");
+    assert!(t.elapsed().as_secs() < 5);
+}
+
+/// Long offset-delta chains: one at Git's usual depth resolves; one past
+/// the depth limit fails; the delta data kept for one object is bounded.
+#[test]
+fn deep_delta_chains_are_bounded() {
+    // 60 deltas, each copying its base and adding a line.
+    let mut f = Fixture::new();
+    let mut text = b"base\n".to_vec();
+    let mut prev = f.pack_obj(3, &text, None);
+    for i in 0..60 {
+        let tail = format!("line {i}\n");
+        let d = delta(&text, text.len(), tail.as_bytes());
+        text.extend_from_slice(tail.as_bytes());
+        prev = f.pack_obj(6, &d, Some(prev));
+    }
+    f.write_pack();
+    assert_eq!(f.odb().read(&prev, 1 << 20).unwrap(), (Kind::Blob, text));
+
+    // Past the depth limit.
+    let mut f = Fixture::new();
+    let mut prev = f.pack_obj(3, b"x", None);
+    for _ in 0..DELTA_DEPTH_MAX + 2 {
+        prev = f.pack_obj(6, &delta(b"x", 1, b""), Some(prev));
+    }
+    f.write_pack();
+    let err = f.odb().read(&prev, 1 << 20).unwrap_err();
+    assert!(err.to_string().contains("too long"), "{err}");
+
+    // 10 deltas of 64 KiB each against a 256 KiB budget: the fifth fails
+    // before it is inflated.
+    let mut f = Fixture::new();
+    let mut prev = f.pack_obj(3, b"", None);
+    for _ in 0..10 {
+        prev = f.pack_obj(6, &zero_delta(0, 64 << 10), Some(prev));
+    }
+    f.write_pack();
+    let mut odb = f.odb();
+    odb.delta_budget = 256 << 10;
+    let err = odb.read(&prev, 1 << 20).unwrap_err();
+    assert_eq!(err.kind(), io::ErrorKind::FileTooLarge, "{err}");
+}
+
+/// A loose object that inflates past the limit stops at the limit.
+#[test]
+fn zlib_bomb_stops_at_the_limit() {
+    let mut f = Fixture::new();
+    let id = f.loose("blob", &vec![0u8; 16 << 20]);
+    let err = f.odb().read(&id, 1 << 20).unwrap_err();
+    assert_eq!(err.kind(), io::ErrorKind::FileTooLarge);
+}
+
+/// Corrupt pack indexes and packs fail without panicking.
+#[test]
+fn corrupt_index_and_pack_fail() {
+    let build = || {
+        let mut f = Fixture::new();
+        let id = f.pack_obj(3, b"packed text\n", None);
+        f.write_pack();
+        (f, id)
+    };
+    // Fan-out claiming more objects than the file holds.
+    let (f, id) = build();
+    let mut idx = fs::read(f.pack_path("idx")).unwrap();
+    let last = 8 + 255 * 4;
+    idx[last..last + 4].copy_from_slice(&0x00ff_ffffu32.to_be_bytes());
+    fs::write(f.pack_path("idx"), &idx).unwrap();
+    assert!(f.odb().read(&id, 100).is_err());
+    // Fan-out going backwards.
+    let (f, id) = build();
+    let mut idx = fs::read(f.pack_path("idx")).unwrap();
+    let first = id.as_bytes()[0] as usize;
+    if first > 0 {
+        let p = 8 + (first - 1) * 4;
+        idx[p..p + 4].copy_from_slice(&5u32.to_be_bytes());
+        fs::write(f.pack_path("idx"), &idx).unwrap();
+        assert!(f.odb().read(&id, 100).is_err());
+    }
+    // An offset past the end of the pack.
+    let (f, id) = build();
+    let mut idx = fs::read(f.pack_path("idx")).unwrap();
+    let n = idx.len();
+    idx[n - 4..].copy_from_slice(&0x7fff_0000u32.to_be_bytes());
+    fs::write(f.pack_path("idx"), &idx).unwrap();
+    assert!(f.odb().read(&id, 100).is_err());
+    // A truncated pack.
+    let (f, id) = build();
+    let pack = fs::read(f.pack_path("pack")).unwrap();
+    fs::write(f.pack_path("pack"), &pack[..pack.len() - 30]).unwrap();
+    assert!(f.odb().read(&id, 100).is_err());
+}
+
+/// FIFOs and symlinks inside `.git`: never block, never read as refs.
+#[cfg(unix)]
+#[test]
+fn fifos_and_symlinked_refs_do_not_block() {
+    let fifo = |p: &Path| {
+        let ok = std::process::Command::new("/usr/bin/mkfifo")
+            .arg(p)
+            .status()
+            .unwrap()
+            .success();
+        assert!(ok, "mkfifo");
+    };
+    // `packed-refs` is a FIFO and the branch has no loose ref.
+    let f = Fixture::new();
+    fifo(&f.git.join("packed-refs"));
+    let p = f.file("a.txt", "x");
+    let (repo, _) = Repo::discover(&p).unwrap();
+    let t = std::time::Instant::now();
+    assert!(repo.head().is_err());
+    assert!(t.elapsed().as_secs() < 5);
+
+    // The branch ref is a symlink to a FIFO, then to a file outside.
+    let f = Fixture::new();
+    let outside = f.dir.path().join("outside");
+    fifo(&outside);
+    std::os::unix::fs::symlink(&outside, f.git.join("refs/heads/main")).unwrap();
+    let p = f.file("a.txt", "x");
+    let (repo, _) = Repo::discover(&p).unwrap();
+    assert!(repo.head().is_err(), "a FIFO behind a symlink is refused");
+    fs::remove_file(f.git.join("refs/heads/main")).unwrap();
+    let text = f.dir.path().join("secret.txt");
+    fs::write(&text, "not an object id\n").unwrap();
+    std::os::unix::fs::symlink(&text, f.git.join("refs/heads/main")).unwrap();
+    assert!(repo.head().is_err(), "read only as an id, which it is not");
+
+    // A loose object that is a FIFO.
+    let mut f = Fixture::new();
+    let id = f.id();
+    let hex = id.hex();
+    let d = f.git.join("objects").join(&hex[..2]);
+    fs::create_dir_all(&d).unwrap();
+    fifo(&d.join(&hex[2..]));
+    assert!(f.odb().read(&id, 100).is_err());
 }

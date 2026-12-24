@@ -12,9 +12,17 @@
 //! - Nothing is ever executed: the `git` program is not started, and no
 //!   configuration, hook, filter or attribute is acted on. The only
 //!   configuration read is the object format.
-//! - Every read is bounded: object sizes, delta chains, ref chains and
-//!   the bytes read from any file have limits, so a hostile repository can
-//!   only make a read fail, which callers treat as "no committed version".
+//! - Reads are bounded in memory and time: each object's inflated size,
+//!   the inflated delta data and the bytes delta application writes per
+//!   object, the delta chain depth (a chain that comes back to an object
+//!   already on it fails at once), the symbolic ref chain, the size of
+//!   `HEAD`, ref, `packed-refs` and `config` files, and the number of
+//!   packs looked at. Only regular files are opened (never a FIFO or
+//!   device, which could block the reader). A hostile repository can make
+//!   a read fail or take bounded time on the change-marks thread (the
+//!   worst case was not measured), which callers treat as "no committed version". Not bounded:
+//!   the number of folders above a file `discover` looks at (one metadata
+//!   call each, up to the root).
 //! - Object ids are not re-hashed: the reader trusts the repository the
 //!   way any viewer does; a corrupt object gives wrong or no marks, never
 //!   a write.
@@ -28,8 +36,14 @@ use miniz_oxide::{DataFormat, MZFlush, MZStatus};
 
 /// Largest tree, commit or delta base read while finding a file.
 const OBJECT_MAX: usize = 64 << 20;
-/// Longest delta chain followed (Git's own default depth is 50).
-const DELTA_DEPTH_MAX: usize = 1_000;
+/// Longest delta chain followed: Git's own default depth is 50 and its
+/// largest accepted `--depth` is 4095.
+const DELTA_DEPTH_MAX: usize = 4_095;
+/// Inflated delta data kept while resolving one object's chain.
+const DELTA_BYTES_MAX: usize = OBJECT_MAX;
+/// Bytes delta application may write for one object, all steps together
+/// (bounds the time a long chain of large deltas takes).
+const APPLY_BYTES_MAX: usize = 256 << 20;
 /// Symbolic refs followed from `HEAD`.
 const REF_DEPTH_MAX: usize = 5;
 /// Largest `HEAD`, ref, `gitdir:` or `commondir` file read.
@@ -116,9 +130,23 @@ fn invalid(what: &str) -> io::Error {
     io::Error::new(io::ErrorKind::InvalidData, format!("git: {what}"))
 }
 
+/// Open `path` only if it is a regular file (after symlinks): a FIFO or
+/// device in a hostile repository would block the reader forever.
+fn open_file(path: &Path) -> io::Result<File> {
+    if !std::fs::metadata(path)?.is_file() {
+        return Err(invalid("not a regular file"));
+    }
+    let f = File::open(path)?;
+    // Swapped between the check and the open: still refused.
+    if !f.metadata()?.is_file() {
+        return Err(invalid("not a regular file"));
+    }
+    Ok(f)
+}
+
 /// Read a whole file of at most `max` bytes.
 fn read_small(path: &Path, max: u64) -> io::Result<Vec<u8>> {
-    let f = File::open(path)?;
+    let f = open_file(path)?;
     let mut out = Vec::new();
     f.take(max + 1).read_to_end(&mut out)?;
     if out.len() as u64 > max {
@@ -412,6 +440,9 @@ struct Odb {
     hash_len: usize,
     /// Pack index paths, listed on first use.
     packs: Option<Vec<PathBuf>>,
+    /// Inflated delta data allowed per object ([`DELTA_BYTES_MAX`];
+    /// smaller in tests).
+    delta_budget: usize,
 }
 
 /// Where an object is in a pack.
@@ -426,6 +457,7 @@ impl Odb {
             dir: dir.to_path_buf(),
             hash_len,
             packs: None,
+            delta_budget: DELTA_BYTES_MAX,
         }
     }
 
@@ -435,7 +467,7 @@ impl Odb {
         }
         let hex = id.hex();
         let loose = self.dir.join(&hex[..2]).join(&hex[2..]);
-        match File::open(&loose) {
+        match open_file(&loose) {
             Ok(f) => return read_loose(f, max),
             Err(e) if e.kind() == io::ErrorKind::NotFound => {}
             Err(e) => return Err(e),
@@ -480,13 +512,21 @@ impl Odb {
     fn read_packed(&mut self, entry: PackEntry, max: usize) -> io::Result<(Kind, Vec<u8>)> {
         // Deltas from the top down; the base is a whole object.
         let mut deltas: Vec<Vec<u8>> = Vec::new();
+        let mut delta_bytes = 0usize;
+        // Every (pack, offset) on the chain: one seen again is a loop.
+        let mut visited: std::collections::HashSet<(PathBuf, u64)> = Default::default();
         let mut at = entry;
         let (kind, mut data) = loop {
             if deltas.len() > DELTA_DEPTH_MAX {
                 return Err(invalid("delta chain too long"));
             }
+            if !visited.insert((at.pack.clone(), at.offset)) {
+                return Err(invalid("delta chain loops"));
+            }
             let limit = if deltas.is_empty() { max } else { OBJECT_MAX };
-            let mut r = BufReader::new(File::open(&at.pack)?);
+            // The delta data still allowed on this chain.
+            let room = self.delta_budget.saturating_sub(delta_bytes);
+            let mut r = BufReader::new(open_file(&at.pack)?);
             r.seek(SeekFrom::Start(at.offset))?;
             let (t, size) = read_type_size(&mut r)?;
             match t {
@@ -497,7 +537,9 @@ impl Odb {
                         .checked_sub(back)
                         .filter(|&b| b > 0)
                         .ok_or_else(|| invalid("bad delta offset"))?;
-                    deltas.push(inflate_exact(&mut r, size, OBJECT_MAX)?);
+                    let d = inflate_exact(&mut r, size, room)?;
+                    delta_bytes += d.len();
+                    deltas.push(d);
                     at = PackEntry {
                         pack: at.pack,
                         offset: base,
@@ -506,7 +548,9 @@ impl Odb {
                 7 => {
                     let mut raw = [0u8; 32];
                     r.read_exact(&mut raw[..self.hash_len])?;
-                    deltas.push(inflate_exact(&mut r, size, OBJECT_MAX)?);
+                    let d = inflate_exact(&mut r, size, room)?;
+                    delta_bytes += d.len();
+                    deltas.push(d);
                     let base_id = ObjectId::from_bytes(&raw[..self.hash_len])
                         .ok_or_else(|| invalid("bad base id"))?;
                     // The base may be in another pack or loose.
@@ -524,9 +568,12 @@ impl Odb {
                 }
             }
         };
+        let mut written = 0usize;
         while let Some(delta) = deltas.pop() {
             let limit = if deltas.is_empty() { max } else { OBJECT_MAX };
+            let limit = limit.min(APPLY_BYTES_MAX - written);
             data = apply_delta(&data, &delta, limit)?;
+            written += data.len();
         }
         Ok((kind, data))
     }
@@ -723,7 +770,8 @@ fn apply_delta(base: &[u8], d: &[u8], max: usize) -> io::Result<Vec<u8>> {
 
 /// Find `id` in a version 2 pack index: its offset in the pack.
 fn idx_lookup(idx: &Path, id: &ObjectId, hash_len: usize) -> io::Result<Option<u64>> {
-    let mut f = File::open(idx)?;
+    let mut f = open_file(idx)?;
+    let file_len = f.metadata()?.len();
     let mut head = [0u8; 8 + 256 * 4];
     f.read_exact(&mut head)?;
     if head[..4] != [0xff, b't', b'O', b'c'] || head[4..8] != [0, 0, 0, 2] {
@@ -741,6 +789,13 @@ fn idx_lookup(idx: &Path, id: &ObjectId, hash_len: usize) -> io::Result<Option<u
         return Err(invalid("bad pack index"));
     }
     let names = 8 + 256 * 4;
+    // Names, CRCs and offsets of `total` objects must fit in the file.
+    let tables = total
+        .checked_mul(hash_len as u64 + 8)
+        .and_then(|t| t.checked_add(names));
+    if tables.is_none_or(|t| t > file_len) {
+        return Err(invalid("bad pack index"));
+    }
     let mut name = vec![0u8; hash_len];
     let found = loop {
         if lo >= hi {

@@ -17,15 +17,19 @@ pub(super) struct ChangeState {
     pub(super) worker: Option<Worker>,
     /// The latest result per tab, with the revision it was made from.
     pub(super) results: HashMap<TabId, (Revision, Outcome)>,
-    /// The revision and file last sent, per tab.
-    sent: HashMap<TabId, (Revision, PathBuf)>,
-    /// `HEAD` may have moved (a save, the window came back): the shown
-    /// tabs are sent again with `refresh`.
-    refresh: bool,
+    /// The revision, file and `HEAD` generation last sent, per tab.
+    sent: HashMap<TabId, (Revision, PathBuf, u64)>,
+    /// Bumped when `HEAD` may have moved (a save, the window came back):
+    /// every tab is sent again when next shown, and the worker looks at
+    /// `HEAD` again for each file it caches.
+    generation: u64,
     /// Whether the window had focus last frame.
     focused: Option<bool>,
     /// Next (true) or Previous Change waits for this tab's marks.
     pending: Option<(TabId, bool)>,
+    /// Compare with Committed Version waits for this tab's committed
+    /// text.
+    compare_pending: Option<TabId>,
 }
 
 impl ChangeState {
@@ -38,9 +42,9 @@ impl ChangeState {
         }
     }
 
-    /// Read `HEAD` again for the shown tabs (after a save).
+    /// `HEAD` may have moved (after a save): look again for every tab.
     pub(super) fn refresh(&mut self) {
-        self.refresh = true;
+        self.generation += 1;
     }
 
     /// Whether tab `id` is known to have no committed version.
@@ -64,8 +68,9 @@ impl Shell {
     }
 
     /// Send tab `id` to be compared if its text or file changed since it
-    /// was last sent (or `HEAD` may have moved).
-    fn send_changes(&mut self, id: TabId, now: bool, refresh: bool) {
+    /// was last sent (or `HEAD` may have moved); `compare` also asks for
+    /// its committed text.
+    fn send_changes(&mut self, id: TabId, now: bool, compare: bool) {
         let Some(i) = self.ws.position(id) else {
             return;
         };
@@ -77,25 +82,33 @@ impl Shell {
             return;
         };
         let rev = tab.editor.document().revision();
+        let generation = self.changes.generation;
         let same = self
             .changes
             .sent
             .get(&id)
-            .is_some_and(|(r, p)| *r == rev && *p == path);
-        if same && !refresh && !now {
+            .is_some_and(|(r, p, g)| *r == rev && *p == path && *g == generation);
+        if same && !now {
             return;
         }
+        let compare = compare.then(|| match tab.editor.line_ending() {
+            text3_core::LineEnding::CrLf => Some("\r\n"),
+            text3_core::LineEnding::Lf => Some("\n"),
+            text3_core::LineEnding::Cr => Some("\r"),
+            _ => None,
+        });
         let job = Job {
             tab: id,
             revision: rev,
             path: path.clone(),
             encoding: tab.editor.encoding(),
             rope: tab.editor.document().rope().clone(),
-            refresh,
+            generation,
             now,
+            compare,
         };
         self.changes_worker().submit(job);
-        self.changes.sent.insert(id, (rev, path));
+        self.changes.sent.insert(id, (rev, path, generation));
     }
 
     /// Collect finished marks (before the editor draws them) and run a
@@ -108,8 +121,18 @@ impl Shell {
             .map(Worker::poll)
             .unwrap_or_default();
         for d in done {
-            if self.ws.position(d.tab).is_some() {
-                self.changes.results.insert(d.tab, (d.revision, d.outcome));
+            if self.ws.position(d.tab).is_none() {
+                continue;
+            }
+            self.changes.results.insert(d.tab, (d.revision, d.outcome));
+            if let Some(text) = d.committed
+                && self.changes.compare_pending == Some(d.tab)
+            {
+                self.changes.compare_pending = None;
+                // Only into the tab it was asked for.
+                if self.ws.active().id == d.tab {
+                    self.open_committed(text);
+                }
             }
         }
         if self.changes.worker.is_some() {
@@ -143,7 +166,7 @@ impl Shell {
         }
         let focused = ctx.input(|i| i.focused);
         if self.changes.focused == Some(false) && focused {
-            self.changes.refresh = true;
+            self.changes.generation += 1;
         }
         self.changes.focused = Some(focused);
         if ctx.cumulative_frame_nr() == 0 {
@@ -153,7 +176,6 @@ impl Shell {
             }
             return;
         }
-        let refresh = std::mem::take(&mut self.changes.refresh);
         let mut shown = vec![self.ws.active().id];
         if self.focus_mode.is_none() && !self.ws.active().viewer {
             for pane in self.split.iter().flat_map(|s| s.panes()) {
@@ -163,7 +185,7 @@ impl Shell {
             }
         }
         for id in shown {
-            self.send_changes(id, false, refresh);
+            self.send_changes(id, false, false);
         }
     }
 
@@ -258,27 +280,26 @@ impl Shell {
 
     /// Tools › Compare › Compare with Committed Version: the existing
     /// comparison with the file's version in `HEAD` on the right, its
-    /// line ends matched to the document's.
+    /// line ends matched to the document's. Read on the worker (`HEAD`
+    /// looked at again); the tab opens when the text arrives.
     pub(super) fn compare_committed(&mut self) {
-        let Some(path) = self.editor().file().map(|f| f.path.clone()) else {
+        let id = self.ws.active().id;
+        if self.editor().file().is_none() {
             return;
-        };
+        }
         if self.changes_too_large() {
             self.status = Some((self.t("change-too-large", &[]), false));
             return;
         }
-        match gitmarks::committed(&path, self.editor().encoding()) {
+        self.changes.generation += 1;
+        self.changes.compare_pending = Some(id);
+        self.send_changes(id, true, true);
+    }
+
+    /// Show the committed text a Compare with Committed Version asked for.
+    fn open_committed(&mut self, text: Committed) {
+        match text {
             Committed::Text(text) => {
-                let brk = match self.editor().line_ending() {
-                    text3_core::LineEnding::CrLf => Some("\r\n"),
-                    text3_core::LineEnding::Lf => Some("\n"),
-                    text3_core::LineEnding::Cr => Some("\r"),
-                    _ => None,
-                };
-                let text = match brk {
-                    Some(b) => text3_tools::changes::with_line_breaks(&text, b),
-                    None => text,
-                };
                 let label = self.t("compare-committed-label", &[]);
                 self.start_compare(Side::Text { label, text });
             }

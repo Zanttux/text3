@@ -21,10 +21,15 @@ pub(super) fn repo_with(dir: &Path, name: &str, committed: &[u8]) -> PathBuf {
     std::fs::create_dir_all(git.join("refs/heads")).unwrap();
     std::fs::write(git.join("HEAD"), "ref: refs/heads/main\n").unwrap();
     let mut n = 0u8;
+    let salt = committed.iter().fold(0xcbf2_9ce4_8422_2325u64, |h, &b| {
+        (h ^ b as u64).wrapping_mul(0x100_0000_01b3)
+    });
     let mut put = |kind: &str, body: &[u8]| -> Vec<u8> {
         n += 1;
         let mut id = vec![0x11u8; 20];
         id[0] = n;
+        // Another commit of other text gets other ids.
+        id[1..9].copy_from_slice(&salt.to_be_bytes());
         let hex: String = id.iter().map(|b| format!("{b:02x}")).collect();
         let mut raw = format!("{kind} {}\0", body.len()).into_bytes();
         raw.extend_from_slice(body);
@@ -184,8 +189,10 @@ fn crlf_checkout_marks_only_the_edited_line() {
     h.shell.dispatch(MenuAction::PrevChange, &ctx);
     assert_eq!(h.line(), 4, "wraps to the last");
 
-    // Compare: the committed text with the document's line ends.
+    // Compare: the committed text with the document's line ends, read on
+    // the worker; the tab opens when it arrives.
     h.shell.dispatch(MenuAction::CompareCommitted, &ctx);
+    h.until("the comparison", |h| !h.shell.compares.is_empty());
     let right = h
         .shell
         .compares
@@ -260,6 +267,42 @@ fn large_files_get_no_marks() {
     h.shell.status = None;
     h.shell.dispatch(MenuAction::CompareCommitted, &ctx);
     assert_eq!(h.status(), "File too large for change marks.");
+}
+
+/// After a save, a tab in the background is compared with the new
+/// `HEAD` when it is shown again, not with the commit it last saw.
+#[test]
+fn background_tabs_follow_a_moved_head() {
+    let mut h = H::new(true);
+    let a = repo(h.dir.path(), b"one\n");
+    std::fs::write(&a, "one\n").unwrap();
+    let b = h.dir.path().join("b.txt");
+    std::fs::write(&b, "x\n").unwrap();
+    h.shell.open(&a);
+    h.frame();
+    h.until("a's marks", |h| h.result().is_some());
+    assert_eq!(h.marks(), []);
+    // a goes to the background; HEAD moves (a commit made elsewhere).
+    h.shell.open(&b);
+    h.frame();
+    repo(h.dir.path(), b"zero\n");
+    // A save in b: HEAD may have moved.
+    h.shell.editor_mut().replace_range(0..0, "y");
+    let ctx = h.ctx.clone();
+    h.shell.dispatch(MenuAction::Save, &ctx);
+    h.frame();
+    // a again: compared with the new commit.
+    let i = h
+        .shell
+        .ws
+        .tabs()
+        .iter()
+        .position(|t| t.editor.file().is_some_and(|f| f.path == a))
+        .unwrap();
+    h.shell.ws.activate(i);
+    h.until("a's marks against the new HEAD", |h| {
+        h.marks() == [(0..1, MarkKind::Changed)]
+    });
 }
 
 fn gitmarks_settle() -> Duration {
