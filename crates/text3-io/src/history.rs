@@ -404,7 +404,7 @@ impl HistoryStore {
     /// taken), or pruning fails. If history was cleared during the call, also
     /// when removing what it just wrote fails. Versions written before the error
     /// stay. Errors of a pending clear are not returned here (see
-    /// [`Self::finish_purge`]).
+    /// [`Self::finish_purge`] and [`Self::resume_purge`]).
     pub fn record_save(
         &self,
         generation: u64,

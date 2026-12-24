@@ -316,9 +316,9 @@ impl RecoveryStore {
     ///
     /// # Errors
     ///
-    /// [`RecoveryError::Io`] when the snapshot exists but cannot be read, or
-    /// matches and cannot be removed. A damaged file is not an error: it is kept
-    /// and `Ok(false)` returned.
+    /// Fails when the snapshot exists but cannot be read, or matches and cannot
+    /// be removed (including an earlier version's file). A damaged file is not
+    /// an error: it is kept and `Ok(false)` returned.
     pub fn remove_if_unchanged(&self, expected: &Entry) -> io::Result<bool> {
         let mut file = self.file_for(&expected.id);
         if !file.exists() {
