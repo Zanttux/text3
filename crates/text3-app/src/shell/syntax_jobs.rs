@@ -94,13 +94,21 @@ impl Shell {
             (Some(_), Some(a)) if a.revision == rev => Some(a.seq),
             (Some(lang), _) => {
                 let rope = self.ws.tabs()[i].editor.document().rope().clone();
+                // The result whose spans the tab holds, and whether it
+                // holds that result's folds too (#821).
+                let have = self
+                    .spans
+                    .contains_key(&id)
+                    .then(|| self.span_ids.get(&id).copied())
+                    .flatten()
+                    .map(|r| (r, self.ws.tabs()[i].editor.syntax_folds_held()));
                 let worker = self.syntax.get_or_insert_with(|| {
                     let ctx = ctx.clone();
                     SyntaxWorker::start(move || ctx.request_repaint())
                 });
                 // `None`: the worker has stopped (above `MAX_BYTES`
                 // is not asked for).
-                let seq = worker.submit(id, rev, lang, rope);
+                let seq = worker.submit_from(id, rev, lang, rope, have);
                 if let Some(seq) = seq {
                     self.requested.insert(id, SyntaxAsk { revision: rev, seq });
                 }
@@ -113,6 +121,7 @@ impl Shell {
                 t.editor.clear_syntax_folds();
             }
             self.spans.remove(&id);
+            self.span_ids.remove(&id);
             // Asked again from scratch if the tab gains a language at
             // this revision (saved as `.txt`, then as `.rs`).
             self.requested.remove(&id);
@@ -129,14 +138,46 @@ impl Shell {
     /// first: those queued for the old language are dropped (#509). The
     /// worker sends results in the order it makes them, so any later one
     /// is soon replaced by the latest request's.
+    /// A result that changes the spans of an earlier one
+    /// ([`text3_app::syntax::SpanPatch`], #821) applies to those spans
+    /// only; else it is dropped and the tab asked again, for all of them.
     pub(super) fn take_highlight(&mut self, h: Highlighted) {
         if !self.requested.contains_key(&h.tab) {
             return;
         }
-        if let Some(t) = self.ws.position(h.tab).and_then(|i| self.ws.tab_mut(i)) {
-            t.editor.set_syntax_folds(h.revision, h.folds);
+        if let Some(patch) = h.patch {
+            let base = self.span_ids.get(&h.tab) == Some(&patch.base);
+            let held = self.spans.get_mut(&h.tab).filter(|_| base);
+            let applied = held.is_some_and(|(seq, spans)| {
+                let done = patch.apply(spans, h.spans);
+                if done {
+                    *seq = h.seq;
+                }
+                done
+            });
+            if !applied {
+                // Not the spans it changes (each result is taken in
+                // order, so only after a dropped one): asked again, and
+                // the worker sends all of them; the older ones stay shown
+                // meanwhile.
+                self.span_ids.remove(&h.tab);
+                self.requested.remove(&h.tab);
+                return;
+            }
+        } else {
+            self.spans.insert(h.tab, (h.seq, h.spans));
         }
-        self.spans.insert(h.tab, (h.seq, h.spans));
+        self.span_ids.insert(h.tab, h.id);
+        let Some(t) = self.ws.position(h.tab).and_then(|i| self.ws.tab_mut(i)) else {
+            return;
+        };
+        if !h.folds_same {
+            t.editor.set_syntax_folds(h.revision, h.folds);
+        } else if !t.editor.syntax_folds_unchanged(h.revision) {
+            // The folds it leaves out are not those held: asked again
+            // with the spans as they are, for the folds alone.
+            self.requested.remove(&h.tab);
+        }
     }
 
     /// Highlight tab `id` again on the next frame although its text is the

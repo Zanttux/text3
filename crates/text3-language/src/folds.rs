@@ -93,24 +93,36 @@ pub(crate) fn collect(lang: Lang, root: Node<'_>, source: &[u8]) -> Vec<Range<us
 
 /// The start of each line of `source`, in a list made at its size at
 /// once: for a large Markdown document it is made at every keystroke, and
-/// growing it by doubling allocated 4 MiB a key in 2 MiB (#821).
-fn line_starts(source: &[u8]) -> Vec<usize> {
-    let mut starts = Vec::with_capacity(1 + source.iter().filter(|&&b| b == b'\n').count());
+/// growing it by doubling allocated 4 MiB a key in 2 MiB (#821). As
+/// `u32`, half the size: Tree-sitter's offsets are `u32` too, and no text
+/// above that is analysed (the editor's limit is far below).
+fn line_starts(source: &[u8]) -> Vec<u32> {
+    let mut starts = Vec::new();
+    line_starts_into(source, &mut starts);
+    starts
+}
+
+/// [`line_starts`] into `starts`, reusing its memory when large enough.
+fn line_starts_into(source: &[u8], starts: &mut Vec<u32>) {
+    starts.clear();
+    let lines = 1 + source.iter().filter(|&&b| b == b'\n').count();
+    if starts.capacity() < lines {
+        starts.reserve_exact(lines);
+    }
     starts.push(0);
     starts.extend(
         source
             .iter()
             .enumerate()
             .filter(|&(_, &b)| b == b'\n')
-            .map(|(i, _)| i + 1),
+            .map(|(i, _)| u32::try_from(i + 1).unwrap_or(u32::MAX)),
     );
-    starts
 }
 
 /// Line `l` of `source` without its line break and surrounding blanks.
-fn trimmed_line<'a>(source: &'a [u8], starts: &[usize], l: usize) -> &'a [u8] {
-    let s = starts.get(l).copied().unwrap_or(source.len());
-    let e = starts.get(l + 1).map_or(source.len(), |&e| e - 1);
+fn trimmed_line<'a>(source: &'a [u8], starts: &[u32], l: usize) -> &'a [u8] {
+    let s = starts.get(l).map_or(source.len(), |&s| s as usize);
+    let e = starts.get(l + 1).map_or(source.len(), |&e| e as usize - 1);
     source.get(s..e).unwrap_or_default().trim_ascii()
 }
 
@@ -274,7 +286,9 @@ pub(crate) fn collect_with(
 
 /// Outermost first for each start line, then keep one per line.
 pub(crate) fn sort_folds(out: &mut Vec<Range<usize>>) {
-    out.sort_by(|a, b| a.start.cmp(&b.start).then(b.end.cmp(&a.end)));
+    // Unstable: ranges that compare equal are alike, and it needs no
+    // buffer (a 0.7 MiB one a keystroke in 2 MiB of Markdown, #821).
+    out.sort_unstable_by(|a, b| a.start.cmp(&b.start).then(b.end.cmp(&a.end)));
     out.dedup_by_key(|r| r.start);
 }
 
@@ -348,13 +362,20 @@ pub(crate) fn markdown_headings(root: Node<'_>, until: usize) -> Vec<Heading> {
 
 /// The folds of Markdown's top-level heading sections in `source`, from
 /// their [`markdown_headings`] (sorted by line), as [`collect`] folds the
-/// section nodes; added to `out`.
-pub(crate) fn markdown_sections(headings: &[Heading], source: &[u8], out: &mut Vec<Range<usize>>) {
-    let starts = line_starts(source);
-    let trimmed = |l: usize| trimmed_line(source, &starts, l);
+/// section nodes; added to `out`. `starts` is for the line index, its
+/// memory reused when large enough.
+pub(crate) fn markdown_sections(
+    headings: &[Heading],
+    source: &[u8],
+    out: &mut Vec<Range<usize>>,
+    starts: &mut Vec<u32>,
+) {
+    line_starts_into(source, starts);
+    let starts = &*starts;
+    let trimmed = |l: usize| trimmed_line(source, starts, l);
     // Where the document ends: its last row and column.
     let end_row = starts.len() - 1;
-    let end_col = source.len() - starts[end_row];
+    let end_col = source.len() - starts[end_row] as usize;
     for (i, h) in headings.iter().enumerate() {
         let first = h.row;
         let next = headings[i + 1..].iter().find(|n| n.level <= h.level);
@@ -424,6 +445,7 @@ mod tests {
                 &super::markdown_headings(root, t.len()),
                 t.as_bytes(),
                 &mut parts,
+                &mut Vec::new(),
             );
             super::sort_folds(&mut parts);
             assert_eq!(parts, all, "{t:?}");

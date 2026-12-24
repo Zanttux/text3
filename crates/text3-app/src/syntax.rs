@@ -81,6 +81,11 @@ fn settle_delay(len: usize) -> Duration {
 /// its peak, #577).
 const RELEASE_FROM: usize = 1 << 20;
 
+/// The memory of replaced analyses that typing reuses (the text's
+/// buffer here, the folds' in [`Highlighter::recycle`]) is freed after a
+/// pause this long (#821).
+const SPARE_FOR: Duration = Duration::from_secs(2);
+
 /// At most one such release in this long: `malloc_trim` walks the whole
 /// heap (#577 review).
 const RELEASE_EVERY: Duration = Duration::from_secs(30);
@@ -92,6 +97,46 @@ const RELEASE_EVERY: Duration = Duration::from_secs(30);
 pub struct CharSpan {
     pub range: Range<u32>,
     pub style: Style,
+}
+
+/// [`Highlighted::spans`] put in place of `removed` spans from `at` on in
+/// the spans of result `base`, and the spans after them moved by `shift`
+/// chars (the change in the text's length).
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct SpanPatch {
+    pub base: u64,
+    pub at: usize,
+    pub removed: usize,
+    pub shift: i64,
+}
+
+impl SpanPatch {
+    /// Apply to `spans`, those of result [`Self::base`], in place;
+    /// `false` (and `spans` unchanged) when they cannot be its.
+    pub fn apply(&self, spans: &mut Vec<CharSpan>, put: Vec<CharSpan>) -> bool {
+        let Some(end) = self
+            .at
+            .checked_add(self.removed)
+            .filter(|&e| e <= spans.len())
+        else {
+            return false;
+        };
+        // Room reserved exactly, with a little headroom: `splice` would
+        // double the capacity of a large list.
+        let grow = put.len().saturating_sub(self.removed);
+        if grow > spans.capacity() - spans.len() {
+            spans.reserve_exact(grow.max(spans.len() / 64));
+        }
+        let tail = self.at + put.len();
+        spans.splice(self.at..end, put);
+        if self.shift != 0 {
+            let shift = |c: u32| char_offset((i64::from(c) + self.shift).max(0) as usize);
+            for s in &mut spans[tail..] {
+                s.range = shift(s.range.start)..shift(s.range.end);
+            }
+        }
+        true
+    }
 }
 
 impl CharSpan {
@@ -114,6 +159,9 @@ struct Request {
     lang: Language,
     /// Converted to a string on the worker thread.
     rope: ropey::Rope,
+    /// The [`Highlighted::id`] of the spans the window holds for the tab,
+    /// and whether it holds that result's folds too.
+    have: Option<(u64, bool)>,
 }
 
 #[derive(Debug)]
@@ -132,11 +180,24 @@ pub struct Highlighted {
     pub revision: Revision,
     /// The sequence number [`SyntaxWorker::submit`] gave the request.
     pub seq: u64,
+    /// This result's spans, for [`SpanPatch::base`]: a number no other
+    /// result has.
+    pub id: u64,
+    /// All the spans, or with `patch` the ones it puts in.
     pub spans: Vec<CharSpan>,
+    /// The change to the spans of an earlier result, when the request
+    /// said the window holds them ([`SyntaxWorker::submit_from`]): a
+    /// keystroke then sends the few spans it changed instead of all of a
+    /// large document's (3.6 MiB at 2 MiB of Markdown, #821).
+    pub patch: Option<SpanPatch>,
     /// Fold ranges in document lines (see
     /// [`text3_language::Highlighter::folds`]), or `None` when the syntax
     /// tree cannot provide them and indentation folding applies.
     pub folds: Option<Vec<Range<usize>>>,
+    /// With `patch`: the folds are those of result [`SpanPatch::base`],
+    /// and `folds` is `None` (no copy of a large document's folds at
+    /// every key, #821).
+    pub folds_same: bool,
 }
 
 #[derive(Debug)]
@@ -265,6 +326,21 @@ impl SyntaxWorker {
         lang: impl Into<Language>,
         rope: ropey::Rope,
     ) -> Option<u64> {
+        self.submit_from(tab, revision, lang, rope, None)
+    }
+
+    /// [`Self::submit`] for a tab whose spans from result `have.0`
+    /// ([`Highlighted::id`]) the caller holds, and its folds if `have.1`:
+    /// the result may then be a [`SpanPatch`] of them, without the folds
+    /// when they are the same ([`Highlighted::folds_same`]).
+    pub fn submit_from(
+        &mut self,
+        tab: TabId,
+        revision: Revision,
+        lang: impl Into<Language>,
+        rope: ropey::Rope,
+        have: Option<(u64, bool)>,
+    ) -> Option<u64> {
         if rope.len_bytes() > MAX_BYTES || self.stopped {
             return None;
         }
@@ -278,6 +354,7 @@ impl SyntaxWorker {
             seq: self.seq,
             lang: lang.into(),
             rope,
+            have,
         }));
         if sent.is_err() {
             self.stopped = true;
@@ -331,6 +408,10 @@ struct Kept {
     settled: bool,
     /// For least-recently-used eviction.
     used: u64,
+    /// The [`Highlighted::id`] of the result last sent for these spans.
+    sent: u64,
+    /// The text's length in chars.
+    chars: usize,
 }
 
 /// The worker thread's ends of the channels and flags.
@@ -359,6 +440,10 @@ fn run(w: Worker, wake: &dyn Fn(), analyze: Analyze) {
     // Tabs whose analysis the budget dropped, until a new one is in.
     let mut evicted: HashSet<TabId> = HashSet::new();
     let mut clock = 0u64;
+    // The last `Highlighted::id` given out.
+    // The text buffer of the analysis last replaced, for the next
+    // request's text (#821).
+    let mut spare: Option<String> = None;
     // Text of the analyses freed since memory was last given back.
     let mut freed = 0usize;
     // When memory was last given back.
@@ -411,10 +496,12 @@ fn run(w: Worker, wake: &dyn Fn(), analyze: Analyze) {
                     RELEASE_EVERY.saturating_sub(t.elapsed()).max(SETTLE_AFTER)
                 })
             });
-            let wait = match (settle_in, release_in) {
-                (Some(a), Some(b)) => Some(a.min(b)),
-                (a, b) => a.or(b),
-            };
+            // And so does freeing the buffers kept for the next key.
+            let spare_in = (spare.is_some() || highlighter.has_spare()).then_some(SPARE_FOR);
+            let wait = [settle_in, release_in, spare_in]
+                .into_iter()
+                .flatten()
+                .min();
             // The timeout counts from the latest message: every request,
             // and every keystroke with it, starts the pause over.
             let got = match wait {
@@ -424,6 +511,10 @@ fn run(w: Worker, wake: &dyn Fn(), analyze: Analyze) {
             match got {
                 Ok(m) => freed += take(m, &mut pending, &mut kept, &mut shown, &mut evicted),
                 Err(RecvTimeoutError::Timeout) => {
+                    if spare_in == wait {
+                        spare = None;
+                        highlighter.release_spare();
+                    }
                     if let Some((tab, _)) = unsettled.filter(|_| settle_in == wait) {
                         cancel.store(0, Ordering::Release);
                         let Some((sent, f)) = settle(
@@ -476,6 +567,12 @@ fn run(w: Worker, wake: &dyn Fn(), analyze: Analyze) {
         };
         fresh.store(scratch, Ordering::Release);
         cancel.store(0, Ordering::Release);
+        // The result whose spans the window holds, if it is the kept
+        // analysis's, and that text's length in chars.
+        let base = kept
+            .get(&req.tab)
+            .filter(|k| req.have.is_some_and(|(id, _)| id == k.sent))
+            .map(|k| (k.sent, k.chars));
         // An update moves the kept analysis's spans into the result, which
         // replaces it below (#821): on `Ok`, `kept` gets the result before
         // anything reads the old analysis again.
@@ -483,13 +580,17 @@ fn run(w: Worker, wake: &dyn Fn(), analyze: Analyze) {
             .get_mut(&req.tab)
             .map(|k| &mut k.syntax)
             .filter(|p| !p.trees_dropped());
-        let analysed = analyze(
-            &mut highlighter,
-            req.lang.clone(),
-            text3_core::rope_text(&req.rope),
-            prev,
-            &cancel,
-        );
+        // In the buffer of the analysis replaced last, if any and not far
+        // larger than the text: the result keeps it (#821).
+        let len = req.rope.len_bytes();
+        let text = match spare.take().filter(|b| b.capacity() <= len + len / 32) {
+            Some(mut buf) => {
+                text3_core::rope_text_into(&req.rope, &mut buf);
+                buf
+            }
+            None => text3_core::rope_text(&req.rope),
+        };
+        let analysed = analyze(&mut highlighter, req.lang.clone(), text, prev, &cancel);
         fresh.store(0, Ordering::Release);
         match analysed {
             Ok(syntax) => {
@@ -497,12 +598,45 @@ fn run(w: Worker, wake: &dyn Fn(), analyze: Analyze) {
                 // when the document also breaks lines elsewhere (lone
                 // `\r`, Unicode separators).
                 let folds_apply = req.rope.len_lines() == line_count(syntax.text());
+                let id = next_id();
+                let chars = req.rope.len_chars();
+                // A change of the spans the window holds, when it holds the
+                // kept analysis's (#821).
+                let put = base.zip(syntax.span_splice()).and_then(|(base, splice)| {
+                    let put = syntax.spans().get(splice.at..splice.at + splice.inserted)?;
+                    Some((base, splice, put))
+                });
+                let (spans, patch) = match put {
+                    Some(((base, before), splice, put)) => {
+                        let patch = SpanPatch {
+                            base,
+                            at: splice.at,
+                            removed: splice.removed,
+                            shift: chars as i64 - before as i64,
+                        };
+                        let (byte, chr) = put.first().map_or((0, 0), |s| {
+                            (s.range.start, req.rope.byte_to_char(s.range.start))
+                        });
+                        (char_spans_from(syntax.text(), put, byte, chr), Some(patch))
+                    }
+                    None => (to_char_spans(syntax.text(), syntax.spans()), None),
+                };
+                // The folds of that result too: not sent again.
+                let folds_same = patch.is_some()
+                    && req.have.is_some_and(|(_, folds)| folds)
+                    && folds_apply
+                    && kept
+                        .get(&req.tab)
+                        .is_some_and(|k| k.folds_apply && k.syntax.folds() == syntax.folds());
                 let result = Highlighted {
                     tab: req.tab,
                     revision: req.revision,
                     seq: req.seq,
-                    spans: to_char_spans(syntax.text(), syntax.spans()),
-                    folds: folds_apply.then(|| syntax.folds().to_vec()),
+                    id,
+                    spans,
+                    patch,
+                    folds: (folds_apply && !folds_same).then(|| syntax.folds().to_vec()),
+                    folds_same,
                 };
                 if out.send(result).is_err() {
                     return;
@@ -513,7 +647,7 @@ fn run(w: Worker, wake: &dyn Fn(), analyze: Analyze) {
                 let settled = !syntax.may_differ_from_fresh();
                 // The replaced analysis shares most of its trees with this
                 // one: not counted as freed.
-                kept.insert(
+                let replaced = kept.insert(
                     req.tab,
                     Kept {
                         revision: req.revision,
@@ -522,8 +656,11 @@ fn run(w: Worker, wake: &dyn Fn(), analyze: Analyze) {
                         syntax,
                         folds_apply,
                         used: clock,
+                        sent: id,
+                        chars,
                     },
                 );
+                spare = replaced.map(|k| highlighter.recycle(k.syntax));
                 evicted.remove(&req.tab);
                 freed += evict_marking(&mut kept, budget, &shown, &mut evicted);
             }
@@ -536,12 +673,16 @@ fn run(w: Worker, wake: &dyn Fn(), analyze: Analyze) {
             Err(HighlightError::Failed(e)) => {
                 eprintln!("text3: highlighting failed: {e}");
                 freed += kept.remove(&req.tab).map_or(0, |k| k.syntax.text().len());
+                let id = next_id();
                 let result = Highlighted {
                     tab: req.tab,
                     revision: req.revision,
                     seq: req.seq,
+                    id,
                     spans: Vec::new(),
+                    patch: None,
                     folds: None,
+                    folds_same: false,
                 };
                 if out.send(result).is_err() {
                     return;
@@ -611,6 +752,13 @@ fn evict(kept: &mut HashMap<TabId, Kept>, budget: usize, shown: &HashSet<TabId>)
     }
 }
 
+/// A new result id, unique in the process: the window names the spans
+/// it holds by it (#821).
+fn next_id() -> u64 {
+    static NEXT: AtomicU64 = AtomicU64::new(1);
+    NEXT.fetch_add(1, Ordering::Relaxed)
+}
+
 /// Analyse `tab`'s kept text from scratch and send the result if it
 /// differs from the incremental one: in a large Markdown document in
 /// chunks, only the blocks that may differ
@@ -665,14 +813,19 @@ fn settle(
     match analysed {
         Ok(fresh) => {
             if fresh.spans() != k.syntax.spans() || fresh.folds() != k.syntax.folds() {
+                let id = next_id();
                 let result = Highlighted {
                     tab,
                     revision: k.revision,
                     seq: k.seq,
+                    id,
                     spans: to_char_spans(fresh.text(), fresh.spans()),
+                    patch: None,
                     folds: k.folds_apply.then(|| fresh.folds().to_vec()),
+                    folds_same: false,
                 };
                 out.send(result).ok()?;
+                k.sent = id;
                 sent = true;
                 k.syntax = fresh;
             } else if large || fresh.is_chunked() {
@@ -723,7 +876,14 @@ fn char_offset(c: usize) -> u32 {
 
 /// Convert ascending byte-range spans into char ranges in one pass.
 pub fn to_char_spans(text: &str, spans: &[Span]) -> Vec<CharSpan> {
-    let (mut byte, mut chr) = (0usize, 0usize);
+    char_spans_from(text, spans, 0, 0)
+}
+
+/// [`to_char_spans`] for spans from byte `byte` of `text` on, which is
+/// char `chr`: those of a [`SpanPatch`], without counting the chars of
+/// the whole text.
+fn char_spans_from(text: &str, spans: &[Span], byte: usize, chr: usize) -> Vec<CharSpan> {
+    let (mut byte, mut chr) = (byte, chr);
     let mut out = Vec::with_capacity(spans.len());
     for s in spans {
         if s.range.start < byte {
@@ -779,6 +939,8 @@ mod tests {
             folds_apply: true,
             settled,
             used,
+            sent: 0,
+            chars: 0,
         }
     }
 
@@ -986,6 +1148,8 @@ mod tests {
                 folds_apply: true,
                 settled: false,
                 used: 1,
+                sent: 0,
+                chars: 0,
             },
         )]);
         // Below the size from which settling frees the trees first.
@@ -1024,6 +1188,8 @@ mod tests {
                 folds_apply: true,
                 settled: false,
                 used: 1,
+                sent: 0,
+                chars: 0,
             }
         };
         // Interrupted right away: the large file's trees are already gone
@@ -1078,6 +1244,8 @@ mod tests {
                 folds_apply: true,
                 settled: false,
                 used: 1,
+                sent: 0,
+                chars: 0,
             },
         )]);
         let go = AtomicUsize::new(0);
@@ -1341,6 +1509,93 @@ mod tests {
         assert_eq!(wait(&mut w).spans, fresh(Lang::Rust, &rope.to_string()));
     }
 
+    /// What the window holds for a tab: the result its spans came from,
+    /// the spans and the folds.
+    type Held = (u64, Vec<CharSpan>, Option<Vec<Range<usize>>>);
+
+    /// [`Held`] after taking each result in order, as the window does:
+    /// all of them, or a patch of the spans held and maybe the same folds.
+    /// Waits for the result of `rev`; whether it was a patch, and whether
+    /// its folds were the same.
+    fn take_until(w: &mut SyntaxWorker, rev: Revision, held: &mut Held) -> (bool, bool) {
+        let t = Instant::now();
+        loop {
+            for h in w.poll() {
+                let patched = match h.patch {
+                    Some(p) => {
+                        assert_eq!(p.base, held.0, "a patch of the spans held");
+                        assert!(p.apply(&mut held.1, h.spans));
+                        true
+                    }
+                    None => {
+                        assert!(!h.folds_same, "same folds only with a patch");
+                        held.1 = h.spans;
+                        false
+                    }
+                };
+                if h.folds_same {
+                    assert!(h.folds.is_none());
+                } else {
+                    held.2 = h.folds;
+                }
+                held.0 = h.id;
+                if h.revision == rev {
+                    return (patched, h.folds_same);
+                }
+            }
+            assert!(t.elapsed() < Duration::from_secs(20), "no result");
+            thread::sleep(Duration::from_millis(2));
+        }
+    }
+
+    /// Typing sends the window a patch of the spans it holds, and no copy
+    /// of unchanged folds, not all of a large document's (#821); what it
+    /// holds then equals the whole lists sent without that: Rust (one
+    /// tree) and a Markdown document in chunks, with multi-byte chars
+    /// before and after the edits, line breaks and deletions.
+    #[test]
+    fn typing_sends_patches_of_the_spans_held() {
+        let rust = "/// ä 😀\nfn a() -> u32 {\n    1\n} // c\nstruct S { x: String }\n".repeat(200);
+        let md = "# Hä 😀\n\nSome *emphasis* and `code` ü.\n\n- item\n- two\n\n```rust\nfn f() {}\n```\n\n"
+            .repeat(300 * 1024 / 75);
+        for (lang, text) in [(Lang::Rust, rust), (Lang::Markdown, md)] {
+            let mut w = SyntaxWorker::start(|| {});
+            let mut whole = SyntaxWorker::start(|| {});
+            let mut rope = ropey::Rope::from_str(&text);
+            let (mut held, mut reference): (Held, Held) = Default::default();
+            w.submit_from(1, Revision(0), lang, rope.clone(), None);
+            whole.submit(1, Revision(0), lang, rope.clone());
+            assert_eq!(take_until(&mut w, Revision(0), &mut held), (false, false));
+            take_until(&mut whole, Revision(0), &mut reference);
+            let mut rng = 0x9e37_79b9_7f4a_7c15_u64;
+            let (mut patches, mut same) = (0, 0);
+            for rev in 1..=40 {
+                rng ^= rng << 13;
+                rng ^= rng >> 7;
+                rng ^= rng << 17;
+                let at = (rng >> 8) as usize % rope.len_chars();
+                let typed = ["a", "ä", "😀", "\n", "# ", "`", " *x* ", "\n\n"];
+                if rng.is_multiple_of(5) {
+                    let end = (at + 1 + (rng >> 40) as usize % 3).min(rope.len_chars());
+                    rope.remove(at..end);
+                } else {
+                    rope.insert(at, typed[(rng >> 32) as usize % typed.len()]);
+                }
+                let rev = Revision(rev);
+                w.submit_from(1, rev, lang, rope.clone(), Some((held.0, true)));
+                whole.submit(1, rev, lang, rope.clone());
+                let (patched, folds_same) = take_until(&mut w, rev, &mut held);
+                patches += usize::from(patched);
+                same += usize::from(folds_same);
+                assert_eq!(take_until(&mut whole, rev, &mut reference), (false, false));
+                assert_eq!(held.1, reference.1, "{lang:?} {rev:?}");
+                assert_eq!(held.2, reference.2, "{lang:?} {rev:?}");
+            }
+            assert!(patches >= 35, "{lang:?}: {patches} patches");
+            assert!(same >= 10, "{lang:?}: {same} with the same folds");
+        }
+    }
+
     /// A large Markdown document in chunks is settled where it may differ
     /// (#577): a comment opened at the top of a large fenced block is
     /// highlighted only around the edit at first (#693), and the settled
@@ -1544,7 +1799,9 @@ mod bench {
         let mut rope = ropey::Rope::from_str(text);
         let t = Instant::now();
         w.submit(1, Revision(0), lang, rope.clone());
-        wait_for(&mut w, Revision(0));
+        // As the window asks, holding the spans and folds of the last
+        // result (a patch then comes back, #821).
+        let mut have = wait_for(&mut w, Revision(0)).id;
         let first = t.elapsed();
         let mid = rope.len_chars() / 2;
         let mut times = Vec::new();
@@ -1556,16 +1813,18 @@ mod bench {
                 rope.remove(mid..mid + 1);
             }
             let t = Instant::now();
-            w.submit(1, Revision(i), lang, rope.clone());
-            wait_for(&mut w, Revision(i));
+            w.submit_from(1, Revision(i), lang, rope.clone(), Some((have, true)));
+            have = wait_for(&mut w, Revision(i)).id;
             times.push(t.elapsed());
         }
         // A keystroke after a pause, once the worker has settled.
         thread::sleep(SETTLE_AFTER * 4);
-        let _ = w.poll();
+        if let Some(h) = w.poll().pop() {
+            have = h.id;
+        }
         rope.insert(mid, "y");
         let t = Instant::now();
-        w.submit(1, Revision(31), lang, rope.clone());
+        w.submit_from(1, Revision(31), lang, rope.clone(), Some((have, true)));
         wait_for(&mut w, Revision(31));
         let paused = t.elapsed();
         times.sort();
