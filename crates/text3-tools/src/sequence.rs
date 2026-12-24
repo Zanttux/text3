@@ -69,6 +69,12 @@ fn parse(spec: &str) -> Option<Spec> {
 
 /// What to insert for `input` at `n` cursors: the sequence's values, or the
 /// text itself (a leading `'` makes a number text and is dropped).
+///
+/// # Errors
+///
+/// Returns [`SequenceError::OutOfRange`] with the 1-based number of the
+/// first cursor whose value would be below zero or above `u64::MAX`. Text
+/// that is not a sequence, or starts with `'`, never fails.
 pub fn expand(input: &str, n: usize) -> Result<Vec<String>, (SequenceError, usize)> {
     if let Some(text) = input.strip_prefix('\'') {
         return Ok(vec![text.to_owned(); n]);

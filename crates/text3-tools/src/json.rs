@@ -240,12 +240,33 @@ fn validate(
 }
 
 /// Check that `src` is valid JSON.
+///
+/// # Errors
+///
+/// Returns [`JsonError`], with the position, if `src` is not one JSON
+/// value: an unterminated string, an invalid escape or `\u` escape, a
+/// control character inside a string, a malformed number, or a character
+/// that starts no token; or an empty or truncated document, a missing
+/// value, string key, `:`, `,` or closing bracket, or content after the
+/// value. A leading byte-order mark is skipped.
 pub fn validate_json(src: &str) -> Result<(), JsonError> {
     tokenize(src).map(|_| ())
 }
 
 /// Pretty-print with `indent` per level and `newline` between lines.
 /// Empty objects and arrays stay on one line (`{}`, `[]`).
+///
+/// # Errors
+///
+/// Returns [`JsonError`], with the position, if `src` is not one JSON
+/// value: an unterminated string, an invalid escape or `\u` escape, a
+/// control character inside a string, a malformed number, or a character
+/// that starts no token; or an empty or truncated document, a missing
+/// value, string key, `:`, `,` or closing bracket, or content after the
+/// value. A leading byte-order mark is skipped.
+///
+/// Also returns it (`too deeply nested to format`) when the output would
+/// exceed 16 times the input length plus 16 MiB.
 pub fn format(src: &str, indent: &str, newline: &str) -> Result<String, JsonError> {
     let toks = tokenize(src)?;
     // Indentation grows with depth, so pathological nesting could expand a
@@ -306,6 +327,11 @@ pub fn format(src: &str, indent: &str, newline: &str) -> Result<String, JsonErro
 }
 
 /// Remove all whitespace between tokens.
+///
+/// # Errors
+///
+/// Returns [`JsonError`] if `src` is not valid JSON (see
+/// [`validate_json`]).
 pub fn minify(src: &str) -> Result<String, JsonError> {
     let toks = tokenize(src)?;
     let mut out = String::with_capacity(src.len());
@@ -343,6 +369,11 @@ impl Drop for Node {
 
 /// Parse into a tree without recursion. Duplicate keys and number lexemes
 /// are kept as written.
+///
+/// # Errors
+///
+/// Returns [`JsonError`] if `src` is not valid JSON (see
+/// [`validate_json`]).
 pub fn tree(src: &str) -> Result<Node, JsonError> {
     let toks = tokenize(src)?;
     // Stack of containers being built, with the pending key for objects.
@@ -461,6 +492,11 @@ impl CharCursor {
 const JSON_WS: [char; 4] = [' ', '\t', '\n', '\r'];
 
 /// Parse `src` into an editable tree without recursion.
+///
+/// # Errors
+///
+/// Returns [`JsonError`] if `src` is not valid JSON (see
+/// [`validate_json`]).
 pub fn doc(src: &str) -> Result<Doc, JsonError> {
     let toks = tokenize(src)?;
     let mut items: Vec<Item> = Vec::new();
@@ -621,6 +657,13 @@ impl Doc {
     /// The value text `input` would become, or `None` if it would not
     /// change. Input is JSON text for a value; when editing a string,
     /// text that is not JSON is taken as the string's content and encoded.
+    ///
+    /// # Errors
+    ///
+    /// - [`EditError::NotApplicable`]: there is no node `i`, or it is an object
+    ///   or array.
+    /// - [`EditError::InvalidValue`]: the node is a number, `true`, `false` or
+    ///   `null` and `input`, trimmed, is not one JSON value.
     pub fn check_value(&self, i: usize, input: &str) -> Result<Option<String>, EditError> {
         let it = self.items.get(i).ok_or(EditError::NotApplicable)?;
         if !matches!(it.kind, Kind::String | Kind::Literal) {
@@ -639,6 +682,13 @@ impl Doc {
     }
 
     /// The key token `name` would become, or `None` if it is unchanged.
+    ///
+    /// # Errors
+    ///
+    /// - [`EditError::NotApplicable`]: there is no node `i`, or it is not an
+    ///   object member.
+    /// - [`EditError::DuplicateKey`]: another member of the object already has
+    ///   the key `name`.
     pub fn check_key(&self, i: usize, name: &str) -> Result<Option<String>, EditError> {
         let it = self.items.get(i).ok_or(EditError::NotApplicable)?;
         if it.key_b.is_none() {
@@ -672,6 +722,11 @@ impl Doc {
     }
 
     /// Replace a scalar value (see [`Doc::check_value`]).
+    ///
+    /// # Errors
+    ///
+    /// - Those of [`Doc::check_value`].
+    /// - [`EditError::InvalidValue`]: the edited text would not be valid JSON.
     pub fn set_value(&self, i: usize, input: &str) -> Result<Option<Edit>, EditError> {
         let Some(new) = self.check_value(i, input)? else {
             return Ok(None);
@@ -682,6 +737,11 @@ impl Doc {
     }
 
     /// Rename an object member's key; the name is encoded as a JSON string.
+    ///
+    /// # Errors
+    ///
+    /// - Those of [`Doc::check_key`].
+    /// - [`EditError::InvalidValue`]: the edited text would not be valid JSON.
     pub fn rename_key(&self, i: usize, name: &str) -> Result<Option<Edit>, EditError> {
         let Some(new) = self.check_key(i, name)? else {
             return Ok(None);
@@ -724,6 +784,14 @@ impl Doc {
     /// arrays) or element after node `i`, copying the whitespace style of
     /// its siblings: the line ending and indentation after their commas
     /// and the spacing around the colon. `value` is JSON text.
+    ///
+    /// # Errors
+    ///
+    /// - [`EditError::NotApplicable`]: there is no node `i`, it is the root, or
+    ///   its parent is an object and `key` is `None`.
+    /// - [`EditError::InvalidValue`]: `value` is not one JSON value, or the
+    ///   edited text would not be valid JSON.
+    /// - [`EditError::DuplicateKey`]: the parent object already has `key`.
     pub fn add_after(&self, i: usize, key: Option<&str>, value: &str) -> Result<Edit, EditError> {
         let it = self.items.get(i).ok_or(EditError::NotApplicable)?;
         let p = it.parent.ok_or(EditError::NotApplicable)?;
@@ -763,6 +831,14 @@ impl Doc {
 
     /// Add a member or element at the end of container `i`; into an empty
     /// one inline, replacing only the whitespace inside its brackets.
+    ///
+    /// # Errors
+    ///
+    /// - [`EditError::NotApplicable`]: there is no node `i`, it is not an
+    ///   object or array, or it is an object and `key` is `None`.
+    /// - [`EditError::InvalidValue`]: `value` is not one JSON value, or the
+    ///   edited text would not be valid JSON.
+    /// - [`EditError::DuplicateKey`]: the object already has `key`.
     pub fn add_child(&self, i: usize, key: Option<&str>, value: &str) -> Result<Edit, EditError> {
         let it = self.items.get(i).ok_or(EditError::NotApplicable)?;
         if !matches!(it.kind, Kind::Object | Kind::Array) {
