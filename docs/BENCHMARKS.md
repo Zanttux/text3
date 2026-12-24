@@ -3058,6 +3058,33 @@ screen in the window", #492, above). The 2026-12-06 comparison includes
 that change and ran on a 60 Hz display, so it is not directly comparable
 with the 12-01 trace.
 
+## Typing in a Git-tracked file with change marks (2026-12-24, #466)
+Headless frame times (`tracked_file_typing_frame_times` in
+crates/text3-app/src/shell/frame_bench.rs; `cargo test -p text3-app
+--release --bin text3 tracked_file_typing_frame_times -- --ignored
+--nocapture`), Apple M5, one run each: a 10 000-line `.txt` file in a Git
+work tree written by the test (one line added against `HEAD`, so one mark
+shows), 1000 × 700 pt at 2 px per point; 10 bursts of 20 characters, one
+per frame, each followed by a 320 ms pause and 8 frames 2 ms apart.
+
+| | marks on | marks off |
+|---|---|---|
+| Typing frame, `ui` p50 / p95 | 0.405 / 0.762 ms | 0.417 / 0.692 ms |
+| 8 frames after each pause, p50 / p95 | 7.25 / 8.17 ms | 7.04 / 8.08 ms |
+| Frame the new marks arrive in, p50 / p95 | 0.716 / 1.383 ms | — |
+| Worker: rope to text and line diff (off the UI thread), p50 | 1.89 ms | — |
+
+The frames after a pause cost the same with marks off: that is spell
+checking of the `.txt` file in batches, not the marks. Marks arrive about
+300 ms after the last key and never block typing. Untracked path, main
+`2dbb8297` against the branch, `pagedown_frame_times` on the 10 MB file
+(outside any repository, marks on: the worker starts and finds no work
+tree), one run each: typing `ui` p50 0.207 → 0.212 ms, p95 0.236 → 0.239
+ms; Page Down `ui` p50 0.351 → 0.350 ms. Start-up was not measured (no GUI
+runs for this change): nothing is added to the first frame, the worker
+starts from the second frame and only for a shown tab with a file
+(test `crlf_checkout_marks_only_the_edited_line`).
+
 ## Earlier informal observations
 Single runs, not baselines:
 - 2026-11-29, system interface font and CJK font (#185, branch

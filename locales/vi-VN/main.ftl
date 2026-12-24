@@ -853,3 +853,26 @@ toolbar-icon-small = Nhỏ
 toolbar-icon-large = Lớn
 toolbar-change-icon = Đổi biểu tượng…
 toolbar-reset-icon = Đặt lại biểu tượng
+
+# Change marks against the committed version (#466)
+tools-compare-committed = So sánh với phiên bản đã commit
+compare-committed-label = Phiên bản đã commit
+edit-next-change = Thay đổi tiếp theo
+edit-prev-change = Thay đổi trước
+settings-change-marks = Đánh dấu dòng đã thay đổi ở lề
+change-added = Thay đổi { $index }/{ $total }, { $count ->
+    [1] dòng { $first }
+   *[other] dòng { $first } đến { $last }
+    }, đã thêm
+change-changed = Thay đổi { $index }/{ $total }, { $count ->
+    [1] dòng { $first }
+   *[other] dòng { $first } đến { $last }
+    }, đã sửa
+change-deleted = Thay đổi { $index }/{ $total }, đã xóa trước dòng { $line }
+change-deleted-end = Thay đổi { $index }/{ $total }, đã xóa ở cuối
+change-none = Không có thay đổi kể từ commit gần nhất.
+change-not-committed = Tệp này không có phiên bản đã commit.
+change-too-large = Tệp quá lớn để đánh dấu thay đổi.
+change-tip-added = Dòng đã thêm
+change-tip-changed = Dòng đã sửa
+change-tip-deleted = Các dòng đã xóa ở trên

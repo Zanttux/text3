@@ -90,8 +90,17 @@ impl Harness {
 
     /// The same with `contents` in a file called `name`.
     fn with_file(name: &str, contents: &str, settings: Settings) -> Self {
+        Self::in_repo(name, contents, None, settings)
+    }
+
+    /// The same, in a Git work tree whose `HEAD` holds `committed` as
+    /// `name` when given (#466).
+    fn in_repo(name: &str, contents: &str, committed: Option<&str>, settings: Settings) -> Self {
         let dir = tempfile::tempdir().unwrap();
         let path = dir.path().join(name);
+        if let Some(c) = committed {
+            super::change_tests::repo_with(dir.path(), name, c.as_bytes());
+        }
         std::fs::write(&path, contents).unwrap();
         let shell = Shell::new(
             Workspace::new(None),
@@ -1125,4 +1134,77 @@ fn a_typed_key_redraws_a_small_part_of_the_window() {
         assert!(frames[0] > 0, "the typed character was not drawn");
     }
     assert!(small_keys >= 3, "{small_keys} of 4 keys redrew little");
+}
+
+/// Typing in a 10 000-line file tracked by Git, with change marks on and
+/// off (#466 G3): 10 bursts of 20 characters, one per frame, each followed
+/// by a pause long enough for the marks to be made again and 8 frames
+/// 2 ms apart (the file is .txt, so spell checking runs in them too); the
+/// typing frames, those frames, the one the new marks arrive in, and the
+/// worker's compare
+/// (run with `--release --ignored --nocapture`).
+#[test]
+#[ignore = "measurement; run with --release --ignored --nocapture"]
+fn tracked_file_typing_frame_times() {
+    let committed: String = (0..10_000).map(line).collect();
+    // Some lines already differ from the commit: marks are drawn.
+    let mut current = committed.clone();
+    current.insert_str(0, "a new first line\n");
+    for on in [true, false] {
+        let settings = Settings {
+            change_marks: on,
+            ..Settings::default()
+        };
+        let mut h = Harness::in_repo("tracked.txt", &current, Some(&committed), settings);
+        let mut typing = Vec::new();
+        let mut arrivals = Vec::new();
+        let mut idle = Vec::new();
+        for burst in 0..10 {
+            for i in 0..20 {
+                let c = char::from(b'a' + ((burst + i) % 26) as u8);
+                typing.push(h.frame(vec![Event::Text(c.to_string())]).ui);
+            }
+            std::thread::sleep(crate::shell::changes::settle_for_bench());
+            let rev = h.shell.editor().document().revision();
+            let id = h.shell.ws.active().id;
+            let mut arrived = !on;
+            for _ in 0..8 {
+                let t = h.frame(Vec::new());
+                idle.push(t.ui);
+                if !arrived && h.shell.changes.results.get(&id).is_some_and(|r| r.0 == rev) {
+                    arrived = true;
+                    arrivals.push(t.ui);
+                }
+                std::thread::sleep(std::time::Duration::from_millis(2));
+            }
+            assert!(arrived, "marks arrived within 8 frames");
+        }
+        let tag = if on { "marks on" } else { "marks off" };
+        report(&format!("tracked 10k lines, typing ui, {tag}"), typing);
+        report(
+            &format!("tracked 10k lines, 8 frames after each pause, {tag}"),
+            idle,
+        );
+        if on {
+            report("tracked 10k lines, frame the marks arrive in", arrivals);
+        }
+        if on {
+            let id = h.shell.ws.active().id;
+            let n = h.shell.changes.marks(id).map_or(0, |m| m.len());
+            println!("marks: {n}");
+        }
+    }
+    let rope = ropey::Rope::from_str(&current);
+    let compare: Vec<f64> = (0..20)
+        .map(|_| {
+            let t0 = Instant::now();
+            let text = rope.to_string();
+            std::hint::black_box(text3_tools::changes::changes(&committed, &text));
+            t0.elapsed().as_secs_f64() * 1e3
+        })
+        .collect();
+    report(
+        "tracked 10k lines, worker compare (rope to text + diff)",
+        compare,
+    );
 }
