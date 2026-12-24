@@ -216,6 +216,40 @@ class AppleTests(Directory):
         client.issued -= 600
         self.assertEqual(client.bearer, "second")
 
+    def test_real_client_call_limits(self):
+        for client, limit in ((mas.Client("token"), 1000),
+                              (shots.AppleClient(lambda: "token"), 5000)):
+            client.opener = mock.Mock()
+            client.opener.open.side_effect = lambda *args, **kwargs: io.BytesIO(b"{}")
+            for _ in range(limit):
+                client.request("GET", "/v1/apps")
+            with self.assertRaisesRegex(mas.Failure, "budget"):
+                client.request("GET", "/v1/apps")
+
+
+class MainTests(Directory):
+    def run_main(self, mode):
+        self.shot("mas/en-US", "1.png", png(2880, 1800))
+        with mock.patch.object(shots, "STORE", self.root), mock.patch.object(shots, "run_mas") as run, \
+                mock.patch.object(mas, "credentials", return_value=("key", "kid", "issuer")):
+            self.assertEqual(shots.main(["mas", mode]), 0)
+        return run.call_args.args
+
+    def test_dry_run_client_is_read_only(self):
+        api, _, upload, _ = self.run_main("--dry-run")
+        self.assertFalse(upload)
+        api.opener = mock.Mock()
+        with self.assertRaisesRegex(mas.Failure, "Dry run"):
+            api.request("DELETE", "/v1/appScreenshots/1")
+        with self.assertRaisesRegex(mas.Failure, "Dry run"):
+            api.upload({"method": "PUT", "url": UPLOAD}, b"data")
+        api.opener.open.assert_not_called()
+
+    def test_upload_client_may_write(self):
+        api, _, upload, _ = self.run_main("--upload")
+        self.assertTrue(upload)
+        self.assertFalse(api.dry_run)
+
 
 class MicrosoftTests(Directory):
     def setUp(self):
@@ -253,8 +287,8 @@ class MicrosoftTests(Directory):
 
         def upload(url, archive):
             with zipfile.ZipFile(archive) as content:
-                self.assertEqual(content.namelist(), ["1-editor.png"])
-                self.assertEqual(content.read("1-editor.png"), self.paths[0].read_bytes())
+                self.assertEqual(content.namelist(), ["en-US/1-editor.png"])
+                self.assertEqual(content.read("en-US/1-editor.png"), self.paths[0].read_bytes())
         client.upload.side_effect = upload
         self.run_ms(client, upload=True)
         update = client.api.call_args_list[5].args[2]
@@ -262,8 +296,31 @@ class MicrosoftTests(Directory):
         listing = update["listings"]["en-us"]["baseListing"]
         self.assertEqual(listing["title"], "Synthetic")
         self.assertEqual([(i["fileName"], i["fileStatus"]) for i in listing["images"]],
-                         [("old.png", "PendingDelete"), ("logo.png", "Uploaded"), ("1-editor.png", "PendingUpload")])
+                         [("old.png", "PendingDelete"), ("logo.png", "Uploaded"), ("en-US/1-editor.png", "PendingUpload")])
         client.upload.assert_called_once()
+
+    def test_two_languages_may_share_file_names(self):
+        self.shot("fi", "1-editor.png", png(1920, 1080))
+        self.published["listings"]["fi"] = {"baseListing": {"images": []}}
+        client = self.client()
+        names = []
+
+        def upload(url, archive):
+            with zipfile.ZipFile(archive) as content:
+                names.extend(content.namelist())
+        client.upload.side_effect = upload
+        self.run_ms(client, upload=True)
+        self.assertEqual(names, ["en-US/1-editor.png", "fi/1-editor.png"])
+        listings = client.api.call_args_list[5].args[2]["listings"]
+        self.assertEqual(listings["fi"]["baseListing"]["images"][-1]["fileName"], "fi/1-editor.png")
+
+    def test_captions_are_carried_over_by_position(self):
+        self.shot("en-US", "2-find.png", png(1920, 1080))
+        self.published["listings"]["en-us"]["baseListing"]["images"][0]["description"] = "Editor"
+        client = self.client()
+        self.run_ms(client, upload=True)
+        images = client.api.call_args_list[5].args[2]["listings"]["en-us"]["baseListing"]["images"]
+        self.assertEqual([i.get("description") for i in images[-2:]], ["Editor", None])
 
     def test_missing_listing_or_pending_submission_never_writes(self):
         self.shot("fi", "1.png", png(1920, 1080))

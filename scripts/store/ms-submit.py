@@ -181,6 +181,11 @@ def poll(client, app_id, submission_id, attempts=60, interval=10):
     raise StoreError(f"Submission {submission_id}: polling timed out; use --poll-only {submission_id}")
 
 
+def screenshot_name(path):
+    """Zip entry and fileName of <language>/screenshots/<name>.png; languages may share names."""
+    return f"{path.parent.parent.name}/{path.name}"
+
+
 def screenshot_plan(submission, screenshots):
     """(listing language, replaced file names, new files) for each local folder."""
     listings = submission.get("listings")
@@ -218,7 +223,7 @@ def submit(client, app_id, items, hold_publish=False, attempts=60, interval=10, 
         raise StoreError("MSIX version must exceed every published package version")
     plan = screenshot_plan(previous, screenshots) if screenshots else []
     uploads = [(item["path"].name, item["path"]) for item in items]
-    uploads += [(path.name, path) for _, _, files in plan for path in files]
+    uploads += [(screenshot_name(path), path) for _, _, files in plan for path in files]
     if len({name.lower() for name, _ in uploads}) != len(uploads):
         raise StoreError("Upload file names must be distinct")
     # Build first so local packaging failures cannot strand a remote draft.
@@ -241,11 +246,14 @@ def submit(client, app_id, items, hold_publish=False, attempts=60, interval=10, 
                 item["fileStatus"] = "PendingDelete"
         for language, _, files in screenshot_plan(update, screenshots) if screenshots else []:
             images = update["listings"][language]["baseListing"]["images"]
-            for image in images:
-                if image.get("imageType") == "Screenshot":
-                    image["fileStatus"] = "PendingDelete"
-            images.extend({"fileName": path.name, "fileStatus": "PendingUpload", "imageType": "Screenshot"}
-                          for path in files)
+            old = [image for image in images if image.get("imageType") == "Screenshot"]
+            for image in old:
+                image["fileStatus"] = "PendingDelete"
+            for position, path in enumerate(files):
+                image = {"fileName": screenshot_name(path), "fileStatus": "PendingUpload", "imageType": "Screenshot"}
+                if position < len(old) and old[position].get("description"):
+                    image["description"] = old[position]["description"]
+                images.append(image)
         existing.extend({"fileName": item["path"].name, "fileStatus": "PendingUpload",
                          "minimumDirectXVersion": "None", "minimumSystemRam": "None"} for item in items)
         update["targetPublishMode"] = "Manual" if hold_publish else "Immediate"

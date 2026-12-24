@@ -262,8 +262,12 @@ review. After a stopped run, run the dry run and then the upload again.
 listing must already exist. It creates a submission, replaces only the
 `Screenshot` images (packages, texts and other images are kept) and
 **commits it**, so it goes to certification and, without `--hold-publish`,
-publishes. A pending submission is left untouched. Do not run it while a
-release tag's Store job is waiting or running.
+publishes. Unlike the Mac App Store, identical sets are not skipped: every
+`--upload` run submits again. Captions are carried over by position (the
+n-th new image gets the n-th old caption), so check them in Partner Center
+after adding, removing or reordering images. A pending submission is left
+untouched. Do not run it while a release tag's Store job is waiting or
+running.
 
 Keys stay in `~/.config/text3-signing` and the GitHub `signing`
 environment (docs/SECURITY_SECRETS.md) and are never printed. No workflow
