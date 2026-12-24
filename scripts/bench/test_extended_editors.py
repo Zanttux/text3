@@ -96,6 +96,21 @@ class ExtendedComparison(unittest.TestCase):
         self.assertIn('unsupported', summary['unavailable']['idle_interrupt_wakeups'])
         self.assertEqual(report.extended_editors_section({'workloads': {}}), [])
 
+    def test_published_report_lists_unmeasured_rows(self):
+        e = {'editors': [{'app': 'a'}, {'app': 'b'}], 'workloads': {}}
+        self.assertEqual(report.extended_editors_section(e), [])
+        text = '\n'.join(report.extended_editors_section(e, pending=True))
+        for _, label, _, _ in report.EXTENDED_ROWS:
+            for app in 'ab':
+                self.assertIn(f'| {label} | {app} | not measured yet |', text)
+        # A measured workload keeps its numbers; only the others are pending.
+        summary = {'idle_cpu_s_median': 1.5, 'runs': 1}
+        e['workloads'] = {'idle-60s': {'a': {'summary': summary}}}
+        text = '\n'.join(report.extended_editors_section(e, pending=True))
+        self.assertIn('| Idle after open: CPU seconds | a | 1.500 s |', text)
+        self.assertIn('| Find 100 MB: first match | b | not measured yet |', text)
+        self.assertIn('| Idle after open: CPU seconds | b | unavailable: not measured |', text)
+
     def test_all_failed_find_runs_keep_unavailable_reasons(self):
         summary = editors.summarize('find', [{
             'error': 'find CPU quiet timeout',
