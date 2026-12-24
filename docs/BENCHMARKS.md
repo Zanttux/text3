@@ -2681,6 +2681,27 @@ device: VMs with a 2D-only virtual GPU (virtio-gpu without virgl,
 VirtualBox or VMware with 3D off) and VNC/RDP servers keep GLX and whole
 frames.
 
+**What a key still costs (2026-12-24, #874).** Headless, whole shell,
+1000 × 700 px, no VM and no timing comparison: what `text3_app::damage`
+answers for each frame after a warm-up.
+
+| Frame | Typed key (2000 lines and 10 MB) | Page Down (10 MB) |
+|---|---|---|
+| press | line rows and status bar, about 6 % of the window; all of it when the font atlas wraps a row | the text area, about 70 % |
+| frame after press, release, frame after release | nothing (one 32 px tile once) | nothing |
+
+Each frame still runs `ui`, tessellates about 5 500 triangles and hashes
+them (0.3 ms on the Mac), and eframe still presents the whole buffer,
+also when nothing was drawn: without shared memory that is one whole-window
+`XPutImage` for each of the three unchanged frames. Skipping that present
+is not safe as it is: with a buffer age of 1 the pixels are already on
+screen, but an uncovered window on X11 without a compositor asks for
+exactly such an unchanged frame, and would stay blank. It needs the Expose
+event passed from winit to eframe, and a VM run to show what it saves.
+Page Down's cost is the rasterising of the text area itself.
+Ranks in the 2026-12-23 run (typing 28.5 ms, Mousepad 22.7, gedit 14.4)
+are unchanged by this.
+
 ## A block too large for a chunk, large Markdown (2026-12-07, #647)
 A Markdown block larger than a chunk (32 KiB) with no place inside where
 a block starts at the top level (a long list, table, quote or HTML
