@@ -37,6 +37,22 @@ pub fn rope_text(rope: &ropey::Rope) -> String {
     text
 }
 
+/// [`rope_text`] into `buf`, whose memory it reuses when large enough;
+/// else it grows to the text's length and 1/64 more, so that a text
+/// growing by a key at a time fits again. For a caller that makes a copy
+/// of a large text at every keystroke (the syntax worker, #821): the
+/// allocator then has no 2 MiB block to free and find again each time.
+pub fn rope_text_into(rope: &ropey::Rope, buf: &mut String) {
+    let len = rope.len_bytes();
+    buf.clear();
+    if buf.capacity() < len {
+        buf.reserve_exact(len + len / 64);
+    }
+    for chunk in rope.chunks() {
+        buf.push_str(chunk);
+    }
+}
+
 #[cfg(test)]
 mod rope_text_tests {
     #[test]
