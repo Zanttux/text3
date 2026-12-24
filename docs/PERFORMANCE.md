@@ -50,6 +50,50 @@ Apple M5 MacBook, 24 GB, macOS 27.2; each workload a separate editors.py run, st
 | CotEditor | 443 ms | 624 ms | 1,656 ms | 514 MiB | 19 ms / 25 ms | 37 ms / 55 ms | 36 ms / 46 ms |
 | Visual Studio Code | 824 ms | 4,170 ms | 4,311 ms | 1,774 MiB | 24 ms / 38 ms | 24 ms / 40 ms | 27 ms / 42 ms |
 
+### Long lines, find and idle
+
+5 MiB minified JSON; default editor wrapping. Page Up begins at the end (an unwrapped line may produce no visible scroll). Find types `timeout` in the find bar: CPU quiet does not prove a match or a completed count. Idle observes 60 s after opening the 10 MiB log and settling; endpoint CPU counters exclude children that start and exit between samples. Unavailable metrics are not zero and receive no rank.
+
+| Workload | Editor | Median / p95 |
+|---|---|---|
+| Open 5 MiB single-line JSON: CPU ready | Text³ | not measured yet |
+| Open 5 MiB single-line JSON: CPU ready | TextEdit | not measured yet |
+| Open 5 MiB single-line JSON: CPU ready | CotEditor | not measured yet |
+| Open 5 MiB single-line JSON: CPU ready | Visual Studio Code | not measured yet |
+| Type at end of 5 MiB single-line JSON | Text³ | not measured yet |
+| Type at end of 5 MiB single-line JSON | TextEdit | not measured yet |
+| Type at end of 5 MiB single-line JSON | CotEditor | not measured yet |
+| Type at end of 5 MiB single-line JSON | Visual Studio Code | not measured yet |
+| Page Up from end of 5 MiB single-line JSON | Text³ | not measured yet |
+| Page Up from end of 5 MiB single-line JSON | TextEdit | not measured yet |
+| Page Up from end of 5 MiB single-line JSON | CotEditor | not measured yet |
+| Page Up from end of 5 MiB single-line JSON | Visual Studio Code | not measured yet |
+| Find 100 MB: first match | Text³ | not measured yet |
+| Find 100 MB: first match | TextEdit | not measured yet |
+| Find 100 MB: first match | CotEditor | not measured yet |
+| Find 100 MB: first match | Visual Studio Code | not measured yet |
+| Find 100 MB: count complete | Text³ | not measured yet |
+| Find 100 MB: count complete | TextEdit | not measured yet |
+| Find 100 MB: count complete | CotEditor | not measured yet |
+| Find 100 MB: count complete | Visual Studio Code | not measured yet |
+| Find 100 MB: CPU quiet proxy (includes quiet observation) | Text³ | not measured yet |
+| Find 100 MB: CPU quiet proxy (includes quiet observation) | TextEdit | not measured yet |
+| Find 100 MB: CPU quiet proxy (includes quiet observation) | CotEditor | not measured yet |
+| Find 100 MB: CPU quiet proxy (includes quiet observation) | Visual Studio Code | not measured yet |
+| Idle after open: CPU seconds | Text³ | not measured yet |
+| Idle after open: CPU seconds | TextEdit | not measured yet |
+| Idle after open: CPU seconds | CotEditor | not measured yet |
+| Idle after open: CPU seconds | Visual Studio Code | not measured yet |
+| Idle after open: actual elapsed | Text³ | not measured yet |
+| Idle after open: actual elapsed | TextEdit | not measured yet |
+| Idle after open: actual elapsed | CotEditor | not measured yet |
+| Idle after open: actual elapsed | Visual Studio Code | not measured yet |
+| Idle after open: interrupt wakeups | Text³ | not measured yet |
+| Idle after open: interrupt wakeups | TextEdit | not measured yet |
+| Idle after open: interrupt wakeups | CotEditor | not measured yet |
+| Idle after open: interrupt wakeups | Visual Studio Code | not measured yet |
+
+
 | Editor | Version | Size on disk |
 |---|---|---|
 | Text³ | 0.2.6 | 43.2 MiB (app bundle) |
@@ -87,6 +131,86 @@ Ubuntu 24.04 ARM64 in a UTM virtual machine (4 virtual cores, 8 GB) on an Apple 
 | Mousepad | 654 ms | 9,501 ms | 87.7 s | 507 MiB | 23 ms / 44 ms | 22 ms / 48 ms | 33 ms / 80 ms |
 | gedit | 780 ms | 19.0 s | 172.4 s (3 of 5 failed) | 444 MiB (3 of 5 failed) | 14 ms / 45 ms | 19 ms / 48 ms | 32 ms / 66 ms |
 | GNOME Text Editor | 2,594 ms | 45.7 s | failed | failed | 50 ms / 91 ms (17 keys never settled) | 34 ms / 85 ms (59 keys never settled) | 71 ms / 129 ms (11 keys never settled) |
+
+### Long lines, find and idle
+
+5 MiB minified JSON; default editor wrapping. Page Up begins at the end (an unwrapped line may produce no visible scroll). Find types `timeout` in the find bar: CPU quiet does not prove a match or a completed count. Idle observes 60 s after opening the 10 MiB log and settling; endpoint CPU counters exclude children that start and exit between samples. Unavailable metrics are not zero and receive no rank.
+
+| Workload | Editor | Median / p95 |
+|---|---|---|
+| Open 5 MiB single-line JSON: CPU ready | Text³ | not measured yet |
+| Open 5 MiB single-line JSON: CPU ready | Sublime Text | not measured yet |
+| Open 5 MiB single-line JSON: CPU ready | Visual Studio Code | not measured yet |
+| Open 5 MiB single-line JSON: CPU ready | gedit | not measured yet |
+| Open 5 MiB single-line JSON: CPU ready | GNOME Text Editor | not measured yet |
+| Open 5 MiB single-line JSON: CPU ready | Mousepad | not measured yet |
+| Open 5 MiB single-line JSON: CPU ready | Geany | not measured yet |
+| Open 5 MiB single-line JSON: CPU ready | Kate | not measured yet |
+| Type at end of 5 MiB single-line JSON | Text³ | not measured yet |
+| Type at end of 5 MiB single-line JSON | Sublime Text | not measured yet |
+| Type at end of 5 MiB single-line JSON | Visual Studio Code | not measured yet |
+| Type at end of 5 MiB single-line JSON | gedit | not measured yet |
+| Type at end of 5 MiB single-line JSON | GNOME Text Editor | not measured yet |
+| Type at end of 5 MiB single-line JSON | Mousepad | not measured yet |
+| Type at end of 5 MiB single-line JSON | Geany | not measured yet |
+| Type at end of 5 MiB single-line JSON | Kate | not measured yet |
+| Page Up from end of 5 MiB single-line JSON | Text³ | not measured yet |
+| Page Up from end of 5 MiB single-line JSON | Sublime Text | not measured yet |
+| Page Up from end of 5 MiB single-line JSON | Visual Studio Code | not measured yet |
+| Page Up from end of 5 MiB single-line JSON | gedit | not measured yet |
+| Page Up from end of 5 MiB single-line JSON | GNOME Text Editor | not measured yet |
+| Page Up from end of 5 MiB single-line JSON | Mousepad | not measured yet |
+| Page Up from end of 5 MiB single-line JSON | Geany | not measured yet |
+| Page Up from end of 5 MiB single-line JSON | Kate | not measured yet |
+| Find 100 MB: first match | Text³ | not measured yet |
+| Find 100 MB: first match | Sublime Text | not measured yet |
+| Find 100 MB: first match | Visual Studio Code | not measured yet |
+| Find 100 MB: first match | gedit | not measured yet |
+| Find 100 MB: first match | GNOME Text Editor | not measured yet |
+| Find 100 MB: first match | Mousepad | not measured yet |
+| Find 100 MB: first match | Geany | not measured yet |
+| Find 100 MB: first match | Kate | not measured yet |
+| Find 100 MB: count complete | Text³ | not measured yet |
+| Find 100 MB: count complete | Sublime Text | not measured yet |
+| Find 100 MB: count complete | Visual Studio Code | not measured yet |
+| Find 100 MB: count complete | gedit | not measured yet |
+| Find 100 MB: count complete | GNOME Text Editor | not measured yet |
+| Find 100 MB: count complete | Mousepad | not measured yet |
+| Find 100 MB: count complete | Geany | not measured yet |
+| Find 100 MB: count complete | Kate | not measured yet |
+| Find 100 MB: CPU quiet proxy (includes quiet observation) | Text³ | not measured yet |
+| Find 100 MB: CPU quiet proxy (includes quiet observation) | Sublime Text | not measured yet |
+| Find 100 MB: CPU quiet proxy (includes quiet observation) | Visual Studio Code | not measured yet |
+| Find 100 MB: CPU quiet proxy (includes quiet observation) | gedit | not measured yet |
+| Find 100 MB: CPU quiet proxy (includes quiet observation) | GNOME Text Editor | not measured yet |
+| Find 100 MB: CPU quiet proxy (includes quiet observation) | Mousepad | not measured yet |
+| Find 100 MB: CPU quiet proxy (includes quiet observation) | Geany | not measured yet |
+| Find 100 MB: CPU quiet proxy (includes quiet observation) | Kate | not measured yet |
+| Idle after open: CPU seconds | Text³ | not measured yet |
+| Idle after open: CPU seconds | Sublime Text | not measured yet |
+| Idle after open: CPU seconds | Visual Studio Code | not measured yet |
+| Idle after open: CPU seconds | gedit | not measured yet |
+| Idle after open: CPU seconds | GNOME Text Editor | not measured yet |
+| Idle after open: CPU seconds | Mousepad | not measured yet |
+| Idle after open: CPU seconds | Geany | not measured yet |
+| Idle after open: CPU seconds | Kate | not measured yet |
+| Idle after open: actual elapsed | Text³ | not measured yet |
+| Idle after open: actual elapsed | Sublime Text | not measured yet |
+| Idle after open: actual elapsed | Visual Studio Code | not measured yet |
+| Idle after open: actual elapsed | gedit | not measured yet |
+| Idle after open: actual elapsed | GNOME Text Editor | not measured yet |
+| Idle after open: actual elapsed | Mousepad | not measured yet |
+| Idle after open: actual elapsed | Geany | not measured yet |
+| Idle after open: actual elapsed | Kate | not measured yet |
+| Idle after open: interrupt wakeups | Text³ | not measured yet |
+| Idle after open: interrupt wakeups | Sublime Text | not measured yet |
+| Idle after open: interrupt wakeups | Visual Studio Code | not measured yet |
+| Idle after open: interrupt wakeups | gedit | not measured yet |
+| Idle after open: interrupt wakeups | GNOME Text Editor | not measured yet |
+| Idle after open: interrupt wakeups | Mousepad | not measured yet |
+| Idle after open: interrupt wakeups | Geany | not measured yet |
+| Idle after open: interrupt wakeups | Kate | not measured yet |
+
 
 | Editor | Version | Size on disk |
 |---|---|---|
@@ -132,6 +256,68 @@ Owner's Windows PC: AMD Ryzen 5 7535HS with Radeon Graphics, AMD Radeon(TM) 660M
 | Sublime Text | 190 ms | 774 ms | 3,666 ms | 328 MiB | 16 ms / 34 ms | 15 ms / 16 ms | 15 ms / 33 ms |
 | Visual Studio Code | 1,621 ms | 5,115 ms | 3,802 ms | 1,505 MiB | 15 ms / 34 ms | 32 ms / 34 ms | 32 ms / 48 ms |
 | Notepad | 355 ms | 4,594 ms | 19.2 s | 604 MiB | 49 ms / 67 ms | 65 ms / 133 ms | 16 ms / 50 ms |
+
+### Long lines, find and idle
+
+5 MiB minified JSON; default editor wrapping. Page Up begins at the end (an unwrapped line may produce no visible scroll). Find types `timeout` in the find bar: CPU quiet does not prove a match or a completed count. Idle observes 60 s after opening the 10 MiB log and settling; endpoint CPU counters exclude children that start and exit between samples. Unavailable metrics are not zero and receive no rank.
+
+| Workload | Editor | Median / p95 |
+|---|---|---|
+| Open 5 MiB single-line JSON: CPU ready | Text³ | not measured yet |
+| Open 5 MiB single-line JSON: CPU ready | Text³ (wgpu) | not measured yet |
+| Open 5 MiB single-line JSON: CPU ready | Notepad++ | not measured yet |
+| Open 5 MiB single-line JSON: CPU ready | Sublime Text | not measured yet |
+| Open 5 MiB single-line JSON: CPU ready | Visual Studio Code | not measured yet |
+| Open 5 MiB single-line JSON: CPU ready | Notepad | not measured yet |
+| Type at end of 5 MiB single-line JSON | Text³ | not measured yet |
+| Type at end of 5 MiB single-line JSON | Text³ (wgpu) | not measured yet |
+| Type at end of 5 MiB single-line JSON | Notepad++ | not measured yet |
+| Type at end of 5 MiB single-line JSON | Sublime Text | not measured yet |
+| Type at end of 5 MiB single-line JSON | Visual Studio Code | not measured yet |
+| Type at end of 5 MiB single-line JSON | Notepad | not measured yet |
+| Page Up from end of 5 MiB single-line JSON | Text³ | not measured yet |
+| Page Up from end of 5 MiB single-line JSON | Text³ (wgpu) | not measured yet |
+| Page Up from end of 5 MiB single-line JSON | Notepad++ | not measured yet |
+| Page Up from end of 5 MiB single-line JSON | Sublime Text | not measured yet |
+| Page Up from end of 5 MiB single-line JSON | Visual Studio Code | not measured yet |
+| Page Up from end of 5 MiB single-line JSON | Notepad | not measured yet |
+| Find 100 MB: first match | Text³ | not measured yet |
+| Find 100 MB: first match | Text³ (wgpu) | not measured yet |
+| Find 100 MB: first match | Notepad++ | not measured yet |
+| Find 100 MB: first match | Sublime Text | not measured yet |
+| Find 100 MB: first match | Visual Studio Code | not measured yet |
+| Find 100 MB: first match | Notepad | not measured yet |
+| Find 100 MB: count complete | Text³ | not measured yet |
+| Find 100 MB: count complete | Text³ (wgpu) | not measured yet |
+| Find 100 MB: count complete | Notepad++ | not measured yet |
+| Find 100 MB: count complete | Sublime Text | not measured yet |
+| Find 100 MB: count complete | Visual Studio Code | not measured yet |
+| Find 100 MB: count complete | Notepad | not measured yet |
+| Find 100 MB: CPU quiet proxy (includes quiet observation) | Text³ | not measured yet |
+| Find 100 MB: CPU quiet proxy (includes quiet observation) | Text³ (wgpu) | not measured yet |
+| Find 100 MB: CPU quiet proxy (includes quiet observation) | Notepad++ | not measured yet |
+| Find 100 MB: CPU quiet proxy (includes quiet observation) | Sublime Text | not measured yet |
+| Find 100 MB: CPU quiet proxy (includes quiet observation) | Visual Studio Code | not measured yet |
+| Find 100 MB: CPU quiet proxy (includes quiet observation) | Notepad | not measured yet |
+| Idle after open: CPU seconds | Text³ | not measured yet |
+| Idle after open: CPU seconds | Text³ (wgpu) | not measured yet |
+| Idle after open: CPU seconds | Notepad++ | not measured yet |
+| Idle after open: CPU seconds | Sublime Text | not measured yet |
+| Idle after open: CPU seconds | Visual Studio Code | not measured yet |
+| Idle after open: CPU seconds | Notepad | not measured yet |
+| Idle after open: actual elapsed | Text³ | not measured yet |
+| Idle after open: actual elapsed | Text³ (wgpu) | not measured yet |
+| Idle after open: actual elapsed | Notepad++ | not measured yet |
+| Idle after open: actual elapsed | Sublime Text | not measured yet |
+| Idle after open: actual elapsed | Visual Studio Code | not measured yet |
+| Idle after open: actual elapsed | Notepad | not measured yet |
+| Idle after open: interrupt wakeups | Text³ | not measured yet |
+| Idle after open: interrupt wakeups | Text³ (wgpu) | not measured yet |
+| Idle after open: interrupt wakeups | Notepad++ | not measured yet |
+| Idle after open: interrupt wakeups | Sublime Text | not measured yet |
+| Idle after open: interrupt wakeups | Visual Studio Code | not measured yet |
+| Idle after open: interrupt wakeups | Notepad | not measured yet |
+
 
 | Editor | Version | Size on disk |
 |---|---|---|
