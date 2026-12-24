@@ -610,6 +610,16 @@ impl MenuAction {
 
     /// The shortcut for this command under `keymap`.
     pub fn shortcut(self, keymap: &Keymap) -> Option<KeyboardShortcut> {
+        self.shortcut_if(keymap, self.available())
+    }
+
+    /// [`Self::shortcut`] for a command this build has or not: one it
+    /// lacks (Print… on Linux without GTK 3) has no key, so a user's own
+    /// chord for it does not swallow the key press (G1 on #468).
+    fn shortcut_if(self, keymap: &Keymap, available: bool) -> Option<KeyboardShortcut> {
+        if !available {
+            return None;
+        }
         match keymap.binding(self.id()) {
             Binding::Default => self.default_shortcut(),
             Binding::None => None,
@@ -656,7 +666,7 @@ impl MenuAction {
             Self::SplitEditor => (cmd, Key::Backslash),
             Self::GoToHeading => (cmd_shift, Key::O),
             // Mod+P prints and Go to Anything moves to Mod+T where Print
-            // exists (D46; macOS and Windows so far).
+            // exists (D46; macOS, Windows, Linux with GTK 3).
             Self::Print if prints() => (cmd, Key::P),
             Self::Print => return None,
             Self::GotoAnything if prints() => (cmd, Key::T),
@@ -2136,6 +2146,36 @@ mod tests {
         assert!(matches!(file[first - 2], A(MenuAction::Reveal)));
         assert!(matches!(file[at + 1], Sep));
         assert!(matches!(file[at + 2], A(MenuAction::Settings)));
+    }
+
+    /// G1 on #468 (finding 1): File › Print…, its palette entry and Mod+P
+    /// come and go together (on Linux with GTK 3), and a command this
+    /// machine lacks has no shortcut, not even the user's own, so its key
+    /// is never dead.
+    #[test]
+    fn print_item_palette_entry_and_key_go_together() {
+        let k = Keymap::default();
+        let in_file = file_items()
+            .iter()
+            .any(|i| matches!(i, A(MenuAction::Print)));
+        assert_eq!(in_file, prints());
+        assert_eq!(MenuAction::Print.available(), prints(), "palette");
+        assert_eq!(MenuAction::Print.shortcut(&k).is_some(), prints());
+        let p = chord_to_egui(&Chord::parse("Mod+P").unwrap());
+        let goto = MenuAction::GotoAnything.shortcut(&k);
+        assert_eq!(
+            goto == p,
+            !prints(),
+            "Mod+P is Go to Anything without Print"
+        );
+
+        let mut own = Keymap::default();
+        own.custom.insert(
+            MenuAction::Print.id().to_owned(),
+            Some(Chord::parse("Mod+Shift+F12").unwrap()),
+        );
+        assert!(MenuAction::Print.shortcut_if(&own, true).is_some());
+        assert_eq!(MenuAction::Print.shortcut_if(&own, false), None);
     }
 
     #[test]
