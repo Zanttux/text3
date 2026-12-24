@@ -125,7 +125,7 @@ pub(crate) fn skips_menu_search(
 }
 
 #[cfg(target_os = "macos")]
-pub(crate) use macos::install;
+pub(crate) use macos::{clear_marked, install};
 
 #[cfg(target_os = "macos")]
 mod macos {
@@ -189,6 +189,50 @@ mod macos {
             NSEvent::addLocalMonitorForEventsMatchingMask_handler(NSEventMask::KeyDown, &handler)
         };
         MONITOR.replace(monitor);
+    }
+
+    /// The key equivalent a caller gives the items it wants emptied (see
+    /// [`clear_marked`]): a private-use character with all four modifiers,
+    /// which no real shortcut uses.
+    pub(crate) const MARK: &str = "\u{F8FF}";
+
+    fn mark_mask() -> NSEventModifierFlags {
+        NSEventModifierFlags::Shift
+            | NSEventModifierFlags::Option
+            | NSEventModifierFlags::Control
+            | NSEventModifierFlags::Command
+    }
+
+    /// Empties the key equivalent (and modifier mask) of every item of
+    /// `menu` and its submenus that carries the mark; returns how many.
+    /// muda 0.22 cannot clear a key equivalent (#652): it ignores
+    /// `set_accelerator(None)`, so items are marked through muda and
+    /// emptied here.
+    pub(crate) fn clear_marked_in(menu: &NSMenu) -> usize {
+        let mut n = 0;
+        for item in menu.itemArray().iter() {
+            if item.keyEquivalent().to_string() == MARK
+                && item.keyEquivalentModifierMask() == mark_mask()
+            {
+                item.setKeyEquivalent(&objc2_foundation::NSString::new());
+                item.setKeyEquivalentModifierMask(NSEventModifierFlags::empty());
+                n += 1;
+            }
+            if let Some(sub) = item.submenu() {
+                n += clear_marked_in(&sub);
+            }
+        }
+        n
+    }
+
+    /// [`clear_marked_in`] on the application's main menu.
+    pub(crate) fn clear_marked() {
+        let Some(mtm) = MainThreadMarker::new() else {
+            return;
+        };
+        if let Some(menu) = NSApplication::sharedApplication(mtm).mainMenu() {
+            clear_marked_in(&menu);
+        }
     }
 
     /// Every item of `menu` and its submenus whose key equivalent has no
@@ -478,5 +522,58 @@ mod tests {
             true
         }));
         assert!(!asked.get(), "⌘ keys never ask");
+    }
+}
+
+#[cfg(all(test, target_os = "macos"))]
+mod clear_tests {
+    use objc2::MainThreadMarker;
+    use objc2::rc::Retained;
+    use objc2_app_kit::{NSEventModifierFlags, NSMenu, NSMenuItem};
+    use objc2_foundation::NSString;
+
+    use super::macos::{MARK, clear_marked_in};
+
+    fn item(mtm: MainThreadMarker, key: &str, mask: NSEventModifierFlags) -> Retained<NSMenuItem> {
+        let i = NSMenuItem::new(mtm);
+        i.setKeyEquivalent(&NSString::from_str(key));
+        i.setKeyEquivalentModifierMask(mask);
+        i
+    }
+
+    /// #652: marked items (also in submenus) end with no key equivalent
+    /// and no modifiers; others keep theirs.
+    #[test]
+    fn marked_items_lose_their_key_equivalent() {
+        // SAFETY: a menu that is never attached to the application or an
+        // event loop is only touched from this one thread.
+        #[allow(unsafe_code)]
+        let mtm = unsafe { MainThreadMarker::new_unchecked() };
+        let all = NSEventModifierFlags::Shift
+            | NSEventModifierFlags::Option
+            | NSEventModifierFlags::Control
+            | NSEventModifierFlags::Command;
+        let menu = NSMenu::new(mtm);
+        let sub = NSMenu::new(mtm);
+        let keep = item(mtm, "s", NSEventModifierFlags::Command);
+        let gone = item(mtm, MARK, all);
+        let nested = item(mtm, MARK, all);
+        let holder = NSMenuItem::new(mtm);
+        sub.addItem(&nested);
+        holder.setSubmenu(Some(&sub));
+        menu.addItem(&keep);
+        menu.addItem(&gone);
+        menu.addItem(&holder);
+
+        assert_eq!(clear_marked_in(&menu), 2);
+        for i in [&gone, &nested] {
+            assert_eq!(i.keyEquivalent().to_string(), "");
+            assert_eq!(i.keyEquivalentModifierMask(), NSEventModifierFlags::empty());
+        }
+        assert_eq!(keep.keyEquivalent().to_string(), "s");
+        assert_eq!(
+            keep.keyEquivalentModifierMask(),
+            NSEventModifierFlags::Command
+        );
     }
 }

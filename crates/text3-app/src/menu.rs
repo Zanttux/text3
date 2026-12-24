@@ -1415,12 +1415,24 @@ mod native {
     }
 
     impl Native {
+        /// muda 0.22 ignores `None` on macOS (#652): the item is marked
+        /// instead, and [`text3_platform::clear_marked_menu_keys`] empties
+        /// every marked item afterwards.
         fn set_key_accelerator(&self, a: Option<KeyAccelerator>) {
+            let a = a.or_else(|| Some(clear_mark()));
             let _ = match self {
                 Self::Plain(i) => i.set_key_accelerator(a),
                 Self::Check(i) => i.set_key_accelerator(a),
             };
         }
+    }
+
+    /// What marks an item whose key equivalent is to be emptied.
+    fn clear_mark() -> KeyAccelerator {
+        KeyAccelerator::new(
+            Modifiers::SHIFT | Modifiers::ALT | Modifiers::CONTROL | Modifiers::META,
+            Key::Character(text3_platform::MENU_CLEAR_MARK.to_string()),
+        )
     }
 
     struct Entry {
@@ -1772,6 +1784,8 @@ mod native {
             top.extend(menus.iter().map(|m| m as &dyn muda::IsMenuItem));
             let menu = Menu::with_items(&top).ok()?;
             menu.init_for_nsapp();
+            // Commands without a shortcut were marked, not left empty.
+            text3_platform::clear_marked_menu_keys();
             window.set_as_windows_menu_for_nsapp();
 
             let (tx, rx) = channel();
@@ -1793,6 +1807,7 @@ mod native {
             for e in &self.items {
                 e.item.set_key_accelerator(accelerator(e.action, keymap));
             }
+            text3_platform::clear_marked_menu_keys();
         }
 
         /// Remove all shortcuts (while the user records a new one).
@@ -1800,6 +1815,7 @@ mod native {
             for e in &self.items {
                 e.item.set_key_accelerator(None);
             }
+            text3_platform::clear_marked_menu_keys();
         }
 
         /// Commands chosen since the last call, each with whether its
