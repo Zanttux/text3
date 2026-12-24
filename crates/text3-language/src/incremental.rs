@@ -64,6 +64,30 @@ pub struct Syntax {
     /// though its changes reach further (#693): the rest keeps its earlier
     /// colours until a fresh analysis.
     capped: bool,
+    /// How [`Self::spans`] differ from those of the analysis this one
+    /// was updated from ([`Self::span_splice`]).
+    splice: Option<SpanSplice>,
+}
+
+/// How an update changed the spans of the analysis it was updated from:
+/// `inserted` spans from `at` on replace the `removed` ones there, and
+/// those after them are the same, moved by the change in the text's
+/// length. A caller holding the earlier spans (the window, #821) applies
+/// this instead of taking a new list of a large document's spans.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct SpanSplice {
+    pub at: usize,
+    pub removed: usize,
+    pub inserted: usize,
+}
+
+impl SpanSplice {
+    /// The spans did not change.
+    pub(crate) const NONE: Self = Self {
+        at: 0,
+        removed: 0,
+        inserted: 0,
+    };
 }
 
 /// In a text larger than this, an update highlights at most [`AROUND`]
@@ -129,6 +153,7 @@ impl Syntax {
             folds,
             incremental: false,
             capped: false,
+            splice: None,
         }
     }
 
@@ -145,6 +170,14 @@ impl Syntax {
     /// Fold ranges, as from [`Highlighter::folds`].
     pub fn folds(&self) -> &[Range<usize>] {
         &self.folds
+    }
+
+    /// How the spans differ from those of the analysis this one was
+    /// updated from (the `prev` given to [`Highlighter::analyze`]); `None`
+    /// when they were made anew (a first or fresh analysis, a lexer, a
+    /// whole highlight).
+    pub fn span_splice(&self) -> Option<SpanSplice> {
+        self.splice
     }
 
     /// The byte range whose highlights were computed by the last update
@@ -437,12 +470,13 @@ pub(crate) fn parse(
 /// change or join). In place, the only copy is the move of the spans after
 /// the region: a new list of a 2 MiB document's spans (7 MiB) each
 /// keystroke left freed blocks that macOS kept (#821).
+/// Returns where the list changed.
 pub(crate) fn splice_in_place(
     spans: &mut Vec<Span>,
     fresh: Vec<Span>,
     region: &Range<usize>,
     edit: &InputEdit,
-) {
+) -> SpanSplice {
     let delta = edit.new_end_byte as isize - edit.old_end_byte as isize;
     // The region in old coordinates; it contains the whole edit.
     let old_end = (region.end as isize - delta) as usize;
@@ -488,6 +522,11 @@ pub(crate) fn splice_in_place(
         );
     }
     let tail = from + mid.len();
+    let splice = SpanSplice {
+        at: from,
+        removed: to - from,
+        inserted: mid.len(),
+    };
     // Room for the spans added, reserved exactly with a little headroom:
     // `splice` would double the capacity of a large list and keep the
     // slack (#824 review: 7 MiB more at 2 MiB of Markdown).
@@ -502,6 +541,7 @@ pub(crate) fn splice_in_place(
                 (s.range.start as isize + delta) as usize..(s.range.end as isize + delta) as usize;
         }
     }
+    splice
 }
 
 /// `old` spans (of the text before the edit) outside `region` (of the
@@ -611,7 +651,7 @@ impl Highlighter {
             cancel,
         )?;
         let mut spans = prev.spans.clone();
-        splice_in_place(&mut spans, fresh.clone(), &region, edit);
+        let splice = splice_in_place(&mut spans, fresh.clone(), &region, edit);
         let syn = Syntax {
             lang: prev.lang.clone(),
             text: text.to_owned(),
@@ -624,6 +664,7 @@ impl Highlighter {
             // What `prev` had to settle in the tree or elsewhere is still
             // there, though the inline text is parsed from scratch here.
             capped: cut || prev.may_differ_from_fresh(),
+            splice: Some(splice),
         };
         Ok(Some((syn, fresh)))
     }
@@ -689,8 +730,10 @@ impl Highlighter {
         let Some(((chunked, spans, folds), region)) =
             self.chunked_settle(chunked, &syn.spans, &syn.text, free_first, cancel)?
         else {
+            self.spliced = None;
             return Ok(None);
         };
+        self.spliced = None;
         Ok(Some(Syntax {
             lang: syn.lang.clone(),
             text: syn.text.clone(),
@@ -701,6 +744,7 @@ impl Highlighter {
             folds,
             rehighlighted: region,
             capped: false,
+            splice: None,
         }))
     }
 
@@ -747,6 +791,31 @@ impl Highlighter {
         out
     }
 
+    /// Take `old`, an analysis replaced by its update and no longer
+    /// needed: its memory serves the next update of a large Markdown
+    /// document in chunks (the folds), and its text's buffer is returned
+    /// for the caller's next text. So typing does not allocate and free a
+    /// large document's text and folds at every key, which the allocator
+    /// keeps (#821). [`Self::release_spare`] frees what is kept.
+    pub fn recycle(&mut self, old: Syntax) -> String {
+        if let Some(chunked) = old.chunked {
+            self.spare.folds = old.folds;
+            self.spare.keep(*chunked);
+        }
+        old.text
+    }
+
+    /// Free the memory [`Self::recycle`] and the updates keep for the next
+    /// update (when typing pauses).
+    pub fn release_spare(&mut self) {
+        self.spare = Default::default();
+    }
+
+    /// Whether [`Self::release_spare`] has anything to free.
+    pub fn has_spare(&self) -> bool {
+        self.spare.holds()
+    }
+
     /// [`Self::analyze`], not generic (one copy in the binary). With
     /// `own`, `prev`'s spans taken out of it ([`Self::analyze_from`]): an
     /// update moves them into the result, else they are left there.
@@ -759,6 +828,8 @@ impl Highlighter {
         cancel: Option<&AtomicUsize>,
     ) -> Result<Syntax, HighlightError> {
         let prev = prev.filter(|p| p.lang == lang);
+        // Set by the update of a large Markdown document in chunks.
+        self.spliced = None;
         // `prev`'s spans to change in place: `own`, else a copy.
         let spans_of = |own: &mut Option<&mut Vec<Span>>, p: &Syntax| -> Vec<Span> {
             match own.as_deref_mut() {
@@ -780,6 +851,7 @@ impl Highlighter {
                         rehighlighted: 0..0,
                         incremental: p.incremental,
                         capped: p.capped,
+                        splice: Some(SpanSplice::NONE),
                     });
                 }
             },
@@ -825,6 +897,7 @@ impl Highlighter {
                 if !updated {
                     spans.shrink_to_fit();
                 }
+                let splice = self.spliced.take().filter(|_| updated);
                 return Ok(Syntax {
                     lang,
                     text,
@@ -835,6 +908,7 @@ impl Highlighter {
                     folds,
                     rehighlighted: region,
                     capped: false,
+                    splice,
                 });
             }
         }
@@ -856,6 +930,7 @@ impl Highlighter {
                 folds,
                 incremental: false,
                 capped: false,
+                splice: None,
             });
         };
         let window = (source.len() > self.cap.0).then_some(self.cap.1);
@@ -899,7 +974,7 @@ impl Highlighter {
         // small injected layers have no trees (`layers::DROP_TREE_MAX`), and
         // highlighting the whole document would parse them all again (a
         // paste of half of 2 MiB of Markdown took 26 % longer, #576).
-        let (spans, rehighlighted) = loop {
+        let (spans, rehighlighted, splice) = loop {
             if region.start == 0 && region.end >= source.len() {
                 let (spans, _) = layers::highlight(
                     &mut top,
@@ -912,7 +987,7 @@ impl Highlighter {
                 )?;
                 // Everything highlighted again: nothing stale is left.
                 capped = false;
-                break (spans, full);
+                break (spans, full, None);
             }
             let (fresh, extent) = layers::highlight(
                 &mut top,
@@ -945,8 +1020,8 @@ impl Highlighter {
                 }
             }
             let mut spans = spans_of(&mut own, p);
-            splice_in_place(&mut spans, fresh, &region, &edit);
-            break (spans, region);
+            let splice = splice_in_place(&mut spans, fresh, &region, &edit);
+            break (spans, region, Some(splice));
         };
         Ok(Syntax {
             lang,
@@ -958,6 +1033,7 @@ impl Highlighter {
             rehighlighted,
             incremental: true,
             capped,
+            splice,
         })
     }
 }

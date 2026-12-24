@@ -132,6 +132,7 @@ impl Shell {
                     self.views.remove(&id);
                     self.pane_views.retain(|(_, t), _| *t != id);
                     self.spans.remove(&id);
+                    self.span_ids.remove(&id);
                     self.requested.remove(&id);
                     if let Some(w) = &self.syntax {
                         w.forget(id);

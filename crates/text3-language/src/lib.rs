@@ -19,7 +19,7 @@ mod lexer;
 mod symbols;
 pub mod user;
 
-pub use incremental::Syntax;
+pub use incremental::{SpanSplice, Syntax};
 use layers::{Grammar, LangConfig};
 pub use symbols::{MAX_SYMBOLS, Symbol, SymbolKind};
 pub use user::UserLanguage;
@@ -1096,6 +1096,11 @@ pub struct Highlighter {
     /// Trees nested deeper than this are compared after an edit without
     /// Tree-sitter's changed ranges (`layers::DEEP`, #692).
     deep: usize,
+    /// Where the last update of a large Markdown document in chunks
+    /// changed its spans, for [`Syntax::span_splice`].
+    spliced: Option<SpanSplice>,
+    /// Memory of earlier results for the next update ([`Self::recycle`]).
+    spare: chunked::Spare,
     /// Bytes analysed with trees for large block chunks (tests, #805).
     #[cfg(test)]
     big_bytes: usize,
@@ -1127,6 +1132,8 @@ impl Highlighter {
             md_chunks: (chunked::FROM, chunked::TARGET, chunked::MAX),
             cap: (incremental::CAP_FROM, incremental::AROUND),
             deep: layers::DEEP,
+            spliced: None,
+            spare: chunked::Spare::default(),
             #[cfg(test)]
             big_bytes: 0,
             #[cfg(test)]

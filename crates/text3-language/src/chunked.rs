@@ -157,7 +157,75 @@ pub(crate) struct Chunked {
     bigs: Vec<Big>,
 }
 
+/// Buffers of a replaced analysis that the next update of a large
+/// Markdown document fills instead of allocating its own
+/// ([`Highlighter::recycle`], #821).
+#[derive(Default)]
+pub(crate) struct Spare {
+    /// For the folds.
+    pub(crate) folds: Vec<Range<usize>>,
+    /// For the line index the folds are found with.
+    pub(crate) lines: Vec<u32>,
+    /// For [`Chunked`]'s lists of the same names.
+    other: Vec<Range<usize>>,
+    headings: Vec<folds::Heading>,
+    quotes: Vec<QuotePart>,
+}
+
+impl Spare {
+    /// Keep the lists of `old` for the next update.
+    pub(crate) fn keep(&mut self, old: Chunked) {
+        self.other = old.other;
+        self.headings = old.headings;
+        self.quotes = old.quotes;
+    }
+
+    /// Whether it holds any memory.
+    pub(crate) fn holds(&self) -> bool {
+        self.folds.capacity() > 0
+            || self.lines.capacity() > 0
+            || self.other.capacity() > 0
+            || self.headings.capacity() > 0
+            || self.quotes.capacity() > 0
+    }
+}
+
+/// `spare`, emptied, with room for `n` items: a spare list far larger
+/// than that (another document's) is not kept in the result.
+pub(crate) fn reuse<T>(spare: &mut Vec<T>, n: usize) -> Vec<T> {
+    let mut v = std::mem::take(spare);
+    v.clear();
+    if v.capacity() > 2 * n + 64 {
+        v = Vec::new();
+    }
+    if v.capacity() < n {
+        v.reserve_exact(n);
+    }
+    v
+}
+
 impl Chunked {
+    /// A copy whose lists of folds, headings and quote parts are made in
+    /// `spare`'s buffers (#821).
+    fn clone_with(&self, spare: &mut Spare) -> Self {
+        let mut other = reuse(&mut spare.other, self.other.len());
+        other.extend_from_slice(&self.other);
+        let mut headings = reuse(&mut spare.headings, self.headings.len());
+        headings.extend_from_slice(&self.headings);
+        let mut quotes = reuse(&mut spare.quotes, self.quotes.len());
+        quotes.extend_from_slice(&self.quotes);
+        Self {
+            starts: self.starts.clone(),
+            other,
+            headings,
+            quotes,
+            has_error: self.has_error,
+            approximate: self.approximate,
+            fences: self.fences.clone(),
+            bigs: self.bigs.clone(),
+        }
+    }
+
     /// Whether an analysis from scratch could give other colours or folds:
     /// [`Chunked::approximate`], or a fenced block's content updated from
     /// its tree in a way that can differ from a fresh parse (as in a
@@ -1687,7 +1755,8 @@ impl Highlighter {
         let moved = |l: usize| (l + new_end_line).saturating_sub(old_end_line);
         // Each list made at its size at once (#821: a filtered chain
         // grew it by doubling, 2 MiB a keystroke in 2 MiB).
-        kept.other = Vec::with_capacity(prev.other.len() + other.len());
+        // In the lists of a replaced analysis when there is one.
+        kept.other = reuse(&mut self.spare.other, prev.other.len() + other.len());
         kept.other.extend(
             prev.other
                 .iter()
@@ -1701,7 +1770,10 @@ impl Highlighter {
                         .map(|f| moved(f.start)..moved(f.end)),
                 ),
         );
-        kept.headings = Vec::with_capacity(prev.headings.len() + headings.len());
+        kept.headings = reuse(
+            &mut self.spare.headings,
+            prev.headings.len() + headings.len(),
+        );
         kept.headings.extend(
             prev.headings
                 .iter()
@@ -1719,7 +1791,7 @@ impl Highlighter {
                         }),
                 ),
         );
-        kept.quotes = Vec::with_capacity(prev.quotes.len() + quotes.len());
+        kept.quotes = reuse(&mut self.spare.quotes, prev.quotes.len() + quotes.len());
         kept.quotes.extend(
             prev.quotes
                 .iter()
@@ -1740,9 +1812,11 @@ impl Highlighter {
         kept.has_error = lenient;
         kept.approximate = lenient;
         let region = start..at;
-        crate::incremental::splice_in_place(prev_spans, fresh, &region, edit);
+        self.spliced = Some(crate::incremental::splice_in_place(
+            prev_spans, fresh, &region, edit,
+        ));
         let spans = std::mem::take(prev_spans);
-        let folds = kept.folds(b);
+        let folds = self.update_folds(&kept, b);
         Ok(Some(((kept, spans, folds), region)))
     }
 
@@ -1866,7 +1940,7 @@ impl Highlighter {
             return Ok(None);
         }
         let delta = |s: usize| s - edit.old_end_byte + edit.new_end_byte;
-        let mut kept = prev.clone();
+        let mut kept = prev.clone_with(&mut self.spare);
         for s in &mut kept.starts {
             if *s > edit.start_byte {
                 *s = delta(*s);
@@ -1947,7 +2021,9 @@ impl Highlighter {
         if cut {
             kept.fences[k].capped = true;
         }
-        crate::incremental::splice_in_place(prev_spans, fresh, &region, edit);
+        self.spliced = Some(crate::incremental::splice_in_place(
+            prev_spans, fresh, &region, edit,
+        ));
         let spans = std::mem::take(prev_spans);
         // Rows after the edit move by the lines it added or took away; the
         // block's fold reaches over it.
@@ -1982,7 +2058,7 @@ impl Highlighter {
                 *l = moved(*l);
             }
         }
-        let folds = kept.folds(text);
+        let folds = self.update_folds(&kept, text);
         Ok(Some(((kept, spans, folds), region)))
     }
 
@@ -2051,7 +2127,7 @@ impl Highlighter {
         }
         let region = syn.rehighlighted();
         let region = region.start + start..region.end + start;
-        let mut kept = prev.clone();
+        let mut kept = prev.clone_with(&mut self.spare);
         for s in &mut kept.starts[chunk..] {
             *s = delta(*s);
         }
@@ -2066,9 +2142,11 @@ impl Highlighter {
             g.start = delta(g.start);
         }
         kept.bigs[k].syn = std::sync::Arc::new(syn);
-        crate::incremental::splice_in_place(prev_spans, fresh, &region, edit);
+        self.spliced = Some(crate::incremental::splice_in_place(
+            prev_spans, fresh, &region, edit,
+        ));
         let spans = std::mem::take(prev_spans);
-        let folds = kept.folds(text.as_bytes());
+        let folds = self.update_folds(&kept, text.as_bytes());
         Ok(Some(((kept, spans, folds), region)))
     }
 
@@ -2138,16 +2216,47 @@ fn append(out: &mut Vec<Span>, spans: Vec<Span>) {
     }
 }
 
+impl Highlighter {
+    /// `chunked`'s folds after an update, in the buffers of an earlier
+    /// result ([`Highlighter::recycle`]) when there is one: the list of
+    /// folds and the line index are not made again at every keystroke
+    /// (2.7 MiB a key at 2 MiB of Markdown, #821).
+    fn update_folds(&mut self, chunked: &Chunked, text: &[u8]) -> Vec<Range<usize>> {
+        let most = chunked.other.len() + chunked.headings.len() + chunked.quotes.len();
+        let had = self.spare.folds.capacity();
+        let mut out = reuse(&mut self.spare.folds, most);
+        let recycled = had > 0 && out.capacity() == had;
+        chunked.folds_into(text, &mut out, &mut self.spare.lines);
+        // Made here: without the room a fold for each heading and quote
+        // part leaves.
+        if !recycled {
+            out.shrink_to_fit();
+        }
+        out
+    }
+}
+
 impl Chunked {
     /// The document's folds: those inside chunks and the heading
     /// sections.
     fn folds(&self, text: &[u8]) -> Vec<Range<usize>> {
+        let mut out = Vec::new();
+        self.folds_into(text, &mut out, &mut Vec::new());
+        out.shrink_to_fit();
+        out
+    }
+
+    /// [`Self::folds`] into `out`, with `lines` for the line index.
+    fn folds_into(&self, text: &[u8], out: &mut Vec<Range<usize>>, lines: &mut Vec<u32>) {
         // At most a fold for each of these: made at that size at once
         // (#821).
-        let mut out =
-            Vec::with_capacity(self.other.len() + self.headings.len() + self.quotes.len());
+        out.clear();
+        let most = self.other.len() + self.headings.len() + self.quotes.len();
+        if out.capacity() < most {
+            out.reserve_exact(most);
+        }
         out.extend_from_slice(&self.other);
-        folds::markdown_sections(&self.headings, text, &mut out);
+        folds::markdown_sections(&self.headings, text, out, lines);
         // The quotes cut by chunks, from their parts (#760).
         let mut open: Option<usize> = None;
         for q in &self.quotes {
@@ -2165,9 +2274,7 @@ impl Chunked {
                 None => open = Some(first),
             }
         }
-        folds::sort_folds(&mut out);
-        out.shrink_to_fit();
-        out
+        folds::sort_folds(out);
     }
 }
 
@@ -2975,6 +3082,9 @@ mod tests {
                 text.insert_str(at, &large[round / 2 % large.len()]);
             }
             let mut prev: Option<crate::Syntax> = None;
+            // As the worker does (#821): each replaced result recycled,
+            // its text's buffer taking the next text.
+            let mut spare_text = String::new();
             for step in 0..25 {
                 let before = prev.as_ref().map(|p| p.text().to_owned());
                 let at = |rng: &mut Rng, t: &str| {
@@ -3017,12 +3127,10 @@ mod tests {
                     Some(p) => {
                         let spans = p.spans().to_vec();
                         let stop = std::sync::atomic::AtomicUsize::new(1);
-                        match h.analyze_from(
-                            Lang::Markdown,
-                            text.clone(),
-                            Some(&mut *p),
-                            Some(&stop),
-                        ) {
+                        let mut input = std::mem::take(&mut spare_text);
+                        input.clear();
+                        input.push_str(&text);
+                        match h.analyze_from(Lang::Markdown, input, Some(&mut *p), Some(&stop)) {
                             Ok(done) => done,
                             Err(crate::HighlightError::Cancelled) => {
                                 assert_eq!(p.spans(), spans, "given back when cancelled");
@@ -3090,10 +3198,14 @@ mod tests {
                     if parser.parse(&text, None).unwrap().root_node().has_error() {
                         with_errors += 1;
                     }
-                    prev = Some(next.unwrap_or(syn));
+                    if let Some(old) = prev.replace(next.unwrap_or(syn)) {
+                        spare_text = h.recycle(old);
+                    }
                 } else {
                     trees += 1;
-                    prev = None;
+                    if let Some(old) = prev.take() {
+                        spare_text = h.recycle(old);
+                    }
                 }
             }
         }

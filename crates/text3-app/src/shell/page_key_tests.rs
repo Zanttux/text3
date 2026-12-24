@@ -497,17 +497,39 @@ fn lowest_text(update: &egui::accesskit::TreeUpdate) -> f64 {
 
 /// Dragging to the end before everything is measured (no key, so the
 /// view is found at the end) ends at the real end too, and stays
-/// there, the last text not moving, while the blocks above are
-/// measured (#387).
+/// there, the last text not moving by a pixel, while the blocks above
+/// are measured (#387, #819).
 #[test]
 fn view_at_the_end_stays_at_the_end_while_measuring() {
-    // Blocks a frame measures: a count, not the time a frame may spend
-    // (3 or 8 ms), so a slow runner takes the same frames as a fast
-    // one; and several counts, as where the sums of heights with half
-    // a pixel in them fall on the pixel grid depends on it (#816).
-    for per_frame in [1, 3, 5, 8] {
+    stays_at_the_end_measuring(1..=5);
+}
+
+#[test]
+fn view_at_the_end_stays_at_the_end_while_measuring_6_to_10() {
+    stays_at_the_end_measuring(6..=10);
+}
+
+#[test]
+fn view_at_the_end_stays_at_the_end_while_measuring_11_to_17() {
+    stays_at_the_end_measuring(11..=17);
+}
+
+#[test]
+fn view_at_the_end_stays_at_the_end_while_measuring_18_to_25() {
+    stays_at_the_end_measuring(18..=25);
+}
+
+/// Blocks a frame measures: a count, not the time a frame may spend (3
+/// or 8 ms), so a slow runner takes the same frames as a fast one; and
+/// every count up to 25 (four tests, run in parallel), as where the sums
+/// of heights with half a pixel in them fall on the pixel grid depends
+/// on it (#816, #819). Wheeled in one frame and in three.
+fn stays_at_the_end_measuring(counts: std::ops::RangeInclusive<usize>) {
+    for per_frame in counts {
         preview::tests::MEASURE_PER_FRAME.with(|m| m.set(Some(per_frame)));
-        view_stays_at_the_end(per_frame, || {});
+        for wheels in [1, 3] {
+            view_stays_at_the_end(per_frame, wheels, || {});
+        }
     }
     preview::tests::MEASURE_PER_FRAME.with(|m| m.set(None));
 }
@@ -523,7 +545,7 @@ fn view_at_the_end_stays_at_the_end_while_measuring() {
 fn fonts_of_another_context_do_not_move_the_preview() {
     preview::tests::MEASURE_PER_FRAME.with(|m| m.set(Some(8)));
     let frames = std::cell::Cell::new(0);
-    view_stays_at_the_end(8, || {
+    view_stays_at_the_end(8, 3, || {
         frames.set(frames.get() + 1);
         if frames.get() == 12 {
             let ctx = egui::Context::default();
@@ -533,8 +555,9 @@ fn fonts_of_another_context_do_not_move_the_preview() {
     preview::tests::MEASURE_PER_FRAME.with(|m| m.set(None));
 }
 
-/// `between` runs before each frame after the first model is in.
-fn view_stays_at_the_end(per_frame: usize, between: impl Fn()) {
+/// Wheeled to the end in `wheels` frames, `per_frame` blocks measured a
+/// frame; `between` runs before each frame after the first model is in.
+fn view_stays_at_the_end(per_frame: usize, wheels: usize, between: impl Fn()) {
     let mut shell = shell_with(&uneven_markdown());
     let ctx = egui::Context::default();
     ctx.enable_accesskit();
@@ -553,39 +576,43 @@ fn view_stays_at_the_end(per_frame: usize, between: impl Fn()) {
             },
         ]
     };
+    let case = format!("{per_frame} a frame, wheeled in {wheels}");
     assert!(!shell.md_layout[&(id, 0)].measured(), "measured too soon");
-    // Wheeled far down: the view lands on the estimated end.
-    for _ in 0..3 {
+    // Wheeled far down: the view lands on the estimated end, and the
+    // wheel glides on for some frames, egui pushing the view to the
+    // end it finds in each of them. Whatever the frames measure, the
+    // end once in view stays where it is, to the pixel.
+    let mut shown: Vec<f64> = Vec::new();
+    for _ in 0..wheels {
         between();
-        preview_frame(&mut shell, &ctx, &mut time, wheel());
+        let update = preview_frame(&mut shell, &ctx, &mut time, wheel());
+        if heading_y(&update, 299).is_some() {
+            shown.push(lowest_text(&update));
+        }
     }
-    // The wheel then glides on for some frames, egui pushing the view
-    // to the end it finds in each of them: the view is not "staying"
-    // while it is still being scrolled. Wait for it to come to rest.
     for _ in 0..200 {
         if !ctx.input(|i| i.is_scrolling()) {
             break;
         }
         between();
-        preview_frame(&mut shell, &ctx, &mut time, Vec::new());
+        let update = preview_frame(&mut shell, &ctx, &mut time, Vec::new());
+        if heading_y(&update, 299).is_some() {
+            shown.push(lowest_text(&update));
+        }
     }
     assert!(!ctx.input(|i| i.is_scrolling()), "the wheel never stopped");
     between();
     let mut update = preview_frame(&mut shell, &ctx, &mut time, Vec::new());
     assert!(
         !shell.md_layout[&(id, 0)].measured(),
-        "{per_frame} a frame: measured while the wheel glided"
+        "{case}: measured while the wheel glided"
     );
     let early = lowest_text(&update);
     assert!(heading_y(&update, 299).is_some(), "the last heading");
     while !shell.md_layout[&(id, 0)].measured() {
         between();
         update = preview_frame(&mut shell, &ctx, &mut time, Vec::new());
-        assert_eq!(
-            early,
-            lowest_text(&update),
-            "moved while measuring, {per_frame} a frame"
-        );
+        assert_eq!(early, lowest_text(&update), "moved while measuring, {case}");
     }
     between();
     preview_frame(&mut shell, &ctx, &mut time, wheel());
@@ -593,16 +620,75 @@ fn view_stays_at_the_end(per_frame: usize, between: impl Fn()) {
         between();
         update = preview_frame(&mut shell, &ctx, &mut time, Vec::new());
     }
-    // The real end is flush with the view's bottom. At 5 or more
-    // blocks a frame the last line ends 1 px higher than while
-    // measuring (364.5 -> 363.5): a known shift, #819. Remove this
-    // allowance when #819 is fixed; any other shift fails.
+    // The real end is where the view showed it while measuring.
     let late = lowest_text(&update);
-    let allowed = if per_frame >= 5 { 1.0 } else { 0.0 };
-    assert!(
-        (0.0..=allowed).contains(&(early - late)),
-        "stopped short of the end, {per_frame} a frame: {early} not {late}"
+    assert_eq!(early, late, "stopped short of the end, {case}");
+    for (frame, y) in shown.iter().enumerate() {
+        assert_eq!(
+            *y, late,
+            "moved while the wheel glided, {case}, frame {frame}"
+        );
+    }
+}
+
+/// A slow trackpad scroll up from the end, 2 px a frame, leaves the
+/// end while the blocks above are measured, the text following the
+/// fingers: the end, drawn at the view's bottom, neither holds it back
+/// nor makes it jump (#819).
+#[test]
+fn slow_scroll_up_leaves_the_end_while_measuring() {
+    preview::tests::MEASURE_PER_FRAME.with(|m| m.set(Some(3)));
+    let mut shell = shell_with(&uneven_markdown());
+    let ctx = egui::Context::default();
+    ctx.enable_accesskit();
+    let mut time = 0.0;
+    let id = shell.ws.active().id;
+    until_current(&mut shell, &ctx, &mut time);
+    let wheel = |dy: f32, source| {
+        vec![
+            Event::PointerMoved(egui::pos2(400.0, 200.0)),
+            Event::MouseWheel {
+                unit: egui::MouseWheelUnit::Point,
+                delta: egui::vec2(0.0, dy),
+                phase: egui::TouchPhase::Move,
+                modifiers: Modifiers::NONE,
+                source,
+            },
+        ]
+    };
+    preview_frame(
+        &mut shell,
+        &ctx,
+        &mut time,
+        wheel(-1.0e7, egui::MouseWheelSource::Wheel),
     );
+    for _ in 0..200 {
+        if !ctx.input(|i| i.is_scrolling()) {
+            break;
+        }
+        preview_frame(&mut shell, &ctx, &mut time, Vec::new());
+    }
+    let mut last = lowest_text(&preview_frame(&mut shell, &ctx, &mut time, Vec::new()));
+    let start = last;
+    for frame in 0..20 {
+        let update = preview_frame(
+            &mut shell,
+            &ctx,
+            &mut time,
+            wheel(2.0, egui::MouseWheelSource::Trackpad),
+        );
+        let now = lowest_text(&update);
+        assert!(
+            (0.0..=3.0).contains(&(now - last)),
+            "frame {frame}: the text moved from {last} to {now}"
+        );
+        last = now;
+    }
+    assert!(!shell.md_layout[&(id, 0)].measured(), "measured too soon");
+    // 20 frames of 2 px: 40 px, but for the pixel the end absorbs.
+    let down = last - start;
+    assert!(down >= 38.0, "scrolled {down} px up of 40");
+    preview::tests::MEASURE_PER_FRAME.with(|m| m.set(None));
 }
 
 /// A preview at the end stays at the end through any resize, like the
