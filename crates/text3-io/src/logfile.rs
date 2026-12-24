@@ -83,6 +83,11 @@ impl LineIndex {
 
     /// Index `reader` (positioned at [`Self::end`]) until EOF. Returns
     /// `false` if `cancel` was set first.
+    ///
+    /// # Errors
+    ///
+    /// Fails when reading from `reader` fails (interrupted reads are retried).
+    /// What was indexed before stays.
     pub fn scan(&mut self, reader: &mut impl Read, cancel: &AtomicBool) -> io::Result<bool> {
         let mut buf = vec![0; CHUNK];
         loop {
@@ -203,6 +208,10 @@ pub fn display_line_in(bytes: &[u8], max_bytes: usize, enc: &'static Encoding) -
 }
 
 /// Read `lines` of `file` for display (see [`display_line`]).
+///
+/// # Errors
+///
+/// Fails when seeking in or reading `file` fails.
 pub fn read_lines(
     file: &mut File,
     index: &LineIndex,
@@ -232,6 +241,11 @@ pub fn read_lines(
 /// only if `include_partial`, and is never counted in `bytes_done`, so a
 /// later pass over a grown file starts at that line again. Returns `false`
 /// if cancelled.
+///
+/// # Errors
+///
+/// Fails when reading from `reader` fails (interrupted reads are retried).
+/// Batches already passed to `found` stay reported.
 #[allow(clippy::too_many_arguments)]
 pub fn filter_lines(
     reader: impl Read,

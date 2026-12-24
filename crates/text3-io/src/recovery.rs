@@ -116,6 +116,10 @@ pub struct RecoveryStore {
 
 impl RecoveryStore {
     /// Use `dir`, creating it (owner-only on Unix) if needed.
+    ///
+    /// # Errors
+    ///
+    /// Fails when `dir` cannot be created or (on Unix) made owner-only.
     pub fn open(dir: impl Into<PathBuf>) -> io::Result<Self> {
         let dir = dir.into();
         fs::create_dir_all(&dir)?;
@@ -130,6 +134,11 @@ impl RecoveryStore {
     /// Claim a new instance id: write its owner file and keep it fresh on
     /// a background thread. Returns the lock and a store that records the
     /// id in the snapshots it writes.
+    ///
+    /// # Errors
+    ///
+    /// Fails when the owner file cannot be written or the heartbeat thread cannot
+    /// be started.
     pub fn claim_owner(&self) -> io::Result<(OwnerLock, RecoveryStore)> {
         self.claim_owner_every(HEARTBEAT)
     }
@@ -262,6 +271,13 @@ impl RecoveryStore {
     /// Write a snapshot atomically: a crash mid-write leaves the previous
     /// snapshot (or none) in place, never a partial one. Text over
     /// [`MAX_TEXT`] is refused with `InvalidInput`.
+    ///
+    /// # Errors
+    ///
+    /// [`io::ErrorKind::InvalidInput`] for text over [`MAX_TEXT`]. Otherwise
+    /// fails when the snapshot cannot be written atomically, or when an earlier
+    /// version's snapshot of the same buffer cannot be removed (the new one is
+    /// then already written).
     pub fn write(&self, id: &str, snapshot: &Snapshot) -> io::Result<()> {
         if snapshot.text.len() > MAX_TEXT {
             return Err(io::Error::new(
@@ -282,6 +298,11 @@ impl RecoveryStore {
     }
 
     /// Remove a snapshot. Missing snapshots are not an error.
+    ///
+    /// # Errors
+    ///
+    /// Fails when an existing snapshot file (current or from an earlier version)
+    /// cannot be removed.
     pub fn remove(&self, id: &str) -> io::Result<()> {
         match fs::remove_file(self.file_for(id)) {
             Err(e) if e.kind() != io::ErrorKind::NotFound => Err(e),
@@ -292,6 +313,12 @@ impl RecoveryStore {
     /// Remove snapshot `id` only if it is still exactly `expected` (same
     /// time, owner and content): a newer write by anyone is kept. Returns
     /// whether it was removed (a missing file counts as removed).
+    ///
+    /// # Errors
+    ///
+    /// Fails when the snapshot exists but cannot be read, or matches and cannot
+    /// be removed (including an earlier version's file). A damaged file is not
+    /// an error: it is kept and `Ok(false)` returned.
     pub fn remove_if_unchanged(&self, expected: &Entry) -> io::Result<bool> {
         let mut file = self.file_for(&expected.id);
         if !file.exists() {
@@ -313,6 +340,11 @@ impl RecoveryStore {
 
     /// All snapshots, newest first. Damaged files are returned as errors
     /// and left on disk for inspection.
+    ///
+    /// # Errors
+    ///
+    /// Fails when the folder cannot be listed. Problems with single files are
+    /// returned as the `Err` items of the list.
     pub fn list(&self) -> io::Result<Vec<Result<Entry, RecoveryError>>> {
         let mut out = Vec::new();
         for item in fs::read_dir(&self.dir)? {

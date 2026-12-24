@@ -87,6 +87,13 @@ pub enum DecodeError {
 }
 
 /// Detect the encoding from the BOM and decode strictly.
+///
+/// # Errors
+///
+/// [`DecodeError::Utf32`] for a UTF-32 byte order mark.
+/// [`DecodeError::InvalidUtf8`] when bytes with a UTF-8 BOM or no BOM are not
+/// valid UTF-8. After a UTF-16 BOM, [`DecodeError::OddUtf16Length`] or
+/// [`DecodeError::UnpairedSurrogate`].
 pub fn decode(bytes: &[u8]) -> Result<(String, TextEncoding), DecodeError> {
     // UTF-32 BOMs; the LE one starts with the UTF-16 LE BOM, so check first.
     if bytes.starts_with(&[0xFF, 0xFE, 0, 0]) || bytes.starts_with(&[0, 0, 0xFE, 0xFF]) {
@@ -141,6 +148,14 @@ fn utf16_pattern(bytes: &[u8], complete: bool) -> Option<TextEncoding> {
 
 /// Decode with an encoding the user chose. Never replaces bytes; a legacy
 /// encoding is accepted only if encoding the result gives back `bytes`.
+///
+/// # Errors
+///
+/// [`DecodeError::InvalidUtf8`] for the UTF-8 encodings;
+/// [`DecodeError::OddUtf16Length`] or [`DecodeError::UnpairedSurrogate`] for
+/// the UTF-16 ones. For a legacy encoding, [`DecodeError::Malformed`] when a
+/// byte is not valid in it and [`DecodeError::NotReversible`] when encoding
+/// the result would not give back `bytes`.
 pub fn decode_as(bytes: &[u8], encoding: TextEncoding) -> Result<String, DecodeError> {
     match encoding {
         TextEncoding::Utf8 => utf8(bytes, 0),
@@ -193,6 +208,11 @@ pub fn decode_as(bytes: &[u8], encoding: TextEncoding) -> Result<String, DecodeE
 
 /// Encode `text`, including the BOM where the encoding has one. Fails if a
 /// character cannot be represented: nothing is ever substituted.
+///
+/// # Errors
+///
+/// [`EncodeError`] for the first character a legacy encoding cannot
+/// represent. The Unicode encodings never fail.
 pub fn encode(text: &str, encoding: TextEncoding) -> Result<Vec<u8>, EncodeError> {
     Ok(match encoding {
         TextEncoding::Utf8 => text.as_bytes().to_vec(),
