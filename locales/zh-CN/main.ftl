@@ -113,6 +113,7 @@ view-zoom-out = 缩小
 view-zoom-reset = 实际大小
 settings-title = 设置
 settings-font-size = 字体大小
+settings-font-size-value = { $size } 磅
 settings-tab-width = 制表符宽度
 settings-insert-spaces = 按 Tab 键时插入空格
 settings-theme = 主题

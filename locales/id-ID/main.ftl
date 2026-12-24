@@ -113,6 +113,7 @@ view-zoom-out = Perkecil
 view-zoom-reset = Ukuran Sebenarnya
 settings-title = Pengaturan
 settings-font-size = Ukuran font
+settings-font-size-value = { $size } pt
 settings-tab-width = Lebar Tab
 settings-insert-spaces = Sisipkan spasi saat menekan Tab
 settings-theme = Tema

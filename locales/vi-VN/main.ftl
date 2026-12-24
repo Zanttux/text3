@@ -113,6 +113,7 @@ view-zoom-out = Thu nhỏ
 view-zoom-reset = Kích thước thực
 settings-title = Cài đặt
 settings-font-size = Cỡ chữ
+settings-font-size-value = { $size } pt
 settings-tab-width = Độ rộng Tab
 settings-insert-spaces = Chèn khoảng trắng khi nhấn Tab
 settings-theme = Chủ đề

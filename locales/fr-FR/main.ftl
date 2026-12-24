@@ -121,6 +121,7 @@ view-zoom-out = Zoom arrière
 view-zoom-reset = Taille réelle
 settings-title = Réglages
 settings-font-size = Taille de police
+settings-font-size-value = { $size } pt
 settings-tab-width = Largeur de tabulation
 settings-insert-spaces = Insérer des espaces avec la touche Tab
 settings-theme = Thème

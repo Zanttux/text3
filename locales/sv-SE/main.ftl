@@ -117,6 +117,7 @@ view-zoom-out = Zooma ut
 view-zoom-reset = Verklig storlek
 settings-title = Inställningar
 settings-font-size = Teckenstorlek
+settings-font-size-value = { $size } pt
 settings-tab-width = Tabbbredd
 settings-insert-spaces = Infoga blanksteg när Tab trycks
 settings-theme = Tema

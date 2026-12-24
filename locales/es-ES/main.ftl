@@ -117,6 +117,7 @@ view-zoom-out = Reducir
 view-zoom-reset = Tamaño real
 settings-title = Ajustes
 settings-font-size = Tamaño de letra
+settings-font-size-value = { $size } pt
 settings-tab-width = Ancho de tabulación
 settings-insert-spaces = Insertar espacios al pulsar Tab
 settings-theme = Tema

@@ -124,6 +124,8 @@ view-zoom-out = Zoom Out
 view-zoom-reset = Actual Size
 settings-title = Settings
 settings-font-size = Font size
+# Number box in Settings › Appearance, beside “Font size”. $size is the size in typographic points; write the unit the way fonts are measured in your language.
+settings-font-size-value = { $size } pt
 settings-tab-width = Tab width
 settings-insert-spaces = Insert spaces when pressing Tab
 settings-theme = Theme

@@ -117,6 +117,7 @@ view-zoom-out = Loitonna
 view-zoom-reset = Todellinen koko
 settings-title = Asetukset
 settings-font-size = Fonttikoko
+settings-font-size-value = { $size } pt
 settings-tab-width = Sarkaimen leveys
 settings-insert-spaces = Lisää välilyöntejä sarkainnäppäimellä
 settings-theme = Teema

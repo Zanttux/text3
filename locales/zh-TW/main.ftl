@@ -113,6 +113,7 @@ view-zoom-out = 縮小
 view-zoom-reset = 實際大小
 settings-title = 設定
 settings-font-size = 字體大小
+settings-font-size-value = { $size } 點
 settings-tab-width = 定位點寬度
 settings-insert-spaces = 按下 Tab 鍵時插入空格
 settings-theme = 主題

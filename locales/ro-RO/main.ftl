@@ -121,6 +121,7 @@ view-zoom-out = Micșorează
 view-zoom-reset = Dimensiune reală
 settings-title = Setări
 settings-font-size = Dimensiunea fontului
+settings-font-size-value = { $size } pt
 settings-tab-width = Lățimea tabulatorului
 settings-insert-spaces = Inserează spații la apăsarea tastei Tab
 settings-theme = Temă

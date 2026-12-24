@@ -117,6 +117,7 @@ view-zoom-out = Riduci
 view-zoom-reset = Dimensioni effettive
 settings-title = Impostazioni
 settings-font-size = Dimensione carattere
+settings-font-size-value = { $size } pt
 settings-tab-width = Larghezza tabulazione
 settings-insert-spaces = Inserisci spazi premendo Tab
 settings-theme = Tema

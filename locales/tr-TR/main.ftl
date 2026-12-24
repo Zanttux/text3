@@ -117,6 +117,7 @@ view-zoom-out = Uzaklaştır
 view-zoom-reset = Gerçek Boyut
 settings-title = Ayarlar
 settings-font-size = Yazı tipi boyutu
+settings-font-size-value = { $size } pt
 settings-tab-width = Tab genişliği
 settings-insert-spaces = Tab tuşuna basıldığında boşluk ekle
 settings-theme = Tema

@@ -117,6 +117,7 @@ view-zoom-out = Zoom ut
 view-zoom-reset = Faktisk størrelse
 settings-title = Innstillinger
 settings-font-size = Skriftstørrelse
+settings-font-size-value = { $size } pkt.
 settings-tab-width = Tabulatorbredde
 settings-insert-spaces = Sett inn mellomrom ved trykk på Tab
 settings-theme = Tema

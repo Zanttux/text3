@@ -125,6 +125,7 @@ view-zoom-out = Oddálit
 view-zoom-reset = Skutečná velikost
 settings-title = Nastavení
 settings-font-size = Velikost písma
+settings-font-size-value = { $size } pt
 settings-tab-width = Šířka tabulátoru
 settings-insert-spaces = Při stisku Tab vkládat mezery
 settings-theme = Motiv

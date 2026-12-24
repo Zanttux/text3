@@ -113,6 +113,7 @@ view-zoom-out = 축소
 view-zoom-reset = 실제 크기
 settings-title = 설정
 settings-font-size = 글꼴 크기
+settings-font-size-value = { $size } pt
 settings-tab-width = 탭 너비
 settings-insert-spaces = Tab 키를 누르면 공백 삽입
 settings-theme = 테마

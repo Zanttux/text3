@@ -125,6 +125,7 @@ view-zoom-out = Зменшити
 view-zoom-reset = Фактичний розмір
 settings-title = Налаштування
 settings-font-size = Розмір шрифту
+settings-font-size-value = { $size } пт
 settings-tab-width = Ширина табуляції
 settings-insert-spaces = Вставляти пробіли при натисканні Tab
 settings-theme = Тема

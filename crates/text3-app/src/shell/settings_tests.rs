@@ -919,6 +919,36 @@ fn theme_rows_are_grouped() {
     assert_eq!(rows.last().unwrap().group, 2);
 }
 
+/// The Font size box shows its number with the locale's own unit (#388),
+/// as a screen reader reads it.
+#[test]
+fn font_size_unit_is_localized() {
+    for locale in text3_i18n::tags() {
+        let ctx = egui::Context::default();
+        ctx.enable_accesskit();
+        let mut shell = localized_shell(locale);
+        shell.settings_open = true;
+        shell.settings_tab = SettingsTab::Appearance;
+        shell.settings.font_size = 17.0;
+        frame(&ctx, &mut shell, None);
+        let update = frame(&ctx, &mut shell, None);
+        let name = shell.t("settings-font-size", &[]);
+        let shown = shell.t("settings-font-size-value", &[("size", "17.0".into())]);
+        assert!(
+            shown.contains("17.0") && shown != "17.0",
+            "{locale}: {shown}"
+        );
+        let (_, node) = update
+            .nodes
+            .iter()
+            .find(|(_, n)| {
+                n.label() == Some(name.as_str()) && n.role() == egui::accesskit::Role::SpinButton
+            })
+            .unwrap_or_else(|| panic!("{locale}: {name} by its name"));
+        assert_eq!(node.value(), Some(shown.as_str()), "{locale}");
+    }
+}
+
 /// The preview is cut at its frame, so 40 pt does not widen Settings
 /// (#362).
 #[test]
