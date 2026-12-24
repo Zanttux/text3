@@ -93,6 +93,7 @@ use fonts::*;
 use pickers::*;
 use window_place::WindowPlace;
 mod bench;
+mod changes;
 mod chrome;
 mod compare;
 mod default_apps;
@@ -623,6 +624,8 @@ pub struct Shell {
     syntax: Option<SyntaxWorker>,
     /// Word completion's indexes (#465).
     words: words::WordState,
+    /// Change marks against the committed version (#466).
+    changes: changes::ChangeState,
     /// File › Print… in progress (#468).
     print: print::PrintState,
     /// This frame's Print came from its keyboard shortcut (for the
@@ -1219,6 +1222,7 @@ impl Shell {
             folder_access: FolderAccess::default(),
             syntax: None,
             words: words::WordState::default(),
+            changes: changes::ChangeState::default(),
             print: print::PrintState::default(),
             print_keyed: false,
             spans: HashMap::new(),
@@ -1807,6 +1811,18 @@ impl Shell {
             return false;
         };
         let words = self.word_sources(id);
+        let changes = if self.settings.change_marks {
+            self.changes.marks(id).map(|list| crate::view::ChangeMarks {
+                list,
+                tips: [
+                    self.t("change-tip-added", &[]),
+                    self.t("change-tip-changed", &[]),
+                    self.t("change-tip-deleted", &[]),
+                ],
+            })
+        } else {
+            None
+        };
         // Field borrows, not `slot_view`, so the tab can be borrowed too.
         let view = if pane == 0 {
             self.views.entry(id).or_default()
@@ -1828,6 +1844,7 @@ impl Shell {
             wrap: self.settings.word_wrap,
             menu,
             marks,
+            changes,
             gutter: self.focus_mode.is_none(),
             spelling,
             spell_menu,
@@ -2194,6 +2211,7 @@ impl eframe::App for Shell {
         }
         self.update_syntax(&ctx);
         self.update_words();
+        self.update_changes();
         let mut status_slot = None;
         if focus_mode {
             self.status_chip(&ctx);
@@ -2275,6 +2293,7 @@ impl eframe::App for Shell {
         if let Some(slot) = status_slot {
             self.status_fill(ui, &slot);
         }
+        self.send_changes_shown(&ctx);
         self.take_focus_go();
         if let Some(rule) = self.toolbar_surrender.take() {
             ctx.options_mut(|o| o.input_options.surrender_focus_on = rule);
@@ -2722,6 +2741,8 @@ mod markdown_command_tests;
 
 #[cfg(test)]
 mod bookmark_tests;
+#[cfg(test)]
+mod change_tests;
 
 #[cfg(test)]
 mod focus_mode_tests;

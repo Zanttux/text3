@@ -935,3 +935,26 @@ toolbar-icon-small = Маленький
 toolbar-icon-large = Большой
 toolbar-change-icon = Изменить значок…
 toolbar-reset-icon = Сбросить значок
+
+# Change marks against the committed version (#466)
+tools-compare-committed = Сравнить с закоммиченной версией
+compare-committed-label = Закоммиченная версия
+edit-next-change = Следующее изменение
+edit-prev-change = Предыдущее изменение
+settings-change-marks = Отмечать изменённые строки на полях
+change-added = Изменение { $index } из { $total }, { $count ->
+    [1] строка { $first }
+   *[other] строки { $first }–{ $last }
+    }, добавлено
+change-changed = Изменение { $index } из { $total }, { $count ->
+    [1] строка { $first }
+   *[other] строки { $first }–{ $last }
+    }, изменено
+change-deleted = Изменение { $index } из { $total }, удалено перед строкой { $line }
+change-deleted-end = Изменение { $index } из { $total }, удалено в конце
+change-none = Нет изменений с последнего коммита.
+change-not-committed = У этого файла нет закоммиченной версии.
+change-too-large = Файл слишком велик для отметок изменений.
+change-tip-added = Добавленная строка
+change-tip-changed = Изменённая строка
+change-tip-deleted = Удалённые строки выше

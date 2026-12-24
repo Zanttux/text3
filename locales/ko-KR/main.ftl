@@ -853,3 +853,26 @@ toolbar-icon-small = 작게
 toolbar-icon-large = 크게
 toolbar-change-icon = 아이콘 변경…
 toolbar-reset-icon = 아이콘 초기화
+
+# Change marks against the committed version (#466)
+tools-compare-committed = 커밋된 버전과 비교
+compare-committed-label = 커밋된 버전
+edit-next-change = 다음 변경
+edit-prev-change = 이전 변경
+settings-change-marks = 변경된 줄을 여백에 표시
+change-added = 변경 { $index }/{ $total }, { $count ->
+    [1] { $first }행
+   *[other] { $first }~{ $last }행
+    }, 추가됨
+change-changed = 변경 { $index }/{ $total }, { $count ->
+    [1] { $first }행
+   *[other] { $first }~{ $last }행
+    }, 변경됨
+change-deleted = 변경 { $index }/{ $total }, { $line }행 앞에서 삭제됨
+change-deleted-end = 변경 { $index }/{ $total }, 끝에서 삭제됨
+change-none = 마지막 커밋 이후 변경 사항이 없습니다.
+change-not-committed = 이 파일에는 커밋된 버전이 없습니다.
+change-too-large = 파일이 너무 커서 변경 표시를 할 수 없습니다.
+change-tip-added = 추가된 줄
+change-tip-changed = 변경된 줄
+change-tip-deleted = 위에서 삭제된 줄

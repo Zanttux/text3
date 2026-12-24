@@ -27,6 +27,9 @@ pub struct ViewOptions {
     pub menu: ContextLabels,
     /// Bookmarked lines (0-based, ascending), marked in the gutter.
     pub marks: Vec<usize>,
+    /// Lines changed since the last commit (#466), marked at the gutter's
+    /// left edge.
+    pub changes: Option<ChangeMarks>,
     /// Line numbers and fold markers (hidden in distraction-free mode).
     pub gutter: bool,
     /// The minimap strip at the right edge (View › Minimap).
@@ -62,6 +65,49 @@ pub(crate) fn moved_through_edits<'a>(
             .filter(|r| r.start < r.end)
             .collect(),
     )
+}
+
+/// Change marks to draw and their hover texts (added, changed, deleted).
+#[derive(Debug, Clone)]
+pub struct ChangeMarks {
+    pub list: Arc<Vec<text3_tools::changes::Change>>,
+    pub tips: [String; 3],
+}
+
+/// Paint a change mark (#466 G1) for a row, `row` starting at the
+/// gutter's left edge: a solid bar for added lines, a striped one (3 on, 2 off,
+/// in document coordinates from `top`) for changed ones, both in the
+/// accent colour; `wide` in high contrast.
+fn change_bar(
+    painter: &egui::Painter,
+    kind: text3_tools::changes::MarkKind,
+    row: Rect,
+    top: f32,
+    wide: bool,
+    color: egui::Color32,
+) {
+    let (x, y, h) = (row.left(), row.top(), row.height());
+    let w = if wide { 4.0 } else { 3.0 };
+    if kind == text3_tools::changes::MarkKind::Added {
+        painter.rect_filled(Rect::from_min_size(pos2(x, y), vec2(w, h)), 0.0, color);
+        return;
+    }
+    let mut t = y - (y - top).rem_euclid(5.0);
+    while t < y + h {
+        let (a, b) = (t.max(y), (t + 3.0).min(y + h));
+        if b > a {
+            painter.rect_filled(Rect::from_min_max(pos2(x, a), pos2(x + w, b)), 0.0, color);
+        }
+        t += 5.0;
+    }
+}
+
+/// Paint the mark for deleted lines: a right-pointing triangle centred on
+/// the line boundary at `y`, in the error colour.
+fn deleted_mark(painter: &egui::Painter, x: f32, y: f32, wide: bool, color: egui::Color32) {
+    let w = if wide { 7.0 } else { 5.0 };
+    let pts = vec![pos2(x, y - 4.0), pos2(x + w, y), pos2(x, y + 4.0)];
+    painter.add(egui::Shape::convex_polygon(pts, color, Stroke::NONE));
 }
 
 /// The spelling part of the right-click menu.
@@ -1926,6 +1972,12 @@ impl EditorView {
             let caret_lines: Vec<usize> = sels.iter().map(|s| rope.char_to_line(s.head)).collect();
             // Open-fold markers show while the pointer is over the gutter.
             let gutter_hover = response.hover_pos().is_some_and(|p| p.x < text_x);
+            // Change marks' hover text (#466): the pointer over the
+            // gutter's left edge.
+            let gutter_pointer = response
+                .hover_pos()
+                .filter(|p| opts.changes.is_some() && p.x < text_x);
+            let mut change_tip: Option<&String> = None;
             // The bracket pair at the primary caret, outlined below.
             let brackets = (editor.selections().len() == 1)
                 .then(|| text3_core::selection::matching_bracket(rope, primary_head, 20_000))
@@ -2023,10 +2075,63 @@ impl EditorView {
                     let digits_w = (line_count0.to_string().len().max(3)) as f32 * char_w;
                     let x = text_x - 2.0 * char_w - digits_w - 0.6 * char_w;
                     painter.circle_filled(
-                        pos2(x.max(origin.x + 4.0), y + row_h / 2.0),
+                        pos2(x.max(origin.x + 6.0), y + row_h / 2.0),
                         3.0,
                         palette.accent,
                     );
+                }
+                // Change marks (#466): every row of the line; a folded
+                // row stands for the lines it hides.
+                if let Some(ch) = &opts.changes {
+                    use text3_tools::changes::{deleted_before, kind_at, kind_in};
+                    let wide = palette.border == palette.text;
+                    let next_line = if seg.last {
+                        if row + 1 < rows.count() {
+                            rows.at(row + 1).line
+                        } else {
+                            line_count0
+                        }
+                    } else {
+                        line + 1
+                    };
+                    let kind = if next_line > line + 1 {
+                        kind_in(&ch.list, line..next_line)
+                    } else {
+                        kind_at(&ch.list, line)
+                    };
+                    let gx0 = origin.x;
+                    if let Some(k) = kind {
+                        let row_rect = Rect::from_min_size(pos2(gx0, y), vec2(0.0, row_h));
+                        change_bar(&painter, k, row_rect, origin.y, wide, palette.accent);
+                    }
+                    let deleted_here = seg.start == 0 && deleted_before(&ch.list, line);
+                    let deleted_end = seg.last
+                        && line + 1 == line_count0
+                        && deleted_before(&ch.list, line_count0);
+                    if deleted_here {
+                        deleted_mark(&painter, gx0, y, wide, palette.error);
+                    }
+                    if deleted_end {
+                        deleted_mark(&painter, gx0, y + row_h, wide, palette.error);
+                    }
+                    if let Some(p) = gutter_pointer
+                        && p.x < gx0 + 8.0
+                        && p.y >= y
+                        && p.y < y + row_h
+                    {
+                        let near_top = deleted_here && p.y < y + 4.0;
+                        let near_bottom = deleted_end && p.y > y + row_h - 4.0;
+                        change_tip = if near_top || near_bottom {
+                            Some(&ch.tips[2])
+                        } else {
+                            match kind {
+                                Some(text3_tools::changes::MarkKind::Added) => Some(&ch.tips[0]),
+                                Some(_) => Some(&ch.tips[1]),
+                                None if deleted_here || deleted_end => Some(&ch.tips[2]),
+                                None => None,
+                            }
+                        };
+                    }
                 }
                 if seg.start == 0 && opts.gutter {
                     painter.text(
@@ -2151,6 +2256,15 @@ impl EditorView {
                 );
             }
 
+            if let Some(tip) = change_tip {
+                egui::Tooltip::always_open(
+                    ui.ctx().clone(),
+                    ui.layer_id(),
+                    response.id.with("change-tip"),
+                    egui::PopupAnchor::Pointer,
+                )
+                .show(|ui| ui.label(tip.as_str()));
+            }
             // Caret rect for IME placement and scrolling, even off-screen.
             let caret_rect = caret_rect.unwrap_or_else(|| {
                 let (line, col) = text3_core::selection::line_col(rope, primary_head);
@@ -2927,6 +3041,7 @@ mod tests {
                 wrap,
                 menu: ContextLabels::default(),
                 marks: Vec::new(),
+                changes: None,
                 gutter: true,
                 spelling: Vec::new(),
                 spell_menu: None,
@@ -2960,6 +3075,83 @@ mod tests {
             assert_eq!(editor.document().text(), "abQd\nxQ\nwxQz");
             assert!(view.column_mode.is_none());
         }
+    }
+
+    /// Change marks (#466 G1): a solid accent bar for an added line, a
+    /// striped one for a changed line, a triangle in the error colour for
+    /// deleted lines, all at the gutter's left edge; nothing without marks.
+    #[test]
+    fn change_marks_are_drawn_at_the_gutter_edge() {
+        use text3_tools::changes::{Change, MarkKind};
+        let shapes = |changes: Option<ChangeMarks>| {
+            let ctx = egui::Context::default();
+            let mut editor = Editor::new();
+            editor.execute(Command::Insert("a\nb\nc\nd\n".into()));
+            let mut view = EditorView::default();
+            let opts = ViewOptions {
+                font_size: 16.0,
+                indent: "    ".into(),
+                tab_width: 4,
+                wrap: false,
+                menu: ContextLabels::default(),
+                marks: Vec::new(),
+                changes,
+                gutter: true,
+                spelling: Vec::new(),
+                spell_menu: None,
+                minimap: false,
+                words: Default::default(),
+            };
+            let mut out = ctx.run_ui(egui::RawInput::default(), |ui| {
+                view.show(ui, &mut editor, "Editor", &[], &[], &opts);
+            });
+            out.textures_delta.clear();
+            let p = crate::theme::palette(&ctx);
+            let mut bars = Vec::new();
+            let mut triangles = 0;
+            for c in &out.shapes {
+                match &c.shape {
+                    egui::Shape::Rect(r) if r.fill == p.accent && r.rect.width() == 3.0 => {
+                        bars.push(r.rect)
+                    }
+                    egui::Shape::Path(path) if path.fill == p.error && path.points.len() == 3 => {
+                        triangles += 1
+                    }
+                    _ => {}
+                }
+            }
+            (bars, triangles)
+        };
+        let (bars, triangles) = shapes(None);
+        assert!(
+            bars.is_empty() && triangles == 0,
+            "no marks without changes"
+        );
+        let list = vec![
+            Change {
+                lines: 0..1,
+                kind: MarkKind::Added,
+            },
+            Change {
+                lines: 1..2,
+                kind: MarkKind::Changed,
+            },
+            Change {
+                lines: 3..3,
+                kind: MarkKind::Deleted,
+            },
+        ];
+        let (bars, triangles) = shapes(Some(ChangeMarks {
+            list: Arc::new(list),
+            tips: Default::default(),
+        }));
+        assert_eq!(triangles, 1, "one deletion");
+        let left = bars.iter().map(|r| r.left()).fold(f32::MAX, f32::min);
+        assert!(bars.iter().all(|r| r.left() == left), "one column");
+        let tallest = bars.iter().map(|r| r.height()).fold(0.0, f32::max);
+        assert!(tallest > 10.0, "the added line's solid bar");
+        let dashes = bars.iter().filter(|r| r.height() <= 3.0).count();
+        assert!(dashes >= 3, "the changed line's stripes: {bars:?}");
     }
 
     #[test]
@@ -3144,6 +3336,7 @@ mod tests {
                     wrap,
                     menu: ContextLabels::default(),
                     marks: Vec::new(),
+                    changes: None,
                     gutter: true,
                     spelling: Vec::new(),
                     spell_menu: None,

@@ -881,3 +881,26 @@ toolbar-icon-small = Μικρό
 toolbar-icon-large = Μεγάλο
 toolbar-change-icon = Αλλαγή εικονιδίου…
 toolbar-reset-icon = Επαναφορά εικονιδίου
+
+# Change marks against the committed version (#466)
+tools-compare-committed = Σύγκριση με την έκδοση του commit
+compare-committed-label = Έκδοση του commit
+edit-next-change = Επόμενη αλλαγή
+edit-prev-change = Προηγούμενη αλλαγή
+settings-change-marks = Σήμανση αλλαγμένων γραμμών στο περιθώριο
+change-added = Αλλαγή { $index } από { $total }, { $count ->
+    [1] γραμμή { $first }
+   *[other] γραμμές { $first } έως { $last }
+    }, προστέθηκε
+change-changed = Αλλαγή { $index } από { $total }, { $count ->
+    [1] γραμμή { $first }
+   *[other] γραμμές { $first } έως { $last }
+    }, άλλαξε
+change-deleted = Αλλαγή { $index } από { $total }, διαγραφή πριν από τη γραμμή { $line }
+change-deleted-end = Αλλαγή { $index } από { $total }, διαγραφή στο τέλος
+change-none = Καμία αλλαγή από το τελευταίο commit.
+change-not-committed = Αυτό το αρχείο δεν έχει έκδοση σε commit.
+change-too-large = Το αρχείο είναι πολύ μεγάλο για σημάνσεις αλλαγών.
+change-tip-added = Γραμμή που προστέθηκε
+change-tip-changed = Γραμμή που άλλαξε
+change-tip-deleted = Διαγραμμένες γραμμές από πάνω

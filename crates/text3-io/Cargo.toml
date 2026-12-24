@@ -11,6 +11,9 @@ publish.workspace = true
 [dependencies]
 chardetng = "1"
 encoding_rs = "0.8.44"
+# Reads Git objects for change marks (#466, ADR 0006); already in the
+# build through png, flate2 and the deflated locales.
+miniz_oxide.workspace = true
 thiserror.workspace = true
 
 [dev-dependencies]

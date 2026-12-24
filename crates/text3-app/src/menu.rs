@@ -115,6 +115,8 @@ pub enum MenuAction {
     ToggleBookmark,
     NextBookmark,
     PrevBookmark,
+    NextChange,
+    PrevChange,
     GoToBookmark,
     ClearBookmarks,
     GotoAnything,
@@ -128,6 +130,7 @@ pub enum MenuAction {
     PlaySavedMacro,
     DeleteSavedMacro,
     CompareSaved,
+    CompareCommitted,
     CompareClipboard,
     CompareFile,
     SplitEditor,
@@ -167,7 +170,7 @@ pub enum MenuAction {
 }
 
 impl MenuAction {
-    pub const ALL: [MenuAction; 137] = [
+    pub const ALL: [MenuAction; 140] = [
         Self::New,
         Self::Open,
         Self::Save,
@@ -256,6 +259,8 @@ impl MenuAction {
         Self::ToggleBookmark,
         Self::NextBookmark,
         Self::PrevBookmark,
+        Self::NextChange,
+        Self::PrevChange,
         Self::GoToBookmark,
         Self::ClearBookmarks,
         Self::GotoAnything,
@@ -269,6 +274,7 @@ impl MenuAction {
         Self::PlaySavedMacro,
         Self::DeleteSavedMacro,
         Self::CompareSaved,
+        Self::CompareCommitted,
         Self::CompareClipboard,
         Self::CompareFile,
         Self::SplitEditor,
@@ -398,6 +404,8 @@ impl MenuAction {
             Self::ToggleBookmark => "edit.toggle-bookmark",
             Self::NextBookmark => "edit.next-bookmark",
             Self::PrevBookmark => "edit.prev-bookmark",
+            Self::NextChange => "edit.next-change",
+            Self::PrevChange => "edit.prev-change",
             Self::GoToBookmark => "edit.go-to-bookmark",
             Self::ClearBookmarks => "edit.clear-bookmarks",
             Self::GotoAnything => "edit.goto-anything",
@@ -412,6 +420,7 @@ impl MenuAction {
             Self::DeleteSavedMacro => "tools.delete-saved-macro",
             Self::CompareSaved => "tools.compare-saved",
             Self::CompareClipboard => "tools.compare-clipboard",
+            Self::CompareCommitted => "tools.compare-committed",
             Self::CompareFile => "tools.compare-file",
             // Kept from when it was the only split, for saved shortcuts.
             Self::SplitEditor => "view.split-editor",
@@ -556,6 +565,8 @@ impl MenuAction {
             Self::ToggleBookmark => "edit-toggle-bookmark",
             Self::NextBookmark => "edit-next-bookmark",
             Self::PrevBookmark => "edit-prev-bookmark",
+            Self::NextChange => "edit-next-change",
+            Self::PrevChange => "edit-prev-change",
             Self::GoToBookmark => "edit-go-to-bookmark",
             Self::ClearBookmarks => "edit-clear-bookmarks",
             Self::GotoAnything => "edit-goto-anything",
@@ -570,6 +581,7 @@ impl MenuAction {
             Self::DeleteSavedMacro => "tools-delete-saved-macro",
             Self::CompareSaved => "tools-compare-saved",
             Self::CompareClipboard => "tools-compare-clipboard",
+            Self::CompareCommitted => "tools-compare-committed",
             Self::CompareFile => "tools-compare-file",
             Self::SplitEditor => "view-split-right",
             Self::SplitDown => "view-split-down",
@@ -774,6 +786,9 @@ impl MenuAction {
             | Self::Reveal
             | Self::CompareSaved
             | Self::CompareClipboard
+            | Self::CompareCommitted
+            | Self::NextChange
+            | Self::PrevChange
             | Self::CompareFile
             | Self::PlayMacroTimes
             | Self::SaveMacro
@@ -965,6 +980,7 @@ pub const INDENT_ITEMS: &[Item] = &[
 const COMPARE_ITEMS: &[Item] = &[
     A(MenuAction::CompareTabs),
     A(MenuAction::CompareSaved),
+    A(MenuAction::CompareCommitted),
     A(MenuAction::CompareClipboard),
     A(MenuAction::CompareFile),
 ];
@@ -1082,7 +1098,8 @@ const BOOKMARK_ITEMS: &[Item] = &[
     Sep,
     A(MenuAction::ClearBookmarks),
 ];
-/// Navigation (#471): the Go to commands, then the spelling errors.
+/// Navigation (#471): the Go to commands, then the spelling errors and
+/// the changes since the last commit (#466).
 const GO_TO_ITEMS: &[Item] = &[
     A(MenuAction::GotoAnything),
     A(MenuAction::GoToLine),
@@ -1090,6 +1107,9 @@ const GO_TO_ITEMS: &[Item] = &[
     Sep,
     A(MenuAction::NextSpellingError),
     A(MenuAction::PrevSpellingError),
+    Sep,
+    A(MenuAction::NextChange),
+    A(MenuAction::PrevChange),
 ];
 /// Edit, regrouped to 17 entries (#471 G1).
 const EDIT_ITEMS: &[Item] = &[
@@ -1665,6 +1685,9 @@ mod native {
             | MenuAction::Reveal
             | MenuAction::CompareSaved
             | MenuAction::CompareClipboard
+            | MenuAction::CompareCommitted
+            | MenuAction::NextChange
+            | MenuAction::PrevChange
             | MenuAction::CompareFile
             | MenuAction::PlayMacroTimes
             | MenuAction::SaveMacro

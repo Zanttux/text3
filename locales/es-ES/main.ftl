@@ -882,3 +882,26 @@ toolbar-icon-small = Pequeño
 toolbar-icon-large = Grande
 toolbar-change-icon = Cambiar icono…
 toolbar-reset-icon = Restablecer icono
+
+# Change marks against the committed version (#466)
+tools-compare-committed = Comparar con la versión confirmada
+compare-committed-label = Versión confirmada
+edit-next-change = Cambio siguiente
+edit-prev-change = Cambio anterior
+settings-change-marks = Marcar las líneas cambiadas en el margen
+change-added = Cambio { $index } de { $total }, { $count ->
+    [1] línea { $first }
+   *[other] líneas { $first } a { $last }
+    }, añadido
+change-changed = Cambio { $index } de { $total }, { $count ->
+    [1] línea { $first }
+   *[other] líneas { $first } a { $last }
+    }, modificado
+change-deleted = Cambio { $index } de { $total }, eliminado antes de la línea { $line }
+change-deleted-end = Cambio { $index } de { $total }, eliminado al final
+change-none = No hay cambios desde la última confirmación.
+change-not-committed = Este archivo no tiene una versión confirmada.
+change-too-large = Archivo demasiado grande para las marcas de cambios.
+change-tip-added = Línea añadida
+change-tip-changed = Línea modificada
+change-tip-deleted = Líneas eliminadas arriba

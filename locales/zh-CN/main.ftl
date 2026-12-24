@@ -853,3 +853,26 @@ toolbar-icon-small = 小
 toolbar-icon-large = 大
 toolbar-change-icon = 更改图标…
 toolbar-reset-icon = 重置图标
+
+# Change marks against the committed version (#466)
+tools-compare-committed = 与已提交版本比较
+compare-committed-label = 已提交版本
+edit-next-change = 下一处更改
+edit-prev-change = 上一处更改
+settings-change-marks = 在边栏标记已更改的行
+change-added = 第 { $index }/{ $total } 处更改，{ $count ->
+    [1] 第 { $first } 行
+   *[other] 第 { $first }–{ $last } 行
+    }，已添加
+change-changed = 第 { $index }/{ $total } 处更改，{ $count ->
+    [1] 第 { $first } 行
+   *[other] 第 { $first }–{ $last } 行
+    }，已修改
+change-deleted = 第 { $index }/{ $total } 处更改，在第 { $line } 行之前删除
+change-deleted-end = 第 { $index }/{ $total } 处更改，在末尾删除
+change-none = 自上次提交以来没有更改。
+change-not-committed = 此文件没有已提交的版本。
+change-too-large = 文件太大，无法显示更改标记。
+change-tip-added = 已添加的行
+change-tip-changed = 已修改的行
+change-tip-deleted = 上方有已删除的行

@@ -881,3 +881,26 @@ toolbar-icon-small = Küçük
 toolbar-icon-large = Büyük
 toolbar-change-icon = Simgeyi değiştir…
 toolbar-reset-icon = Simgeyi sıfırla
+
+# Change marks against the committed version (#466)
+tools-compare-committed = İşlenmiş sürümle karşılaştır
+compare-committed-label = İşlenmiş sürüm
+edit-next-change = Sonraki değişiklik
+edit-prev-change = Önceki değişiklik
+settings-change-marks = Değişen satırları kenar boşluğunda işaretle
+change-added = Değişiklik { $index }/{ $total }, { $count ->
+    [1] satır { $first }
+   *[other] satır { $first }–{ $last }
+    }, eklendi
+change-changed = Değişiklik { $index }/{ $total }, { $count ->
+    [1] satır { $first }
+   *[other] satır { $first }–{ $last }
+    }, değiştirildi
+change-deleted = Değişiklik { $index }/{ $total }, { $line }. satırdan önce silindi
+change-deleted-end = Değişiklik { $index }/{ $total }, sonda silindi
+change-none = Son işlemeden bu yana değişiklik yok.
+change-not-committed = Bu dosyanın işlenmiş bir sürümü yok.
+change-too-large = Dosya değişiklik işaretleri için çok büyük.
+change-tip-added = Eklenen satır
+change-tip-changed = Değiştirilen satır
+change-tip-deleted = Yukarıda silinen satırlar
