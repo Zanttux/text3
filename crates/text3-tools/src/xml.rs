@@ -206,6 +206,13 @@ impl Builder<'_> {
 
 /// Parse `src` into an editable tree without recursion. Accepts what the
 /// read-only [`crate::markup::xml_tree`] accepts.
+///
+/// # Errors
+///
+/// Returns [`TreeError`], with the position, if the XML parser rejects the
+/// input (for example mismatched end tags or unterminated markup) or an
+/// element is left unclosed, or `too large` when there are more than
+/// [`MAX_NODES`] parser events or tree nodes.
 pub fn doc(src: &str) -> Result<Doc, TreeError> {
     use quick_xml::events::Event;
     // quick-xml skips a leading BOM, which would shift every offset.
@@ -928,6 +935,13 @@ impl Doc {
     /// Set an attribute's value or the text of a text-only element or text
     /// node to `new` (plain text: it is escaped). An attribute keeps its
     /// quote style; CDATA stays CDATA while the new text allows it.
+    ///
+    /// # Errors
+    ///
+    /// - [`EditError::NotApplicable`]: node `i` does not exist or has no
+    ///   editable text (the document, or an element holding child markup).
+    /// - [`EditError::NotWellFormed`]: `new` holds a character XML cannot
+    ///   represent, or the edited text would fail the well-formedness check.
     pub fn set_value(&self, i: usize, new: &str) -> Result<Option<Vec<Edit>>, EditError> {
         let (r, quote) = self.data(i).ok_or(EditError::NotApplicable)?;
         if !new.chars().all(is_xml_char) {
@@ -954,6 +968,16 @@ impl Doc {
     }
 
     /// Rename an element (start and end tag together) or an attribute.
+    ///
+    /// # Errors
+    ///
+    /// - [`EditError::NotApplicable`]: node `i` does not exist or is not an
+    ///   element or attribute.
+    /// - [`EditError::InvalidName`]: `name` is not an XML name.
+    /// - [`EditError::DuplicateName`]: the element already has an attribute
+    ///   called `name`.
+    /// - [`EditError::NotWellFormed`]: the edited text would fail the
+    ///   well-formedness check.
     pub fn rename(&self, i: usize, name: &str) -> Result<Option<Vec<Edit>>, EditError> {
         let it = self.items.get(i).ok_or(EditError::NotApplicable)?;
         if !matches!(it.kind, Kind::Element | Kind::Attribute) {
@@ -999,6 +1023,13 @@ impl Doc {
 
     /// Remove an attribute (with its leading whitespace) or an element that
     /// is not the root (with its line, when it has one of its own).
+    ///
+    /// # Errors
+    ///
+    /// - [`EditError::NotApplicable`]: node `i` does not exist, or is the
+    ///   document, a text node or a top-level element.
+    /// - [`EditError::NotWellFormed`]: the edited text would fail the
+    ///   well-formedness check.
     pub fn delete(&self, i: usize) -> Result<Vec<Edit>, EditError> {
         let it = self.items.get(i).ok_or(EditError::NotApplicable)?;
         let removable = match it.kind {
@@ -1014,6 +1045,15 @@ impl Doc {
 
     /// Add `name="value"` after the element's last attribute (or its name),
     /// with one space and double quotes.
+    ///
+    /// # Errors
+    ///
+    /// - [`EditError::NotApplicable`]: node `i` does not exist, is not an
+    ///   element, or the attributes in its start tag could not be located.
+    /// - [`EditError::InvalidName`]: `name` is not an XML name.
+    /// - [`EditError::DuplicateName`]: the element already has `name`.
+    /// - [`EditError::NotWellFormed`]: `value` holds a character XML cannot
+    ///   represent, or the edited text would fail the well-formedness check.
     pub fn add_attribute(&self, i: usize, name: &str, value: &str) -> Result<Vec<Edit>, EditError> {
         let it = self.items.get(i).ok_or(EditError::NotApplicable)?;
         if it.kind != Kind::Element || !it.attrs_ok {
@@ -1043,6 +1083,14 @@ impl Doc {
     /// Add an empty element `<name/>` after element `i` (not the root), on
     /// a line of its own with the same line break and indentation when `i`
     /// has one.
+    ///
+    /// # Errors
+    ///
+    /// - [`EditError::NotApplicable`]: node `i` does not exist, is not an
+    ///   element, or is a top-level element.
+    /// - [`EditError::InvalidName`]: `name` is not an XML name.
+    /// - [`EditError::NotWellFormed`]: the edited text would fail the
+    ///   well-formedness check.
     pub fn add_after(&self, i: usize, name: &str) -> Result<Vec<Edit>, EditError> {
         let it = self.items.get(i).ok_or(EditError::NotApplicable)?;
         if it.kind != Kind::Element || it.parent.is_none_or(|p| p == 0) {
@@ -1065,6 +1113,14 @@ impl Doc {
     /// after the last child element if there is one, else at the end of
     /// the content, one indentation level deeper on a line of its own when
     /// the element is laid out on lines. `<a/>` becomes `<a><name/></a>`.
+    ///
+    /// # Errors
+    ///
+    /// - [`EditError::NotApplicable`]: node `i` does not exist or is not an
+    ///   element.
+    /// - [`EditError::InvalidName`]: `name` is not an XML name.
+    /// - [`EditError::NotWellFormed`]: the edited text would fail the
+    ///   well-formedness check.
     pub fn add_child(&self, i: usize, name: &str) -> Result<Vec<Edit>, EditError> {
         let it = self.items.get(i).ok_or(EditError::NotApplicable)?;
         if it.kind != Kind::Element {

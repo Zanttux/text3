@@ -95,6 +95,13 @@ fn start_elem(e: &quick_xml::events::BytesStart<'_>) -> Elem {
 /// Parse XML into a tree: an element is an object of `@attributes`,
 /// child elements (by tag name, in order) and `#text`; an element with only
 /// text is a scalar. The root is an object holding the document element.
+///
+/// # Errors
+///
+/// Returns [`TreeError`], with the position, if the XML parser rejects the
+/// input (for example mismatched end tags or unterminated markup) or an
+/// element is left unclosed, or `too large` after more than [`MAX_NODES`]
+/// parser events.
 pub fn xml_tree(text: &str) -> Result<Node, TreeError> {
     use quick_xml::events::Event;
     let mut reader = quick_xml::Reader::from_str(text);
@@ -229,6 +236,14 @@ fn line_breaks(s: &str) -> usize {
 /// The line ending style, leading indentation and final newline of `text`
 /// are kept. Malformed XML is an error, never partial output, and so is
 /// output far larger than the input (very deep nesting).
+///
+/// # Errors
+///
+/// Returns [`TreeError`], with the position, if the XML parser rejects the
+/// input (for example mismatched end tags or unterminated markup) or an
+/// element is left unclosed; or `too large` if the input has more than
+/// [`MAX_NODES`] pieces (tags, text runs and so on) or the output would
+/// exceed 8 times the input length (at least 16 MiB).
 pub fn format_xml(text: &str, indent: &str) -> Result<String, TreeError> {
     // quick-xml skips a leading U+FEFF, which would shift every offset below
     // (corrupt output or a panic on a char boundary): format the rest and
@@ -434,6 +449,11 @@ fn key_text(n: &Node) -> String {
 
 /// Parse YAML into a tree: mappings are objects, sequences arrays,
 /// scalars as written. Several documents become an array of documents.
+///
+/// # Errors
+///
+/// Returns [`TreeError`], with the position, if the YAML parser rejects the
+/// input, or `too large` after more than [`MAX_NODES`] parser events.
 pub fn yaml_tree(text: &str) -> Result<Node, TreeError> {
     use saphyr_parser::{Event, Parser};
     let mut docs: Vec<Node> = Vec::new();

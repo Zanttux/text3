@@ -563,6 +563,11 @@ type Key = (usize, Option<Range<usize>>, Option<Sc>, Option<Lock>);
 
 /// Parse `src` into an editable tree without recursion. Accepts what the
 /// read-only [`crate::markup::yaml_tree`] accepts.
+///
+/// # Errors
+///
+/// Returns [`TreeError`], with the position, if the YAML parser rejects
+/// `src`, or `too large` when it yields more than [`MAX_NODES`] events.
 pub fn doc(src: &str) -> Result<Doc, TreeError> {
     let toks = tokens(src)?;
     // Char offsets to bytes, in one pass over the text.
@@ -1048,12 +1053,25 @@ impl Doc {
     }
 
     /// Whether replacing the scalar `i` with `new` changes anything.
+    ///
+    /// # Errors
+    ///
+    /// Those of [`Doc::set_value`].
     pub fn check_value(&self, i: usize, new: &str) -> Result<bool, EditError> {
         self.set_value(i, new).map(|e| e.is_some())
     }
 
     /// Set a scalar to `new` (plain text; quoted as needed, see
     /// [`render`]).
+    ///
+    /// # Errors
+    ///
+    /// - [`EditError::Locked`]: the node is read-only, with the [`Lock`] saying
+    ///   why.
+    /// - [`EditError::NotApplicable`]: there is no node `i`, or it is not a
+    ///   scalar with a place to write.
+    /// - [`EditError::NotPreserved`]: the edited text would not parse to the
+    ///   expected tree.
     pub fn set_value(&self, i: usize, new: &str) -> Result<Option<Vec<Edit>>, EditError> {
         let it = self.items.get(i).ok_or(EditError::NotApplicable)?;
         if it.kind != Kind::Scalar {
@@ -1080,6 +1098,10 @@ impl Doc {
     }
 
     /// Whether renaming entry `i` to `name` changes anything.
+    ///
+    /// # Errors
+    ///
+    /// Those of [`Doc::rename_key`].
     pub fn check_key(&self, i: usize, name: &str) -> Result<bool, EditError> {
         self.rename_key(i, name).map(|e| e.is_some())
     }
@@ -1109,6 +1131,17 @@ impl Doc {
     }
 
     /// Rename a mapping entry's key (quoted as for values).
+    ///
+    /// # Errors
+    ///
+    /// - [`EditError::Locked`]: the key is read-only.
+    /// - [`EditError::NotApplicable`]: there is no node `i`, or it has no key.
+    /// - [`EditError::InvalidValue`]: the key as written would be over 1024
+    ///   characters.
+    /// - [`EditError::DuplicateKey`]: another entry of the mapping already has
+    ///   this key.
+    /// - [`EditError::NotPreserved`]: the edited text would not parse to the
+    ///   expected tree.
     pub fn rename_key(&self, i: usize, name: &str) -> Result<Option<Vec<Edit>>, EditError> {
         let it = self.items.get(i).ok_or(EditError::NotApplicable)?;
         if let Some(l) = it.key_lock {
@@ -1133,6 +1166,14 @@ impl Doc {
     }
 
     /// Remove a block mapping entry or sequence item with its lines.
+    ///
+    /// # Errors
+    ///
+    /// - [`EditError::NotApplicable`]: there is no node `i`, it is the stream
+    ///   or a document root, or it has no lines to remove.
+    /// - [`EditError::Locked`]: the entry cannot be deleted.
+    /// - [`EditError::NotPreserved`]: the edited text would not parse to the
+    ///   expected tree.
     pub fn delete(&self, i: usize) -> Result<Vec<Edit>, EditError> {
         let it = self.items.get(i).ok_or(EditError::NotApplicable)?;
         if it.parent.is_none_or(|p| p == 0) {
@@ -1169,6 +1210,18 @@ impl Doc {
 
     /// Add `key: null` (in a mapping; `key` is required) or `- null` (in a
     /// sequence) on a new line after entry `i`, at its indentation.
+    ///
+    /// # Errors
+    ///
+    /// - [`EditError::NotApplicable`]: there is no node `i`, it is the stream
+    ///   or a document root, there is no place for a new line after it, or its
+    ///   parent is a mapping and `key` is `None`.
+    /// - [`EditError::Locked`]: nothing can be added after the entry.
+    /// - [`EditError::InvalidValue`]: the key as written would be over 1024
+    ///   characters.
+    /// - [`EditError::DuplicateKey`]: the mapping already has `key`.
+    /// - [`EditError::NotPreserved`]: the edited text would not parse to the
+    ///   expected tree.
     pub fn add_after(&self, i: usize, key: Option<&str>) -> Result<Vec<Edit>, EditError> {
         let it = self.items.get(i).ok_or(EditError::NotApplicable)?;
         let p = it
@@ -1205,6 +1258,14 @@ impl Doc {
     }
 
     /// Add `key: null` or `- null` at the end of block collection `i`.
+    ///
+    /// # Errors
+    ///
+    /// - [`EditError::Locked`]: nothing can be added inside `i` (see
+    ///   [`Doc::add_inside_lock`]).
+    /// - [`EditError::NotApplicable`]: there is no node `i`, or it is not a
+    ///   collection with entries.
+    /// - Otherwise those of [`Doc::add_after`] on the last entry.
     pub fn add_child(&self, i: usize, key: Option<&str>) -> Result<Vec<Edit>, EditError> {
         let it = self.items.get(i).ok_or(EditError::NotApplicable)?;
         if let Some(l) = self.add_inside_lock(i) {
