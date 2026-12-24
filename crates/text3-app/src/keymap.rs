@@ -142,8 +142,31 @@ impl Preset {
     /// (command id, chord) pairs that differ from the default set. Command
     /// ids are the menu item ids (e.g. `edit.duplicate-line`).
     pub fn overrides(self) -> &'static [(&'static str, &'static str)] {
+        self.overrides_for(cfg!(target_os = "macos"))
+    }
+
+    /// `overrides` for macOS (`mac`) or any other platform. On macOS Cmd+H
+    /// is the system's Hide (#395), so Replace keeps the default
+    /// Cmd+Option+F and Fold/Unfold move to Cmd+Option+[ and ].
+    pub fn overrides_for(self, mac: bool) -> &'static [(&'static str, &'static str)] {
         match self {
             Preset::Default => &[],
+            Preset::NotepadPlusPlus if mac => &[
+                ("edit.duplicate-line", "Mod+D"),
+                ("edit.select-next-occurrence", "none"),
+                ("edit.delete-line", "Mod+Shift+L"),
+                ("edit.move-line-up", "Mod+Shift+ArrowUp"),
+                ("edit.move-line-down", "Mod+Shift+ArrowDown"),
+                ("edit.find-next", "F3"),
+                ("edit.find-prev", "Shift+F3"),
+                ("edit.replace", "Mod+Alt+F"),
+                ("tools.upper-case", "Mod+Shift+U"),
+                ("tools.lower-case", "Mod+U"),
+                ("view.unfold-all", "Alt+Shift+0"),
+                ("view.fold", "Mod+Alt+OpenBracket"),
+                ("view.unfold", "Mod+Alt+CloseBracket"),
+                ("edit.complete-word", "Mod+Enter"),
+            ],
             Preset::NotepadPlusPlus => &[
                 ("edit.duplicate-line", "Mod+D"),
                 // Mod+D duplicates the line in Notepad++.
@@ -303,9 +326,51 @@ mod tests {
     #[test]
     fn every_preset_chord_parses() {
         for p in [Preset::Default, Preset::NotepadPlusPlus] {
-            for (id, s) in p.overrides() {
-                assert!(*s == "none" || Chord::parse(s).is_some(), "{id}: {s}");
+            for mac in [false, true] {
+                for (id, s) in p.overrides_for(mac) {
+                    assert!(*s == "none" || Chord::parse(s).is_some(), "{id}: {s}");
+                }
             }
         }
+    }
+
+    /// #395: no macOS preset binding may take a chord the system keeps
+    /// (Hide, Hide Others, Minimize, Quit, app switcher, Spotlight).
+    #[test]
+    fn macos_presets_avoid_system_shortcuts() {
+        let reserved = [
+            "Mod+H",
+            "Mod+Alt+H",
+            "Mod+M",
+            "Mod+Q",
+            "Mod+Tab",
+            "Mod+Space",
+        ]
+        .map(|s| Chord::parse(s).unwrap());
+        for p in [Preset::Default, Preset::NotepadPlusPlus] {
+            for (id, s) in p.overrides_for(true) {
+                if let Some(c) = Chord::parse(s) {
+                    assert!(
+                        !reserved.contains(&c),
+                        "{p:?} {id}: {s} is reserved on macOS"
+                    );
+                }
+            }
+        }
+        let on_mac: BTreeMap<_, _> = Preset::NotepadPlusPlus
+            .overrides_for(true)
+            .iter()
+            .copied()
+            .collect();
+        assert_eq!(on_mac["edit.replace"], "Mod+Alt+F");
+        // Every command keeps the same set of ids on both platforms.
+        let ids = |m| {
+            Preset::NotepadPlusPlus
+                .overrides_for(m)
+                .iter()
+                .map(|o| o.0)
+                .collect::<Vec<_>>()
+        };
+        assert_eq!(ids(true), ids(false));
     }
 }
