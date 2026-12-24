@@ -881,3 +881,26 @@ toolbar-icon-small = Liten
 toolbar-icon-large = Stor
 toolbar-change-icon = Byt ikon…
 toolbar-reset-icon = Återställ ikon
+
+# Change marks against the committed version (#466)
+tools-compare-committed = Jämför med incheckad version
+compare-committed-label = Incheckad version
+edit-next-change = Nästa ändring
+edit-prev-change = Föregående ändring
+settings-change-marks = Markera ändrade rader i marginalen
+change-added = Ändring { $index } av { $total }, { $count ->
+    [1] rad { $first }
+   *[other] rader { $first } till { $last }
+    }, tillagd
+change-changed = Ändring { $index } av { $total }, { $count ->
+    [1] rad { $first }
+   *[other] rader { $first } till { $last }
+    }, ändrad
+change-deleted = Ändring { $index } av { $total }, borttaget före rad { $line }
+change-deleted-end = Ändring { $index } av { $total }, borttaget i slutet
+change-none = Inga ändringar sedan senaste incheckningen.
+change-not-committed = Den här filen har ingen incheckad version.
+change-too-large = Filen är för stor för ändringsmarkeringar.
+change-tip-added = Tillagd rad
+change-tip-changed = Ändrad rad
+change-tip-deleted = Borttagna rader ovanför

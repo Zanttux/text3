@@ -117,6 +117,24 @@ impl Shell {
                     Self::is_markdown(self.editor())
                         && self.tab_md_mode(self.ws.active().id, None) != MdMode::Preview
                 }
+                // A file, in an editor pane, not known to have no
+                // committed version (#466).
+                MenuAction::NextChange | MenuAction::PrevChange => {
+                    let id = self.ws.active().id;
+                    self.tab_path(id).is_some()
+                        && !self.logs.contains_key(&id)
+                        && !self.changes.known_none(id)
+                        && matches!(
+                            self.pane_mode(id, None),
+                            PaneContent::Editor | PaneContent::EditorAndPreview
+                        )
+                }
+                MenuAction::CompareCommitted => {
+                    let id = self.ws.active().id;
+                    self.tab_path(id).is_some()
+                        && !self.logs.contains_key(&id)
+                        && !self.changes.known_none(id)
+                }
                 MenuAction::CompareSaved
                 | MenuAction::Revert
                 | MenuAction::CopyPath
@@ -719,6 +737,14 @@ impl Shell {
                         ));
                     }
                 }
+                return;
+            }
+            MenuAction::CompareCommitted => {
+                self.compare_committed();
+                return;
+            }
+            MenuAction::NextChange | MenuAction::PrevChange => {
+                self.next_change(action == MenuAction::NextChange);
                 return;
             }
             MenuAction::CompareClipboard => {

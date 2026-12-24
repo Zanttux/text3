@@ -100,6 +100,31 @@ fn suggest_words_check_box_is_on_and_described() {
     assert!(b.y0 > m.y0, "after Show minimap");
 }
 
+/// Settings › Editor › "Mark changed lines in the gutter" (#466): a
+/// check box after Show minimap, on by default.
+#[test]
+fn change_marks_check_box_is_on_after_minimap() {
+    let ctx = egui::Context::default();
+    ctx.enable_accesskit();
+    let mut shell = shell();
+    shell.settings_open = true;
+    shell.settings_tab = SettingsTab::Editor;
+    frame(&ctx, &mut shell, None);
+    let update = frame(&ctx, &mut shell, None);
+    let find = |label: &str| {
+        update
+            .nodes
+            .iter()
+            .find(|(_, n)| n.label() == Some(label))
+            .map(|(_, n)| n.clone())
+    };
+    let node = find(&shell.t("settings-change-marks", &[])).expect("the check box");
+    assert_eq!(node.role(), egui::accesskit::Role::CheckBox);
+    assert_eq!(node.toggled(), Some(egui::accesskit::Toggled::True));
+    let minimap = find(&shell.t("settings-minimap", &[])).expect("Show minimap");
+    assert!(node.bounds().unwrap().y0 > minimap.bounds().unwrap().y0);
+}
+
 /// The explanation under a setting is visible and is the check box's
 /// accessible description (#190).
 #[test]

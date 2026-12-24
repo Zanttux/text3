@@ -853,3 +853,26 @@ toolbar-icon-small = 小
 toolbar-icon-large = 大
 toolbar-change-icon = アイコンを変更…
 toolbar-reset-icon = アイコンをリセット
+
+# Change marks against the committed version (#466)
+tools-compare-committed = コミット済みのバージョンと比較
+compare-committed-label = コミット済みのバージョン
+edit-next-change = 次の変更
+edit-prev-change = 前の変更
+settings-change-marks = 変更された行を余白に表示
+change-added = 変更 { $index }/{ $total }、{ $count ->
+    [1] { $first } 行目
+   *[other] { $first }～{ $last } 行目
+    }、追加
+change-changed = 変更 { $index }/{ $total }、{ $count ->
+    [1] { $first } 行目
+   *[other] { $first }～{ $last } 行目
+    }、変更
+change-deleted = 変更 { $index }/{ $total }、{ $line } 行目の前で削除
+change-deleted-end = 変更 { $index }/{ $total }、末尾で削除
+change-none = 最後のコミット以降の変更はありません。
+change-not-committed = このファイルにはコミット済みのバージョンがありません。
+change-too-large = ファイルが大きすぎるため変更マークを表示できません。
+change-tip-added = 追加された行
+change-tip-changed = 変更された行
+change-tip-deleted = 上で削除された行

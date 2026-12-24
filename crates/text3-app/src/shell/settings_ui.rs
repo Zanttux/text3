@@ -358,6 +358,13 @@ impl Shell {
                                             );
                                             ui.end_row();
                                             ui.label("");
+                                            setting_check(
+                                                ui,
+                                                &mut s.change_marks,
+                                                l("settings-change-marks"),
+                                            );
+                                            ui.end_row();
+                                            ui.label("");
                                             let r = setting_check(
                                                 ui,
                                                 &mut s.suggest_words,

@@ -171,6 +171,9 @@ pub struct Settings {
     pub word_wrap: bool,
     /// A minimap at the right edge of each editor pane.
     pub minimap: bool,
+    /// Lines changed since the last commit are marked in the gutter of
+    /// files in a Git work tree (#466; on by default).
+    pub change_marks: bool,
     /// Word suggestions open by themselves while typing in code,
     /// configuration and data files (#465).
     pub suggest_words: bool,
@@ -230,6 +233,7 @@ impl Default for Settings {
             local_history: true,
             word_wrap: true,
             minimap: false,
+            change_marks: true,
             suggest_words: true,
             editor_font: None,
             color_theme: None,
@@ -315,6 +319,9 @@ impl Settings {
         }
         if self.minimap {
             out.push_str("minimap=true\n");
+        }
+        if !self.change_marks {
+            out.push_str("change_marks=false\n");
         }
         if !self.suggest_words {
             out.push_str("suggest_words=false\n");
@@ -429,6 +436,7 @@ impl Settings {
                 "local_history" => s.local_history = v.parse().unwrap_or(true),
                 "word_wrap" => s.word_wrap = v.parse().unwrap_or(true),
                 "minimap" => s.minimap = v.parse().unwrap_or(false),
+                "change_marks" => s.change_marks = v.parse().unwrap_or(true),
                 "suggest_words" => s.suggest_words = v.parse().unwrap_or(true),
                 "hot_exit" => s.hot_exit = v.parse().unwrap_or(true),
                 "show_counts" => s.show_counts = v.parse().unwrap_or(true),
@@ -659,6 +667,7 @@ mod tests {
             local_history: false,
             word_wrap: false,
             minimap: false,
+            change_marks: false,
             suggest_words: false,
             editor_font: Some("JetBrains Mono".into()),
             color_theme: Some("nord".into()),

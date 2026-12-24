@@ -25,6 +25,7 @@ pub mod filesearch;
 pub mod foldertree;
 pub mod fonts;
 pub mod fuzzy;
+pub mod gitmarks;
 pub mod goto;
 pub mod images;
 pub mod keymap;

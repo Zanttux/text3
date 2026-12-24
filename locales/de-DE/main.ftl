@@ -881,3 +881,26 @@ toolbar-icon-small = Klein
 toolbar-icon-large = Groß
 toolbar-change-icon = Symbol ändern…
 toolbar-reset-icon = Symbol zurücksetzen
+
+# Change marks against the committed version (#466)
+tools-compare-committed = Mit committeter Version vergleichen
+compare-committed-label = Committete Version
+edit-next-change = Nächste Änderung
+edit-prev-change = Vorherige Änderung
+settings-change-marks = Geänderte Zeilen am Rand markieren
+change-added = Änderung { $index } von { $total }, { $count ->
+    [1] Zeile { $first }
+   *[other] Zeilen { $first } bis { $last }
+    }, hinzugefügt
+change-changed = Änderung { $index } von { $total }, { $count ->
+    [1] Zeile { $first }
+   *[other] Zeilen { $first } bis { $last }
+    }, geändert
+change-deleted = Änderung { $index } von { $total }, gelöscht vor Zeile { $line }
+change-deleted-end = Änderung { $index } von { $total }, gelöscht am Ende
+change-none = Keine Änderungen seit dem letzten Commit.
+change-not-committed = Diese Datei hat keine committete Version.
+change-too-large = Datei zu groß für Änderungsmarkierungen.
+change-tip-added = Hinzugefügte Zeile
+change-tip-changed = Geänderte Zeile
+change-tip-deleted = Darüber gelöschte Zeilen

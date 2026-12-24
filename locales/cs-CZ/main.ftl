@@ -935,3 +935,26 @@ toolbar-icon-small = Malé
 toolbar-icon-large = Velké
 toolbar-change-icon = Změnit ikonu…
 toolbar-reset-icon = Obnovit ikonu
+
+# Change marks against the committed version (#466)
+tools-compare-committed = Porovnat s verzí v commitu
+compare-committed-label = Verze v commitu
+edit-next-change = Další změna
+edit-prev-change = Předchozí změna
+settings-change-marks = Označovat změněné řádky v okraji
+change-added = Změna { $index } z { $total }, { $count ->
+    [1] řádek { $first }
+   *[other] řádky { $first } až { $last }
+    }, přidáno
+change-changed = Změna { $index } z { $total }, { $count ->
+    [1] řádek { $first }
+   *[other] řádky { $first } až { $last }
+    }, změněno
+change-deleted = Změna { $index } z { $total }, smazáno před řádkem { $line }
+change-deleted-end = Změna { $index } z { $total }, smazáno na konci
+change-none = Od posledního commitu žádné změny.
+change-not-committed = Tento soubor nemá verzi v commitu.
+change-too-large = Soubor je pro značky změn příliš velký.
+change-tip-added = Přidaný řádek
+change-tip-changed = Změněný řádek
+change-tip-deleted = Smazané řádky výše

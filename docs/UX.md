@@ -72,6 +72,19 @@ against these before it is built.
    accepts, Return accepts only when opened with Complete Word or after
    Up/Down, Esc closes only the list. An AccessKit list box named
    "Suggestions" whose selected option the editor points at.
+   Change marks (#466, `view.rs`, D55): the gutter's outer 3 px on the
+   left (4 px in high contrast) mark every row of a line changed since
+   the last commit: a solid bar for added lines, a striped one (3 px on,
+   2 px off) for changed lines, both `Palette.accent`; lines deleted
+   there are a right-pointing triangle (5 × 8 px, 7 px wide in high
+   contrast) in `Palette.error` on the line boundary. Never `warning` or
+   anything ochre. A folded row shows the strongest mark of the lines it
+   hides; hovering a mark names it; the bookmark dot keeps 6 px from the
+   edge. The marks show with line numbers off too. Keyboard and
+   screen-reader users get the same from Edit › Go To › Next/Previous
+   Change (a status-bar message such as "Change 3 of 7, lines 12 to 15,
+   changed") and Tools › Compare › Compare with Committed Version.
+   Silent outside a Git work tree; one check box in Settings › Editor.
 3. **Where things go.** Every command is in a menu and therefore in the
    palette. Settings hold persistent preferences only. Toggles show a
    checkmark, exclusive modes are radio items. At most about 15 items per

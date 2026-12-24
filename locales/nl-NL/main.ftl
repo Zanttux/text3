@@ -881,3 +881,26 @@ toolbar-icon-small = Klein
 toolbar-icon-large = Groot
 toolbar-change-icon = Pictogram wijzigen…
 toolbar-reset-icon = Pictogram herstellen
+
+# Change marks against the committed version (#466)
+tools-compare-committed = Vergelijken met gecommitte versie
+compare-committed-label = Gecommitte versie
+edit-next-change = Volgende wijziging
+edit-prev-change = Vorige wijziging
+settings-change-marks = Gewijzigde regels in de marge markeren
+change-added = Wijziging { $index } van { $total }, { $count ->
+    [1] regel { $first }
+   *[other] regels { $first } tot { $last }
+    }, toegevoegd
+change-changed = Wijziging { $index } van { $total }, { $count ->
+    [1] regel { $first }
+   *[other] regels { $first } tot { $last }
+    }, gewijzigd
+change-deleted = Wijziging { $index } van { $total }, verwijderd vóór regel { $line }
+change-deleted-end = Wijziging { $index } van { $total }, verwijderd aan het einde
+change-none = Geen wijzigingen sinds de laatste commit.
+change-not-committed = Dit bestand heeft geen gecommitte versie.
+change-too-large = Bestand te groot voor wijzigingsmarkeringen.
+change-tip-added = Toegevoegde regel
+change-tip-changed = Gewijzigde regel
+change-tip-deleted = Verwijderde regels hierboven

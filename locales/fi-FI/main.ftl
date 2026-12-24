@@ -884,3 +884,26 @@ toolbar-icon-small = Pieni
 toolbar-icon-large = Suuri
 toolbar-change-icon = Vaihda kuvake…
 toolbar-reset-icon = Palauta kuvake
+
+# Change marks against the committed version (#466)
+tools-compare-committed = Vertaa kommitoituun versioon
+compare-committed-label = Kommitoitu versio
+edit-next-change = Seuraava muutos
+edit-prev-change = Edellinen muutos
+settings-change-marks = Merkitse muuttuneet rivit reunukseen
+change-added = Muutos { $index }/{ $total }, { $count ->
+    [1] rivi { $first }
+   *[other] rivit { $first }–{ $last }
+    }, lisätty
+change-changed = Muutos { $index }/{ $total }, { $count ->
+    [1] rivi { $first }
+   *[other] rivit { $first }–{ $last }
+    }, muutettu
+change-deleted = Muutos { $index }/{ $total }, poistettu ennen riviä { $line }
+change-deleted-end = Muutos { $index }/{ $total }, poistettu lopusta
+change-none = Ei muutoksia viimeisimmän kommitin jälkeen.
+change-not-committed = Tällä tiedostolla ei ole kommitoitua versiota.
+change-too-large = Tiedosto on liian suuri muutosmerkinnöille.
+change-tip-added = Lisätty rivi
+change-tip-changed = Muutettu rivi
+change-tip-deleted = Rivejä poistettu yläpuolelta

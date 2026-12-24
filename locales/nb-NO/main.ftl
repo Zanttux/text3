@@ -881,3 +881,26 @@ toolbar-icon-small = Liten
 toolbar-icon-large = Stor
 toolbar-change-icon = Endre ikon…
 toolbar-reset-icon = Tilbakestill ikon
+
+# Change marks against the committed version (#466)
+tools-compare-committed = Sammenlign med innsjekket versjon
+compare-committed-label = Innsjekket versjon
+edit-next-change = Neste endring
+edit-prev-change = Forrige endring
+settings-change-marks = Merk endrede linjer i margen
+change-added = Endring { $index } av { $total }, { $count ->
+    [1] linje { $first }
+   *[other] linjer { $first } til { $last }
+    }, lagt til
+change-changed = Endring { $index } av { $total }, { $count ->
+    [1] linje { $first }
+   *[other] linjer { $first } til { $last }
+    }, endret
+change-deleted = Endring { $index } av { $total }, slettet før linje { $line }
+change-deleted-end = Endring { $index } av { $total }, slettet på slutten
+change-none = Ingen endringer siden siste innsjekking.
+change-not-committed = Denne filen har ingen innsjekket versjon.
+change-too-large = Filen er for stor for endringsmerker.
+change-tip-added = Lagt til linje
+change-tip-changed = Endret linje
+change-tip-deleted = Slettede linjer over
