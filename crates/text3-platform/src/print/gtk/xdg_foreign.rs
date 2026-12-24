@@ -93,7 +93,7 @@ pub(super) fn exported(surface: usize) -> bool {
 ///
 /// # Safety
 /// `display` and `surface` are the window library's live `wl_display`
-/// and its window's `wl_surface`, which has the xdg_toplevel role; both
+/// and its window's `wl_surface`, which has the `xdg_toplevel` role; both
 /// outlive this call.
 #[allow(unsafe_code)]
 pub(super) unsafe fn handle(display: usize, surface: usize) -> Option<CString> {

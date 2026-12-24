@@ -424,7 +424,7 @@ pub fn set_default_editor(uti: &str, bundle_id: &str) -> std::io::Result<()> {
     }
 }
 
-/// Show `path` selected in Finder (NSWorkspace). Works inside the App
+/// Show `path` selected in Finder (`NSWorkspace`). Works inside the App
 /// Store sandbox, where starting `/usr/bin/open` is not allowed (#79).
 /// Returns false on other platforms or when Finder could not be asked.
 pub fn reveal_in_finder(path: &std::path::Path) -> bool {
@@ -437,7 +437,7 @@ pub fn reveal_in_finder(path: &std::path::Path) -> bool {
     }
 }
 
-/// Open a folder in Finder (macOS, through NSWorkspace, which also works
+/// Open a folder in Finder (macOS, through `NSWorkspace`, which also works
 /// inside the App Store sandbox). `false` elsewhere or when it fails.
 pub fn open_in_finder(path: &std::path::Path) -> bool {
     #[cfg(target_os = "macos")]
@@ -517,7 +517,7 @@ pub fn high_contrast_is_light() -> Option<bool> {
 /// a new one. Saves width × height × 4 bytes of the window's content
 /// in pixels: 10 MiB for a window of 960 × 712 pt (content 960 × 680) on a
 /// 2× display. `setup` is called once, on the first frame, and gives the
-/// window's content NSView as an address (only compared with the windows'
+/// window's content `NSView` as an address (only compared with the windows'
 /// views, never used; 0 when unknown, then every window of the app counts)
 /// and the function that asks the app for one more frame. That frame is
 /// asked for once, a second after the window is back in use, so the window
@@ -539,7 +539,7 @@ pub fn trim_drawables_when_idle(
 /// text is being composed) go straight to the editor window, skipping
 /// AppKit's menu key-equivalent search, which re-populates the Window
 /// menu on every key, about 3 ms on an Apple M5 (#649). `window` is the
-/// editor window (its content NSView's address is only compared, never
+/// editor window (its content `NSView`'s address is only compared, never
 /// used); an unknown window only re-reads the menu. Call on the main
 /// thread after the menu is built and after every rebuild (the menu's
 /// key equivalents are read then). Does nothing elsewhere.
@@ -568,7 +568,7 @@ enum WindowKind {
     /// Not known: nothing is done, and dialogs have no owner.
     #[default]
     Unknown,
-    /// The HWND on Windows, the content NSView's address on macOS (only
+    /// The HWND on Windows, the content `NSView`'s address on macOS (only
     /// compared with the app's windows, never dereferenced).
     #[cfg_attr(all(unix, not(target_os = "macos")), allow(dead_code))]
     Handle(usize),
@@ -581,7 +581,7 @@ enum WindowKind {
         window: std::ffi::c_ulong,
     },
     /// A Wayland window: the `wl_display *` and its `wl_surface *` (an
-    /// xdg_toplevel).
+    /// `xdg_toplevel`).
     #[cfg_attr(not(all(unix, not(target_os = "macos"))), allow(dead_code))]
     Wayland { display: usize, surface: usize },
 }
@@ -629,7 +629,7 @@ impl NativeWindow {
 /// Hide Text³'s main window at once, before an exit that may wait for
 /// writes (#604): no frozen, "Not Responding" or beachballing window stays
 /// on screen while the process finishes. Windows: `ShowWindow(SW_HIDE)`;
-/// macOS: `orderOut:`; X11: an UnmapWindow request through XCB; Wayland:
+/// macOS: `orderOut:`; X11: an `UnmapWindow` request through XCB; Wayland:
 /// a null buffer committed to the surface (#616). Does nothing for an
 /// unknown window, a window of another kind than the system's, or off the
 /// main thread (macOS).
@@ -866,7 +866,7 @@ fn windows_work_areas() -> Vec<[f64; 4]> {
 
     /// # Safety
     /// `data` must point at a live, unaliased `Vec<[f64; 4]>`: only
-    /// EnumDisplayMonitors below calls it, with the address of its `out`.
+    /// `EnumDisplayMonitors` below calls it, with the address of its `out`.
     #[allow(unsafe_code)]
     unsafe extern "system" fn each(monitor: HMONITOR, _: HDC, _: *mut RECT, data: LPARAM) -> BOOL {
         // SAFETY: zeroed is a valid MONITORINFO (integers and RECTs only).
@@ -1291,8 +1291,8 @@ mod launch_services {
         ) -> i32;
     }
 
-    /// NSString is toll-free bridged to CFString: the same pointer is a
-    /// valid CFStringRef for as long as the NSString lives.
+    /// `NSString` is toll-free bridged to `CFString`: the same pointer is a
+    /// valid `CFStringRef` for as long as the `NSString` lives.
     fn cf(s: &NSString) -> *const c_void {
         (s as *const NSString).cast()
     }
@@ -1460,8 +1460,8 @@ mod macos {
     }
 }
 
-/// The languages the system's spell checker offers: macOS ("en", "en_GB",
-/// "fi" …) or Windows ("en-US", "fi-FI" …); empty elsewhere or before
+/// The languages the system's spell checker offers: macOS (`en`, `en_GB`,
+/// `fi` …) or Windows (`en-US`, `fi-FI` …); empty elsewhere or before
 /// AppKit is loaded. Main thread only.
 pub fn spell_languages() -> Vec<String> {
     #[cfg(target_os = "macos")]
@@ -1475,7 +1475,7 @@ pub fn spell_languages() -> Vec<String> {
 #[cfg(windows)]
 pub use win_spelling::WinSpellChecker;
 
-/// The Windows Spell Checking API (ISpellCheckerFactory, Windows 8 and
+/// The Windows Spell Checking API (`ISpellCheckerFactory`, Windows 8 and
 /// later): the languages installed with Windows' language features, and
 /// the user's Windows dictionary for Add to Dictionary.
 #[cfg(windows)]
@@ -1510,7 +1510,7 @@ mod win_spelling {
     ///
     /// # Safety
     /// `p` is null or a NUL-terminated UTF-16 string allocated with
-    /// CoTaskMemAlloc that the caller owns and does not use again.
+    /// `CoTaskMemAlloc` that the caller owns and does not use again.
     unsafe fn take(p: PWSTR) -> Option<String> {
         if p.is_null() {
             return None;
@@ -1522,7 +1522,7 @@ mod win_spelling {
         s
     }
 
-    /// The strings of an IEnumString (at most `limit`), freeing each.
+    /// The strings of an `IEnumString` (at most `limit`), freeing each.
     fn strings(e: &IEnumString, limit: usize) -> Vec<String> {
         let mut out = Vec::new();
         while out.len() < limit {
@@ -2044,9 +2044,9 @@ mod tests {
     use super::*;
     use std::path::Path;
 
-    /// The Windows keyboard warm-up (keys_warm.rs, #554) relies on
-    /// glutin 0.32's helper window class "WglDummy Window" and winit
-    /// 0.30's window class "Window Class", and on winit building its
+    /// The Windows keyboard warm-up (`keys_warm.rs`, #554) relies on
+    /// glutin 0.32's helper window class `WglDummy Window` and winit
+    /// 0.30's window class `Window Class`, and on winit building its
     /// keyboard table on `WM_KILLFOCUS`. Runs everywhere, so any CI job
     /// stops an upgrade that has not re-checked those.
     #[test]
@@ -2137,7 +2137,7 @@ mod tests {
     }
 
     /// #369: a file handle (as `> out.txt` hands over) counts as a valid
-    /// redirect; null and INVALID_HANDLE_VALUE do not.
+    /// redirect; null and `INVALID_HANDLE_VALUE` do not.
     #[cfg(windows)]
     #[test]
     fn file_handle_is_a_redirect() {

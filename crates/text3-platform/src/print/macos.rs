@@ -1,4 +1,4 @@
-//! macOS printing: NSPrintOperation with a paginating NSView
+//! macOS printing: `NSPrintOperation` with a paginating `NSView`
 //! (docs/adr/0005-printing.md).
 //!
 //! Threads. The operation runs with `setCanSpawnSeparateThread:YES`, so
@@ -97,8 +97,8 @@ fn face(f: &PrintFont) -> Face {
     Face::Desc(descriptor(f))
 }
 
-/// The font's bytes as a CFData without copying them (#702 review: a CJK
-/// collection is tens of MB): the CFData keeps a reference to the shared
+/// The font's bytes as a `CFData` without copying them (#702 review: a CJK
+/// collection is tens of MB): the `CFData` keeps a reference to the shared
 /// bytes, released by its deallocator when Core Text lets the data go.
 fn shared_data(f: &PrintFont) -> Option<CFRetained<CFData>> {
     use objc2_core_foundation::{CFAllocator, CFAllocatorContext};
@@ -217,7 +217,7 @@ fn by_name_or_default(f: &PrintFont) -> Desc {
 /// The descriptor of face `index` in font file `data`; `None` when the
 /// data holds no font. Face 0 is the file's default face: for a variable
 /// font (Inconsolata) the list of descriptors starts with its first named
-/// instance (UltraCondensed ExtraLight), not the default one (#636).
+/// instance (`UltraCondensed ExtraLight`), not the default one (#636).
 fn descriptor_from_data(data: &CFData, index: u32) -> Option<CFRetained<CTFontDescriptor>> {
     if index == 0 {
         // SAFETY: `data` is a valid CFData; the result is a descriptor or
@@ -253,7 +253,7 @@ fn ct_font(d: &Desc, size: f64) -> CFRetained<CTFont> {
     }
 }
 
-/// The NSFont for a Core Text font (toll-free bridged).
+/// The `NSFont` for a Core Text font (toll-free bridged).
 fn ns_font(f: &CTFont) -> &NSFont {
     // SAFETY: CTFont and NSFont are toll-free bridged; the reference lives
     // as long as `f`.
@@ -1524,7 +1524,7 @@ fn save_to(info: &NSPrintInfo, path: &std::path::Path) {
     }
 }
 
-/// The Export as PDF save panel (NSSavePanel) with Text³'s options as its
+/// The Export as PDF save panel (`NSSavePanel`) with Text³'s options as its
 /// accessory view: check boxes stacked one per row, so longer labels widen
 /// the view (G1 on #468). Modal; AppKit asks before replacing a file.
 pub(super) fn save_dialog(d: &super::SaveDialog) -> Option<super::SaveChoice> {

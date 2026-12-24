@@ -11,9 +11,9 @@
 //! Earlier, the main thread has nothing to do: glutin has created the
 //! window and waits for the OpenGL driver, which loads on its own thread
 //! (`gl_warm`). [`warm_keyboard_layout`] puts a thread-local CBT hook on
-//! the main thread; when glutin creates its helper window ("WglDummy
-//! Window", just after the main window and just before it asks for a pixel
-//! format), the hook removes itself and, if winit's window ("Window
+//! the main thread; when glutin creates its helper window
+//! (`WglDummy Window`, just after the main window and just before it asks
+//! for a pixel format), the hook removes itself and, if winit's window ("Window
 //! Class") is still hidden and without focus, sends it a `WM_KILLFOCUS`.
 //! winit answers that with the table and with key releases for any keys
 //! held down at that moment (winit's `keyboard.rs`, `WM_KILLFOCUS`), which
@@ -290,7 +290,7 @@ mod tests {
         }
     }
 
-    /// glutin's helper window makes the hook send one WM_KILLFOCUS to the
+    /// glutin's helper window makes the hook send one `WM_KILLFOCUS` to the
     /// hidden winit window, note the mark once and remove itself; a second
     /// helper window does nothing.
     #[test]

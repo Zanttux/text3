@@ -2,11 +2,11 @@
 //! (docs/adr/0005-printing.md). The caller lays pages out
 //! (`text3_core::print`); this module measures the font and the paper,
 //! asks for that layout, and draws each page with the platform's drawing
-//! API. macOS: NSPrintOperation with a paginating NSView, the print panel
+//! API. macOS: `NSPrintOperation` with a paginating `NSView`, the print panel
 //! as a sheet on the editor window and Text³'s three options in its
-//! accessory view. Windows: the modern print dialog (PrintManager) with
+//! accessory view. Windows: the modern print dialog (`PrintManager`) with
 //! the three options as custom toggle options and Direct2D pages, else the
-//! classic dialog and GDI. Linux: GtkPrintOperation (GTK 3), loaded with
+//! classic dialog and GDI. Linux: `GtkPrintOperation` (GTK 3), loaded with
 //! `dlopen` at the first print, on a thread of its own (#538); where GTK 3
 //! is not installed, [`available`] is false. Nothing here runs or loads
 //! before the user prints.
