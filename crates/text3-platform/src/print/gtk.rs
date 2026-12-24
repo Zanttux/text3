@@ -1,4 +1,4 @@
-//! Linux printing: GtkPrintOperation (GTK 3), loaded when the user first
+//! Linux printing: `GtkPrintOperation` (GTK 3), loaded when the user first
 //! prints (docs/adr/0005-printing.md, #538).
 //!
 //! GTK is not linked. The first print opens `libgtk-3.so.0` with
@@ -26,7 +26,7 @@
 //! set; on X11 the window library's Xlib error handler is put back after
 //! GTK has installed its own (GDK's would end the process on an X error
 //! that is not its own). The dialogs are made transient for the Text³
-//! window: on X11 through a foreign GdkWindow of its XID, on Wayland
+//! window: on X11 through a foreign `GdkWindow` of its XID, on Wayland
 //! through an xdg-foreign handle exported on the window library's
 //! connection ([`xdg_foreign`], #637). Where the compositor has no
 //! xdg-foreign v1 (weston, KWin), the dialogs stay unparented.
@@ -755,7 +755,7 @@ fn mark_parenting(window: NativeWindow) {
     }
 }
 
-/// Makes the realized toplevel `window` (a GtkWindow) transient for the
+/// Makes the realized toplevel `window` (a `GtkWindow`) transient for the
 /// Text³ window.
 fn transient_for(api: &Api, window: Ptr, parent: &Parent) {
     // SAFETY: GDK calls on the GTK thread on a realized window, with a
@@ -1243,12 +1243,12 @@ fn page_setup(api: &Api, paper: Option<&CStr>) -> Ptr {
     }
 }
 
-/// The message of a GError (and frees it).
+/// The message of a `GError` (and frees it).
 fn take_error(api: &Api, error: Ptr) -> Option<String> {
     if error.is_null() {
         return None;
     }
-    /// GLib's GError: domain, code, message.
+    /// GLib's `GError`: domain, code, message.
     #[repr(C)]
     struct GError {
         domain: u32,

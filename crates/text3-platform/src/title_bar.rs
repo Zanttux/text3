@@ -32,7 +32,7 @@
 //!
 //! The same window procedure keeps the window's icons at the sizes for
 //! its DPI when it moves to a monitor of another scale (#529,
-//! window_icon.rs).
+//! `window_icon.rs`).
 //!
 //! The same window procedure handles the end of the Windows session,
 //! which winit 0.30 leaves to the default procedure (#603): it agrees to
@@ -962,7 +962,7 @@ mod tests {
     static FOCUS: std::sync::atomic::AtomicUsize = std::sync::atomic::AtomicUsize::new(0);
 
     /// Stands in for winit: sets the title bar to the system's mode on
-    /// WM_SETTINGCHANGE, the way winit does. (winit turns WM_NCACTIVATE
+    /// `WM_SETTINGCHANGE`, the way winit does. (winit turns `WM_NCACTIVATE`
     /// into focus events for the app.)
     extern "system" fn like_winit(hwnd: HWND, msg: u32, wp: WPARAM, lp: LPARAM) -> LRESULT {
         match msg {
@@ -1016,7 +1016,7 @@ mod tests {
     /// The regression for #341: the title bar is set to the theme Text³
     /// draws when the hook is installed (whatever the window library
     /// chose), and the window's own procedure (winit) resetting it to the
-    /// system's mode on WM_SETTINGCHANGE does not stick. The caption is
+    /// system's mode on `WM_SETTINGCHANGE` does not stick. The caption is
     /// refreshed only when something changed, and (#365) never through
     /// the window's own procedure: winit would report a focus loss and
     /// gain to the app, which drops its held keys and modifiers. The only

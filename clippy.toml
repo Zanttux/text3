@@ -1,1 +1,4 @@
 allow-unwrap-in-tests = true
+# Product names in doc comments that are not identifiers (clippy
+# doc_markdown, #882); ".." keeps clippy's own list.
+doc-valid-idents = ["..", "AppKit", "FreeType", "GLib", "GObject", "HarfBuzz", "KWin", "PDFKit", "ProMotion", "VoiceOver"]

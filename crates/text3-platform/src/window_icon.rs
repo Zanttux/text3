@@ -31,7 +31,7 @@
 //! it is looked up at run time, and where it is missing (a build without
 //! the resources, e.g. cross-built from another OS) `LoadImageW` takes
 //! the image nearest the size instead. The
-//! title bar's window procedure (title_bar.rs) calls [`dpi_changed`] when
+//! title bar's window procedure (`title_bar.rs`) calls [`dpi_changed`] when
 //! the window moves to a monitor of another scale and [`forget`] when it
 //! is destroyed; nothing runs per frame. Without that procedure (wrapping
 //! failed) the icons keep their first sizes.
@@ -355,7 +355,7 @@ mod tests {
 
     /// #529, #585: what the window asks for at 100 %, 125 %, 150 % and
     /// 200 %, with the small size Windows reports; every big size is one
-    /// the .ico has (scripts/make-icons.py ICO_SIZES).
+    /// the .ico has (scripts/make-icons.py `ICO_SIZES`).
     #[cfg(windows)]
     #[test]
     fn system_sizes_per_dpi() {

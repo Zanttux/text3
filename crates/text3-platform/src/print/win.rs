@@ -1653,7 +1653,7 @@ pub(super) fn watchdog(
         })
 }
 
-/// The dialog's PrintTaskRequested registration on the window's print
+/// The dialog's `PrintTaskRequested` registration on the window's print
 /// manager, removed when dropped (when the job ends).
 struct Registration(PrintManager, i64);
 

@@ -94,7 +94,7 @@ mod tests {
         files: RefCell<HashMap<PathBuf, (&'static str, bool)>>,
         fail: RefCell<Vec<(&'static str, i32)>>,
         /// `replace` carries the target's hidden attribute over (as
-        /// ReplaceFileW may), or the partial's.
+        /// `ReplaceFileW` may), or the partial's.
         replace_keeps_partial_attrs: bool,
         /// `set_hidden` on the target fails after the swap.
         stuck_hidden: bool,
@@ -202,7 +202,7 @@ mod tests {
         assert_eq!(f.get(T), Some(("new", true)));
     }
 
-    /// #618: the partial file cannot be shown (SetFileAttributesW fails):
+    /// #618: the partial file cannot be shown (`SetFileAttributesW` fails):
     /// nothing is swapped, the target is untouched.
     #[test]
     fn a_partial_that_cannot_be_shown_replaces_nothing() {
@@ -262,7 +262,7 @@ mod tests {
         assert_eq!(f.get(P), Some(("new", false)));
     }
 
-    /// ReplaceFileW 1176 (the target removed, the new file not moved in):
+    /// `ReplaceFileW` 1176 (the target removed, the new file not moved in):
     /// the new file is moved in; if that fails too, it is still there.
     #[test]
     fn replace_1176_moves_the_new_file_in() {
@@ -357,7 +357,7 @@ mod tests {
         assert_eq!(f.get(P), Some(("new", false)));
     }
 
-    /// ReplaceFileW 1177 is handled as 1176 (the new file moved in); 1175
+    /// `ReplaceFileW` 1177 is handled as 1176 (the new file moved in); 1175
     /// leaves the target unchanged and is returned for the caller.
     #[test]
     fn replace_1177_moves_in_and_1175_leaves_the_target() {

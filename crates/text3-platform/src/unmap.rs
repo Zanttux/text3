@@ -3,7 +3,7 @@
 //! `ShowWindow(SW_HIDE)` and `orderOut:` do on Windows and macOS (#604).
 //! No frame is drawn any more there, so the window library cannot do it:
 //!
-//! - X11: an UnmapWindow request (what winit's `set_visible(false)`
+//! - X11: an `UnmapWindow` request (what winit's `set_visible(false)`
 //!   sends), through the XCB connection under winit's Xlib display. XCB,
 //!   not Xlib: if the X server is already gone (the session is ending),
 //!   Xlib's default I/O error handler would end the process with exit(1)

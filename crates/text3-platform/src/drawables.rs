@@ -2,7 +2,7 @@
 //! user is in another app or the window is out of sight (#326), and in
 //! front once after start-up and after a long idle (#526).
 //!
-//! wgpu draws the window into a CAMetalLayer that keeps two drawables (one
+//! wgpu draws the window into a `CAMetalLayer` that keeps two drawables (one
 //! queued frame). Once the window has drawn two frames, both stay allocated
 //! for good: one is on screen, the other waits in the layer's pool for the
 //! next frame. Each is the window's content size in pixels × 4 bytes,
@@ -397,7 +397,7 @@ pub(crate) fn is_ours(ours: usize, view: usize) -> bool {
     ours == 0 || ours == view
 }
 
-/// Collects `layer` if it is a CAMetalLayer, else the CAMetalLayers among
+/// Collects `layer` if it is a `CAMetalLayer`, else the `CAMetalLayer`s among
 /// its sublayers down to `depth` levels (wgpu puts its layer below the
 /// view's own).
 fn metal_layers(layer: &AnyObject, depth: u32, out: &mut Vec<Retained<AnyObject>>) {
@@ -427,7 +427,7 @@ fn is_metal_layer(layer: &AnyObject) -> bool {
     }
 }
 
-/// Empties the drawable pool of a CAMetalLayer and leaves its size as it
+/// Empties the drawable pool of a `CAMetalLayer` and leaves its size as it
 /// was. The drawable on screen is kept.
 pub(crate) fn trim_layer(layer: &AnyObject) {
     // SAFETY: `layer` is a CAMetalLayer (checked by the callers);
@@ -485,7 +485,7 @@ mod tests {
         assert!(unused(true, 1));
     }
 
-    /// A CAMetalLayer with no device, `width` × `height` pixels.
+    /// A `CAMetalLayer` with no device, `width` × `height` pixels.
     fn metal_layer(width: f64, height: f64) -> Retained<AnyObject> {
         let cls = AnyClass::get(c"CAMetalLayer").expect("QuartzCore is linked");
         // SAFETY: `+new` makes a CAMetalLayer with no device; only its

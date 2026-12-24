@@ -16,7 +16,7 @@
 //!   app's Jump List (taskbar and Start menu) as well as Explorer's
 //!   recent files. Windows lists a file there only for an app registered
 //!   to open its type: the installer's "Open with" task and Default apps
-//!   (`--register`) declare the ProgID and its extensions, the MSIX its
+//!   (`--register`) declare the `ProgID` and its extensions, the MSIX its
 //!   file type associations; the portable zip sends nothing (portable
 //!   mode). The Jump List opens a file with the type's command line
 //!   (`text3.exe "%1"`). Windows honours "Show recently opened items in
@@ -24,8 +24,8 @@
 //!   shell writes a shortcut per file, so this runs on a helper thread.
 //!   The files go to the process's own application ID, which Windows
 //!   derives from the executable's path (the package's for the MSIX);
-//!   an explicit AppUserModelID would also need `SHARD_APPIDINFO` here
-//!   and `AppUserModelID` on the ProgID, or the Jump List and the files
+//!   an explicit `AppUserModelID` would also need `SHARD_APPIDINFO` here
+//!   and `AppUserModelID` on the `ProgID`, or the Jump List and the files
 //!   would not meet.
 //! - Linux and other freedesktop systems: `recently-used.xbel`, written
 //!   directly (`xbel.rs`, no GTK) on the same helper thread. GTK's file
