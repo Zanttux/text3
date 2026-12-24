@@ -172,6 +172,7 @@ class Client:
         self.dry_run = dry_run
         self.deadline = time.monotonic() + 480
         self.calls = 0
+        self.max_calls = 1000
         self.opener = urllib.request.build_opener(NoRedirect())
 
     def request(self, method, path, body=None):
@@ -185,7 +186,7 @@ class Client:
             raise Failure("Untrusted Apple API URL refused.")
         self.calls += 1
         remaining = self.deadline - time.monotonic()
-        if self.calls > 1000 or remaining <= 0:
+        if self.calls > self.max_calls or remaining <= 0:
             raise Failure("API request budget exhausted; rerun the dry run.")
         req = urllib.request.Request(url, method=method,
             data=None if body is None else json.dumps(body).encode(),

@@ -227,6 +227,57 @@ without copying sample or library code. Offline tests:
 `python3 -m unittest discover -s scripts -p 'test_ms_submit.py'`.
 These tests do not establish live Partner Center permissions or certification.
 
+## Store screenshots (#875)
+
+`scripts/store/screenshots.py` is an operator tool (Python standard
+library) that replaces the store screenshot sets with the local files.
+Take or copy the images first (docs/APP_STORE.md, docs/TESTING.md), run
+the dry run, read the list, then upload:
+
+```sh
+python3 scripts/store/screenshots.py mas --dry-run
+python3 scripts/store/screenshots.py mas --upload
+python3 scripts/store/screenshots.py msstore --dry-run
+python3 scripts/store/screenshots.py msstore --upload [--hold-publish]
+```
+
+A dry run sends GET requests only (Microsoft still needs a token request).
+It is not an offline simulation.
+
+**Mac App Store.** Reads `store/mas/<code>/screenshots/*.png` for all 26
+App Store locale codes, in file name order, and needs the submission key
+described in docs/APP_STORE.md (`~/.config/text3-signing`,
+`--credentials-dir`). It takes the one editable macOS version (`--version`
+narrows it), and replaces the desktop set of every locale that has local
+files. Locales without local files are listed and left unchanged: only
+en-US and fi are committed, so take the other 24 first. A set whose file
+names and checksums already match is skipped. A missing App Store
+localization stops the run before any write; add it in App Store Connect.
+Old screenshots are deleted after Apple has processed the new ones, except
+those removed first to stay within ten per set. It does not submit for
+review. After a stopped run, run the dry run and then the upload again.
+
+**Microsoft Store.** Reads `store/msstore/<language>/screenshots/*.png`
+(today en-US) and needs the `TEXT3_MS_*` variables above. The language
+listing must already exist. It creates a submission, replaces only the
+`Screenshot` images (packages, texts and other images are kept) and
+**commits it**, so it goes to certification and, without `--hold-publish`,
+publishes. Unlike the Mac App Store, identical sets are not skipped: every
+`--upload` run submits again. Captions are carried over by position (the
+n-th new image gets the n-th old caption), so check them in Partner Center
+after adding, removing or reordering images. A pending submission is left
+untouched. Do not run it while a release tag's Store job is waiting or
+running.
+
+Keys stay in `~/.config/text3-signing` and the GitHub `signing`
+environment (docs/SECURITY_SECRETS.md) and are never printed. No workflow
+runs this tool. Neither upload has been run against a real account yet.
+Tests use synthetic API responses:
+`python3 -m unittest discover -s scripts -p 'test_store_screenshots.py'`.
+Written for Text³ from Apple's
+[asset upload](https://developer.apple.com/documentation/appstoreconnectapi/uploading-assets-to-app-store-connect)
+and Microsoft's submission API documentation; no sample code.
+
 ## Windows signing through SignPath Foundation (owner steps, #174)
 Status 2026-12-03: the owner applied; SignPath declined (project too new,
 too little public history and visibility). Reapply with the same steps

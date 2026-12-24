@@ -181,7 +181,29 @@ def poll(client, app_id, submission_id, attempts=60, interval=10):
     raise StoreError(f"Submission {submission_id}: polling timed out; use --poll-only {submission_id}")
 
 
-def submit(client, app_id, items, hold_publish=False, attempts=60, interval=10):
+def screenshot_name(path):
+    """Zip entry and fileName of <language>/screenshots/<name>.png; languages may share names."""
+    return f"{path.parent.parent.name}/{path.name}"
+
+
+def screenshot_plan(submission, screenshots):
+    """(listing language, replaced file names, new files) for each local folder."""
+    listings = submission.get("listings")
+    if not isinstance(listings, dict):
+        raise StoreError("Submission listing data is invalid; inspect Partner Center")
+    plan = []
+    for folder, files in sorted(screenshots.items()):
+        language = next((key for key in listings if key.lower() == folder.lower()), None)
+        if language is None:
+            raise StoreError(f"No {folder} Store listing; add it in Partner Center first")
+        images = listings[language]["baseListing"]["images"]
+        removed = [str(image.get("fileName")) for image in images if image.get("imageType") == "Screenshot"]
+        plan.append((language, removed, files))
+    return plan
+
+
+def submit(client, app_id, items, hold_publish=False, attempts=60, interval=10, screenshots=None):
+    """Replace the packages, the listing screenshots ({folder: [paths]}), or both."""
     base = f"applications/{identifier(app_id)}"
     app = client.api("GET", base)
     if app.get("pendingApplicationSubmission"):
@@ -189,20 +211,27 @@ def submit(client, app_id, items, hold_publish=False, attempts=60, interval=10):
     published = app.get("lastPublishedApplicationSubmission")
     if not isinstance(published, dict) or not published.get("id"):
         raise StoreError("A first published submission must be completed manually in Partner Center")
-    if items[0]["name"] != app.get("packageIdentityName") or items[0]["publisher"] != app.get("publisherName"):
+    if items and (items[0]["name"] != app.get("packageIdentityName")
+                  or items[0]["publisher"] != app.get("publisherName")):
         raise StoreError("MSIX identity does not match the Partner Center application")
     previous = client.api("GET", base + "/submissions/" + identifier(published["id"]))
     old_packages = previous.get("applicationPackages")
     if not isinstance(old_packages, list) or not old_packages:
         raise StoreError("Published submission has no package version to compare")
-    if any(not isinstance(item, dict) or items[0]["version"] <= version(item.get("version")) for item in old_packages):
+    if items and any(not isinstance(item, dict) or items[0]["version"] <= version(item.get("version"))
+                     for item in old_packages):
         raise StoreError("MSIX version must exceed every published package version")
+    plan = screenshot_plan(previous, screenshots) if screenshots else []
+    uploads = [(item["path"].name, item["path"]) for item in items]
+    uploads += [(screenshot_name(path), path) for _, _, files in plan for path in files]
+    if len({name.lower() for name, _ in uploads}) != len(uploads):
+        raise StoreError("Upload file names must be distinct")
     # Build first so local packaging failures cannot strand a remote draft.
     with tempfile.TemporaryDirectory(prefix="text3-store-") as temporary:
         archive = Path(temporary) / "packages.zip"
         with zipfile.ZipFile(archive, "w", compression=zipfile.ZIP_STORED) as output:
-            for item in items:
-                output.write(item["path"], item["path"].name)
+            for name, path in uploads:
+                output.write(path, name)
         draft = client.api("POST", base + "/submissions")
         submission_id = identifier(draft.get("id"))
         print(f"Created submission {submission_id}; preserve this ID for recovery.", flush=True)
@@ -212,8 +241,19 @@ def submit(client, app_id, items, hold_publish=False, attempts=60, interval=10):
         existing = update.get("applicationPackages")
         if not isinstance(existing, list) or any(not isinstance(item, dict) for item in existing):
             raise StoreError("Draft package data is invalid; inspect Partner Center")
-        for item in existing:
-            item["fileStatus"] = "PendingDelete"
+        if items:
+            for item in existing:
+                item["fileStatus"] = "PendingDelete"
+        for language, _, files in screenshot_plan(update, screenshots) if screenshots else []:
+            images = update["listings"][language]["baseListing"]["images"]
+            old = [image for image in images if image.get("imageType") == "Screenshot"]
+            for image in old:
+                image["fileStatus"] = "PendingDelete"
+            for position, path in enumerate(files):
+                image = {"fileName": screenshot_name(path), "fileStatus": "PendingUpload", "imageType": "Screenshot"}
+                if position < len(old) and old[position].get("description"):
+                    image["description"] = old[position]["description"]
+                images.append(image)
         existing.extend({"fileName": item["path"].name, "fileStatus": "PendingUpload",
                          "minimumDirectXVersion": "None", "minimumSystemRam": "None"} for item in items)
         update["targetPublishMode"] = "Manual" if hold_publish else "Immediate"
