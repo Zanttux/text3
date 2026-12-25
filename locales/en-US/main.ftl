@@ -159,6 +159,7 @@ menu-encoding = Encoding
 menu-format = Format & Validate
 menu-clean-lines = Sort & Clean Lines
 menu-case = Convert Case
+menu-convert = Convert
 menu-line-endings = Line Endings
 menu-indentation = Indentation
 menu-compare = Compare
@@ -180,6 +181,24 @@ tools-unique-lines = Remove Duplicate Lines
 tools-trim-trailing = Trim Trailing Whitespace
 tools-upper-case = Upper Case
 tools-lower-case = Lower Case
+tools-base64-encode = Base64 Encode
+tools-base64-decode = Base64 Decode
+tools-url-encode = URL Encode
+tools-url-decode = URL Decode
+tools-timestamp-utc = Convert Timestamp (UTC)
+tools-timestamp-local = Convert Timestamp (Local)
+tools-uuid-insert = Insert UUID
+tools-base64-error = Not valid Base64: unexpected character at position { $position }
+tools-base64-not-text = Decoded Base64 is not valid UTF-8 text
+tools-url-error = Not valid percent-encoding at position { $position }
+tools-timestamp-error = Not a Unix timestamp or ISO 8601 date
+tools-convert-partial = { $count ->
+    [one] 1 selection could not be converted; nothing changed
+   *[other] { $count } selections could not be converted; nothing changed
+}
+tools-too-large = Selection is too large to convert (limit 10 MB)
+tools-timestamp-done = Converted using { $zone }
+tools-zone-local = local time (UTC{ $offset })
 tools-to-lf = Convert Line Endings to LF
 tools-to-crlf = Convert Line Endings to CRLF
 tools-indent-default = Use Default Indentation

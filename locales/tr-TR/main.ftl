@@ -151,6 +151,7 @@ menu-encoding = Kodlama
 menu-format = Biçimlendir ve Doğrula
 menu-clean-lines = Satırları Sırala ve Temizle
 menu-case = Büyük/Küçük Harf Dönüştür
+menu-convert = Dönüştür
 menu-line-endings = Satır Sonları
 menu-indentation = Girinti
 menu-compare = Karşılaştır
@@ -172,6 +173,24 @@ tools-unique-lines = Yinelenen Satırları Kaldır
 tools-trim-trailing = Sondaki Boşlukları Kırp
 tools-upper-case = Büyük Harf
 tools-lower-case = Küçük Harf
+tools-base64-encode = Base64 Kodla
+tools-base64-decode = Base64 Çöz
+tools-url-encode = URL Kodla
+tools-url-decode = URL Çöz
+tools-timestamp-utc = Zaman Damgasını Dönüştür (UTC)
+tools-timestamp-local = Zaman Damgasını Dönüştür (Yerel)
+tools-uuid-insert = UUID Ekle
+tools-base64-error = Geçersiz Base64: { $position }. konumda beklenmeyen karakter
+tools-base64-not-text = Çözülen Base64 geçerli UTF-8 metni değil
+tools-url-error = { $position }. konumda geçersiz yüzde kodlaması
+tools-timestamp-error = Unix zaman damgası veya ISO 8601 tarihi değil
+tools-convert-partial = { $count ->
+    [one] 1 seçim dönüştürülemedi; hiçbir şey değişmedi
+   *[other] { $count } seçim dönüştürülemedi; hiçbir şey değişmedi
+}
+tools-too-large = Seçim dönüştürmek için çok büyük (sınır 10 MB)
+tools-timestamp-done = { $zone } kullanılarak dönüştürüldü
+tools-zone-local = yerel saat (UTC{ $offset })
 tools-to-lf = Satır Sonlarını LF'ye Dönüştür
 tools-to-crlf = Satır Sonlarını CRLF'ye Dönüştür
 tools-indent-default = Varsayılan girintiyi kullan

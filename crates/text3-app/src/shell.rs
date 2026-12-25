@@ -1701,6 +1701,82 @@ impl Shell {
         }
     }
 
+    /// Smart Actions (#926): Base64, URL, timestamp and UUID conversions
+    /// of every selection, or of the whole document when nothing is
+    /// selected. All or nothing, one undo step.
+    fn run_convert(&mut self, action: MenuAction) {
+        use text3_tools::convert as c;
+        let now = std::time::SystemTime::now()
+            .duration_since(std::time::UNIX_EPOCH)
+            .map_or(0, |d| d.as_secs() as i64);
+        let local = |t: i64| text3_platform::local_utc_offset(t);
+        let result = match action {
+            MenuAction::InsertUuid if self.editor().document().is_read_only() => Ok(false),
+            MenuAction::InsertUuid => {
+                let n = self.editor().selections().len();
+                let ids: Vec<String> = (0..n).map(|_| c::random_uuid()).collect();
+                self.editor_mut().insert_at_cursors(&ids);
+                Ok(true)
+            }
+            MenuAction::Base64Encode => self.editor_mut().convert_each(|t| Ok(c::base64_encode(t))),
+            MenuAction::Base64Decode => self.editor_mut().convert_each(c::base64_decode),
+            MenuAction::UrlEncode => self.editor_mut().convert_each(|t| Ok(c::url_encode(t))),
+            MenuAction::UrlDecode => self.editor_mut().convert_each(c::url_decode),
+            MenuAction::TimestampUtc => self
+                .editor_mut()
+                .convert_each(|t| c::convert_timestamp(t, true, &|_| 0)),
+            _ => self
+                .editor_mut()
+                .convert_each(|t| c::convert_timestamp(t, false, &local)),
+        };
+        let multi = self.editor().selections().len() > 1;
+        let (msg, error) = match result {
+            Ok(false) => (self.t("tools-no-change", &[]), false),
+            Ok(true)
+                if matches!(
+                    action,
+                    MenuAction::TimestampUtc | MenuAction::TimestampLocal
+                ) =>
+            {
+                let zone = if action == MenuAction::TimestampUtc {
+                    "UTC".to_owned()
+                } else {
+                    let offset = c::format_offset(local(now));
+                    self.t("tools-zone-local", &[("offset", offset.into())])
+                };
+                (
+                    self.t("tools-timestamp-done", &[("zone", zone.into())]),
+                    false,
+                )
+            }
+            Ok(true) => (self.t("tools-done", &[]), false),
+            Err((c::ConvertError::TooLarge, _)) => (self.t("tools-too-large", &[]), true),
+            Err((_, failed)) if multi => (
+                self.t(
+                    "tools-convert-partial",
+                    &[("count", (failed as i64).into())],
+                ),
+                true,
+            ),
+            Err((e, _)) => {
+                let (id, args) = match e {
+                    c::ConvertError::Base64 { position } => (
+                        "tools-base64-error",
+                        vec![("position", (position as i64).into())],
+                    ),
+                    c::ConvertError::NotUtf8 => ("tools-base64-not-text", vec![]),
+                    c::ConvertError::Percent { position } => (
+                        "tools-url-error",
+                        vec![("position", (position as i64).into())],
+                    ),
+                    _ => ("tools-timestamp-error", vec![]),
+                };
+                (self.t(id, &args), true)
+            }
+        };
+        self.status = Some((msg, error));
+    }
+
     /// Put the caret at the start of bookmarked `line` (a caret moved into
     /// a fold opens it).
     fn go_to_bookmark(&mut self, line: usize) {

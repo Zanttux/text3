@@ -151,6 +151,7 @@ menu-encoding = Kodierung
 menu-format = Formatieren & Prüfen
 menu-clean-lines = Zeilen sortieren & bereinigen
 menu-case = Groß-/Kleinschreibung
+menu-convert = Konvertieren
 menu-line-endings = Zeilenenden
 menu-indentation = Einrückung
 menu-compare = Vergleichen
@@ -172,6 +173,24 @@ tools-unique-lines = Doppelte Zeilen entfernen
 tools-trim-trailing = Leerraum am Zeilenende entfernen
 tools-upper-case = Großbuchstaben
 tools-lower-case = Kleinbuchstaben
+tools-base64-encode = Base64 kodieren
+tools-base64-decode = Base64 dekodieren
+tools-url-encode = URL kodieren
+tools-url-decode = URL dekodieren
+tools-timestamp-utc = Zeitstempel umwandeln (UTC)
+tools-timestamp-local = Zeitstempel umwandeln (lokal)
+tools-uuid-insert = UUID einfügen
+tools-base64-error = Kein gültiges Base64: unerwartetes Zeichen an Position { $position }
+tools-base64-not-text = Das dekodierte Base64 ist kein gültiger UTF-8-Text
+tools-url-error = Keine gültige Prozentkodierung an Position { $position }
+tools-timestamp-error = Kein Unix-Zeitstempel und kein ISO-8601-Datum
+tools-convert-partial = { $count ->
+    [one] 1 Auswahl konnte nicht umgewandelt werden; nichts geändert
+   *[other] { $count } Auswahlen konnten nicht umgewandelt werden; nichts geändert
+}
+tools-too-large = Die Auswahl ist zu groß zum Umwandeln (Grenze 10 MB)
+tools-timestamp-done = Umgewandelt mit { $zone }
+tools-zone-local = Ortszeit (UTC{ $offset })
 tools-to-lf = Zeilenenden in LF umwandeln
 tools-to-crlf = Zeilenenden in CRLF umwandeln
 tools-indent-default = Standardeinrückung verwenden

@@ -62,8 +62,10 @@ mod keyfast;
 pub use gl_warm::warm_opengl;
 #[cfg(windows)]
 mod keys_warm;
+mod local_time;
 #[cfg(windows)]
 pub use keys_warm::{KeyboardWarm, warm_keyboard_layout};
+pub use local_time::local_utc_offset;
 pub mod print;
 mod recent_documents;
 #[cfg(unix)]

@@ -159,6 +159,7 @@ menu-encoding = Кодировка
 menu-format = Форматирование и проверка
 menu-clean-lines = Сортировка и очистка строк
 menu-case = Регистр букв
+menu-convert = Преобразовать
 menu-line-endings = Концы строк
 menu-indentation = Отступы
 menu-compare = Сравнение
@@ -180,6 +181,24 @@ tools-unique-lines = Удалить повторяющиеся строки
 tools-trim-trailing = Удалить пробелы в конце строк
 tools-upper-case = Верхний регистр
 tools-lower-case = Нижний регистр
+tools-base64-encode = Кодировать Base64
+tools-base64-decode = Декодировать Base64
+tools-url-encode = Кодировать URL
+tools-url-decode = Декодировать URL
+tools-timestamp-utc = Преобразовать метку времени (UTC)
+tools-timestamp-local = Преобразовать метку времени (местное)
+tools-uuid-insert = Вставить UUID
+tools-base64-error = Недопустимый Base64: неожиданный символ в позиции { $position }
+tools-base64-not-text = Декодированный Base64 не является текстом UTF-8
+tools-url-error = Недопустимое процентное кодирование в позиции { $position }
+tools-timestamp-error = Это не метка времени Unix и не дата ISO 8601
+tools-convert-partial = { $count ->
+    [one] Не удалось преобразовать 1 выделение; ничего не изменено
+   *[other] Не удалось преобразовать выделения: { $count }; ничего не изменено
+}
+tools-too-large = Выделение слишком велико для преобразования (предел 10 МБ)
+tools-timestamp-done = Преобразовано с использованием: { $zone }
+tools-zone-local = местное время (UTC{ $offset })
 tools-to-lf = Преобразовать концы строк в LF
 tools-to-crlf = Преобразовать концы строк в CRLF
 tools-indent-default = Отступы по умолчанию

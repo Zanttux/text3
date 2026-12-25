@@ -151,6 +151,7 @@ menu-encoding = Tegnkoding
 menu-format = Formater og valider
 menu-clean-lines = Sorter og rydd linjer
 menu-case = Endre store/små bokstaver
+menu-convert = Konverter
 menu-line-endings = Linjeskift
 menu-indentation = Innrykk
 menu-compare = Sammenlign
@@ -172,6 +173,24 @@ tools-unique-lines = Fjern dupliserte linjer
 tools-trim-trailing = Fjern etterfølgende mellomrom
 tools-upper-case = Store bokstaver
 tools-lower-case = Små bokstaver
+tools-base64-encode = Base64-koding
+tools-base64-decode = Base64-dekoding
+tools-url-encode = URL-koding
+tools-url-decode = URL-dekoding
+tools-timestamp-utc = Konverter tidsstempel (UTC)
+tools-timestamp-local = Konverter tidsstempel (lokal)
+tools-uuid-insert = Sett inn UUID
+tools-base64-error = Ugyldig Base64: uventet tegn på posisjon { $position }
+tools-base64-not-text = Dekodet Base64 er ikke gyldig UTF-8-tekst
+tools-url-error = Ugyldig prosentkoding på posisjon { $position }
+tools-timestamp-error = Ikke et Unix-tidsstempel eller en ISO 8601-dato
+tools-convert-partial = { $count ->
+    [one] 1 markering kunne ikke konverteres; ingenting er endret
+   *[other] { $count } markeringer kunne ikke konverteres; ingenting er endret
+}
+tools-too-large = Markeringen er for stor til å konverteres (grense 10 MB)
+tools-timestamp-done = Konvertert med { $zone }
+tools-zone-local = lokal tid (UTC{ $offset })
 tools-to-lf = Konverter linjeskift til LF
 tools-to-crlf = Konverter linjeskift til CRLF
 tools-indent-default = Bruk standard innrykk

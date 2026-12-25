@@ -151,6 +151,7 @@ menu-encoding = Codering
 menu-format = Opmaken en valideren
 menu-clean-lines = Regels sorteren en opschonen
 menu-case = Hoofdletters wijzigen
+menu-convert = Converteren
 menu-line-endings = Regeleinden
 menu-indentation = Inspringing
 menu-compare = Vergelijken
@@ -172,6 +173,24 @@ tools-unique-lines = Verwijder dubbele regels
 tools-trim-trailing = Verwijder witruimte aan regeleinden
 tools-upper-case = Hoofdletters
 tools-lower-case = Kleine letters
+tools-base64-encode = Base64 coderen
+tools-base64-decode = Base64 decoderen
+tools-url-encode = URL coderen
+tools-url-decode = URL decoderen
+tools-timestamp-utc = Tijdstempel converteren (UTC)
+tools-timestamp-local = Tijdstempel converteren (lokaal)
+tools-uuid-insert = UUID invoegen
+tools-base64-error = Ongeldige Base64: onverwacht teken op positie { $position }
+tools-base64-not-text = Gedecodeerde Base64 is geen geldige UTF-8-tekst
+tools-url-error = Ongeldige procentcodering op positie { $position }
+tools-timestamp-error = Geen Unix-tijdstempel of ISO 8601-datum
+tools-convert-partial = { $count ->
+    [one] 1 selectie kon niet worden geconverteerd; niets gewijzigd
+   *[other] { $count } selecties konden niet worden geconverteerd; niets gewijzigd
+}
+tools-too-large = Selectie is te groot om te converteren (limiet 10 MB)
+tools-timestamp-done = Geconverteerd met { $zone }
+tools-zone-local = lokale tijd (UTC{ $offset })
 tools-to-lf = Zet regeleinden om naar LF
 tools-to-crlf = Zet regeleinden om naar CRLF
 tools-indent-default = Standaardinspringing gebruiken

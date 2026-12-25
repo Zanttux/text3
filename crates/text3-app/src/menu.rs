@@ -69,6 +69,13 @@ pub enum MenuAction {
     TrimTrailing,
     UpperCase,
     LowerCase,
+    Base64Encode,
+    Base64Decode,
+    UrlEncode,
+    UrlDecode,
+    TimestampUtc,
+    TimestampLocal,
+    InsertUuid,
     ToLf,
     ToCrLf,
     FolderSidebar,
@@ -170,7 +177,7 @@ pub enum MenuAction {
 }
 
 impl MenuAction {
-    pub const ALL: [MenuAction; 140] = [
+    pub const ALL: [MenuAction; 147] = [
         Self::New,
         Self::Open,
         Self::Save,
@@ -213,6 +220,13 @@ impl MenuAction {
         Self::TrimTrailing,
         Self::UpperCase,
         Self::LowerCase,
+        Self::Base64Encode,
+        Self::Base64Decode,
+        Self::UrlEncode,
+        Self::UrlDecode,
+        Self::TimestampUtc,
+        Self::TimestampLocal,
+        Self::InsertUuid,
         Self::ToLf,
         Self::ToCrLf,
         Self::FolderSidebar,
@@ -358,6 +372,13 @@ impl MenuAction {
             Self::TrimTrailing => "tools.trim-trailing",
             Self::UpperCase => "tools.upper-case",
             Self::LowerCase => "tools.lower-case",
+            Self::Base64Encode => "tools.base64-encode",
+            Self::Base64Decode => "tools.base64-decode",
+            Self::UrlEncode => "tools.url-encode",
+            Self::UrlDecode => "tools.url-decode",
+            Self::TimestampUtc => "tools.timestamp-utc",
+            Self::TimestampLocal => "tools.timestamp-local",
+            Self::InsertUuid => "tools.uuid-insert",
             Self::ToLf => "tools.to-lf",
             Self::ToCrLf => "tools.to-crlf",
             Self::FolderSidebar => "view.folder-sidebar",
@@ -519,6 +540,13 @@ impl MenuAction {
             Self::TrimTrailing => "tools-trim-trailing",
             Self::UpperCase => "tools-upper-case",
             Self::LowerCase => "tools-lower-case",
+            Self::Base64Encode => "tools-base64-encode",
+            Self::Base64Decode => "tools-base64-decode",
+            Self::UrlEncode => "tools-url-encode",
+            Self::UrlDecode => "tools-url-decode",
+            Self::TimestampUtc => "tools-timestamp-utc",
+            Self::TimestampLocal => "tools-timestamp-local",
+            Self::InsertUuid => "tools-uuid-insert",
             Self::ToLf => "tools-to-lf",
             Self::ToCrLf => "tools-to-crlf",
             Self::FolderSidebar => "view-folder-sidebar",
@@ -744,6 +772,13 @@ impl MenuAction {
             | Self::TrimTrailing
             | Self::UpperCase
             | Self::LowerCase
+            | Self::Base64Encode
+            | Self::Base64Decode
+            | Self::UrlEncode
+            | Self::UrlDecode
+            | Self::TimestampUtc
+            | Self::TimestampLocal
+            | Self::InsertUuid
             | Self::ToLf
             | Self::ToCrLf
             | Self::GoToBookmark
@@ -970,6 +1005,17 @@ const CLEAN_ITEMS: &[Item] = &[
     A(MenuAction::TrimTrailing),
 ];
 const CASE_ITEMS: &[Item] = &[A(MenuAction::UpperCase), A(MenuAction::LowerCase)];
+const CONVERT_ITEMS: &[Item] = &[
+    A(MenuAction::Base64Encode),
+    A(MenuAction::Base64Decode),
+    A(MenuAction::UrlEncode),
+    A(MenuAction::UrlDecode),
+    Sep,
+    A(MenuAction::TimestampUtc),
+    A(MenuAction::TimestampLocal),
+    Sep,
+    A(MenuAction::InsertUuid),
+];
 const LINE_ENDING_ITEMS: &[Item] = &[A(MenuAction::ToLf), A(MenuAction::ToCrLf)];
 /// Also the status bar's indentation menu (#194).
 pub const INDENT_ITEMS: &[Item] = &[
@@ -1007,6 +1053,7 @@ const TOOLS_ITEMS: &[Item] = &[
     Sub("menu-format", FORMAT_ITEMS),
     Sub("menu-clean-lines", CLEAN_ITEMS),
     Sub("menu-case", CASE_ITEMS),
+    Sub("menu-convert", CONVERT_ITEMS),
     Sub("menu-line-endings", LINE_ENDING_ITEMS),
     Sub("menu-indentation", INDENT_ITEMS),
     A(MenuAction::ChooseLanguage),
@@ -1643,6 +1690,13 @@ mod native {
             | MenuAction::TrimTrailing
             | MenuAction::UpperCase
             | MenuAction::LowerCase
+            | MenuAction::Base64Encode
+            | MenuAction::Base64Decode
+            | MenuAction::UrlEncode
+            | MenuAction::UrlDecode
+            | MenuAction::TimestampUtc
+            | MenuAction::TimestampLocal
+            | MenuAction::InsertUuid
             | MenuAction::ToLf
             | MenuAction::ToCrLf
             | MenuAction::GoToBookmark

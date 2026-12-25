@@ -151,6 +151,7 @@ menu-encoding = Κωδικοποίηση
 menu-format = Μορφοποίηση και επικύρωση
 menu-clean-lines = Ταξινόμηση και καθαρισμός γραμμών
 menu-case = Αλλαγή πεζών/κεφαλαίων
+menu-convert = Μετατροπή
 menu-line-endings = Αλλαγές γραμμής
 menu-indentation = Εσοχή
 menu-compare = Σύγκριση
@@ -172,6 +173,24 @@ tools-unique-lines = Κατάργηση διπλότυπων γραμμών
 tools-trim-trailing = Περικοπή κενών στο τέλος γραμμής
 tools-upper-case = Κεφαλαία
 tools-lower-case = Πεζά
+tools-base64-encode = Κωδικοποίηση Base64
+tools-base64-decode = Αποκωδικοποίηση Base64
+tools-url-encode = Κωδικοποίηση URL
+tools-url-decode = Αποκωδικοποίηση URL
+tools-timestamp-utc = Μετατροπή χρονοσήμανσης (UTC)
+tools-timestamp-local = Μετατροπή χρονοσήμανσης (τοπική)
+tools-uuid-insert = Εισαγωγή UUID
+tools-base64-error = Μη έγκυρο Base64: μη αναμενόμενος χαρακτήρας στη θέση { $position }
+tools-base64-not-text = Το αποκωδικοποιημένο Base64 δεν είναι έγκυρο κείμενο UTF-8
+tools-url-error = Μη έγκυρη κωδικοποίηση ποσοστού στη θέση { $position }
+tools-timestamp-error = Δεν είναι χρονοσήμανση Unix ούτε ημερομηνία ISO 8601
+tools-convert-partial = { $count ->
+    [one] 1 επιλογή δεν μπόρεσε να μετατραπεί· δεν άλλαξε τίποτα
+   *[other] { $count } επιλογές δεν μπόρεσαν να μετατραπούν· δεν άλλαξε τίποτα
+}
+tools-too-large = Η επιλογή είναι πολύ μεγάλη για μετατροπή (όριο 10 MB)
+tools-timestamp-done = Μετατράπηκε με { $zone }
+tools-zone-local = τοπική ώρα (UTC{ $offset })
 tools-to-lf = Μετατροπή αλλαγών γραμμής σε LF
 tools-to-crlf = Μετατροπή αλλαγών γραμμής σε CRLF
 tools-indent-default = Χρήση προεπιλεγμένης εσοχής

@@ -151,6 +151,7 @@ menu-encoding = Kódolás
 menu-format = Formázás és ellenőrzés
 menu-clean-lines = Sorok rendezése és tisztítása
 menu-case = Kis- és nagybetűk
+menu-convert = Átalakítás
 menu-line-endings = Sorvégek
 menu-indentation = Behúzás
 menu-compare = Összehasonlítás
@@ -172,6 +173,24 @@ tools-unique-lines = Ismétlődő sorok eltávolítása
 tools-trim-trailing = Sorvégi szóközök eltávolítása
 tools-upper-case = Nagybetűs
 tools-lower-case = Kisbetűs
+tools-base64-encode = Base64 kódolás
+tools-base64-decode = Base64 dekódolás
+tools-url-encode = URL-kódolás
+tools-url-decode = URL-dekódolás
+tools-timestamp-utc = Időbélyeg átalakítása (UTC)
+tools-timestamp-local = Időbélyeg átalakítása (helyi)
+tools-uuid-insert = UUID beszúrása
+tools-base64-error = Érvénytelen Base64: váratlan karakter a(z) { $position }. pozícióban
+tools-base64-not-text = A dekódolt Base64 nem érvényes UTF-8 szöveg
+tools-url-error = Érvénytelen százalékkódolás a(z) { $position }. pozícióban
+tools-timestamp-error = Nem Unix-időbélyeg és nem ISO 8601 dátum
+tools-convert-partial = { $count ->
+    [one] 1 kijelölést nem sikerült átalakítani; semmi sem változott
+   *[other] { $count } kijelölést nem sikerült átalakítani; semmi sem változott
+}
+tools-too-large = A kijelölés túl nagy az átalakításhoz (korlát: 10 MB)
+tools-timestamp-done = Átalakítva a következővel: { $zone }
+tools-zone-local = helyi idő (UTC{ $offset })
 tools-to-lf = Sorvégek átalakítása LF-re
 tools-to-crlf = Sorvégek átalakítása CRLF-re
 tools-indent-default = Alapértelmezett behúzás

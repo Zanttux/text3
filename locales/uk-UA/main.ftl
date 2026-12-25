@@ -159,6 +159,7 @@ menu-encoding = Кодування
 menu-format = Форматування й перевірка
 menu-clean-lines = Сортування й очищення рядків
 menu-case = Регістр літер
+menu-convert = Перетворити
 menu-line-endings = Кінці рядків
 menu-indentation = Відступи
 menu-compare = Порівняння
@@ -180,6 +181,24 @@ tools-unique-lines = Видалити повторювані рядки
 tools-trim-trailing = Видалити пробіли в кінці рядків
 tools-upper-case = Верхній регістр
 tools-lower-case = Нижній регістр
+tools-base64-encode = Кодувати Base64
+tools-base64-decode = Декодувати Base64
+tools-url-encode = Кодувати URL
+tools-url-decode = Декодувати URL
+tools-timestamp-utc = Перетворити мітку часу (UTC)
+tools-timestamp-local = Перетворити мітку часу (місцевий)
+tools-uuid-insert = Вставити UUID
+tools-base64-error = Недійсний Base64: неочікуваний символ на позиції { $position }
+tools-base64-not-text = Декодований Base64 не є текстом UTF-8
+tools-url-error = Недійсне відсоткове кодування на позиції { $position }
+tools-timestamp-error = Це не мітка часу Unix і не дата ISO 8601
+tools-convert-partial = { $count ->
+    [one] Не вдалося перетворити 1 виділення; нічого не змінено
+   *[other] Не вдалося перетворити виділення: { $count }; нічого не змінено
+}
+tools-too-large = Виділення завелике для перетворення (ліміт 10 МБ)
+tools-timestamp-done = Перетворено з використанням: { $zone }
+tools-zone-local = місцевий час (UTC{ $offset })
 tools-to-lf = Перетворити закінчення рядків на LF
 tools-to-crlf = Перетворити закінчення рядків на CRLF
 tools-indent-default = Типові відступи

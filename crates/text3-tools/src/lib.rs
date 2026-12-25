@@ -3,6 +3,7 @@
 //! undoable edit. Nothing here touches the network or the filesystem.
 
 pub mod changes;
+pub mod convert;
 pub mod csv;
 pub mod diff;
 pub mod json;

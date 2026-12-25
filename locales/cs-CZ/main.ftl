@@ -159,6 +159,7 @@ menu-encoding = Kódování
 menu-format = Formátovat a ověřit
 menu-clean-lines = Seřadit a vyčistit řádky
 menu-case = Změnit velikost písmen
+menu-convert = Převést
 menu-line-endings = Konce řádků
 menu-indentation = Odsazení
 menu-compare = Porovnat
@@ -180,6 +181,24 @@ tools-unique-lines = Odstranit duplicitní řádky
 tools-trim-trailing = Odstranit koncové mezery
 tools-upper-case = Velká písmena
 tools-lower-case = Malá písmena
+tools-base64-encode = Kódovat Base64
+tools-base64-decode = Dekódovat Base64
+tools-url-encode = Kódovat URL
+tools-url-decode = Dekódovat URL
+tools-timestamp-utc = Převést časové razítko (UTC)
+tools-timestamp-local = Převést časové razítko (místní)
+tools-uuid-insert = Vložit UUID
+tools-base64-error = Neplatné Base64: neočekávaný znak na pozici { $position }
+tools-base64-not-text = Dekódované Base64 není platný text UTF-8
+tools-url-error = Neplatné procentní kódování na pozici { $position }
+tools-timestamp-error = Není to časové razítko Unix ani datum ISO 8601
+tools-convert-partial = { $count ->
+    [one] 1 výběr nelze převést; nic se nezměnilo
+   *[other] Výběry nelze převést ({ $count }); nic se nezměnilo
+}
+tools-too-large = Výběr je příliš velký pro převod (limit 10 MB)
+tools-timestamp-done = Převedeno pomocí { $zone }
+tools-zone-local = místní čas (UTC{ $offset })
 tools-to-lf = Převést konce řádků na LF
 tools-to-crlf = Převést konce řádků na CRLF
 tools-indent-default = Použít výchozí odsazení
