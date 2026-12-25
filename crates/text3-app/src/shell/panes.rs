@@ -45,11 +45,20 @@ impl Shell {
     /// Returns whether its editor was interacted with.
     pub(super) fn pane_area(&mut self, ui: &mut egui::Ui, id: TabId, pane: usize) -> bool {
         // A Markdown tab that once goes above the limit stays the source.
-        if !self.md_modes.contains_key(&id) && self.md_over_split_limit(id) {
+        if !self.md_modes.contains_key(&id)
+            && self.md_over_split_limit(id)
+            && self
+                .ws
+                .position(id)
+                .is_some_and(|i| Self::is_markdown(&self.ws.tabs()[i].editor))
+        {
             self.md_auto_source.insert(id);
         }
         let md_width = ui.available_width() - ui.spacing().item_spacing.x;
-        if self.split.as_ref().is_none_or(|s| s.focused().slot == pane) {
+        // Distraction-free mode draws the active tab alone, as slot 0,
+        // whichever pane of a split is focused.
+        if self.focus_mode.is_some() || self.split.as_ref().is_none_or(|s| s.focused().slot == pane)
+        {
             self.md_pane_width = Some(md_width);
         }
         match self.pane_mode(id, Some(md_width)) {
