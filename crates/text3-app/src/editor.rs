@@ -239,6 +239,8 @@ pub struct VimKey {
     pub handled: bool,
     /// A count would have produced too much text and was refused.
     pub too_large: bool,
+    /// A search or command-line request for the shell (#960).
+    pub request: Option<text3_core::vim::Request>,
 }
 
 impl Default for Editor {
@@ -1017,6 +1019,7 @@ impl Editor {
         VimKey {
             handled: feed.handled,
             too_large: feed.too_large,
+            request: feed.request,
         }
     }
 

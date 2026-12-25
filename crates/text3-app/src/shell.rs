@@ -141,6 +141,7 @@ mod toolbar_tests;
 mod updates;
 mod user_languages;
 mod user_themes;
+mod vim_line;
 mod window_place;
 mod words;
 
@@ -618,6 +619,8 @@ pub struct Shell {
     title: String,
     allow_close: bool,
     find: FindBar,
+    /// Vim mode's `/` or `:` line, while one is open (#960).
+    vim_prompt: Option<vim_line::VimPrompt>,
     folder: crate::folderpanel::FolderPanel,
     /// Folder access in the sandboxed store build (#229).
     folder_access: FolderAccess,
@@ -1221,6 +1224,7 @@ impl Shell {
             title: String::new(),
             allow_close: false,
             find: FindBar::default(),
+            vim_prompt: None,
             // The project folder from the last run (its store-build access
             // comes back with the remembered bookmarks).
             folder: {
@@ -1976,6 +1980,9 @@ impl Shell {
         if touched {
             self.status = None;
         }
+        if let Some(req) = view.vim_request.take() {
+            self.vim_request(req);
+        }
         if vim_too_large {
             self.status = Some((self.t("vim-too-large", &[]), true));
         }
@@ -2319,6 +2326,7 @@ impl eframe::App for Shell {
             self.focus.now.rects.push((Region::Status, slot.panel));
             status_slot = Some(slot);
         }
+        self.vim_prompt_ui(ui);
         if self.folder.open && !focus_mode {
             let l10n = &self.l10n;
             let t = |id: &str, a: Option<(&str, i64)>, b: Option<(&str, i64)>| {
