@@ -101,6 +101,23 @@ impl SyntaxStyles {
     };
 }
 
+impl SyntaxStyles {
+    /// Whether any token is bold (the bold overlay is drawn only then).
+    pub const fn any_bold(&self) -> bool {
+        (self.keyword
+            | self.string
+            | self.escape
+            | self.comment
+            | self.number
+            | self.function
+            | self.type_
+            | self.tag
+            | self.attribute)
+            & font::BOLD
+            != 0
+    }
+}
+
 impl UiKeys {
     /// No key set.
     pub const NONE: Self = Self {
@@ -771,9 +788,10 @@ pub fn syntax_font(p: &Palette, style: text3_language::Style) -> u8 {
 }
 
 /// The text format of a syntax span in colour `color` with font style
-/// bits `bits`. The editor font has only a regular face, so bold draws
-/// as regular (the colour still applies); italic is egui's slant and
-/// underline a 1 px line in the token colour. With no bits this is the
+/// bits `bits`. Bold is not part of the format (the editor fonts have only
+/// a regular face): the view draws it as a second pass over the bold
+/// tokens, shifted by a fraction of a pixel (#978). Italic is egui's slant
+/// and underline a 1 px line in the token colour. With no bits this is the
 /// plain format, byte for byte what it was before (#936).
 pub fn token_format(font: &egui::FontId, color: Color32, bits: u8) -> egui::text::TextFormat {
     let mut f = egui::text::TextFormat::simple(font.clone(), color);

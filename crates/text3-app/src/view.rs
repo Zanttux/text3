@@ -183,6 +183,9 @@ pub(crate) const LONG_LINE: usize = 4096;
 /// lines).
 struct RowLayout {
     galley: Arc<Galley>,
+    /// The bold tokens of the row alone, drawn a fraction of a pixel to
+    /// the right of `galley` (#978). `None` unless the theme has bold.
+    bold: Option<Arc<Galley>>,
     from: usize,
     to: usize,
     x: f32,
@@ -1336,9 +1339,11 @@ impl EditorView {
                     x = c0 as f32 * char_w;
                 }
                 let text = at.text.slice(from - start..to - start).to_string();
+                let bold = bold_job(&text, from, syntax, &font, palette);
                 let job = line_job(text, from, syntax, &font, palette);
                 RowLayout {
                     galley: ui.fonts_mut(|f| f.layout_job(job)),
+                    bold: bold.map(|j| ui.fonts_mut(|f| f.layout_job(j))),
                     from,
                     to,
                     x,
@@ -2003,6 +2008,7 @@ impl EditorView {
                 let at = lines.get(line);
                 let RowLayout {
                     galley,
+                    bold,
                     from: start,
                     to: clip_end,
                     x: dx,
@@ -2187,6 +2193,9 @@ impl EditorView {
                     );
                 }
                 painter.galley(pos2(gx, y), galley.clone(), palette.text);
+                if let Some(b) = bold {
+                    painter.galley(pos2(gx + bold_shift(font.size), y), b, palette.text);
+                }
                 // Misspelled words: a wavy line under the text, after the
                 // selection so it shows on selected text too.
                 let first_sp = spelling.partition_point(|r| r.end <= start);
@@ -2842,8 +2851,57 @@ fn line_job(
     font: &FontId,
     palette: &theme::Palette,
 ) -> egui::text::LayoutJob {
+    line_job_with(text, start, syntax, font, palette, false)
+}
+
+/// How far the bold pass is shifted right: the editor fonts have no bold
+/// face, so bold tokens are drawn twice, this far apart (#978). The glyph
+/// advances are untouched, so columns stay aligned.
+fn bold_shift(font_size: f32) -> f32 {
+    (font_size * 0.04).max(0.4)
+}
+
+/// The bold tokens of a line as a second job: same text, fonts and
+/// positions as [`line_job`], every other character transparent. `None`
+/// (and no work) unless the theme sets a bold token and the line has one.
+fn bold_job(
+    text: &str,
+    start: usize,
+    syntax: &[CharSpan],
+    font: &FontId,
+    palette: &theme::Palette,
+) -> Option<egui::text::LayoutJob> {
+    if !palette.ui.styles.any_bold() {
+        return None;
+    }
+    let end = start + text.chars().count();
+    let first = syntax.partition_point(|s| s.end() <= start);
+    let has_bold = syntax[first..]
+        .iter()
+        .take_while(|s| s.start() < end)
+        .any(|s| theme::syntax_font(palette, s.style) & theme::font::BOLD != 0);
+    has_bold.then(|| line_job_with(text.to_owned(), start, syntax, font, palette, true))
+}
+
+/// [`line_job`]; with `bold_only`, only the bold tokens are visible.
+#[inline(always)]
+fn line_job_with(
+    text: String,
+    start: usize,
+    syntax: &[CharSpan],
+    font: &FontId,
+    palette: &theme::Palette,
+    bold_only: bool,
+) -> egui::text::LayoutJob {
     use egui::text::{LayoutJob, TextFormat};
-    let plain = TextFormat::simple(font.clone(), palette.text);
+    let plain = TextFormat::simple(
+        font.clone(),
+        if bold_only {
+            egui::Color32::TRANSPARENT
+        } else {
+            palette.text
+        },
+    );
     let end = start + text.chars().count();
     let first = syntax.partition_point(|s| s.end() <= start);
     let spans = syntax[first..].iter().take_while(|s| s.start() < end);
@@ -2875,12 +2933,19 @@ fn line_job(
         if a > cursor {
             job.append(&text[cursor..a], 0.0, plain.clone());
         }
-        let color = theme::syntax(palette, s.style);
+        let mut color = theme::syntax(palette, s.style);
         let bits = theme::syntax_font(palette, s.style);
+        if bold_only && bits & theme::font::BOLD == 0 {
+            color = egui::Color32::TRANSPARENT;
+        }
         let fmt = if bits == 0 {
             TextFormat::simple(font.clone(), color)
         } else {
-            theme::token_format(font, color, bits)
+            let mut f = theme::token_format(font, color, bits);
+            if bold_only {
+                f.underline = egui::Stroke::NONE; // drawn once, by the first pass
+            }
+            f
         };
         job.append(&text[a..b], 0.0, fmt);
         cursor = b;
@@ -2923,7 +2988,114 @@ mod tests {
         assert!(!job.sections[1].format.italics, "plain text stays plain");
         p.ui.styles.keyword = font::BOLD;
         let job = line_job("fn x".into(), 0, &spans, &font_id, &p);
-        assert_eq!(job.sections[0].format, want, "bold alone: regular face");
+        assert_eq!(
+            job.sections[0].format, want,
+            "bold alone: the format is regular, the bold pass draws it"
+        );
+    }
+
+    /// Bold (#978): no bold token means no second job at all (nothing laid
+    /// out, nothing drawn); with one, only that token is visible in the
+    /// overlay and the text, fonts and so the columns are the same.
+    #[test]
+    fn bold_overlay_only_for_bold_tokens_and_keeps_columns() {
+        use crate::theme::font;
+        use text3_language::Style;
+        let font_id = FontId::monospace(14.0);
+        let spans = [CharSpan {
+            range: 0..2,
+            style: Style::Keyword,
+        }];
+        let mut p = theme::DARK;
+        assert!(bold_job("fn x", 0, &spans, &font_id, &p).is_none());
+        p.ui.styles.keyword = font::ITALIC;
+        assert!(bold_job("fn x", 0, &spans, &font_id, &p).is_none());
+        p.ui.styles.keyword = font::BOLD | font::UNDERLINE;
+        assert!(bold_job("fn x", 0, &spans, &font_id, &p).is_some());
+        // A line without a keyword in it: nothing to overlay either.
+        assert!(bold_job("fn x", 5, &spans, &font_id, &p).is_none());
+        let bold = bold_job("fn x", 0, &spans, &font_id, &p).unwrap();
+        let main = line_job("fn x".into(), 0, &spans, &font_id, &p);
+        assert_eq!(bold.text, main.text);
+        assert_eq!(bold.sections[0].format.color, p.syntax.keyword);
+        assert_eq!(bold.sections[0].format.underline, egui::Stroke::NONE);
+        assert_eq!(bold.sections[1].format.color, egui::Color32::TRANSPARENT);
+        assert_eq!(
+            bold.sections[0].format.font_id,
+            main.sections[0].format.font_id
+        );
+        let ctx = egui::Context::default();
+        let mut output = ctx.run_ui(egui::RawInput::default(), |ui| {
+            let (a, b) = ui.fonts_mut(|f| (f.layout_job(main.clone()), f.layout_job(bold.clone())));
+            assert_eq!(a.size(), b.size(), "same advance widths");
+            let x = |g: &Galley, i| g.pos_from_cursor(egui::text::CCursor::new(i)).min.x;
+            for i in 0..=4 {
+                assert_eq!(x(&a, i), x(&b, i), "column {i}");
+            }
+        });
+        output.textures_delta.clear();
+    }
+
+    /// Release microbench for #978: `cargo test -p text3-app --release
+    /// --lib bold_bench -- --ignored --nocapture`.
+    #[test]
+    #[ignore]
+    fn bold_bench() {
+        use crate::theme::font;
+        use std::time::Instant;
+        use text3_language::Style;
+        let font_id = FontId::monospace(14.0);
+        let text = "fn main() { let x = 42; }  // c";
+        let styles = [
+            Style::Keyword,
+            Style::Function,
+            Style::Number,
+            Style::String,
+        ];
+        let spans: Vec<CharSpan> = (0..8usize)
+            .map(|i| CharSpan {
+                range: (i * 4) as u32..(i * 4 + 2) as u32,
+                style: styles[i % 4],
+            })
+            .collect();
+        let mut bold = theme::DARK;
+        bold.ui.styles.keyword = font::BOLD;
+        bold.ui.styles.number = font::BOLD;
+        for (name, p) in [("plain", theme::DARK), ("bold theme", bold)] {
+            let t = Instant::now();
+            let mut n = 0usize;
+            for _ in 0..300_000 {
+                let j = line_job(text.into(), 0, &spans, &font_id, &p);
+                n += j.sections.len();
+                if let Some(b) = bold_job(text, 0, &spans, &font_id, &p) {
+                    n += b.sections.len();
+                }
+            }
+            println!("{name}: line_job(+bold_job) x300k {:?} ({n})", t.elapsed());
+        }
+        let ctx = egui::Context::default();
+        let mut output = ctx.run_ui(egui::RawInput::default(), |ui| {
+            // "warm" fills the glyph atlas, so the next rows compare fairly.
+            for (name, p) in [
+                ("warm", theme::DARK),
+                ("plain", theme::DARK),
+                ("bold theme", bold),
+            ] {
+                let t = Instant::now();
+                for i in 0..20_000 {
+                    // Distinct text per row so the galley cache misses.
+                    let s = format!("{text}{i}");
+                    let j = line_job(s.clone(), 0, &spans, &font_id, &p);
+                    let g = ui.fonts_mut(|f| f.layout_job(j));
+                    if let Some(b) = bold_job(&s, 0, &spans, &font_id, &p) {
+                        let _ = ui.fonts_mut(|f| f.layout_job(b));
+                    }
+                    std::hint::black_box(g);
+                }
+                println!("{name}: layout of 20k rows {:?}", t.elapsed());
+            }
+        });
+        output.textures_delta.clear();
     }
 
     /// Minimap blocks: runs of non-blank characters per display row, tabs
@@ -3324,6 +3496,7 @@ mod tests {
                 // Nonzero offsets also exercise clipped/scrolled rows.
                 let row = RowLayout {
                     galley,
+                    bold: None,
                     from: 10,
                     to: 13,
                     x: 40.0,
@@ -3347,6 +3520,7 @@ mod tests {
                 galley: ctx.fonts_mut(|f| {
                     f.layout_no_wrap(String::new(), font.clone(), egui::Color32::WHITE)
                 }),
+                bold: None,
                 from: 10,
                 to: 10,
                 x: 0.0,

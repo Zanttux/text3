@@ -58,6 +58,29 @@ Sources: [SitePoint, best free monospace fonts](https://www.sitepoint.com/best-m
 | IBMPlexMono-Regular.ttf | github.com/google/fonts `ofl/ibmplexmono` | 6a3412f058c7d8dfd9170c41e85ade48e5156ecb89356110ca57a0a27734af46 |
 | Inconsolata-Regular.ttf | github.com/google/fonts `ofl/inconsolata/Inconsolata[wdth,wght].ttf` (variable; default instance is Regular) | 23ded25b447074d00659392bf9b1123d89df55cb07b0ad9bfef3366d199b5fcb |
 
+## Bold in the editor (#978)
+Themes may ask for bold tokens (docs/THEMES.md). Options measured on
+2026-12-25 against the six bundled fonts and egui's Hack:
+- Bundle bold faces: +0.14-0.6 MB per font uncompressed (about +1.0 MB
+  for the five static families, ~0.45 MB compressed), plus Hack Bold
+  which egui does not ship (the default font would need a new embedded
+  file in the binary); a family switch rebuilds the font set. Rejected:
+  size against the 13.5 MB package budget, and system fonts would still
+  need a fallback.
+- System bold face: only for system fonts, bundled and default fonts
+  have none; the face's advance may differ. Rejected as the only path.
+- Variable `wght` axis: only Inconsolata is variable; not general.
+- Synthetic (chosen): a second layout of the line with only the bold
+  tokens visible, painted a fraction of a pixel to the right of the first.
+  Same fonts, same advances, so columns are identical by construction
+  (test); nothing is loaded or laid out unless the active theme sets bold
+  and the row has a bold token. Measured (release, M-series Mac,
+  `bold_bench` in view.rs): `line_job`+`bold_job` for 300k lines x 8 spans
+  96-151 ms with no bold theme (the same as #936's 104-119 ms: the check is
+  one OR of nine bytes), 179-233 ms with two bold keys; a fresh galley
+  layout of the bold overlay costs about 15 us per row that has a bold
+  token, only for visible rows and cached while the row is unchanged.
+
 # Interface font (#185)
 - The interface uses the system's own font: SF Pro on macOS
   (`/System/Library/Fonts/SFNS.ttf`), Segoe UI on Windows, Noto Sans or

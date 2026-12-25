@@ -62,8 +62,13 @@ pairs for tabs, line numbers and brackets are in the AA test.
 Font styles (#936): the nine syntax keys may add `bold`, `italic` and
 `underline` after the colour (`keyword = #569cd6 bold italic`, or just
 `comment = italic`). Italic is the font's synthetic slant, underline a
-1 px line in the token colour; the editor fonts have a regular face only,
-so `bold` is parsed but draws as regular until a bold face is loaded.
+1 px line in the token colour. Bold (#978) is drawn by painting the bold
+tokens a second time 4 % of the font size (at least 0.4 px) to the right:
+the editor fonts have a regular face only, and this adds no font file,
+no memory and no start-up work, and cannot change a column (advance
+widths are those of the regular face). It works the same with every
+editor font, system fonts included. Rows with no bold token, and every
+theme without `bold`, lay out and draw exactly as before (no second job).
 Unset, nothing changes: the layout format is the same as before, so
 galley caches and the typing path cost the same. Bundled themes set none.
 
