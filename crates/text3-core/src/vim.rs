@@ -108,9 +108,30 @@ pub enum Action {
     Redo,
 }
 
+/// What the layer asks of the host beyond editing (#960): the search
+/// and command-line keys open a prompt or step through the matches of the
+/// host's find. The layer never searches or runs commands itself.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Request {
+    /// `/` (forward), `?` (backward) or `:` was pressed: ask for a line.
+    Prompt(Prompt),
+    /// `n` (or `N`, already turned around): the `count`th next match in
+    /// the direction of the last search.
+    Step { backward: bool, count: usize },
+}
+
+/// Which line the host asks for.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Prompt {
+    Search { backward: bool },
+    Command,
+}
+
 /// The answer to one key.
 #[derive(Debug, Clone, PartialEq, Eq, Default)]
 pub struct Feed {
+    /// A search or command-line request for the host.
+    pub request: Option<Request>,
     /// False: the key is not for the Vim layer (modifier chords, other
     /// keys); the host handles it as usual. The state is untouched.
     pub handled: bool,
@@ -190,6 +211,8 @@ pub struct Vim {
     merge_next: bool,
     ins_text: String,
     ins_count: usize,
+    /// The last search went backward (`?`), so `n` does too.
+    search_back: bool,
 }
 
 // `Debug`/`Default` helpers for the private fields.
@@ -214,6 +237,7 @@ struct Ctx<'a> {
     actions: Vec<Action>,
     undone: bool,
     too_large: bool,
+    request: Option<Request>,
 }
 
 // ---- text helpers -------------------------------------------------------
@@ -484,6 +508,7 @@ impl Vim {
             actions: Vec::new(),
             undone: false,
             too_large: false,
+            request: None,
         };
         if self.expect_caret != Some(ctx.caret) {
             self.want_col = None;
@@ -509,6 +534,7 @@ impl Vim {
             handled: true,
             actions: ctx.actions,
             too_large: ctx.too_large,
+            request: ctx.request,
         }
     }
 
@@ -729,6 +755,28 @@ impl Vim {
                 ctx.undone = true;
             }
             '.' => self.dot(ctx),
+            '/' | '?' | ':' => {
+                self.reset_pending();
+                self.no_repeat = true;
+                let backward = c == '?';
+                if c != ':' {
+                    self.search_back = backward;
+                }
+                ctx.request = Some(Request::Prompt(if c == ':' {
+                    Prompt::Command
+                } else {
+                    Prompt::Search { backward }
+                }));
+            }
+            'n' | 'N' => {
+                let count = self.count.take().unwrap_or(1).min(1_000_000);
+                self.reset_pending();
+                self.no_repeat = true;
+                ctx.request = Some(Request::Step {
+                    backward: self.search_back != (c == 'N'),
+                    count,
+                });
+            }
             c if is_motion(c) => self.motion_key(ctx, c),
             _ => self.reset_pending(),
         }
@@ -1734,6 +1782,99 @@ mod tests {
             h.keys(keys);
         }
         assert!(t.elapsed().as_secs() < 5);
+    }
+
+    #[test]
+    fn search_keys_ask_the_host_and_change_nothing() {
+        let mut h = H::new("a\u{2038}bc", "\n");
+        let f = h.press(Key::ch('/'));
+        assert_eq!(
+            f.request,
+            Some(Request::Prompt(Prompt::Search { backward: false }))
+        );
+        assert!(
+            f.actions
+                .iter()
+                .all(|a| matches!(a, Action::SetSelection { .. }))
+        );
+        let f = h.press(Key::ch('?'));
+        assert_eq!(
+            f.request,
+            Some(Request::Prompt(Prompt::Search { backward: true }))
+        );
+        let f = h.press(Key::ch(':'));
+        assert_eq!(f.request, Some(Request::Prompt(Prompt::Command)));
+        assert_eq!(h.doc.text(), "abc");
+        assert_eq!(h.vim.mode(), Mode::Normal);
+    }
+
+    #[test]
+    fn n_follows_the_last_direction_and_capital_n_turns_around() {
+        let mut h = H::new("x", "\n");
+        let step = |h: &mut H, k: &str| h.press(Key::ch(k.chars().next().unwrap())).request;
+        h.press(Key::ch('/'));
+        assert_eq!(
+            step(&mut h, "n"),
+            Some(Request::Step {
+                backward: false,
+                count: 1
+            })
+        );
+        assert_eq!(
+            step(&mut h, "N"),
+            Some(Request::Step {
+                backward: true,
+                count: 1
+            })
+        );
+        h.press(Key::ch('?'));
+        assert_eq!(
+            step(&mut h, "n"),
+            Some(Request::Step {
+                backward: true,
+                count: 1
+            })
+        );
+        assert_eq!(
+            step(&mut h, "N"),
+            Some(Request::Step {
+                backward: false,
+                count: 1
+            })
+        );
+        // `:` does not change the direction; a count rides along.
+        h.press(Key::ch(':'));
+        h.keys("3");
+        assert_eq!(
+            step(&mut h, "n"),
+            Some(Request::Step {
+                backward: true,
+                count: 3
+            })
+        );
+    }
+
+    #[test]
+    fn search_keys_are_not_commands_in_insert_mode_or_pending_operators() {
+        let mut h = H::new("a\u{2038}bc", "\n");
+        h.keys("i");
+        let f = h.press(Key::ch('/'));
+        assert_eq!(f.request, None);
+        assert_eq!(h.doc.text(), "a/bc");
+        h.keys("<Esc>d");
+        let f = h.press(Key::ch('/'));
+        assert_eq!(f.request, None, "no search motion for operators yet");
+        assert_eq!(h.vim.pending(), "");
+    }
+
+    #[test]
+    fn a_search_is_not_repeated_by_the_dot() {
+        let mut h = H::new("\u{2038}abc abc", "\n");
+        h.keys("x");
+        h.press(Key::ch('/'));
+        h.press(Key::ch('n'));
+        h.keys(".");
+        assert_eq!(h.doc.text(), "c abc", "dot repeated the x, not the search");
     }
 
     #[test]
