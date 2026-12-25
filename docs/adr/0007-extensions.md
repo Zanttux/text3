@@ -1,11 +1,16 @@
 # ADR 0007: Extensions, first sandboxed slice (E16)
 
 - Date: 2026-12-25
-- Status: **Proposed — needs owner approval.** Extensions are a
-  security-sensitive change and a new execution surface, so they fall
-  under "Reserved decisions" in docs/AUTONOMY.md (security-sensitive
-  changes, permissions). Nothing in this ADR is built until the owner
-  approves. Proposed as D58.
+- Status: **Accepted (2026-12-25, D58).** Extensions are a reserved,
+  security-sensitive decision (docs/AUTONOMY.md); the owner delegated
+  it to the PM on 2026-12-25 ("teet itse päätökset"). Decisions taken:
+  (1) order: data packages first, then WASM transform commands;
+  (2) if the engine fails the 5 % G2 rule it ships behind a Cargo
+  feature that is off in the Mac App Store and Microsoft Store builds,
+  and store policy on executable content is checked in the spike;
+  (3) the first code slice is UTF-8 text in, text out: no editor events
+  and no extension UI; (4) the engine spike starts now instead of
+  waiting for M8. A signed curated list, if ever, ties to #174.
 - Issue: #464 (gap 1 of 5 in docs/PRODUCT.md; E16, roadmap M8).
 - Docs only: no production code, no new crate and no measurement was
   run for this ADR. Every figure that would need a build is marked

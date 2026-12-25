@@ -30,7 +30,7 @@ No calendar promises. Each milestone is split into small PR-sized tasks. First v
   - Done (2026-11-29): distraction-free mode (View › Distraction-Free Mode: full screen, chrome hidden, centred column; Esc leaves last).
   - Done (2026-11-30): more highlighted languages, 22 → 39 (Notepad++ ships about 90): Tree-sitter for Batch, CMake, Diff, INI, Makefile, R and Zig; a small lexer for SQL, Kotlin, Swift, Dart, Scala, Haskell, Elixir, Perl, Objective-C and Dockerfile, whose grammars would add 3–13 MB each.
   - Done (2026-11-29): Markdown formatting commands (Edit › Markdown: bold, italic, inline code, link, heading, lists, quote) in source view.
-  - Later (M8, separate ADR): extensions API (E16) and optional local/BYOK writing tools.
+  - Extensions (E16): ADR 0007 accepted 2026-12-25 (D58); engine spike started ahead of M8. Optional local/BYOK writing tools stay M8.
 - (2026-12-03) Gaps from the top-5 competitor map (PRODUCT.md, adds VS Code and TextEdit; #357), by priority:
   - Proposed, awaiting owner approval: extensions ADR and threat model (#464, docs/adr/0007-extensions.md).
   - Done (2026-12-04): word and keyword completion (#465; PRs #476, #500, #517).
