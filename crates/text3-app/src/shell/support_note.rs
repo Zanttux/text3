@@ -25,6 +25,7 @@ impl Shell {
             current,
             self.settings.support_note_off,
             first_run,
+            self.settings.default_apps_asked || self.settings.updates_asked,
         );
         let busy = !self.open_floating().is_empty();
         if show && busy {
@@ -44,7 +45,6 @@ impl Shell {
         if show {
             self.support_open = true;
             self.support_off = false;
-            self.support_focus = true;
         }
     }
 
@@ -72,7 +72,6 @@ impl Shell {
             self.t("support-link-hint", &[]),
             self.t("window-close", &[]),
         );
-        let focus = std::mem::take(&mut self.support_focus);
         let mut off = self.support_off;
         let mut open = true;
         let mut done = false;
@@ -139,9 +138,6 @@ impl Shell {
                         // ring still shows.
                         let fill = ui.visuals().widgets.inactive.weak_bg_fill;
                         let r = ui.add(egui::Button::new(&done_l).fill(fill));
-                        if focus {
-                            r.request_focus();
-                        }
                         if r.clicked() {
                             done = true;
                         }
@@ -160,11 +156,13 @@ impl Shell {
         }
     }
 
-    /// The note closed (Done, Esc or ×): the check box is saved.
+    /// The note closed (Done, Esc or ×): a ticked check box is saved.
     pub(super) fn support_answered(&mut self) {
         self.support_open = false;
-        if self.settings.support_note_off != self.support_off {
-            self.settings.support_note_off = self.support_off;
+        // The note only opens while the setting is on, so the box can only
+        // have been ticked: never overwrite a change made in Settings.
+        if self.support_off && !self.settings.support_note_off {
+            self.settings.support_note_off = true;
             self.save_settings();
         }
     }

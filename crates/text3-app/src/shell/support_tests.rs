@@ -76,6 +76,9 @@ fn closing_saves_the_check_box() {
     s.support_answered();
     assert!(!s.support_open);
     assert!(s.settings.support_note_off);
+    // Turned back on in Settings while the note was open: the note's
+    // unticked box does not overwrite it.
+    s.settings.support_note_off = false;
     s.support_open = true;
     s.support_off = false;
     s.support_answered();

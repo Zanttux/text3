@@ -13,6 +13,9 @@ use crate::update::Version;
 /// - `current`: this build's version.
 /// - `opted_out`: "Don't show this again" / Settings › General.
 /// - `first_run_pending`: the first-start Set Up window opens now.
+/// - `existing_install`: an earlier build already ran here (a first-start
+///   question was answered), so a missing `prev_seen` is an upgrade from
+///   a build without this setting, not a fresh install.
 ///
 /// Downgrades, equal versions and versions that do not parse never show it.
 pub fn should_show_support(
@@ -20,15 +23,18 @@ pub fn should_show_support(
     current: &str,
     opted_out: bool,
     first_run_pending: bool,
+    existing_install: bool,
 ) -> bool {
     if opted_out || first_run_pending {
         return false;
     }
-    let (Some(prev), Some(now)) = (prev_seen.and_then(Version::parse), Version::parse(current))
-    else {
+    let Some(now) = Version::parse(current) else {
         return false;
     };
-    now.is_newer_than(&prev)
+    match prev_seen {
+        None => existing_install,
+        Some(p) => Version::parse(p).is_some_and(|prev| now.is_newer_than(&prev)),
+    }
 }
 
 #[cfg(test)]
@@ -37,26 +43,30 @@ mod tests {
 
     #[test]
     fn when_the_note_shows() {
-        // (prev_seen, current, opted_out, first_run_pending, shown)
-        let table: [(Option<&str>, &str, bool, bool, bool); 12] = [
-            (None, "0.3.0", false, false, false),
-            (None, "0.3.0", false, true, false),
-            (Some("0.2.5"), "0.3.0", false, false, true),
-            (Some("0.2.5"), "0.2.6", false, false, true),
-            (Some("0.2.5"), "0.2.5", false, false, false),
-            (Some("0.3.0"), "0.2.5", false, false, false),
-            (Some("0.2.5"), "0.3.0", true, false, false),
-            (Some("0.2.5"), "0.3.0", false, true, false),
-            (Some("0.2.5-nightly.1"), "0.2.5", false, false, true),
-            (Some("0.2.5"), "0.2.5-dev.1", false, false, false),
-            (Some("junk"), "0.3.0", false, false, false),
-            (Some("0.2.5"), "junk", false, false, false),
+        // (prev_seen, current, opted_out, first_run_pending, existing, shown)
+        #[allow(clippy::type_complexity)]
+        let table: [(Option<&str>, &str, bool, bool, bool, bool); 15] = [
+            (None, "0.3.0", false, false, false, false),
+            (None, "0.3.0", false, true, false, false),
+            (None, "0.3.0", false, false, true, true),
+            (None, "0.3.0", true, false, true, false),
+            (None, "junk", false, false, true, false),
+            (Some("0.2.5"), "0.3.0", false, false, false, true),
+            (Some("0.2.5"), "0.2.6", false, false, false, true),
+            (Some("0.2.5"), "0.2.5", false, false, false, false),
+            (Some("0.3.0"), "0.2.5", false, false, false, false),
+            (Some("0.2.5"), "0.3.0", true, false, false, false),
+            (Some("0.2.5"), "0.3.0", false, true, false, false),
+            (Some("0.2.5-nightly.1"), "0.2.5", false, false, false, true),
+            (Some("0.2.5"), "0.2.5-dev.1", false, false, false, false),
+            (Some("junk"), "0.3.0", false, false, false, false),
+            (Some("0.2.5"), "junk", false, false, false, false),
         ];
-        for (prev, cur, off, first, want) in table {
+        for (prev, cur, off, first, existing, want) in table {
             assert_eq!(
-                should_show_support(prev, cur, off, first),
+                should_show_support(prev, cur, off, first, existing),
                 want,
-                "{prev:?} -> {cur} off={off} first={first}"
+                "{prev:?} -> {cur} off={off} first={first} existing={existing}"
             );
         }
     }

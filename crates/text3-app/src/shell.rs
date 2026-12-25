@@ -665,7 +665,6 @@ pub struct Shell {
     /// first frame (Done takes focus).
     support_open: bool,
     support_off: bool,
-    support_focus: bool,
     /// The Text³ lockups shown in About, light and dark (each decoded the
     /// first time About shows it).
     about_logo: [Option<egui::TextureHandle>; 2],
@@ -1254,7 +1253,6 @@ impl Shell {
             about_open: false,
             support_open: false,
             support_off: false,
-            support_focus: false,
             about_logo: [None, None],
             headings: None,
             goto: Default::default(),
