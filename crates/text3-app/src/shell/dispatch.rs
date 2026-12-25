@@ -138,8 +138,8 @@ impl Shell {
                 MenuAction::CompareSaved
                 | MenuAction::Revert
                 | MenuAction::CopyPath
-                | MenuAction::Reveal
-                | MenuAction::RenameFile => self.tab_path(self.ws.active().id).is_some(),
+                | MenuAction::Reveal => self.tab_path(self.ws.active().id).is_some(),
+                MenuAction::RenameFile => self.can_rename_active_file(),
                 MenuAction::PlayMacro | MenuAction::PlayMacroTimes => {
                     !self.macro_cmds.is_empty() && !self.editor().is_recording()
                 }

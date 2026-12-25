@@ -54,12 +54,34 @@ impl OpError {
     }
 }
 
+/// Names Windows keeps for devices, with or without an extension.
+fn reserved(part: &str) -> bool {
+    let stem = part.split('.').next().unwrap_or("").trim_end_matches(' ');
+    let up = stem.to_uppercase();
+    matches!(
+        up.as_str(),
+        "CON" | "PRN" | "AUX" | "NUL" | "CONIN$" | "CONOUT$"
+    ) || ["COM", "LPT"].iter().any(|d| {
+        up.strip_prefix(d).is_some_and(|n| {
+            let mut c = n.chars();
+            matches!(
+                (c.next(), c.next()),
+                (Some('1'..='9' | '¹' | '²' | '³'), None)
+            )
+        })
+    })
+}
+
 /// One part of a name: not empty, not `.` or `..`, no forbidden or control
-/// character.
+/// character, no Windows device name, and no trailing `.` or space (Windows
+/// drops them, so the item would not have the name typed). Refused on every
+/// system, so a project moves between them.
 fn valid_part(part: &str) -> bool {
     !part.is_empty()
         && part != "."
         && part != ".."
+        && !part.ends_with(['.', ' '])
+        && !reserved(part)
         && !part
             .chars()
             .any(|c| c.is_control() || FORBIDDEN.contains(&c))
@@ -253,11 +275,39 @@ mod tests {
         ] {
             assert!(matches!(at(bad), Err(OpError::Invalid)), "{bad:?}");
         }
-        for bad in ["a//b", ".", "a/./b", "alikansio ü/"] {
+        for bad in [
+            "a//b",
+            ".",
+            "a/./b",
+            "alikansio ü/",
+            "CON",
+            "con",
+            "Nul.txt",
+            "aux.tar.gz",
+            "COM1",
+            "lpt9.log",
+            "COM³",
+            "ends.",
+            "a /b",
+            "sub/PRN ",
+            "a/CON.md",
+        ] {
             assert!(matches!(at(bad), Err(OpError::Invalid)), "{bad:?}");
         }
         for out in ["../x.txt", "alikansio ü/../../x", "/etc/passwd"] {
             assert!(matches!(at(out), Err(OpError::Outside)), "{out:?}");
+        }
+        // Look-alikes that are not device names are fine.
+        for ok in [
+            "COM0",
+            "COM10",
+            "CONSOLE",
+            "console.txt",
+            "NULL",
+            "my.con",
+            "a.b",
+        ] {
+            assert!(at(ok).is_ok(), "{ok:?}");
         }
         assert_eq!(at(" näytä me.txt ").unwrap(), root.join("näytä me.txt"));
     }

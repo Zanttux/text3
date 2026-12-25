@@ -490,3 +490,42 @@ fn rename_file_in_the_palette_opens_the_name_field_of_the_active_file() {
     assert_eq!(e.kind, crate::sidebar::EditKind::Rename(z));
     assert_eq!(e.text, "z.txt");
 }
+
+#[test]
+fn rename_file_is_off_for_a_file_outside_the_project_and_keeps_the_folder() {
+    let mut p = proj();
+    let outside = p.root.parent().unwrap().join("outside.txt");
+    std::fs::write(&outside, "x").unwrap();
+    p.h.s.open(&outside);
+    assert!(!p.h.s.enabled(MenuAction::RenameFile));
+    let ctx = p.h.ctx.clone();
+    p.h.s.dispatch(MenuAction::RenameFile, &ctx);
+    assert!(p.h.s.sidebar.edit.is_none());
+    assert_eq!(
+        p.h.s.folder.root.as_ref(),
+        Some(&p.root),
+        "project unchanged"
+    );
+    p.h.s.open(&p.root.join("z.txt"));
+    assert!(p.h.s.enabled(MenuAction::RenameFile));
+}
+
+#[test]
+fn windows_device_names_are_refused_in_the_field() {
+    let mut p = proj();
+    let a = p.root.join("a b.txt");
+    p.h.s.sidebar.begin_rename(&a, false);
+    type_in_field(&mut p, "nul.txt");
+    assert!(
+        p.h.s
+            .sidebar
+            .edit
+            .as_ref()
+            .unwrap()
+            .error
+            .as_deref()
+            .unwrap()
+            .starts_with("A name cannot")
+    );
+    assert!(a.exists());
+}

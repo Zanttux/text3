@@ -13,10 +13,14 @@
 - #928 (first slice): the above. G1 design approved on the issue. Data
   safety (G4): create uses fail-if-exists, rename is one no-replace system
   call (`renameat2`, `renamex_np`, `MoveFileExW`), recovery snapshots are
-  rewritten under the new path, trashed files keep their tabs open. Tested
-  headless with temp folders (names with spaces and non-ASCII letters,
-  conflicts, retargeting dirty tabs, trash failure) and on macOS; the
-  Windows (`SHFileOperationW`) and Linux (freedesktop trash) code compiles
-  for those targets and its Linux logic is tested on macOS, but neither was
-  run on its system. No new crates. Not yet: drag and drop, copy and
-  duplicate, multi-select, undo of file operations.
+  rewritten under the new path, trashed files keep their tabs open. Names
+  that Windows cannot keep (CON, NUL, COM1, a trailing dot or space) are
+  refused everywhere. Windows trash uses `IFileOperation` after checking
+  that the drive has a Recycle Bin that is on and big enough (on a Windows
+  11 VM the shell deleted for good on a drive without one, so that case is
+  refused first). Linux follows the freedesktop trash incl. the volume's
+  `.Trash/$uid` and `.Trash-$uid`. Tested headless on macOS, on an Ubuntu
+  24.04 VM (unit tests and a real trash incl. another file system) and a
+  Windows 11 ARM VM (real Recycle Bin, and a drive with the bin turned off:
+  the file stays). Not run: macOS real Trash, GUI. No new crates. Not yet:
+  drag and drop, copy and duplicate, multi-select, undo of file operations.

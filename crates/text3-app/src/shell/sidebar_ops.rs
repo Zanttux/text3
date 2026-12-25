@@ -185,9 +185,22 @@ impl Shell {
         }
     }
 
+    /// Rename File needs a file inside the open project folder: the
+    /// sidebar renames only there, and a file elsewhere must not switch the
+    /// project folder.
+    pub(super) fn can_rename_active_file(&self) -> bool {
+        let (Some(root), Some(f)) = (self.folder.root.as_ref(), self.editor().file()) else {
+            return false;
+        };
+        f.path.starts_with(root) && !self.ws.active().viewer
+    }
+
     /// Rename File (palette): the active tab's file, in the sidebar's name
     /// field (shown if hidden), the same code path as F2 there.
     pub(super) fn rename_active_file(&mut self) {
+        if !self.can_rename_active_file() {
+            return;
+        }
         let Some(path) = self.editor().file().map(|f| f.path.clone()) else {
             return;
         };
