@@ -87,7 +87,6 @@ that folder.
 | `match` | Find matches in the text. Without it: a faint `warning`. |
 | `match-current` | The find match the caret is on. Without it: the same as `match`. |
 | `bracket-match` | The outline of a bracket pair. Without it: `muted`. |
-| `scrollbar` | The scroll bar handle (also check marks and other lines drawn in the control colour). Without it: Text³'s gray. |
 
 The keys from `tab-active` on are optional extras: a theme that leaves
 them out looks exactly as it did before they existed. Colours with
@@ -160,7 +159,6 @@ selection = #2d4a6a       # selected text (default: accent, tinted)
 match = #5a4a1e           # find matches (default: warning, tinted)
 match-current = #8a6d1f   # the match find is on (default: match)
 bracket-match = #8b9bb0   # outline of a bracket pair (default: muted)
-scrollbar = #6b7a8c       # scroll bar handle (default: Text³'s gray)
 ```
 
 ## A short theme

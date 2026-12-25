@@ -46,7 +46,7 @@ pub struct Palette {
 /// Optional UI colours of a theme (#934): a theme file sets them, the
 /// bundled themes leave them all unset. Each unset key falls back to what
 /// the colour was before the key existed, so an old theme looks the same.
-/// 12 keys of 5 bytes: 60 bytes on a palette, read when drawing, never
+/// 11 keys of 5 bytes: 55 bytes on a palette, read when drawing, never
 /// computed per frame.
 #[derive(Debug, Clone, Copy, PartialEq, Default)]
 pub struct UiKeys {
@@ -61,7 +61,6 @@ pub struct UiKeys {
     pub find_match: Option<Color32>,
     pub find_match_current: Option<Color32>,
     pub bracket_match: Option<Color32>,
-    pub scrollbar: Option<Color32>,
 }
 
 impl UiKeys {
@@ -78,7 +77,6 @@ impl UiKeys {
         find_match: None,
         find_match_current: None,
         bracket_match: None,
-        scrollbar: None,
     };
 }
 
@@ -461,14 +459,6 @@ pub(crate) fn apply(ctx: &egui::Context, theme: Theme, p: &Palette) {
                 } else {
                     was.fg_stroke.color
                 };
-            }
-            // A theme's own scroll bar colour (#934): the handle's colour
-            // is egui's widget stroke; unset, nothing changes.
-            if let Some(c) = p.ui.scrollbar {
-                let w = &mut style.visuals.widgets;
-                for s in [&mut w.inactive, &mut w.hovered, &mut w.active] {
-                    s.fg_stroke.color = c;
-                }
             }
             style.spacing.scroll.active_handle_opacity = if p.high_contrast {
                 1.0

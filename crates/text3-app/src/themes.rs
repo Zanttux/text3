@@ -222,7 +222,7 @@ pub const BUNDLED: [(&str, &str, &Palette); 8] = [
 /// Every colour key [`slot`] accepts, in the order the wiki lists them
 /// (the tests check this list against the parser and the wiki page).
 #[cfg(test)]
-const COLOUR_KEYS: [&str; 30] = [
+const COLOUR_KEYS: [&str; 29] = [
     "canvas",
     "surface",
     "text",
@@ -252,7 +252,6 @@ const COLOUR_KEYS: [&str; 30] = [
     "match",
     "match-current",
     "bracket-match",
-    "scrollbar",
 ];
 
 /// The palette colour a key sets.
@@ -288,7 +287,6 @@ fn slot<'a>(p: &'a mut Palette, key: &str) -> Option<&'a mut Color32> {
         "match" => p.ui.find_match.insert(Color32::BLACK),
         "match-current" => p.ui.find_match_current.insert(Color32::BLACK),
         "bracket-match" => p.ui.bracket_match.insert(Color32::BLACK),
-        "scrollbar" => p.ui.scrollbar.insert(Color32::BLACK),
         _ => return None,
     })
 }
@@ -786,7 +784,7 @@ mod tests {
             "name = N\ntab-active = #010203\ntab-inactive = #040506\ntab-hover = #070809\n\
              tab-accent = #0A0B0C\ngutter = #0D0E0F\nline-number-active = #101112\n\
              current-line = #131415\nselection = #161718\nmatch = #191A1B\n\
-             match-current = #1C1D1E\nbracket-match = #1F2021\nscrollbar = #222324\n",
+             match-current = #1C1D1E\nbracket-match = #1F2021\n",
         )
         .unwrap();
         assert_eq!(p.tab_active_bg(), hex(0x010203));
@@ -800,7 +798,6 @@ mod tests {
         assert_eq!(p.find_match_bg(), hex(0x191A1B));
         assert_eq!(p.find_match_current_bg(), hex(0x1C1D1E));
         assert_eq!(p.bracket_match_colour(), hex(0x1F2021));
-        assert_eq!(p.ui.scrollbar, Some(hex(0x222324)));
         // The base colours stay those of the dark base.
         assert_eq!((p.canvas, p.accent), (DARK.canvas, DARK.accent));
         // Without match-current the current match looks like the others.

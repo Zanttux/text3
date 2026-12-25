@@ -55,8 +55,7 @@ the key existed, so older files and the bundled themes look the same:
 `tab-active` (canvas), `tab-inactive` (surface), `tab-hover` (none),
 `tab-accent` (accent), `gutter` (none), `line-number-active` (text),
 `current-line` (none), `selection` (accent, tinted), `match` (warning,
-tinted), `match-current` (match), `bracket-match` (muted), `scrollbar`
-(Text³'s gray). The palette grows by 12 optional colours (60 bytes), read
+tinted), `match-current` (match), `bracket-match` (muted). The palette grows by 11 optional colours (55 bytes), read
 only where they are drawn. Bundled themes set none; their contrast
 pairs for tabs, line numbers and brackets are in the AA test.
 
