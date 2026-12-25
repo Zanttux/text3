@@ -921,6 +921,7 @@ edit-prev-change = Önceki değişiklik
 edit-stage-change = Değişikliği hazırla
 edit-discard-change = Değişikliği at
 change-staged = { $total } değişiklikten { $index }. hazırlandı.
+change-staged-unsaved = { $total } değişiklikten { $index }. düzenleyicideki metinden hazırlandı (henüz kaydedilmedi).
 change-discarded = { $total } değişiklikten { $index }. atıldı.
 change-already-staged = { $index }. değişiklik zaten hazırlanmış.
 change-none-here = İmleçte değişiklik yok.

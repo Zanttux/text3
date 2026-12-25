@@ -348,7 +348,7 @@ fn git(dir: &Path, args: &[&str]) -> String {
 /// `git`.
 fn real_repo(dir: &Path, bytes: &[u8]) -> Option<PathBuf> {
     if !text3_io::gitindex::available() {
-        eprintln!("git not found: skipped");
+        eprintln!("SKIPPED: git not found, the Stage Change tests did not run");
         return None;
     }
     git(dir, &["init", "-q"]);

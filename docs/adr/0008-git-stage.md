@@ -45,10 +45,26 @@ B, in `text3_io::gitindex`, the only module that starts a program.
   the line break the index already uses; only lines of the hunk change.
 - The user's global Git configuration applies as for any Git use.
 
+## Hardening added in review (PR #950)
+- The program is resolved once, off the interface thread: on macOS the
+  `git` in the directory `xcode-select -p` names, else Homebrew's
+  (`/opt/homebrew/bin`, `/usr/local/bin`); the `/usr/bin/git` stub is
+  never started, because without Git it opens the Command Line Tools
+  install dialog. Elsewhere the first absolute `PATH` entry with a `git`.
+  Found nothing: "Git was not found" and Stage Change is greyed.
+- Each command is killed after 10 seconds ("timed out").
+- Windows: no console window (`CREATE_NO_WINDOW`) and the `\\?\` prefix
+  is removed from the work tree path before `git -C`.
+- Allowed environment: `PATH`, `HOME`, `USERPROFILE`, `HOMEDRIVE`,
+  `HOMEPATH`, `APPDATA`, `ProgramData`, `SystemRoot`, `TMPDIR`, `TEMP`,
+  `DEVELOPER_DIR`, `XDG_CONFIG_HOME`, `GIT_CONFIG_GLOBAL`.
+- **Mac App Store build: Stage Change is not offered** (menu, palette,
+  context menu); the sandbox gives no `git` program. Discard Change needs
+  no Git and stays.
+
 ## Consequences
-- Needs `git` on `PATH`; without it the status bar says so. Sandboxed
-  store builds may not be allowed to start it; the same message shows and
-  nothing is changed (to verify per store build).
+- Needs `git` on `PATH`; without it the status bar says so. The Microsoft Store (MSIX) build has not been checked for starting `git`;
+  the message shows and nothing changes if it cannot.
 - Between reading the index entry and `update-index` another program may
   stage the same file; Git's lock makes the write safe but the last
   writer wins for that file. Accepted for a single-user editor.

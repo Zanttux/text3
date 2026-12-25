@@ -10,6 +10,6 @@
 ## Status
 - #929: first slice. Stage runs the local `git` plumbing only on the
   command (ADR 0008, D59); the change marks still never start `git`.
-  11 new strings in all 26 locales. Not done: change numbers in the menu
+  12 new strings in all 26 locales. Not done: change numbers in the menu
   item names, a tip for why the commands are greyed, a stale-file message.
-  No start-up path touched; nothing new on the first frame.
+  Stage Change is not offered in the Mac App Store build. No start-up path touched; nothing new on the first frame.

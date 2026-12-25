@@ -1382,7 +1382,11 @@ impl Shell {
             copy: self.t("edit-copy", &[]),
             paste: self.t("edit-paste", &[]),
             select_all: self.t("edit-select-all", &[]),
-            stage_change: self.t("edit-stage-change", &[]),
+            stage_change: if text3_app::MAC_STORE {
+                String::new()
+            } else {
+                self.t("edit-stage-change", &[])
+            },
             discard_change: self.t("edit-discard-change", &[]),
         }
     }

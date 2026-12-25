@@ -921,6 +921,7 @@ edit-prev-change = Vorherige Änderung
 edit-stage-change = Änderung vormerken
 edit-discard-change = Änderung verwerfen
 change-staged = Änderung { $index } von { $total } vorgemerkt.
+change-staged-unsaved = Änderung { $index } von { $total } aus dem Text im Editor vorgemerkt (noch nicht gespeichert).
 change-discarded = Änderung { $index } von { $total } verworfen.
 change-already-staged = Änderung { $index } ist schon vorgemerkt.
 change-none-here = An der Schreibmarke gibt es keine Änderung.

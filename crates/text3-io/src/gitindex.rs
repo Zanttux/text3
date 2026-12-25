@@ -1,7 +1,9 @@
 //! Staging one file's text in the Git index (#929, ADR 0008).
 //!
 //! The only code in Text³ that starts the `git` program, and only when the
-//! user asks to stage a change. Three plumbing commands do the work, each
+//! user asks to stage a change. It finds a real `git` first ([`git_path`]:
+//! on macOS never the `/usr/bin/git` stub, which opens the Command Line
+//! Tools install dialog) and kills a command after ten seconds. Three plumbing commands do the work, each
 //! given the work tree with `-C`, never started inside it and never given
 //! a shell: `ls-files -s` (the file's index entry), `cat-file blob` (its
 //! staged bytes), `hash-object -w` (write the new blob) and `update-index
@@ -17,7 +19,11 @@
 //! as for any Git use.
 
 use std::io::{Read, Write};
+use std::path::{Path, PathBuf};
 use std::process::{Command, Stdio};
+use std::sync::OnceLock;
+use std::sync::atomic::{AtomicBool, Ordering};
+use std::time::{Duration, Instant};
 
 use crate::git::Repo;
 
@@ -49,45 +55,125 @@ pub struct Entry {
     pub bytes: Vec<u8>,
 }
 
-fn run(
-    repo: &Repo,
-    args: &[&str],
+/// Longest a `git` command may run before it is killed.
+const DEADLINE: Duration = Duration::from_secs(10);
+
+/// Environment variables passed on: where Git finds the user's own
+/// configuration and the system tools (nothing else is).
+const ENV_ALLOW: &[&str] = &[
+    "PATH",
+    "HOME",
+    "USERPROFILE",
+    "HOMEDRIVE",
+    "HOMEPATH",
+    "APPDATA",
+    "ProgramData",
+    "SystemRoot",
+    "TMPDIR",
+    "TEMP",
+    "DEVELOPER_DIR",
+    "XDG_CONFIG_HOME",
+    "GIT_CONFIG_GLOBAL",
+];
+
+static GIT: OnceLock<Option<PathBuf>> = OnceLock::new();
+
+/// A real `git` program: on macOS the one in the active developer
+/// directory or Homebrew, never the `/usr/bin/git` stub (it opens the
+/// Command Line Tools install dialog when there is no Git); elsewhere the
+/// first absolute `PATH` entry holding one.
+fn resolve() -> Option<PathBuf> {
+    #[cfg(target_os = "macos")]
+    {
+        let mut candidates = Vec::new();
+        let dir = Command::new("/usr/bin/xcode-select")
+            .arg("-p")
+            .stdin(Stdio::null())
+            .stderr(Stdio::null())
+            .output()
+            .ok()
+            .filter(|o| o.status.success())
+            .map(|o| PathBuf::from(String::from_utf8_lossy(&o.stdout).trim()));
+        if let Some(d) = dir.filter(|d| d.is_dir()) {
+            candidates.push(d.join("usr/bin/git"));
+        }
+        candidates.push(PathBuf::from("/opt/homebrew/bin/git"));
+        candidates.push(PathBuf::from("/usr/local/bin/git"));
+        candidates.into_iter().find(|p| p.is_file())
+    }
+    #[cfg(not(target_os = "macos"))]
+    {
+        let name = if cfg!(windows) { "git.exe" } else { "git" };
+        std::env::split_paths(&std::env::var_os("PATH")?)
+            .filter(|d| d.is_absolute())
+            .map(|d| d.join(name))
+            .find(|p| p.is_file())
+    }
+}
+
+/// The `git` program to run, found once. May run a short program
+/// (macOS): never call it on the interface thread.
+pub fn git_path() -> Option<&'static Path> {
+    GIT.get_or_init(resolve).as_deref()
+}
+
+/// Whether a `git` program exists, once known (see [`probe_in_background`]).
+pub fn known() -> Option<bool> {
+    GIT.get().map(Option::is_some)
+}
+
+/// Look for the `git` program on a thread of its own (once); `wake` is
+/// called when the answer is known.
+pub fn probe_in_background(wake: impl FnOnce() + Send + 'static) {
+    static STARTED: AtomicBool = AtomicBool::new(false);
+    if GIT.get().is_some() || STARTED.swap(true, Ordering::SeqCst) {
+        return;
+    }
+    let spawned = std::thread::Builder::new()
+        .name("text3-git-probe".into())
+        .spawn(move || {
+            git_path();
+            wake();
+        });
+    if spawned.is_err() {
+        STARTED.store(false, Ordering::SeqCst);
+    }
+}
+
+/// `path` without Windows' `\\?\` verbatim prefix, which Git does not
+/// accept (`\\?\UNC\server\share` becomes `\\server\share`).
+fn plain_path(path: &Path) -> PathBuf {
+    let s = path.to_string_lossy();
+    if let Some(rest) = s.strip_prefix(r"\\?\UNC\") {
+        PathBuf::from(format!(r"\\{rest}"))
+    } else if let Some(rest) = s.strip_prefix(r"\\?\") {
+        PathBuf::from(rest)
+    } else {
+        path.to_path_buf()
+    }
+}
+
+/// Run `cmd` (stdin, stdout and stderr are set here) to the end or kill it
+/// at `deadline`; its output at most `max_out` bytes.
+fn exec(
+    mut cmd: Command,
     input: Option<&[u8]>,
     max_out: usize,
+    deadline: Duration,
 ) -> Result<Vec<u8>, StageError> {
-    let mut cmd = Command::new("git");
-    cmd.env_clear();
-    for key in [
-        "PATH",
-        "HOME",
-        "USERPROFILE",
-        "SystemRoot",
-        "TMPDIR",
-        "TEMP",
-    ] {
-        if let Some(v) = std::env::var_os(key) {
-            cmd.env(key, v);
-        }
+    cmd.stdin(if input.is_some() {
+        Stdio::piped()
+    } else {
+        Stdio::null()
+    })
+    .stdout(Stdio::piped())
+    .stderr(Stdio::piped());
+    #[cfg(windows)]
+    {
+        use std::os::windows::process::CommandExt;
+        // CREATE_NO_WINDOW: no console window flashes up.
+        cmd.creation_flags(0x0800_0000);
     }
-    cmd.env("LC_ALL", "C")
-        .env("GIT_TERMINAL_PROMPT", "0")
-        .env("GIT_OPTIONAL_LOCKS", "0")
-        .arg("-C")
-        .arg(&repo.work_tree)
-        .args([
-            "-c",
-            "core.fsmonitor=false",
-            "--literal-pathspecs",
-            "--no-pager",
-        ])
-        .args(args)
-        .stdin(if input.is_some() {
-            Stdio::piped()
-        } else {
-            Stdio::null()
-        })
-        .stdout(Stdio::piped())
-        .stderr(Stdio::piped());
     let mut child = cmd.spawn().map_err(|e| {
         if e.kind() == std::io::ErrorKind::NotFound {
             StageError::NoGit
@@ -104,24 +190,50 @@ fn run(
             }
         })
     });
-    let mut out = Vec::new();
-    if let Some(stdout) = child.stdout.take() {
-        let _ = stdout.take(max_out as u64 + 1).read_to_end(&mut out);
-    }
-    let mut err = Vec::new();
-    if let Some(stderr) = child.stderr.take() {
-        let _ = stderr.take(8 << 10).read_to_end(&mut err);
-    }
-    if out.len() > max_out {
-        let _ = child.kill();
-        let _ = child.wait();
-        return Err(StageError::TooLarge);
-    }
-    let status = child
-        .wait()
-        .map_err(|e| StageError::Failed(e.to_string()))?;
+    let reader = |pipe: Option<Box<dyn Read + Send>>, max: usize| {
+        std::thread::spawn(move || {
+            let mut out = Vec::new();
+            if let Some(p) = pipe {
+                let _ = p.take(max as u64 + 1).read_to_end(&mut out);
+            }
+            out
+        })
+    };
+    let out = reader(
+        child
+            .stdout
+            .take()
+            .map(|p| Box::new(p) as Box<dyn Read + Send>),
+        max_out,
+    );
+    let err = reader(
+        child
+            .stderr
+            .take()
+            .map(|p| Box::new(p) as Box<dyn Read + Send>),
+        8 << 10,
+    );
+    let start = Instant::now();
+    let status = loop {
+        match child.try_wait() {
+            Ok(Some(s)) => break Ok(s),
+            Ok(None) if start.elapsed() >= deadline => {
+                let _ = child.kill();
+                let _ = child.wait();
+                break Err(StageError::Failed("timed out".into()));
+            }
+            Ok(None) => std::thread::sleep(Duration::from_millis(10)),
+            Err(e) => break Err(StageError::Failed(e.to_string())),
+        }
+    };
+    let out = out.join().unwrap_or_default();
+    let err = err.join().unwrap_or_default();
     if let Some(w) = writer {
         let _ = w.join();
+    }
+    let status = status?;
+    if out.len() > max_out {
+        return Err(StageError::TooLarge);
     }
     if status.success() {
         return Ok(out);
@@ -132,6 +244,35 @@ fn run(
     }
     let first = text.lines().next().unwrap_or("").trim();
     Err(StageError::Failed(first.chars().take(200).collect()))
+}
+
+fn run(
+    repo: &Repo,
+    args: &[&str],
+    input: Option<&[u8]>,
+    max_out: usize,
+) -> Result<Vec<u8>, StageError> {
+    let git = git_path().ok_or(StageError::NoGit)?;
+    let mut cmd = Command::new(git);
+    cmd.env_clear();
+    for key in ENV_ALLOW {
+        if let Some(v) = std::env::var_os(key) {
+            cmd.env(key, v);
+        }
+    }
+    cmd.env("LC_ALL", "C")
+        .env("GIT_TERMINAL_PROMPT", "0")
+        .env("GIT_OPTIONAL_LOCKS", "0")
+        .arg("-C")
+        .arg(plain_path(&repo.work_tree))
+        .args([
+            "-c",
+            "core.fsmonitor=false",
+            "--literal-pathspecs",
+            "--no-pager",
+        ])
+        .args(args);
+    exec(cmd, input, max_out, DEADLINE)
 }
 
 fn path_arg(rel: &[String]) -> String {
@@ -196,14 +337,10 @@ pub fn write(repo: &Repo, rel: &[String], mode: &str, bytes: &[u8]) -> Result<()
     Ok(())
 }
 
-/// Whether a `git` program can be started at all (tests skip without).
+/// Whether a `git` program exists (looks for it if not yet known: not on
+/// the interface thread).
 pub fn available() -> bool {
-    Command::new("git")
-        .arg("--version")
-        .stdout(Stdio::null())
-        .stderr(Stdio::null())
-        .status()
-        .is_ok_and(|s| s.success())
+    git_path().is_some()
 }
 
 #[cfg(test)]
@@ -231,7 +368,7 @@ mod tests {
     /// A repository with `name` committed as `text`.
     fn repo_with(text: &[u8]) -> Option<(tempfile::TempDir, std::path::PathBuf)> {
         if !available() {
-            eprintln!("git not found: skipped");
+            eprintln!("SKIPPED: git not found, the gitindex tests did not run");
             return None;
         }
         let dir = tempfile::tempdir().expect("temp dir");
@@ -295,5 +432,27 @@ mod tests {
             .expect("merge");
         assert!(!merge.status.success());
         assert_eq!(read(&repo, &rel), Err(StageError::Conflict));
+    }
+
+    #[test]
+    fn verbatim_prefixes_are_stripped() {
+        assert_eq!(plain_path(Path::new(r"\\?\C:\a\b")), Path::new(r"C:\a\b"));
+        assert_eq!(
+            plain_path(Path::new(r"\\?\UNC\srv\share\a")),
+            Path::new(r"\\srv\share\a")
+        );
+        assert_eq!(plain_path(Path::new("/a/b")), Path::new("/a/b"));
+    }
+
+    /// A command that never ends is killed at the deadline.
+    #[cfg(unix)]
+    #[test]
+    fn a_slow_command_is_killed() {
+        let mut cmd = Command::new("sleep");
+        cmd.arg("30");
+        let t = Instant::now();
+        let r = exec(cmd, None, 16, Duration::from_millis(200));
+        assert_eq!(r, Err(StageError::Failed("timed out".into())));
+        assert!(t.elapsed() < Duration::from_secs(5));
     }
 }

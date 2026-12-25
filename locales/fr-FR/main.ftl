@@ -946,6 +946,7 @@ edit-prev-change = Modification précédente
 edit-stage-change = Indexer la modification
 edit-discard-change = Annuler la modification
 change-staged = Modification { $index } sur { $total } indexée.
+change-staged-unsaved = Modification { $index } sur { $total } indexée depuis le texte de l’éditeur (pas encore enregistré).
 change-discarded = Modification { $index } sur { $total } annulée.
 change-already-staged = La modification { $index } est déjà indexée.
 change-none-here = Il n’y a aucune modification au niveau du curseur.

@@ -892,6 +892,7 @@ edit-prev-change = 上一處變更
 edit-stage-change = 暫存變更
 edit-discard-change = 捨棄變更
 change-staged = 已暫存第 { $index } 處變更（共 { $total } 處）。
+change-staged-unsaved = 已從編輯器中的文字暫存第 { $index } 處變更（共 { $total } 處，尚未儲存）。
 change-discarded = 已捨棄第 { $index } 處變更（共 { $total } 處）。
 change-already-staged = 第 { $index } 處變更已暫存。
 change-none-here = 游標處沒有變更。

@@ -921,6 +921,7 @@ edit-prev-change = Előző változás
 edit-stage-change = Változás előkészítése
 edit-discard-change = Változás elvetése
 change-staged = A(z) { $index }. változás ({ $total }-ból) előkészítve.
+change-staged-unsaved = A(z) { $index }. változás ({ $total }-ból) előkészítve a szerkesztő szövegéből (még nincs mentve).
 change-discarded = A(z) { $index }. változás ({ $total }-ból) elvetve.
 change-already-staged = A(z) { $index }. változás már elő van készítve.
 change-none-here = A kurzornál nincs változás.

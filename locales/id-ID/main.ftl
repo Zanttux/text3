@@ -892,6 +892,7 @@ edit-prev-change = Perubahan Sebelumnya
 edit-stage-change = Stage Perubahan
 edit-discard-change = Buang Perubahan
 change-staged = Perubahan { $index } dari { $total } di-stage.
+change-staged-unsaved = Perubahan { $index } dari { $total } di-stage dari teks di editor (belum disimpan).
 change-discarded = Perubahan { $index } dari { $total } dibuang.
 change-already-staged = Perubahan { $index } sudah di-stage.
 change-none-here = Tidak ada perubahan di posisi kursor.

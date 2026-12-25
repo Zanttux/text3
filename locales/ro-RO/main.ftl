@@ -947,6 +947,7 @@ edit-prev-change = Modificarea anterioară
 edit-stage-change = Pregătește modificarea
 edit-discard-change = Renunță la modificare
 change-staged = Modificarea { $index } din { $total } a fost pregătită.
+change-staged-unsaved = Modificarea { $index } din { $total } a fost pregătită din textul din editor (încă nesalvat).
 change-discarded = Modificarea { $index } din { $total } a fost anulată.
 change-already-staged = Modificarea { $index } este deja pregătită.
 change-none-here = Nu există nicio modificare la cursor.

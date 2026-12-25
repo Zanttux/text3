@@ -139,7 +139,7 @@ impl Shell {
                             self.pane_mode(id, None),
                             PaneContent::Editor | PaneContent::EditorAndPreview
                         )
-                        && self.change_command_enabled()
+                        && self.change_command_enabled(action == MenuAction::StageChange)
                 }
                 MenuAction::CompareCommitted => {
                     let id = self.ws.active().id;

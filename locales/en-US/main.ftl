@@ -1008,6 +1008,7 @@ edit-prev-change = Previous Change
 edit-stage-change = Stage Change
 edit-discard-change = Discard Change
 change-staged = Staged change { $index } of { $total }.
+change-staged-unsaved = Staged change { $index } of { $total } from the text in the editor (not saved yet).
 change-discarded = Discarded change { $index } of { $total }.
 change-already-staged = Change { $index } is already staged.
 change-none-here = There is no change at the caret.

@@ -975,6 +975,7 @@ edit-prev-change = Poprzednia zmiana
 edit-stage-change = Dodaj zmianę do poczekalni
 edit-discard-change = Odrzuć zmianę
 change-staged = Zmiana { $index } z { $total } dodana do poczekalni.
+change-staged-unsaved = Zmiana { $index } z { $total } dodana do poczekalni z tekstu w edytorze (jeszcze niezapisanego).
 change-discarded = Zmiana { $index } z { $total } odrzucona.
 change-already-staged = Zmiana { $index } jest już w poczekalni.
 change-none-here = Przy karetce nie ma zmiany.

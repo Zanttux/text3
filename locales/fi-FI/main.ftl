@@ -924,6 +924,7 @@ edit-prev-change = Edellinen muutos
 edit-stage-change = Vie muutos valmisteluun
 edit-discard-change = Hylkää muutos
 change-staged = Muutos { $index } / { $total } viety valmisteluun.
+change-staged-unsaved = Muutos { $index } / { $total } viety valmisteluun editorin tekstistä (ei vielä tallennettu).
 change-discarded = Muutos { $index } / { $total } hylätty.
 change-already-staged = Muutos { $index } on jo valmisteltu.
 change-none-here = Kohdistimen kohdalla ei ole muutosta.

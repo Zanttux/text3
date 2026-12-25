@@ -892,6 +892,7 @@ edit-prev-change = Thay đổi trước
 edit-stage-change = Stage thay đổi
 edit-discard-change = Hủy thay đổi
 change-staged = Đã stage thay đổi { $index }/{ $total }.
+change-staged-unsaved = Đã stage thay đổi { $index }/{ $total } từ văn bản trong trình soạn thảo (chưa lưu).
 change-discarded = Đã hủy thay đổi { $index }/{ $total }.
 change-already-staged = Thay đổi { $index } đã được stage.
 change-none-here = Không có thay đổi tại vị trí con trỏ.

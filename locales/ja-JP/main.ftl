@@ -892,6 +892,7 @@ edit-prev-change = 前の変更
 edit-stage-change = 変更をステージ
 edit-discard-change = 変更を破棄
 change-staged = 変更 { $index }/{ $total } をステージしました。
+change-staged-unsaved = エディタ内のテキストから変更 { $index }/{ $total } をステージしました (未保存)。
 change-discarded = 変更 { $index }/{ $total } を破棄しました。
 change-already-staged = 変更 { $index } はすでにステージされています。
 change-none-here = キャレット位置に変更はありません。

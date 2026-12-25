@@ -922,6 +922,7 @@ edit-prev-change = Modifica precedente
 edit-stage-change = Aggiungi modifica all’area di staging
 edit-discard-change = Scarta modifica
 change-staged = Modifica { $index } di { $total } aggiunta all’area di staging.
+change-staged-unsaved = Modifica { $index } di { $total } aggiunta all’area di staging dal testo nell’editor (non ancora salvato).
 change-discarded = Modifica { $index } di { $total } scartata.
 change-already-staged = La modifica { $index } è già nell’area di staging.
 change-none-here = Nessuna modifica in corrispondenza del cursore.

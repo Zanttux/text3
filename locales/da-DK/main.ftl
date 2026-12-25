@@ -921,6 +921,7 @@ edit-prev-change = Forrige ændring
 edit-stage-change = Stage ændring
 edit-discard-change = Kassér ændring
 change-staged = Ændring { $index } af { $total } er staget.
+change-staged-unsaved = Ændring { $index } af { $total } er staget fra teksten i editoren (ikke gemt endnu).
 change-discarded = Ændring { $index } af { $total } er kasseret.
 change-already-staged = Ændring { $index } er allerede staget.
 change-none-here = Der er ingen ændring ved markøren.

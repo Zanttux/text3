@@ -1590,7 +1590,8 @@ impl EditorView {
                 });
                 if in_change {
                     ui.separator();
-                    if ui.button(&labels.stage_change).clicked() {
+                    if !labels.stage_change.is_empty() && ui.button(&labels.stage_change).clicked()
+                    {
                         change_action = Some(true);
                         done = true;
                     }

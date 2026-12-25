@@ -921,6 +921,7 @@ edit-prev-change = Föregående ändring
 edit-stage-change = Köa ändring
 edit-discard-change = Kassera ändring
 change-staged = Ändring { $index } av { $total } köad.
+change-staged-unsaved = Ändring { $index } av { $total } köad från texten i editorn (inte sparad ännu).
 change-discarded = Ändring { $index } av { $total } kasserad.
 change-already-staged = Ändring { $index } är redan köad.
 change-none-here = Det finns ingen ändring vid markören.

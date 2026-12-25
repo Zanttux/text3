@@ -30,12 +30,20 @@ pub(super) struct ChangeState {
     /// The committed text a Discard Change waits for, with the tab and
     /// revision it was read for.
     discard_base: Option<(TabId, Revision, Committed)>,
-    /// A Stage Change running on its own thread: tab, change number, of
-    /// how many, and its result.
-    staging: Option<(TabId, usize, usize, std::sync::mpsc::Receiver<StageResult>)>,
+    /// The Stage Change running, if any.
+    staging: Option<Staging>,
     /// Compare with Committed Version waits for this tab's committed
     /// text.
     pub(super) compare_pending: Option<TabId>,
+}
+
+/// A Stage Change running on its own thread.
+struct Staging {
+    index: usize,
+    total: usize,
+    /// The document had unsaved edits: the staged text is the editor's.
+    unsaved: bool,
+    rx: std::sync::mpsc::Receiver<StageResult>,
 }
 
 /// What a waiting change command does with the marks when they arrive.
@@ -372,6 +380,15 @@ impl Shell {
             self.status = Some((self.t("change-err-encoding", &[]), true));
             return;
         }
+        if stage {
+            if text3_app::MAC_STORE {
+                return;
+            }
+            if text3_io::gitindex::known() == Some(false) {
+                self.status = Some((self.t("change-err-no-git", &[]), true));
+                return;
+            }
+        }
         if self.changes.staging.is_some() {
             return;
         }
@@ -393,7 +410,19 @@ impl Shell {
 
     /// Whether Stage and Discard Change apply at the caret: a file with a
     /// committed version, within the size limit, with a change there.
-    pub(super) fn change_command_enabled(&self) -> bool {
+    pub(super) fn change_command_enabled(&self, stage: bool) -> bool {
+        if stage {
+            if text3_app::MAC_STORE {
+                return false;
+            }
+            // Look for `git` once, off this thread and after the first
+            // frame (menus and the palette are only asked then).
+            let ctx = self.ctx.clone();
+            text3_io::gitindex::probe_in_background(move || ctx.request_repaint());
+            if text3_io::gitindex::known() == Some(false) {
+                return false;
+            }
+        }
         let id = self.ws.active().id;
         if self.changes_too_large() {
             return false;
@@ -447,16 +476,22 @@ impl Shell {
             change,
             move || ctx.request_repaint(),
         );
-        self.changes.staging = Some((id, index, total, rx));
+        let unsaved = self.editor().document().is_dirty();
+        self.changes.staging = Some(Staging {
+            index,
+            total,
+            unsaved,
+            rx,
+        });
     }
 
     /// Show what a finished staging did.
     fn finish_staging(&mut self) {
-        let Some((_, index, total, rx)) = &self.changes.staging else {
+        let Some(st) = &self.changes.staging else {
             return;
         };
-        let (index, total) = (*index, *total);
-        let result = match rx.try_recv() {
+        let (index, total, unsaved) = (st.index, st.total, st.unsaved);
+        let result = match st.rx.try_recv() {
             Ok(r) => r,
             Err(std::sync::mpsc::TryRecvError::Empty) => return,
             Err(_) => StageResult::Failed("stopped".into()),
@@ -465,7 +500,14 @@ impl Shell {
         let n = ("index", (index as i64).into());
         let t = ("total", (total as i64).into());
         let (msg, error) = match result {
-            StageResult::Staged => (self.t("change-staged", &[n, t]), false),
+            StageResult::Staged => {
+                let id = if unsaved {
+                    "change-staged-unsaved"
+                } else {
+                    "change-staged"
+                };
+                (self.t(id, &[n, t]), false)
+            }
             StageResult::Already => (self.t("change-already-staged", &[n]), false),
             StageResult::NotCommitted => (self.t("change-not-committed", &[]), false),
             StageResult::Encoding => (self.t("change-err-encoding", &[]), true),

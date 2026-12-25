@@ -921,6 +921,7 @@ edit-prev-change = Προηγούμενη αλλαγή
 edit-stage-change = Προσθήκη αλλαγής στο στάδιο
 edit-discard-change = Απόρριψη αλλαγής
 change-staged = Η αλλαγή { $index } από { $total } προστέθηκε στο στάδιο.
+change-staged-unsaved = Η αλλαγή { $index } από { $total } προστέθηκε στο στάδιο από το κείμενο του επεξεργαστή (δεν έχει αποθηκευτεί).
 change-discarded = Η αλλαγή { $index } από { $total } απορρίφθηκε.
 change-already-staged = Η αλλαγή { $index } είναι ήδη στο στάδιο.
 change-none-here = Δεν υπάρχει αλλαγή στη θέση του δρομέα.

@@ -892,6 +892,7 @@ edit-prev-change = 이전 변경
 edit-stage-change = 변경 사항 스테이지
 edit-discard-change = 변경 사항 취소
 change-staged = 변경 { $index }/{ $total }을(를) 스테이지했습니다.
+change-staged-unsaved = 편집기의 텍스트에서 변경 { $index }/{ $total }을(를) 스테이지했습니다(아직 저장되지 않음).
 change-discarded = 변경 { $index }/{ $total }을(를) 취소했습니다.
 change-already-staged = 변경 { $index }은(는) 이미 스테이지되어 있습니다.
 change-none-here = 캐럿 위치에 변경 사항이 없습니다.

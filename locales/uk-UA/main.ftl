@@ -975,6 +975,7 @@ edit-prev-change = Попередня зміна
 edit-stage-change = Додати зміну до індексу
 edit-discard-change = Скасувати зміну
 change-staged = Зміну { $index } з { $total } додано до індексу.
+change-staged-unsaved = Зміну { $index } з { $total } додано до індексу з тексту в редакторі (ще не збережено).
 change-discarded = Зміну { $index } з { $total } скасовано.
 change-already-staged = Зміна { $index } уже в індексі.
 change-none-here = Біля курсора немає зміни.

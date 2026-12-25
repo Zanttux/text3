@@ -921,6 +921,7 @@ edit-prev-change = Vorige wijziging
 edit-stage-change = Wijziging stagen
 edit-discard-change = Wijziging verwerpen
 change-staged = Wijziging { $index } van { $total } gestaged.
+change-staged-unsaved = Wijziging { $index } van { $total } gestaged vanuit de tekst in de editor (nog niet opgeslagen).
 change-discarded = Wijziging { $index } van { $total } verworpen.
 change-already-staged = Wijziging { $index } is al gestaged.
 change-none-here = Er is geen wijziging bij de cursor.

@@ -975,6 +975,7 @@ edit-prev-change = Předchozí změna
 edit-stage-change = Připravit změnu k zapsání
 edit-discard-change = Zahodit změnu
 change-staged = Změna { $index } z { $total } připravena k zapsání.
+change-staged-unsaved = Změna { $index } z { $total } připravena z textu v editoru (zatím neuloženo).
 change-discarded = Změna { $index } z { $total } zahozena.
 change-already-staged = Změna { $index } je už připravena k zapsání.
 change-none-here = U kurzoru není žádná změna.
