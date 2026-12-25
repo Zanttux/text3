@@ -637,10 +637,25 @@ fn view_stays_at_the_end(per_frame: usize, wheels: usize, between: impl Fn()) {
 /// nor makes it jump (#819).
 #[test]
 fn slow_scroll_up_leaves_the_end_while_measuring() {
+    scroll_up_from_the_end_measuring(2.0, 1.0);
+}
+
+/// Less than a point a frame too, at every scale: the point of the end's
+/// tolerance does not take the scroll back each frame (#910).
+#[test]
+fn half_point_scroll_up_leaves_the_end_while_measuring() {
+    for ppp in [1.0, 1.5, 2.0] {
+        scroll_up_from_the_end_measuring(0.5, ppp);
+    }
+}
+
+/// Wheeled to the end, then 20 trackpad frames of `dy` points up.
+fn scroll_up_from_the_end_measuring(dy: f32, ppp: f32) {
     preview::tests::MEASURE_PER_FRAME.with(|m| m.set(Some(3)));
     let mut shell = shell_with(&uneven_markdown());
     let ctx = egui::Context::default();
     ctx.enable_accesskit();
+    ctx.set_pixels_per_point(ppp);
     let mut time = 0.0;
     let id = shell.ws.active().id;
     until_current(&mut shell, &ctx, &mut time);
@@ -675,19 +690,21 @@ fn slow_scroll_up_leaves_the_end_while_measuring() {
             &mut shell,
             &ctx,
             &mut time,
-            wheel(2.0, egui::MouseWheelSource::Trackpad),
+            wheel(dy, egui::MouseWheelSource::Trackpad),
         );
         let now = lowest_text(&update);
+        // Less than a point a frame may wobble by a pixel of the grid.
+        let back = if dy < 1.0 { -1.01 } else { 0.0 };
         assert!(
-            (0.0..=3.0).contains(&(now - last)),
-            "frame {frame}: the text moved from {last} to {now}"
+            (back..=f64::from(dy) + 1.0).contains(&(now - last)),
+            "{ppp}x, frame {frame}: the text moved from {last} to {now}"
         );
         last = now;
     }
     assert!(!shell.md_layout[&(id, 0)].measured(), "measured too soon");
-    // 20 frames of 2 px: 40 px, but for the pixel the end absorbs.
-    let down = last - start;
-    assert!(down >= 38.0, "scrolled {down} px up of 40");
+    // All of it, but for a pixel of the grid.
+    let (down, all) = (last - start, f64::from(20.0 * dy));
+    assert!(down >= all - 2.0, "{ppp}x: scrolled {down} pt up of {all}");
     preview::tests::MEASURE_PER_FRAME.with(|m| m.set(None));
 }
 
