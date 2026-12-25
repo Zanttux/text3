@@ -182,11 +182,13 @@ class SigningNotes(unittest.TestCase):
         path = os.path.join(os.path.dirname(_PATH), "..", "README.md")
         with open(path, encoding="utf-8") as f:
             readme = " ".join(f.read().split())
-        notes = build.T["en"]["dl_sign"]
+        notes = [(card[0], card[-1]) for card in build.T["en"]["dl_cards"]]
         self.assertEqual({name for name, _ in notes}, {"macOS", "Windows", "Linux"})
         for name, text in notes:
             with self.subTest(platform=name):
-                self.assertIn(f"- **{name}**: {text}", readme)
+                # The README continues the sentence after a colon, so its
+                # first letter is lower case; the website card starts one.
+                self.assertIn(f"- **{name}**: {text[0].lower()}{text[1:]}", readme)
 
 
 class Speed(unittest.TestCase):
