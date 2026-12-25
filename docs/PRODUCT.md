@@ -113,7 +113,7 @@ Ranked by how many of the five have the feature, how strong the evidence is that
 2. **Completion while typing** — done for words and keywords (#465); brackets and call tips are not.
 3. **Git change marks and Compare with Committed Version** — done (#466, #896, D55).
 4. **User-defined syntax highlighting** — done (#467); Notepad++'s 90 languages against Text³'s 39 built in stays a gap.
-5. **Print** — Notepad, Notepad++, TextEdit; widely documented, rarely praised, so last: #468. macOS prints since #535 and Windows since #536 (docs/adr/0005-printing.md); Export as PDF and Linux (#538) follow.
+5. **Print** — Notepad, Notepad++, TextEdit; widely documented, rarely praised, so last: #468. Done: macOS (#535), Windows (#536), Export as PDF (#537) and Linux (#538) (docs/adr/0005-printing.md); the owner verified macOS and Windows on 2026-12-25.
 
 Not ranked: remote editing over SSH (VS Code; a network feature, against offline by default unless the owner asks), autocorrect and grammar, Goto Anything preview, Windows start-up on a real PC (#373). Out of scope by design: rich text and Word documents, terminal, debugger, built-in AI. Since the 2026-11 map Text³ gained hot exit, Goto Anything, character and word count, spell check (macOS and Windows spell checkers, Hunspell dictionaries on Linux), folder sidebar, Column Editor, bookmarks, minimap and Markdown formatting commands (docs/ROADMAP.md). Out of the box it has what none of the five has built in: editable JSON, XML and YAML trees and Mermaid diagrams in the Markdown preview; of the five, only VS Code also has a built-in comparison. Unchanged files save byte for byte; for speed and memory, see the per-machine numbers above.
 
