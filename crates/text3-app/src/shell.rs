@@ -100,6 +100,7 @@ mod default_apps;
 mod dialogs;
 mod dispatch;
 pub(crate) mod end_session;
+mod extension_packages;
 mod file_ops;
 mod floating_windows;
 mod fonts_glue;
@@ -682,6 +683,8 @@ pub struct Shell {
     lang_pick: Option<language_pick::LanguagePick>,
     /// The user's `.language` files (#467).
     user_langs: user_languages::UserLanguages,
+    /// Extension packages, data only (#942).
+    ext: extension_packages::Extensions,
     /// Indentation chosen in the status bar for one tab, over
     /// `.editorconfig` and the settings (#194). Not kept across restarts.
     indent_override: HashMap<TabId, text3_app::editorconfig::Indent>,
@@ -1261,6 +1264,7 @@ impl Shell {
             lang_override: HashMap::new(),
             lang_pick: None,
             user_langs: Default::default(),
+            ext: Default::default(),
             indent_override: HashMap::new(),
             settings_tab: SettingsTab::General,
             toolbar: Default::default(),
@@ -1565,6 +1569,7 @@ impl Shell {
             | A::OpenFolder
             | A::CheckUpdates
             | A::OpenLanguagesFolder
+            | A::OpenExtensionsFolder
             | A::ClearHistory
             | A::FocusNextRegion
             | A::FocusPrevRegion
@@ -2099,6 +2104,7 @@ impl eframe::App for Shell {
         self.track_window(&ctx);
         self.poll_fonts(&ctx);
         self.poll_user_languages();
+        self.poll_extensions();
         self.poll_themes();
         if self.print_needs_poll() {
             self.poll_print(&ctx);

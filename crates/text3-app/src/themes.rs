@@ -496,7 +496,7 @@ fn load(path: &Path, file: String) -> Result<(String, Palette), ThemeError> {
 }
 
 /// Read and parse an open theme file.
-fn load_from(f: std::fs::File, file: String) -> Result<(String, Palette), ThemeError> {
+pub(crate) fn load_from(f: std::fs::File, file: String) -> Result<(String, Palette), ThemeError> {
     let bytes = read_bounded(f).map_err(|e| ThemeError::Read {
         file: file.clone(),
         reason: e.to_string(),
@@ -529,6 +529,21 @@ fn file_name(path: &Path) -> String {
 }
 
 /// A user theme entry with the id `user:<stem>`.
+/// An entry for a theme of an extension package (#942): the id names the
+/// package and the file stem, the name shows the package in brackets.
+pub(crate) fn package_entry(
+    package: &str,
+    package_name: &str,
+    stem: &str,
+    (name, p): (String, Palette),
+) -> ThemeEntry {
+    ThemeEntry {
+        id: format!("ext:{package}/{stem}"),
+        name: format!("{name} ({package_name})"),
+        palette: intern(p),
+    }
+}
+
 fn user_entry(stem: &str, (name, p): (String, Palette)) -> ThemeEntry {
     ThemeEntry {
         id: format!("user:{stem}"),
@@ -559,7 +574,7 @@ pub fn folder_reads() -> usize {
 /// `LPT0`–`LPT9`, also with a superscript digit), in any case, with or
 /// without an extension: opening `NUL.theme` or `com1.theme` opens the
 /// device. Rejected on every system, so the rule is tested everywhere.
-fn is_device_name(stem: &str) -> bool {
+pub(crate) fn is_device_name(stem: &str) -> bool {
     let base = stem.split('.').next().unwrap_or_default();
     let base = base.trim_end_matches([' ', '.']).to_ascii_uppercase();
     if matches!(base.as_str(), "CON" | "PRN" | "AUX" | "NUL") {

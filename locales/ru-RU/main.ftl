@@ -992,3 +992,18 @@ compare-committed-unavailable = Не удалось начать чтение з
 change-tip-added = Добавленная строка
 change-tip-changed = Изменённая строка
 change-tip-deleted = Удалённые строки выше
+
+# Extension packages, data only (#942). A package is a folder in the
+# extensions folder; “package” and “extension” mean that, not a software
+# update or a spelling dictionary.
+extensions-open-folder = Открыть папку расширений
+extensions-folder-failed = Не удалось открыть папку расширений: { $reason }
+extension-error-package = { $package }: { $reason }
+extension-error-manifest = package.toml отсутствует или недействителен
+extension-error-id = имя папки может содержать только a-z, 0-9 и «-», не более 32 символов
+extension-error-limit = больше { $max } { $what }
+extension-what-packages = пакетов
+extension-what-files = файлов
+extension-error-link = «{ $file }» — ссылка; ссылки не открываются
+extension-error-recipe = { $file } не является текстом UTF-8 размером не более { $max } КБ
+extension-error-clash = «{ $name }» уже используется; этот не загружен

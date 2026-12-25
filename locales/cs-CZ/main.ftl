@@ -992,3 +992,18 @@ compare-committed-unavailable = Čtení potvrzené verze se nepodařilo spustit.
 change-tip-added = Přidaný řádek
 change-tip-changed = Změněný řádek
 change-tip-deleted = Smazané řádky výše
+
+# Extension packages, data only (#942). A package is a folder in the
+# extensions folder; “package” and “extension” mean that, not a software
+# update or a spelling dictionary.
+extensions-open-folder = Otevřít složku rozšíření
+extensions-folder-failed = Složku rozšíření se nepodařilo otevřít: { $reason }
+extension-error-package = { $package }: { $reason }
+extension-error-manifest = package.toml chybí nebo je neplatný
+extension-error-id = název složky smí obsahovat jen a-z, 0-9 a „-“, nejvýše 32 znaků
+extension-error-limit = více než { $max } { $what }
+extension-what-packages = balíčků
+extension-what-files = souborů
+extension-error-link = „{ $file }“ je odkaz; odkazy se nenásledují
+extension-error-recipe = { $file } není text UTF-8 o velikosti nejvýše { $max } KB
+extension-error-clash = „{ $name }“ se už používá; tento nebyl načten

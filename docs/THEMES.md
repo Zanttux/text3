@@ -77,3 +77,12 @@ Syntax colours apply to your own languages too: `.language` files in
 the `languages` folder next to `themes` (#467). Their format, limits and
 precedence are on the wiki page
 [Make your own language](wiki/Make-your-own-language.md).
+
+Extension packages (#942, ADR 0007) can carry `.theme` files too:
+`extensions/<id>/themes/*.theme`, the same format and 64 KB limit. They
+are listed in Settings › Appearance as "Name (package)" after the user
+themes, with the id `ext:<id>/<file stem>`; a chosen package theme is read
+from its one file before the first frame, like a chosen user theme. A
+broken file or package is reported as "package: reason" under Open Themes
+Folder and never blocks other themes. See the wiki page
+[Extension packages](wiki/Extension-packages.md).

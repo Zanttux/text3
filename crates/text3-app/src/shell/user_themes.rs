@@ -73,6 +73,13 @@ impl Shell {
         );
         self.themes.list = list;
         self.themes.errors = errors;
+        // The chosen package theme, read on its own like a user theme.
+        if let Some(t) = crate::extensions::chosen_theme(
+            self.settings_dir.as_deref(),
+            self.settings.color_theme.as_deref(),
+        ) {
+            self.themes.list.push(t);
+        }
         self.themes.stamp = self.own_stamp();
         // A chosen user theme not found by its file name (missing for now,
         // or a name the settings cannot spell): look for it in the folder,
@@ -143,6 +150,7 @@ impl Shell {
     pub(super) fn appearance_shown(&mut self, shown: bool) {
         if shown && !self.themes.shown {
             self.read_themes();
+            self.refresh_extensions();
         }
         self.themes.shown = shown;
     }
@@ -223,6 +231,7 @@ impl Shell {
                 self.status = Some((self.t(message.0, &args), true));
             }
         }
+        list.extend(self.ext.themes.iter().cloned());
         self.themes.list = list;
         self.themes.errors = errors;
         if before != self.chosen_palette() {

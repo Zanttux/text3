@@ -909,3 +909,18 @@ compare-committed-unavailable = Không thể bắt đầu đọc phiên bản đ
 change-tip-added = Dòng đã thêm
 change-tip-changed = Dòng đã sửa
 change-tip-deleted = Các dòng đã xóa ở trên
+
+# Extension packages, data only (#942). A package is a folder in the
+# extensions folder; “package” and “extension” mean that, not a software
+# update or a spelling dictionary.
+extensions-open-folder = Mở thư mục tiện ích mở rộng
+extensions-folder-failed = Không thể mở thư mục tiện ích mở rộng: { $reason }
+extension-error-package = { $package }: { $reason }
+extension-error-manifest = package.toml bị thiếu hoặc không hợp lệ
+extension-error-id = tên thư mục chỉ được dùng a-z, 0-9 và “-”, tối đa 32 ký tự
+extension-error-limit = hơn { $max } { $what }
+extension-what-packages = gói
+extension-what-files = tệp
+extension-error-link = “{ $file }” là một liên kết; liên kết không được theo
+extension-error-recipe = { $file } không phải văn bản UTF-8 tối đa { $max } KB
+extension-error-clash = “{ $name }” đã được dùng; mục này không được tải

@@ -938,3 +938,18 @@ compare-committed-unavailable = A véglegesített verzió olvasását nem siker�
 change-tip-added = Hozzáadott sor
 change-tip-changed = Módosított sor
 change-tip-deleted = Fent törölt sorok
+
+# Extension packages, data only (#942). A package is a folder in the
+# extensions folder; “package” and “extension” mean that, not a software
+# update or a spelling dictionary.
+extensions-open-folder = Bővítmények mappájának megnyitása
+extensions-folder-failed = A bővítmények mappája nem nyitható meg: { $reason }
+extension-error-package = { $package }: { $reason }
+extension-error-manifest = a package.toml hiányzik vagy érvénytelen
+extension-error-id = a mappanév csak a-z, 0-9 és „-” karaktereket tartalmazhat, legfeljebb 32 karakter
+extension-error-limit = több mint { $max } { $what }
+extension-what-packages = csomag
+extension-what-files = fájl
+extension-error-link = „{ $file }” hivatkozás; a hivatkozásokat nem követjük
+extension-error-recipe = { $file } nem legfeljebb { $max } KB méretű UTF-8 szöveg
+extension-error-clash = „{ $name }” már használatban van; ez nem lett betöltve

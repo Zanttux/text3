@@ -938,3 +938,18 @@ compare-committed-unavailable = Det gick inte att starta läsningen av den commi
 change-tip-added = Tillagd rad
 change-tip-changed = Ändrad rad
 change-tip-deleted = Borttagna rader ovanför
+
+# Extension packages, data only (#942). A package is a folder in the
+# extensions folder; “package” and “extension” mean that, not a software
+# update or a spelling dictionary.
+extensions-open-folder = Öppna tilläggsmappen
+extensions-folder-failed = Tilläggsmappen kunde inte öppnas: { $reason }
+extension-error-package = { $package }: { $reason }
+extension-error-manifest = package.toml saknas eller är ogiltig
+extension-error-id = mappnamnet får bara använda a-z, 0-9 och ”-”, högst 32 tecken
+extension-error-limit = fler än { $max } { $what }
+extension-what-packages = paket
+extension-what-files = filer
+extension-error-link = ”{ $file }” är en länk; länkar följs inte
+extension-error-recipe = { $file } är inte UTF-8-text på högst { $max } kB
+extension-error-clash = ”{ $name }” används redan; den här lästes inte in

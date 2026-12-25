@@ -938,3 +938,18 @@ compare-committed-unavailable = Het lezen van de gecommitte versie kon niet word
 change-tip-added = Toegevoegde regel
 change-tip-changed = Gewijzigde regel
 change-tip-deleted = Verwijderde regels hierboven
+
+# Extension packages, data only (#942). A package is a folder in the
+# extensions folder; “package” and “extension” mean that, not a software
+# update or a spelling dictionary.
+extensions-open-folder = Map met extensies openen
+extensions-folder-failed = De map met extensies kon niet worden geopend: { $reason }
+extension-error-package = { $package }: { $reason }
+extension-error-manifest = package.toml ontbreekt of is ongeldig
+extension-error-id = de mapnaam mag alleen a-z, 0-9 en “-” bevatten, hoogstens 32 tekens
+extension-error-limit = meer dan { $max } { $what }
+extension-what-packages = pakketten
+extension-what-files = bestanden
+extension-error-link = “{ $file }” is een koppeling; koppelingen worden niet gevolgd
+extension-error-recipe = { $file } is geen UTF-8-tekst van hoogstens { $max } KB
+extension-error-clash = “{ $name }” is al in gebruik; deze is niet geladen

@@ -108,6 +108,7 @@ pub enum MenuAction {
     PinTab,
     UnpinTab,
     OpenLanguagesFolder,
+    OpenExtensionsFolder,
     AddCursorAbove,
     AddCursorBelow,
     WordWrap,
@@ -177,7 +178,7 @@ pub enum MenuAction {
 }
 
 impl MenuAction {
-    pub const ALL: [MenuAction; 147] = [
+    pub const ALL: [MenuAction; 148] = [
         Self::New,
         Self::Open,
         Self::Save,
@@ -259,6 +260,7 @@ impl MenuAction {
         Self::PinTab,
         Self::UnpinTab,
         Self::OpenLanguagesFolder,
+        Self::OpenExtensionsFolder,
         Self::AddCursorAbove,
         Self::AddCursorBelow,
         Self::WordWrap,
@@ -411,6 +413,7 @@ impl MenuAction {
             Self::PinTab => "window.pin-tab",
             Self::UnpinTab => "window.unpin-tab",
             Self::OpenLanguagesFolder => "view.open-languages-folder",
+            Self::OpenExtensionsFolder => "tools.open-extensions-folder",
             Self::AddCursorAbove => "edit.add-cursor-above",
             Self::AddCursorBelow => "edit.add-cursor-below",
             Self::WordWrap => "view.word-wrap",
@@ -579,6 +582,7 @@ impl MenuAction {
             Self::PinTab => "tab-pin",
             Self::UnpinTab => "tab-unpin",
             Self::OpenLanguagesFolder => "language-open-folder",
+            Self::OpenExtensionsFolder => "extensions-open-folder",
             Self::AddCursorAbove => "edit-add-cursor-above",
             Self::AddCursorBelow => "edit-add-cursor-below",
             Self::WordWrap => "view-word-wrap",
@@ -818,6 +822,7 @@ impl MenuAction {
             | Self::PinTab
             | Self::UnpinTab
             | Self::OpenLanguagesFolder
+            | Self::OpenExtensionsFolder
             | Self::WordWrap
             | Self::Minimap
             | Self::About
@@ -1060,6 +1065,8 @@ const TOOLS_ITEMS: &[Item] = &[
     Sep,
     Sub("menu-compare", COMPARE_ITEMS),
     Sub("menu-macros", MACRO_ITEMS),
+    Sep,
+    A(MenuAction::OpenExtensionsFolder),
 ];
 const FOLDING_ITEMS: &[Item] = &[
     A(MenuAction::Fold),
@@ -1736,6 +1743,7 @@ mod native {
             | MenuAction::PinTab
             | MenuAction::UnpinTab
             | MenuAction::OpenLanguagesFolder
+            | MenuAction::OpenExtensionsFolder
             | MenuAction::WordWrap
             | MenuAction::Minimap
             | MenuAction::About

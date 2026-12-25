@@ -941,3 +941,18 @@ compare-committed-unavailable = Kommitoidun version lukemista ei voitu aloittaa.
 change-tip-added = Lisätty rivi
 change-tip-changed = Muutettu rivi
 change-tip-deleted = Rivejä poistettu yläpuolelta
+
+# Extension packages, data only (#942). A package is a folder in the
+# extensions folder; “package” and “extension” mean that, not a software
+# update or a spelling dictionary.
+extensions-open-folder = Avaa laajennuskansio
+extensions-folder-failed = Laajennuskansiota ei voitu avata: { $reason }
+extension-error-package = { $package }: { $reason }
+extension-error-manifest = package.toml puuttuu tai on virheellinen
+extension-error-id = kansion nimessä saa olla vain a-z, 0-9 ja ”-”, enintään 32 merkkiä
+extension-error-limit = yli { $max } { $what }
+extension-what-packages = pakettia
+extension-what-files = tiedostoa
+extension-error-link = ”{ $file }” on linkki; linkkejä ei seurata
+extension-error-recipe = { $file } ei ole UTF-8-tekstiä, jonka koko on enintään { $max } kt
+extension-error-clash = ”{ $name }” on jo käytössä; tätä ei ladattu

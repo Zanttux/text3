@@ -909,3 +909,18 @@ compare-committed-unavailable = Tidak dapat memulai pembacaan versi yang di-comm
 change-tip-added = Baris ditambahkan
 change-tip-changed = Baris diubah
 change-tip-deleted = Baris dihapus di atas
+
+# Extension packages, data only (#942). A package is a folder in the
+# extensions folder; “package” and “extension” mean that, not a software
+# update or a spelling dictionary.
+extensions-open-folder = Buka folder ekstensi
+extensions-folder-failed = Folder ekstensi tidak dapat dibuka: { $reason }
+extension-error-package = { $package }: { $reason }
+extension-error-manifest = package.toml tidak ada atau tidak valid
+extension-error-id = nama folder hanya boleh memakai a-z, 0-9, dan “-”, paling banyak 32 karakter
+extension-error-limit = lebih dari { $max } { $what }
+extension-what-packages = paket
+extension-what-files = berkas
+extension-error-link = “{ $file }” adalah tautan; tautan tidak diikuti
+extension-error-recipe = { $file } bukan teks UTF-8 berukuran paling besar { $max } KB
+extension-error-clash = “{ $name }” sudah dipakai; yang ini tidak dimuat

@@ -992,3 +992,18 @@ compare-committed-unavailable = Nie udało się rozpocząć odczytu zatwierdzone
 change-tip-added = Dodany wiersz
 change-tip-changed = Zmieniony wiersz
 change-tip-deleted = Usunięte wiersze powyżej
+
+# Extension packages, data only (#942). A package is a folder in the
+# extensions folder; “package” and “extension” mean that, not a software
+# update or a spelling dictionary.
+extensions-open-folder = Otwórz folder rozszerzeń
+extensions-folder-failed = Nie udało się otworzyć folderu rozszerzeń: { $reason }
+extension-error-package = { $package }: { $reason }
+extension-error-manifest = brak pliku package.toml lub jest nieprawidłowy
+extension-error-id = nazwa folderu może zawierać tylko a-z, 0-9 i „-”, najwyżej 32 znaki
+extension-error-limit = więcej niż { $max } { $what }
+extension-what-packages = pakietów
+extension-what-files = plików
+extension-error-link = „{ $file }” jest dowiązaniem; dowiązania nie są śledzone
+extension-error-recipe = { $file } nie jest tekstem UTF-8 o rozmiarze do { $max } KB
+extension-error-clash = „{ $name }” jest już używana; ta nie została wczytana

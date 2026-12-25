@@ -938,3 +938,18 @@ compare-committed-unavailable = Δεν ήταν δυνατή η έναρξη α�
 change-tip-added = Γραμμή που προστέθηκε
 change-tip-changed = Γραμμή που άλλαξε
 change-tip-deleted = Διαγραμμένες γραμμές από πάνω
+
+# Extension packages, data only (#942). A package is a folder in the
+# extensions folder; “package” and “extension” mean that, not a software
+# update or a spelling dictionary.
+extensions-open-folder = Άνοιγμα φακέλου επεκτάσεων
+extensions-folder-failed = Δεν ήταν δυνατό το άνοιγμα του φακέλου επεκτάσεων: { $reason }
+extension-error-package = { $package }: { $reason }
+extension-error-manifest = το package.toml λείπει ή δεν είναι έγκυρο
+extension-error-id = το όνομα του φακέλου επιτρέπεται να έχει μόνο a-z, 0-9 και «-», έως 32 χαρακτήρες
+extension-error-limit = περισσότερα από { $max } { $what }
+extension-what-packages = πακέτα
+extension-what-files = αρχεία
+extension-error-link = το «{ $file }» είναι σύνδεσμος· οι σύνδεσμοι δεν ακολουθούνται
+extension-error-recipe = το { $file } δεν είναι κείμενο UTF-8 έως { $max } KB
+extension-error-clash = το «{ $name }» χρησιμοποιείται ήδη· αυτό δεν φορτώθηκε

@@ -938,3 +938,18 @@ compare-committed-unavailable = Commit edilmiş sürümün okunması başlatıla
 change-tip-added = Eklenen satır
 change-tip-changed = Değiştirilen satır
 change-tip-deleted = Yukarıda silinen satırlar
+
+# Extension packages, data only (#942). A package is a folder in the
+# extensions folder; “package” and “extension” mean that, not a software
+# update or a spelling dictionary.
+extensions-open-folder = Uzantılar klasörünü aç
+extensions-folder-failed = Uzantılar klasörü açılamadı: { $reason }
+extension-error-package = { $package }: { $reason }
+extension-error-manifest = package.toml eksik veya geçersiz
+extension-error-id = klasör adı yalnızca a-z, 0-9 ve “-” içerebilir, en çok 32 karakter
+extension-error-limit = { $max } üzerinde { $what }
+extension-what-packages = paket
+extension-what-files = dosya
+extension-error-link = “{ $file }” bir bağlantıdır; bağlantılar izlenmez
+extension-error-recipe = { $file }, en çok { $max } KB boyutunda UTF-8 metni değil
+extension-error-clash = “{ $name }” zaten kullanılıyor; bu yüklenmedi

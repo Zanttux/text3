@@ -938,3 +938,18 @@ compare-committed-unavailable = Læsningen af den committede version kunne ikke 
 change-tip-added = Tilføjet linje
 change-tip-changed = Ændret linje
 change-tip-deleted = Slettede linjer ovenfor
+
+# Extension packages, data only (#942). A package is a folder in the
+# extensions folder; “package” and “extension” mean that, not a software
+# update or a spelling dictionary.
+extensions-open-folder = Åbn mappen med udvidelser
+extensions-folder-failed = Mappen med udvidelser kunne ikke åbnes: { $reason }
+extension-error-package = { $package }: { $reason }
+extension-error-manifest = package.toml mangler eller er ugyldig
+extension-error-id = mappenavnet må kun bruge a-z, 0-9 og “-”, højst 32 tegn
+extension-error-limit = mere end { $max } { $what }
+extension-what-packages = pakker
+extension-what-files = filer
+extension-error-link = “{ $file }” er et link; links følges ikke
+extension-error-recipe = { $file } er ikke UTF-8-tekst på højst { $max } KB
+extension-error-clash = “{ $name }” bruges allerede; denne blev ikke indlæst
