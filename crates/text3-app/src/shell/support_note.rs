@@ -134,7 +134,11 @@ impl Shell {
                     row,
                     egui::Layout::right_to_left(egui::Align::Center),
                     |ui| {
-                        let r = ui.button(&done_l);
+                        // egui draws a focused button like a pressed one
+                        // (heavy grey); keep the normal fill, the focus
+                        // ring still shows.
+                        let fill = ui.visuals().widgets.inactive.weak_bg_fill;
+                        let r = ui.add(egui::Button::new(&done_l).fill(fill));
                         if focus {
                             r.request_focus();
                         }

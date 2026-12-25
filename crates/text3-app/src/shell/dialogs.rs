@@ -338,7 +338,7 @@ impl Shell {
                     // Donations (#88, #917). Not in store builds: App Review
                     // 3.1.1/3.2.1 allow donation links only for approved
                     // nonprofits; they keep the star link.
-                    ui.add_space(8.0);
+                    ui.add_space(14.0);
                     ui.add(egui::Label::new(egui::RichText::new(support_t).color(p.muted)).wrap());
                     if !text3_app::STORE {
                         ui.add_space(4.0);

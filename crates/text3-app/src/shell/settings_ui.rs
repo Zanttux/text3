@@ -264,16 +264,6 @@ impl Shell {
                                             ui.end_row();
                                             let detail = l("settings-local-history-detail");
                                             setting_detail(ui, &r, &detail);
-                                            // The one-time note after an update (#917).
-                                            ui.label("");
-                                            let mut note = !s.support_note_off;
-                                            setting_check(
-                                                ui,
-                                                &mut note,
-                                                l("settings-support-note"),
-                                            );
-                                            s.support_note_off = !note;
-                                            ui.end_row();
                                             // The App Store build: updates come from the
                                             // store; the sandbox cannot change defaults.
                                             if !text3_app::STORE {
@@ -330,6 +320,17 @@ impl Shell {
                                                 }
                                                 ui.end_row();
                                             }
+                                            // The one-time note after an update (#917),
+                                            // last: apart from the history group.
+                                            ui.label("");
+                                            let mut note = !s.support_note_off;
+                                            setting_check(
+                                                ui,
+                                                &mut note,
+                                                l("settings-support-note"),
+                                            );
+                                            s.support_note_off = !note;
+                                            ui.end_row();
                                         });
                                 });
                             }
