@@ -124,6 +124,55 @@ pub(crate) fn skips_menu_search(
     !plain.iter().any(|p| takes(p, key, ch)) && !composing()
 }
 
+/// One ⌘ menu key equivalent as far as the produced-character match needs
+/// it.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(crate) struct CommandEquivalent {
+    pub ch: char,
+    pub shift: bool,
+    pub option: bool,
+}
+
+/// What a ⌘ key down is: the character without modifiers (`base`, what
+/// the key is on a US layout and what AppKit's menu search compares) and
+/// the one the layout produces with ⌥ (`produced`, `NSEvent.characters`).
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(crate) struct CommandKey {
+    pub control: bool,
+    pub function: bool,
+    pub shift: bool,
+    pub option: bool,
+    pub base: char,
+    pub produced: char,
+}
+
+/// A ⌘⌥ key that types a punctuation character on the user's layout
+/// (⌥8 is `[` on a Finnish keyboard, ⌥5 on a German one) belongs to the
+/// ⌘ menu item for that character, as on a US keyboard where the item's
+/// ⌘[ needs no ⌥ (#916): AppKit's own search compares the key without ⌥
+/// (`8`) and finds nothing. Returns the item to run. It never takes a key
+/// that a ⌘⌥ item of the menu already has (Replace on ⌘⌥F), and only a
+/// non-alphanumeric character counts: ⌥ letters (å, ß, dead keys) stay
+/// typing and shortcuts.
+pub(crate) fn produced_match(key: CommandKey, items: &[CommandEquivalent]) -> Option<usize> {
+    if key.control || key.function || !key.option {
+        return None;
+    }
+    let (base, produced) = (normalize(key.base), normalize(key.produced));
+    if base == produced || produced.is_alphanumeric() || is_named(produced) || is_named(base) {
+        return None;
+    }
+    if items
+        .iter()
+        .any(|i| i.option && normalize(i.ch) == base && i.shift == key.shift)
+    {
+        return None;
+    }
+    items
+        .iter()
+        .position(|i| !i.option && i.shift == key.shift && normalize(i.ch) == produced)
+}
+
 #[cfg(target_os = "macos")]
 pub(crate) use macos::{clear_marked, install};
 
@@ -135,12 +184,12 @@ mod macos {
     use block2::RcBlock;
     use objc2::rc::Retained;
     use objc2::runtime::AnyObject;
-    use objc2::{MainThreadMarker, msg_send, sel};
+    use objc2::{MainThreadMarker, Message, msg_send, sel};
     use objc2_app_kit::{
         NSApplication, NSEvent, NSEventMask, NSEventModifierFlags, NSMenu, NSWindow,
     };
 
-    use super::{Key, PlainEquivalent, skips_menu_search};
+    use super::{CommandEquivalent, CommandKey, Key, PlainEquivalent, skips_menu_search};
 
     thread_local! {
         /// The editor window's content view (an address, only compared).
@@ -174,7 +223,7 @@ mod macos {
             // on the main thread, for the duration of the call.
             #[allow(unsafe_code)]
             let event = unsafe { event.as_ref() };
-            if send_to_window(event, mtm) {
+            if send_to_window(event, mtm) || run_produced(event, mtm) {
                 // Handled: AppKit's own dispatch (the menu search) skips it.
                 std::ptr::null_mut()
             } else {
@@ -294,6 +343,87 @@ mod macos {
         skip
     }
 
+    /// Runs the menu item a ⌘⌥ key types the character of (see
+    /// [`super::produced_match`]); returns whether it did, so the event is
+    /// dropped and the item runs once (AppKit's search found none for it).
+    fn run_produced(event: &NSEvent, mtm: MainThreadMarker) -> bool {
+        let flags = event.modifierFlags();
+        if !flags.contains(NSEventModifierFlags::Command)
+            || !flags.contains(NSEventModifierFlags::Option)
+        {
+            return false;
+        }
+        let first = |s: Option<Retained<objc2_foundation::NSString>>| {
+            s.filter(|s| s.length() > 0)
+                .and_then(|s| char::from_u32(u32::from(s.characterAtIndex(0))))
+        };
+        let (Some(base), Some(produced)) = (
+            first(event.charactersIgnoringModifiers()),
+            first(event.characters()),
+        ) else {
+            return false;
+        };
+        let Some(window) = event.window(mtm) else {
+            return false;
+        };
+        if !is_editor_window(&window, mtm) || composing(&window) {
+            return false;
+        }
+        let key = CommandKey {
+            control: flags.contains(NSEventModifierFlags::Control),
+            function: flags.contains(NSEventModifierFlags::Function),
+            shift: flags.contains(NSEventModifierFlags::Shift),
+            option: true,
+            base,
+            produced,
+        };
+        // Cheap exits first: a letter or digit produced needs no menu walk.
+        if key.base == key.produced || key.produced.is_alphanumeric() {
+            return false;
+        }
+        let Some(menu) = NSApplication::sharedApplication(mtm).mainMenu() else {
+            return false;
+        };
+        let mut found = Vec::new();
+        command_items(&menu, &mut found);
+        let infos: Vec<CommandEquivalent> = found.iter().map(|f| f.1).collect();
+        let Some(i) = super::produced_match(key, &infos) else {
+            return false;
+        };
+        let (owner, index) = &found[i].0;
+        if !owner.itemAtIndex(*index).is_some_and(|it| it.isEnabled()) {
+            return false;
+        }
+        owner.performActionForItemAtIndex(*index);
+        true
+    }
+
+    /// Every item with a ⌘ (no ⌃) key equivalent, with its menu and index.
+    #[allow(clippy::type_complexity)]
+    fn command_items(menu: &NSMenu, out: &mut Vec<((Retained<NSMenu>, isize), CommandEquivalent)>) {
+        for (index, item) in menu.itemArray().iter().enumerate() {
+            let key = item.keyEquivalent().to_string();
+            let mask = item.keyEquivalentModifierMask();
+            if let Some(ch) = key.chars().next().filter(|_| {
+                mask.contains(NSEventModifierFlags::Command)
+                    && !mask.contains(NSEventModifierFlags::Control)
+            }) {
+                let owner = menu.retain();
+                out.push((
+                    (owner, index as isize),
+                    CommandEquivalent {
+                        ch,
+                        shift: mask.contains(NSEventModifierFlags::Shift),
+                        option: mask.contains(NSEventModifierFlags::Option),
+                    },
+                ));
+            }
+            if let Some(sub) = item.submenu() {
+                command_items(&sub, out);
+            }
+        }
+    }
+
     /// The editor window, key, and no modal session.
     fn is_editor_window(window: &NSWindow, mtm: MainThreadMarker) -> bool {
         let view = VIEW.get();
@@ -330,6 +460,89 @@ mod macos {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    fn items() -> Vec<CommandEquivalent> {
+        let e = |ch, shift, option| CommandEquivalent { ch, shift, option };
+        vec![
+            e(']', false, false), // Indent
+            e('[', false, false), // Outdent
+            e('f', false, true),  // Replace, ⌘⌥F
+            e('s', false, true),  // Save All
+            e('/', false, false), // Toggle Comment
+        ]
+    }
+
+    fn cmd_opt(base: char, produced: char) -> CommandKey {
+        CommandKey {
+            control: false,
+            function: false,
+            shift: false,
+            option: true,
+            base,
+            produced,
+        }
+    }
+
+    /// #916: on a Finnish layout ⌘⌥8 types `[` and ⌘⌥9 `]`, on a German
+    /// one ⌘⌥5 and ⌘⌥6; they run Outdent and Indent as ⌘[ and ⌘] do on a
+    /// US keyboard.
+    #[test]
+    fn option_brackets_run_the_bracket_items() {
+        let items = items();
+        // Finnish.
+        assert_eq!(produced_match(cmd_opt('8', '['), &items), Some(1));
+        assert_eq!(produced_match(cmd_opt('9', ']'), &items), Some(0));
+        // German.
+        assert_eq!(produced_match(cmd_opt('5', '['), &items), Some(1));
+        assert_eq!(produced_match(cmd_opt('6', ']'), &items), Some(0));
+        // A German ⌘⌥7 types `|`, which no item has.
+        assert_eq!(produced_match(cmd_opt('7', '|'), &items), None);
+    }
+
+    /// The US keyboard needs no ⌥; keys that really are ⌘⌥ items, letters
+    /// typed with ⌥, ⌃ chords and a character without a ⌘ item are left to
+    /// AppKit and the editor.
+    #[test]
+    fn option_keys_that_mean_something_else_are_left_alone() {
+        let items = items();
+        // No ⌥ held: AppKit's own search handles it.
+        let plain = CommandKey {
+            option: false,
+            ..cmd_opt('[', '[')
+        };
+        assert_eq!(produced_match(plain, &items), None);
+        // Base and produced are the same key.
+        assert_eq!(produced_match(cmd_opt('[', '['), &items), None);
+        // ⌘⌥F is Replace even where ⌥F types `ƒ`; ⌘⌥S is Save All (ß, §).
+        assert_eq!(produced_match(cmd_opt('f', 'ƒ'), &items), None);
+        assert_eq!(produced_match(cmd_opt('s', 'ß'), &items), None);
+        // ⌥ letters (å on Finnish ⌥A) are letters, not shortcuts.
+        assert_eq!(produced_match(cmd_opt('a', 'å'), &items), None);
+        // A produced character no item has (Finnish ⌥2 is `@`).
+        assert_eq!(produced_match(cmd_opt('2', '@'), &items), None);
+        // ⌃ and fn chords.
+        let control = CommandKey {
+            control: true,
+            ..cmd_opt('8', '[')
+        };
+        assert_eq!(produced_match(control, &items), None);
+        let function = CommandKey {
+            function: true,
+            ..cmd_opt('8', '[')
+        };
+        assert_eq!(produced_match(function, &items), None);
+        // Arrow keys and other named keys keep their meaning.
+        assert_eq!(
+            produced_match(cmd_opt('\u{F702}', '\u{F702}'), &items),
+            None
+        );
+        // With ⇧ the item must also have it (none here does).
+        let shifted = CommandKey {
+            shift: true,
+            ..cmd_opt('8', '[')
+        };
+        assert_eq!(produced_match(shifted, &items), None);
+    }
 
     const UP: char = '\u{F700}';
     const DOWN: char = '\u{F701}';

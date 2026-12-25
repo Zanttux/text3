@@ -667,24 +667,6 @@ impl MenuAction {
         }
     }
 
-    /// A second, layout-independent key for commands whose own key is a
-    /// bracket (#916). On Finnish, German and other Mac layouts `[` and
-    /// `]` need Option, so Cmd+[ and Cmd+] cannot be typed; arrow keys sit
-    /// in the same place on every layout. Only macOS has this alias, and
-    /// only while the command still has its default binding (a user's own
-    /// chord is theirs). Cmd+Option+Right indents, Cmd+Option+Left outdents.
-    pub fn layout_alias(self, keymap: &Keymap, mac: bool) -> Option<KeyboardShortcut> {
-        if !mac || !matches!(keymap.binding(self.id()), Binding::Default) {
-            return None;
-        }
-        let mods = Modifiers::COMMAND.plus(Modifiers::ALT);
-        match self {
-            Self::IndentLines => Some(KeyboardShortcut::new(mods, Key::ArrowRight)),
-            Self::OutdentLines => Some(KeyboardShortcut::new(mods, Key::ArrowLeft)),
-            _ => None,
-        }
-    }
-
     /// Commands that edit text: in a focused text field other than the
     /// editor they belong to that field.
     pub fn edits_text(self) -> bool {
@@ -2042,56 +2024,6 @@ mod tests {
         let unfold = shortcut("view.unfold");
         assert!(consumed(key(egui::Key::F, with_shift), &fold));
         assert!(consumed(key(egui::Key::U, with_shift), &unfold));
-    }
-
-    /// #916: Cmd+[ and Cmd+] need Option on a Finnish or German Mac, so
-    /// macOS also gets Cmd+Option+Right and Left, which match on every
-    /// layout. The US keys stay; other platforms and custom chords get no
-    /// alias.
-    #[test]
-    fn indent_has_a_layout_independent_alias_on_mac() {
-        use super::MenuAction as A;
-        use text3_app::keymap::{Chord, Keymap};
-        let mods = egui::Modifiers {
-            alt: true,
-            mac_cmd: true,
-            command: true,
-            ..Default::default()
-        };
-        let keymap = Keymap::default();
-        let indent = A::IndentLines.layout_alias(&keymap, true).unwrap();
-        let outdent = A::OutdentLines.layout_alias(&keymap, true).unwrap();
-        let hit = |ev: egui::Event, sc: &egui::KeyboardShortcut| {
-            let ctx = egui::Context::default();
-            ctx.begin_pass(egui::RawInput {
-                events: vec![ev],
-                ..Default::default()
-            });
-            let hit = ctx.input_mut(|i| i.consume_shortcut(sc));
-            ctx.end_pass().textures_delta.clear();
-            hit
-        };
-        assert!(hit(key(egui::Key::ArrowRight, mods), &indent));
-        assert!(hit(key(egui::Key::ArrowLeft, mods), &outdent));
-        assert!(!hit(key(egui::Key::ArrowLeft, mods), &indent));
-        // The US keys are untouched.
-        assert_eq!(
-            A::IndentLines.shortcut(&keymap).unwrap().logical_key,
-            egui::Key::CloseBracket
-        );
-        assert_eq!(
-            A::OutdentLines.shortcut(&keymap).unwrap().logical_key,
-            egui::Key::OpenBracket
-        );
-        assert!(A::IndentLines.layout_alias(&keymap, false).is_none());
-        assert!(A::Save.layout_alias(&keymap, true).is_none());
-        // A user's own chord replaces the default and its alias.
-        let mut custom = Keymap::default();
-        custom.custom.insert(
-            A::IndentLines.id().to_owned(),
-            Some(Chord::parse("Mod+Shift+I").unwrap()),
-        );
-        assert!(A::IndentLines.layout_alias(&custom, true).is_none());
     }
 
     #[test]

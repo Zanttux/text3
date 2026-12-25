@@ -2144,27 +2144,6 @@ impl eframe::App for Shell {
                 actions.push(MenuAction::ZoomIn);
             }
         }
-        // Indent and Outdent also have Cmd+Option+Right/Left on macOS, for
-        // layouts where [ and ] need Option (#916).
-        if self.dialog.is_none() && cfg!(target_os = "macos") {
-            for a in [MenuAction::IndentLines, MenuAction::OutdentLines] {
-                if let Some(s) = a.layout_alias(&self.settings.keymap, true)
-                    && ctx.input_mut(|i| {
-                        let mut hit = false;
-                        i.events.retain(|e| {
-                            let m = matches!(e, egui::Event::Key {
-                                key, pressed: true, modifiers, ..
-                            } if *key == s.logical_key && modifiers.matches_exact(s.modifiers));
-                            hit |= m;
-                            !m
-                        });
-                        hit
-                    })
-                {
-                    actions.push(a);
-                }
-            }
-        }
         // Which of them came from a keyboard shortcut.
         let mut keyed = Vec::new();
         #[cfg(target_os = "macos")]
