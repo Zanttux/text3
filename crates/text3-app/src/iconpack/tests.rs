@@ -1,5 +1,5 @@
 use super::*;
-use crate::icons;
+use crate::icons::{self, Icon, OwnedSeg};
 use crate::menu::MenuAction;
 use crate::theme;
 use eframe::egui::{self, Color32, Pos2, Rect};
@@ -18,8 +18,14 @@ fn the_wiki_example_loads_without_skips() {
     for id in ["file.new", "tab.pin", "toolbar.more", "edit.find"] {
         assert!(pack.get(id).is_some(), "{id}");
     }
-    assert!(matches!(pack.get("edit.find").unwrap()[0], Seg::Circle(..)));
-    assert!(matches!(pack.get("edit.undo").unwrap()[1], Seg::Curve(_)));
+    assert!(matches!(
+        pack.segs("edit.find").unwrap()[0],
+        OwnedSeg::Circle(..)
+    ));
+    assert!(matches!(
+        pack.segs("edit.undo").unwrap()[1],
+        OwnedSeg::Curve(_)
+    ));
 }
 
 /// Every id the wiki lists is a real command or one of the extras, and
@@ -101,14 +107,14 @@ fn numbers_are_checked() {
         assert_eq!(pack.skipped.len(), 1, "{bad}");
     }
     let edge = parse("[x]\nline -2 18 18 -2\ncircle 8 8 10\ncircle 8 8 0.1\n");
-    assert_eq!(edge.get("x").unwrap().len(), 3);
+    assert_eq!(edge.segs("x").unwrap().len(), 3);
 }
 
 #[test]
 fn segment_and_point_limits() {
     let seg = "line 1 1 5 5\n";
     let ok = parse(&format!("[x]\n{}", seg.repeat(MAX_SEGMENTS)));
-    assert_eq!(ok.get("x").unwrap().len(), MAX_SEGMENTS);
+    assert_eq!(ok.segs("x").unwrap().len(), MAX_SEGMENTS);
     let over = parse(&format!(
         "[x]\n{}[y]\ncircle 8 8 2\n",
         seg.repeat(MAX_SEGMENTS + 1)
@@ -143,8 +149,8 @@ fn only_the_first_200_icons_are_read() {
 fn duplicates_keep_the_first() {
     let pack = parse("[x]\nline 1 1 5 5\n[x]\nline 2 2 6 6\n");
     assert_eq!(
-        pack.get("x").unwrap(),
-        &[Seg::Line(&[(1.0, 1.0), (5.0, 5.0)])]
+        &**pack.segs("x").unwrap(),
+        &[OwnedSeg::Line(vec![(1.0, 1.0), (5.0, 5.0)].into())]
     );
     assert_eq!(pack.skipped[0].why, Why::Duplicate);
 }
@@ -197,7 +203,7 @@ fn hostile_text_is_survived() {
         let pack = parse(&text);
         assert!(pack.len() <= MAX_ICONS);
         for id in ["x", "a"] {
-            if let Some(icon) = pack.get(id) {
+            if let Some(icon) = pack.segs(id) {
                 assert!(!icon.is_empty() && icon.len() <= MAX_SEGMENTS);
             }
         }
@@ -214,13 +220,19 @@ fn hostile_text_is_survived() {
 fn missing_icons_fall_back_to_the_built_in_one() {
     let pack = parse("[file.save]\nline 1 1 5 5\n[file.open]\nline 1 1 99 5\n");
     let builtin = icons::of(MenuAction::Save).unwrap();
-    assert_ne!(pick(Some(&pack), "file.save", builtin), builtin);
+    assert_ne!(
+        pick(Some(&pack), "file.save", builtin),
+        Icon::Builtin(builtin)
+    );
     // Invalid in the pack, absent from the pack, no pack at all.
-    assert_eq!(pick(Some(&pack), "file.open", SAVE), SAVE);
-    assert_eq!(pick(Some(&pack), "file.new", SAVE), SAVE);
-    assert_eq!(pick(None, "file.save", SAVE), SAVE);
+    assert_eq!(pick(Some(&pack), "file.open", SAVE), Icon::Builtin(SAVE));
+    assert_eq!(pick(Some(&pack), "file.new", SAVE), Icon::Builtin(SAVE));
+    assert_eq!(pick(None, "file.save", SAVE), Icon::Builtin(SAVE));
     // The default, with no active pack, is the built-in set.
-    assert_eq!(icons::themed(MenuAction::Open), icons::of(MenuAction::Open));
+    assert_eq!(
+        icons::themed(MenuAction::Open),
+        icons::of(MenuAction::Open).map(Icon::Builtin)
+    );
 }
 
 /// Pack strokes take the palette's colour and width in dark, light and
@@ -241,7 +253,7 @@ fn a_pack_follows_the_palette() {
             icons::paint(
                 ui.painter(),
                 rect,
-                icon,
+                &icon,
                 p.text,
                 icons::stroke_width(p.high_contrast),
             );
@@ -309,4 +321,24 @@ fn list_names_pack_folders_only() {
         std::fs::write(p.join(FILE), "").unwrap();
     }
     assert_eq!(list(d.path()).len(), MAX_PACKS);
+}
+
+/// Replacing the active pack frees the old one: loading a pack again and
+/// again keeps one pack alive, not one per load (no leak).
+#[test]
+fn replacing_a_pack_frees_it() {
+    let first = parse(EXAMPLE);
+    let weak = Arc::downgrade(first.segs("edit.find").unwrap());
+    set_active(Some(first));
+    assert!(weak.upgrade().is_some(), "alive while active");
+    let mut weaks = Vec::new();
+    for _ in 0..50 {
+        let pack = parse_bytes(EXAMPLE.as_bytes()).unwrap();
+        weaks.push(Arc::downgrade(pack.segs("edit.find").unwrap()));
+        set_active(Some(pack));
+    }
+    assert!(weak.upgrade().is_none(), "the first pack is freed");
+    assert_eq!(weaks.iter().filter(|w| w.upgrade().is_some()).count(), 1);
+    set_active(None);
+    assert!(weaks.iter().all(|w| w.upgrade().is_none()), "none kept");
 }

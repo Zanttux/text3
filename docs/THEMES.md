@@ -90,8 +90,8 @@ the commands' ids (`MenuAction::command_id`) and `tab.new`, `tab.pin`,
 `tab.read-only` and `toolbar.more`; the T³ mark is not an id (D49). The
 sidebar has no file-type icons, so packs have none. At start only the
 chosen pack's file is read (nothing when none is chosen); the folder is
-listed on a background thread when Appearance is shown. A pack's icons
-are leaked once per load (the stroke slices are `'static`), under 100 KB.
+listed on a background thread when Appearance is shown. A pack owns its
+icons, so choosing another pack frees the old one (a test checks it).
 Guide with the id list and an example that a test loads: the wiki page
 [Make your own icon pack](wiki/Make-your-own-icon-pack.md). Reloading
 when the file is saved follows the live-reload work for themes (#947).

@@ -201,7 +201,7 @@ impl Bar {
             action: MenuAction,
             state: ItemState,
             name: String,
-            icon: Option<&'static [icons::Seg]>,
+            icon: Option<icons::Icon>,
             width: f32,
             text: Option<std::sync::Arc<egui::Galley>>,
         }
@@ -282,7 +282,7 @@ impl Bar {
             let r = self.button(ui, id, k, size, &c.name, shortcut, c.state.enabled, checked);
             let color = icon_color(p, &r, c.state.enabled, checked == Some(true));
             let icon_size = if appearance.large { 24.0 } else { icons::GRID };
-            if let Some(icon) = c.icon {
+            if let Some(icon) = &c.icon {
                 let rect = if c.text.is_some() {
                     Rect::from_center_size(
                         egui::pos2(
@@ -1015,7 +1015,7 @@ fn text_width(ui: &Ui, text: &str) -> f32 {
 }
 
 /// Unknown saved icon ids fall back to the action's original drawing.
-fn resolved_icon(appearance: &Appearance, action: MenuAction) -> Option<&'static [icons::Seg]> {
+fn resolved_icon(appearance: &Appearance, action: MenuAction) -> Option<icons::Icon> {
     appearance
         .icons
         .get(action.command_id())
@@ -1079,18 +1079,21 @@ mod tests {
         settings.toolbar_appearance.read_icon("file.new:file.open");
         let mut loaded = Settings::decode(&settings.encode()).unwrap();
         let changed = resolved_icon(&loaded.toolbar_appearance, action).unwrap();
-        assert_eq!(changed, icons::of(replacement).unwrap());
+        assert_eq!(
+            changed,
+            icons::Icon::Builtin(icons::of(replacement).unwrap())
+        );
         assert_ne!(changed, original);
         loaded.toolbar_appearance.icons.remove("file.new");
         let reset = Settings::decode(&loaded.encode()).unwrap();
         assert_eq!(
             resolved_icon(&reset.toolbar_appearance, action),
-            Some(original)
+            Some(original.clone())
         );
         loaded.toolbar_appearance.read_icon("file.new:future.icon");
         assert_eq!(
             resolved_icon(&loaded.toolbar_appearance, action),
-            Some(original)
+            Some(original.clone())
         );
     }
 

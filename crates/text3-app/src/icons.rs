@@ -28,6 +28,66 @@ pub enum Seg {
 
 use Seg::{Circle, Closed, Curve, Line};
 
+/// A stroke of an icon pack: owned, so dropping the pack frees it.
+#[derive(Debug, Clone, PartialEq)]
+pub enum OwnedSeg {
+    Line(Box<[P]>),
+    Closed(Box<[P]>),
+    Curve([P; 4]),
+    Circle(P, f32),
+}
+
+/// An icon to draw: a built-in one, or one of the chosen pack (#937).
+/// Cloning is a pointer copy (an atomic count for a pack's icon).
+#[derive(Debug, Clone, PartialEq)]
+pub enum Icon {
+    Builtin(&'static [Seg]),
+    Pack(std::sync::Arc<[OwnedSeg]>),
+}
+
+impl From<&'static [Seg]> for Icon {
+    fn from(s: &'static [Seg]) -> Self {
+        Icon::Builtin(s)
+    }
+}
+
+impl From<&Icon> for Icon {
+    fn from(i: &Icon) -> Self {
+        i.clone()
+    }
+}
+
+/// One stroke as the painter reads it, from either kind of icon.
+enum SegRef<'a> {
+    Line(&'a [P]),
+    Closed(&'a [P]),
+    Curve([P; 4]),
+    Circle(P, f32),
+}
+
+impl Icon {
+    fn each(&self, mut f: impl FnMut(SegRef<'_>)) {
+        match self {
+            Icon::Builtin(segs) => segs.iter().for_each(|s| {
+                f(match s {
+                    Line(p) => SegRef::Line(p),
+                    Closed(p) => SegRef::Closed(p),
+                    Curve(p) => SegRef::Curve(*p),
+                    Circle(c, r) => SegRef::Circle(*c, *r),
+                })
+            }),
+            Icon::Pack(segs) => segs.iter().for_each(|s| {
+                f(match s {
+                    OwnedSeg::Line(p) => SegRef::Line(p),
+                    OwnedSeg::Closed(p) => SegRef::Closed(p),
+                    OwnedSeg::Curve(p) => SegRef::Curve(*p),
+                    OwnedSeg::Circle(c, r) => SegRef::Circle(*c, *r),
+                })
+            }),
+        }
+    }
+}
+
 /// The grid's size in points.
 pub const GRID: f32 = 16.0;
 
@@ -1206,12 +1266,12 @@ pub fn of(action: MenuAction) -> Option<&'static [Seg]> {
 }
 
 /// [`of`] drawn by the chosen icon pack when it has the icon (#937).
-pub fn themed(action: MenuAction) -> Option<&'static [Seg]> {
+pub fn themed(action: MenuAction) -> Option<Icon> {
     of(action).map(|b| crate::iconpack::themed(action.command_id(), b))
 }
 
 /// The tab strip's and toolbar's own glyphs through the chosen pack.
-pub fn pack_glyph(id: &str, builtin: &'static [Seg]) -> &'static [Seg] {
+pub fn pack_glyph(id: &str, builtin: &'static [Seg]) -> Icon {
     crate::iconpack::themed(id, builtin)
 }
 
@@ -1221,7 +1281,13 @@ pub fn stroke_width(high_contrast: bool) -> f32 {
 }
 
 /// Draw `icon` in a 16 × 16 square centred in `rect`.
-pub fn paint(painter: &egui::Painter, rect: Rect, icon: &[Seg], color: Color32, width: f32) {
+pub fn paint(
+    painter: &egui::Painter,
+    rect: Rect,
+    icon: impl Into<Icon>,
+    color: Color32,
+    width: f32,
+) {
     paint_scaled(painter, rect, icon, color, width, 1.0);
 }
 
@@ -1229,7 +1295,7 @@ pub fn paint(painter: &egui::Painter, rect: Rect, icon: &[Seg], color: Color32, 
 pub fn paint_scaled(
     painter: &egui::Painter,
     rect: Rect,
-    icon: &[Seg],
+    icon: impl Into<Icon>,
     color: Color32,
     width: f32,
     scale: f32,
@@ -1240,27 +1306,26 @@ pub fn paint_scaled(
         .round_to_pixels(painter.pixels_per_point());
     let at = |(x, y): P| Pos2::new(o.x + x * scale, o.y + y * scale);
     let stroke = Stroke::new(width, color);
-    for seg in icon {
+    icon.into().each(|seg| {
         match seg {
-            Line(pts) => {
+            SegRef::Line(pts) => {
                 painter.add(egui::Shape::line(
                     pts.iter().map(|p| at(*p)).collect(),
                     stroke,
                 ));
             }
-            Closed(pts) => {
+            SegRef::Closed(pts) => {
                 painter.add(egui::Shape::closed_line(
                     pts.iter().map(|p| at(*p)).collect(),
                     stroke,
                 ));
             }
-            Curve(pts) => {
+            SegRef::Curve(pts) => {
                 painter.add(cubic(pts.map(at), stroke));
             }
-            Circle((cx, cy), r) => {
+            SegRef::Circle((cx, cy), r) => {
                 // Four quarter arcs; 0.5523 puts each within 0.03 % of a circle.
                 let k = 0.552_284_8 * r;
-                let (cx, cy, r) = (*cx, *cy, *r);
                 for [a, b, c, d] in [
                     [
                         (cx + r, cy),
@@ -1291,7 +1356,7 @@ pub fn paint_scaled(
                 }
             }
         }
-    }
+    });
 }
 
 fn cubic(points: [Pos2; 4], stroke: Stroke) -> egui::Shape {

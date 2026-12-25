@@ -144,7 +144,7 @@ mod tests {
     use super::super::*;
     use super::Note;
     use crate::iconpack::{self, PackError, Why};
-    use crate::icons;
+    use crate::icons::{self, Icon};
 
     fn shell_in(dir: &std::path::Path, pack: Option<&str>) -> Shell {
         let settings = Settings {
@@ -183,10 +183,13 @@ mod tests {
 
         let mut s = shell_in(d.path(), Some("good"));
         s.apply_icon_pack();
-        assert_ne!(icons::pack_glyph("tab.new", built_in), built_in);
+        assert_ne!(
+            icons::pack_glyph("tab.new", built_in),
+            Icon::Builtin(built_in)
+        );
         assert_eq!(
             icons::pack_glyph("tab.pin", icons::PIN),
-            icons::PIN,
+            Icon::Builtin(icons::PIN),
             "an icon the pack lacks"
         );
         assert!(matches!(
@@ -201,7 +204,10 @@ mod tests {
 
         s.settings.icon_pack = Some("huge".into());
         s.apply_icon_pack();
-        assert_eq!(icons::pack_glyph("tab.new", built_in), built_in);
+        assert_eq!(
+            icons::pack_glyph("tab.new", built_in),
+            Icon::Builtin(built_in)
+        );
         assert!(matches!(
             s.icon_packs.note,
             Some(Note::Error(PackError::TooLarge))
@@ -219,7 +225,10 @@ mod tests {
         s.apply_icon_pack();
         s.settings.icon_pack = None;
         s.apply_icon_pack();
-        assert_eq!(icons::pack_glyph("tab.new", built_in), built_in);
+        assert_eq!(
+            icons::pack_glyph("tab.new", built_in),
+            Icon::Builtin(built_in)
+        );
         assert!(s.icon_packs.note.is_none());
     }
 

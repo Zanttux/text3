@@ -16,15 +16,15 @@
 //! circle 8 8 3
 //! ```
 //!
-//! A pack's icons are leaked once per load (Seg holds `'static` slices):
-//! at most 200 icons of 64 segments, about 100 KB, only when a pack is
-//! chosen or changed.
+//! A pack owns its icons (`Arc`), so replacing or dropping it frees them.
 
 use std::collections::HashMap;
 use std::path::Path;
 use std::sync::RwLock;
 
-use crate::icons::Seg;
+use std::sync::Arc;
+
+use crate::icons::{Icon, OwnedSeg, Seg};
 use crate::themes;
 
 /// The largest pack file.
@@ -81,14 +81,20 @@ pub enum PackError {
 pub struct Pack {
     pub name: Option<String>,
     pub author: Option<String>,
-    icons: HashMap<String, &'static [Seg]>,
+    icons: HashMap<String, Arc<[OwnedSeg]>>,
     pub skipped: Vec<Skipped>,
 }
 
 impl Pack {
     /// The pack's drawing of `id`, if it has a valid one.
-    pub fn get(&self, id: &str) -> Option<&'static [Seg]> {
-        self.icons.get(id).copied()
+    pub fn get(&self, id: &str) -> Option<Icon> {
+        self.icons.get(id).map(|i| Icon::Pack(i.clone()))
+    }
+
+    /// The strokes of `id` (tests).
+    #[cfg(test)]
+    pub fn segs(&self, id: &str) -> Option<&Arc<[OwnedSeg]>> {
+        self.icons.get(id)
     }
 
     /// Icons in the pack (tests).
@@ -108,7 +114,7 @@ fn in_range(v: f32) -> bool {
 }
 
 /// One segment line: `line|closed|curve|circle` and its numbers.
-fn segment(text: &str) -> Result<Seg, Why> {
+fn segment(text: &str) -> Result<OwnedSeg, Why> {
     let mut words = text.split_whitespace();
     let kind = words.next().ok_or(Why::Syntax)?;
     let nums: Vec<f32> = words
@@ -126,7 +132,6 @@ fn segment(text: &str) -> Result<Seg, Why> {
         }
         Ok(n.chunks(2).map(|c| (c[0], c[1])).collect())
     };
-    let leak = |p: Vec<(f32, f32)>| -> &'static [(f32, f32)] { Box::leak(p.into_boxed_slice()) };
     match kind {
         "line" | "closed" => {
             let p = points(&nums)?;
@@ -134,16 +139,17 @@ fn segment(text: &str) -> Result<Seg, Why> {
             if p.len() < min {
                 return Err(Why::Syntax);
             }
+            let p = p.into_boxed_slice();
             Ok(if kind == "line" {
-                Seg::Line(leak(p))
+                OwnedSeg::Line(p)
             } else {
-                Seg::Closed(leak(p))
+                OwnedSeg::Closed(p)
             })
         }
         "curve" => {
             let p = points(&nums)?;
             <[(f32, f32); 4]>::try_from(p)
-                .map(Seg::Curve)
+                .map(OwnedSeg::Curve)
                 .map_err(|_| Why::Syntax)
         }
         "circle" => {
@@ -153,7 +159,7 @@ fn segment(text: &str) -> Result<Seg, Why> {
             if !(in_range(x) && in_range(y) && r.is_finite() && (0.1..=10.0).contains(&r)) {
                 return Err(Why::Range);
             }
-            Ok(Seg::Circle((x, y), r))
+            Ok(OwnedSeg::Circle((x, y), r))
         }
         _ => Err(Why::Syntax),
     }
@@ -173,7 +179,7 @@ pub fn parse(text: &str) -> Pack {
     struct Block {
         id: String,
         line: usize,
-        segs: Vec<Seg>,
+        segs: Vec<OwnedSeg>,
         bad: Option<(usize, Why)>,
     }
     let mut pack = Pack::default();
@@ -202,7 +208,7 @@ pub fn parse(text: &str) -> Pack {
                     why: Why::Duplicate,
                 }),
                 std::collections::hash_map::Entry::Vacant(v) => {
-                    v.insert(Box::leak(b.segs.into_boxed_slice()));
+                    v.insert(b.segs.into());
                 }
             }
         }
@@ -316,27 +322,28 @@ pub fn list(config_dir: &Path) -> Vec<String> {
     names
 }
 
-static ACTIVE: RwLock<Option<&'static Pack>> = RwLock::new(None);
+static ACTIVE: RwLock<Option<Arc<Pack>>> = RwLock::new(None);
 
-/// Make `pack` (or none) the one the chrome draws with.
+/// Make `pack` (or none) the one the chrome draws with; the one it
+/// replaces is freed once nothing draws with it.
 pub fn set_active(pack: Option<Pack>) {
-    let leaked: Option<&'static Pack> = pack.map(|p| &*Box::leak(Box::new(p)));
     *ACTIVE
         .write()
-        .unwrap_or_else(std::sync::PoisonError::into_inner) = leaked;
+        .unwrap_or_else(std::sync::PoisonError::into_inner) = pack.map(Arc::new);
 }
 
 /// `id`'s drawing: the active pack's if it has one, else `builtin`.
-pub fn themed(id: &str, builtin: &'static [Seg]) -> &'static [Seg] {
-    let active = *ACTIVE
+pub fn themed(id: &str, builtin: &'static [Seg]) -> Icon {
+    let active = ACTIVE
         .read()
         .unwrap_or_else(std::sync::PoisonError::into_inner);
-    pick(active, id, builtin)
+    pick(active.as_deref(), id, builtin)
 }
 
 /// [`themed`] for a given pack.
-pub fn pick(pack: Option<&Pack>, id: &str, builtin: &'static [Seg]) -> &'static [Seg] {
-    pack.and_then(|p| p.get(id)).unwrap_or(builtin)
+pub fn pick(pack: Option<&Pack>, id: &str, builtin: &'static [Seg]) -> Icon {
+    pack.and_then(|p| p.get(id))
+        .unwrap_or(Icon::Builtin(builtin))
 }
 
 /// Ids besides the commands' own (`MenuAction::command_id`); the code
