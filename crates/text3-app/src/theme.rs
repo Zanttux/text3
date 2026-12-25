@@ -108,6 +108,23 @@ impl Palette {
             .unwrap_or_else(|| self.warning.gamma_multiply(0.35))
     }
 
+    /// A 1 px outline for find matches, for a theme whose own `match`
+    /// fill is under 3:1 on the canvas (#952, WCAG 1.4.11): the warning
+    /// colour, or the text colour when that is under 3:1 too. None for
+    /// the default fill, which keeps its look. Drawn once per paint.
+    pub fn find_match_outline(&self) -> Option<Color32> {
+        use crate::dialogbuttons::contrast;
+        let fill = self.ui.find_match?;
+        if contrast(over(fill, self.canvas), self.canvas) >= 3.0 {
+            return None;
+        }
+        Some(if contrast(self.warning, self.canvas) >= 3.0 {
+            self.warning
+        } else {
+            self.text
+        })
+    }
+
     /// The match the find bar is on: `match-current`, else the same as
     /// the other matches.
     pub fn find_match_current_bg(&self) -> Color32 {
