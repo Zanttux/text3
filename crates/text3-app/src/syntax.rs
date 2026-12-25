@@ -1222,18 +1222,12 @@ mod tests {
     fn settling_after_a_fixed_error_keeps_the_fresh_trees() {
         let mut hl = Highlighter::new();
         let (out, _rx) = channel();
-        let text = "function F { Write-Output 'a' }\n".repeat(20);
-        let first = hl
-            .analyze(Lang::PowerShell, text.clone(), None, None)
-            .unwrap();
-        let broken = text.replacen("'a' }", "'a'", 1);
-        let broken = hl
-            .analyze(Lang::PowerShell, broken, Some(&first), None)
-            .unwrap();
+        let text = "function F() { g('a'); }\n".repeat(20);
+        let first = hl.analyze(Lang::Tsx, text.clone(), None, None).unwrap();
+        let broken = text.replacen("'a'); }", "'a')", 1);
+        let broken = hl.analyze(Lang::Tsx, broken, Some(&first), None).unwrap();
         let fixed = text.replacen("'a'", "'b'", 1);
-        let syntax = hl
-            .analyze(Lang::PowerShell, fixed, Some(&broken), None)
-            .unwrap();
+        let syntax = hl.analyze(Lang::Tsx, fixed, Some(&broken), None).unwrap();
         assert!(syntax.may_differ_from_fresh());
         let mut kept = HashMap::from([(
             1,

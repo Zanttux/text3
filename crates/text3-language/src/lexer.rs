@@ -16,6 +16,8 @@ use crate::{HighlightError, Span, Style};
 pub(crate) enum Escape {
     /// `\"`.
     Backslash,
+    /// `` `" `` (PowerShell).
+    Backtick,
     /// `''` (SQL).
     Doubled,
     /// Raw strings.
@@ -459,7 +461,12 @@ impl Lexer<'_> {
             if c == b'\n' && !st.multiline {
                 return i;
             }
-            if st.escape == Escape::Backslash && c == b'\\' {
+            let esc = match st.escape {
+                Escape::Backslash => Some(b'\\'),
+                Escape::Backtick => Some(b'`'),
+                _ => None,
+            };
+            if esc == Some(c) {
                 // Keep a line break after a backslash inside the string only
                 // where strings may span lines.
                 if src.get(i + 1) == Some(&b'\n') && !st.multiline {
@@ -1187,11 +1194,218 @@ pub(crate) static DOCKERFILE: Spec<'static> = Spec {
     ..Spec::BASE
 };
 
+pub(crate) static ZIG: Spec<'static> = Spec {
+    line_comments: &["//"],
+    strings: &[
+        // Multiline string: each line starts with `\\` and runs to its end.
+        s("\\\\", "\n", Escape::None, true),
+        s("\"", "\"", Escape::Backslash, false),
+        s("'", "'", Escape::Backslash, false),
+    ],
+    keywords: &[
+        "addrspace",
+        "align",
+        "allowzero",
+        "and",
+        "anyframe",
+        "anytype",
+        "asm",
+        "async",
+        "await",
+        "break",
+        "callconv",
+        "catch",
+        "comptime",
+        "const",
+        "continue",
+        "defer",
+        "else",
+        "enum",
+        "errdefer",
+        "error",
+        "export",
+        "extern",
+        "fn",
+        "for",
+        "if",
+        "inline",
+        "linksection",
+        "noalias",
+        "noinline",
+        "nosuspend",
+        "opaque",
+        "or",
+        "orelse",
+        "packed",
+        "pub",
+        "resume",
+        "return",
+        "struct",
+        "suspend",
+        "switch",
+        "test",
+        "threadlocal",
+        "try",
+        "union",
+        "unreachable",
+        "usingnamespace",
+        "var",
+        "volatile",
+        "while",
+    ],
+    constants: &["false", "null", "true", "undefined"],
+    types: &[
+        "anyerror",
+        "anyopaque",
+        "bool",
+        "c_char",
+        "c_int",
+        "c_long",
+        "c_longdouble",
+        "c_longlong",
+        "c_short",
+        "c_uint",
+        "c_ulong",
+        "c_ulonglong",
+        "c_ushort",
+        "comptime_float",
+        "comptime_int",
+        "f128",
+        "f16",
+        "f32",
+        "f64",
+        "f80",
+        "i128",
+        "i16",
+        "i32",
+        "i64",
+        "i8",
+        "isize",
+        "noreturn",
+        "type",
+        "u128",
+        "u16",
+        "u32",
+        "u64",
+        "u8",
+        "usize",
+        "void",
+    ],
+    capitalized_types: true,
+    calls: true,
+    // Builtins: `@import`, `@intCast`.
+    at_words: Some(Style::Function),
+    folds: Folds::Braces,
+    ..Spec::BASE
+};
+
+pub(crate) static R: Spec<'static> = Spec {
+    line_comments: &["#"],
+    strings: &[
+        // Raw strings (without the dashed forms): `r"(...)"`.
+        s("r\"(", ")\"", Escape::None, true),
+        s("r\"[", "]\"", Escape::None, true),
+        s("r\"{", "}\"", Escape::None, true),
+        s("R\"(", ")\"", Escape::None, true),
+        s("R\"[", "]\"", Escape::None, true),
+        s("R\"{", "}\"", Escape::None, true),
+        s("r'(", ")'", Escape::None, true),
+        s("r'[", "]'", Escape::None, true),
+        s("r'{", "}'", Escape::None, true),
+        s("R'(", ")'", Escape::None, true),
+        s("R'[", "]'", Escape::None, true),
+        s("R'{", "}'", Escape::None, true),
+        s("\"", "\"", Escape::Backslash, true),
+        s("'", "'", Escape::Backslash, true),
+    ],
+    keywords: &[
+        "break", "else", "for", "function", "if", "in", "next", "repeat", "while",
+    ],
+    constants: &[
+        "FALSE",
+        "Inf",
+        "NA",
+        "NA_character_",
+        "NA_complex_",
+        "NA_integer_",
+        "NA_real_",
+        "NULL",
+        "NaN",
+        "TRUE",
+    ],
+    calls: true,
+    // `is.na`, `data.frame`, `my_var`.
+    ident_extra: b".",
+    folds: Folds::Braces,
+    ..Spec::BASE
+};
+
+pub(crate) static POWERSHELL: Spec<'static> = Spec {
+    line_comments: &["#"],
+    block_comments: &[("<#", "#>")],
+    strings: &[
+        // Here-strings.
+        s("@\"", "\"@", Escape::None, true),
+        s("@'", "'@", Escape::None, true),
+        s("\"", "\"", Escape::Backtick, true),
+        s("'", "'", Escape::Doubled, true),
+    ],
+    keywords: &[
+        "begin",
+        "break",
+        "catch",
+        "class",
+        "clean",
+        "continue",
+        "data",
+        "define",
+        "do",
+        "dynamicparam",
+        "else",
+        "elseif",
+        "end",
+        "enum",
+        "exit",
+        "filter",
+        "finally",
+        "for",
+        "foreach",
+        "from",
+        "function",
+        "hidden",
+        "if",
+        "in",
+        "inlinescript",
+        "parallel",
+        "param",
+        "process",
+        "return",
+        "sequence",
+        "static",
+        "switch",
+        "throw",
+        "trap",
+        "try",
+        "until",
+        "using",
+        "var",
+        "while",
+        "workflow",
+    ],
+    case_insensitive: true,
+    sigils: b"$@",
+    folds: Folds::Braces,
+    ..Spec::BASE
+};
+
 #[cfg(test)]
 mod tests {
     use super::*;
 
-    const ALL: [(&str, &Spec<'static>); 10] = [
+    const ALL: [(&str, &Spec<'static>); 13] = [
+        ("zig", &ZIG),
+        ("r", &R),
+        ("powershell", &POWERSHELL),
         ("sql", &SQL),
         ("kotlin", &KOTLIN),
         ("swift", &SWIFT),
@@ -1248,6 +1462,79 @@ mod tests {
         assert!(has(&KOTLIN, src, "String", Style::Type));
         assert!(has(&KOTLIN, src, "/* a /* b */ c */", Style::Comment));
         assert!(has(&KOTLIN, src, "\"\"\"x\n\"y\"\"\"", Style::String));
+    }
+
+    #[test]
+    fn zig_multiline_strings_builtins_and_comments() {
+        let src = "const s = \\\\one\n    \\\\two \"q\"\n;\n// c\npub fn f(x: u32) !void { @import(\"std\"); const c = 'a'; }";
+        assert!(
+            has(&ZIG, src, "\\\\one\n", Style::String),
+            "{:?}",
+            styled(&ZIG, src)
+        );
+        assert!(has(&ZIG, src, "\\\\two \"q\"\n", Style::String));
+        assert!(has(&ZIG, src, "// c", Style::Comment));
+        assert!(has(&ZIG, src, "pub", Style::Keyword));
+        assert!(has(&ZIG, src, "u32", Style::Type));
+        assert!(has(&ZIG, src, "@import", Style::Function));
+        assert!(has(&ZIG, src, "\"std\"", Style::String));
+        assert!(has(&ZIG, src, "'a'", Style::String));
+        // The string ends at its line: the `;` after it is not inside.
+        assert!(!has(&ZIG, src, "\\\\two \"q\"\n;", Style::String));
+        assert!(has(&ZIG, "x = 0x1F + 1.5e-3;", "0x1F", Style::Number));
+    }
+
+    #[test]
+    fn r_raw_strings_comments_and_names() {
+        let src =
+            "x <- r\"(a \"quoted\" ) b)\" # c\nf <- function(d) { if (is.na(d)) NULL else 1L }";
+        assert!(
+            has(&R, src, "r\"(a \"quoted\" ) b)\"", Style::String),
+            "{:?}",
+            styled(&R, src)
+        );
+        assert!(has(&R, src, "# c", Style::Comment));
+        assert!(has(&R, src, "function", Style::Keyword));
+        assert!(has(&R, src, "NULL", Style::Constant));
+        assert!(has(&R, src, "is.na", Style::Function));
+        assert!(has(&R, src, "1L", Style::Number));
+        assert!(has(&R, "s <- 'a\\'b'", "'a\\'b'", Style::String));
+        assert!(has(&R, "r'[x]'", "r'[x]'", Style::String));
+    }
+
+    #[test]
+    fn powershell_here_strings_comments_and_variables() {
+        let src = "<# block\ncomment #>\nfunction Get-X { param($a) }\n$h = @'\nraw 'x' $a\n'@\n$s = \"a `\" b $a\" # c\nIF ($true) {}";
+        assert!(has(
+            &POWERSHELL,
+            src,
+            "<# block\ncomment #>",
+            Style::Comment
+        ));
+        assert!(has(&POWERSHELL, src, "function", Style::Keyword));
+        assert!(has(&POWERSHELL, src, "@'\nraw 'x' $a\n'@", Style::String));
+        assert!(has(&POWERSHELL, src, "\"a `\" b $a\"", Style::String));
+        assert!(has(&POWERSHELL, src, "# c", Style::Comment));
+        assert!(has(&POWERSHELL, src, "IF", Style::Keyword));
+        assert!(has(&POWERSHELL, src, "$h", Style::Variable));
+        assert!(has(
+            &POWERSHELL,
+            "@\"\nx \"y\"\n\"@",
+            "@\"\nx \"y\"\n\"@",
+            Style::String
+        ));
+        assert!(has(&POWERSHELL, "'it''s'", "'it''s'", Style::String));
+    }
+
+    #[test]
+    fn zig_r_and_powershell_fold_on_braces() {
+        for (spec, src) in [
+            (&ZIG, "fn f() void {\n    a();\n    b();\n}\n"),
+            (&R, "f <- function() {\n  a()\n  b()\n}\n"),
+            (&POWERSHELL, "function F {\n  a\n  b\n}\n"),
+        ] {
+            assert_eq!(lex(spec, src.as_bytes(), None).unwrap().1, vec![0..3]);
+        }
     }
 
     #[test]
