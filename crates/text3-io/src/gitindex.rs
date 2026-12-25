@@ -427,10 +427,16 @@ mod tests {
         let merge = Command::new("git")
             .arg("-C")
             .arg(dir.path())
-            .args(["merge", "side"])
+            .args(["-c", "user.name=t", "-c", "user.email=t@example.com"])
+            .args(["merge", "--no-edit", "side"])
             .output()
             .expect("merge");
-        assert!(!merge.status.success());
+        assert!(
+            !merge.status.success(),
+            "merge output: {} {}",
+            String::from_utf8_lossy(&merge.stdout),
+            String::from_utf8_lossy(&merge.stderr)
+        );
         assert_eq!(read(&repo, &rel), Err(StageError::Conflict));
     }
 
