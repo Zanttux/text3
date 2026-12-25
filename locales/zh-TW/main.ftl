@@ -814,6 +814,7 @@ theme-error-encoding = { $file } 不是 UTF-8 文字
 theme-error-read = 無法讀取 { $file }：{ $reason }
 theme-error-too-many = 未讀取 { $file }：只讀取前 { $max } 個佈景主題檔案
 theme-error-kept = { $error }。主題維持目前外觀；請修正檔案後重新儲存。
+theme-file-missing = 主題檔案遺失或為空。主題維持目前外觀；請還原檔案並儲存。
 
 file-print = 列印…
 file-export-pdf = 匯出為 PDF…

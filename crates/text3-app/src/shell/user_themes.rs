@@ -28,21 +28,38 @@ pub(super) struct UserThemes {
     /// The chosen user theme's file as last seen: its id, modified time
     /// and size (#933). Compared on window focus; no watcher runs.
     stamp: Option<(String, Option<Stamp>)>,
-    /// The read in progress or queued was asked for by an edit of the
-    /// chosen file: say in the status bar if it is not used (#933).
+    /// The next read to start was asked for by an edit of the chosen
+    /// file: say in the status bar if it is not used (#933).
     report: bool,
+    /// The read in progress was started with `report` set.
+    reporting: bool,
     /// Reads used (tests).
     #[cfg(test)]
     used: usize,
 }
 
-type Stamp = (std::time::SystemTime, u64);
+/// Modified time, size and (unix) inode.
+type Stamp = (std::time::SystemTime, u64, u64);
 
 impl UserThemes {
     /// A read of the folder is running (tests).
     #[cfg(test)]
     pub(super) fn is_loading(&self) -> bool {
         self.loading.is_some()
+    }
+}
+
+/// The inode on unix, so a replaced file of the same size and time is seen.
+fn file_id(m: &std::fs::Metadata) -> u64 {
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::MetadataExt;
+        m.ino()
+    }
+    #[cfg(not(unix))]
+    {
+        let _ = m;
+        0
     }
 }
 
@@ -77,6 +94,8 @@ impl Shell {
             self.themes.again = true;
             return;
         }
+        // A queued read keeps the flag for itself; one started now owns it.
+        self.themes.reporting = std::mem::take(&mut self.themes.report);
         let dir = self.settings_dir.clone();
         let keep = self.settings.color_theme.clone();
         let ctx = self.ctx.clone();
@@ -144,7 +163,7 @@ impl Shell {
         let (path, _) = themes::chosen_path(self.settings_dir.as_deref(), Some(id))?;
         let stamp = std::fs::metadata(path)
             .ok()
-            .and_then(|m| Some((m.modified().ok()?, m.len())));
+            .and_then(|m| Some((m.modified().ok()?, m.len(), file_id(&m))));
         Some((id.to_owned(), stamp))
     }
 
@@ -183,22 +202,25 @@ impl Shell {
     fn use_themes(&mut self, (mut list, errors): List) {
         let old = self.chosen_entry().cloned();
         let before = old.as_ref().map(|t| t.palette);
-        let report = std::mem::take(&mut self.themes.report);
+        let report = std::mem::take(&mut self.themes.reporting);
         let stem = themes::chosen_path(
             self.settings_dir.as_deref(),
             self.settings.color_theme.as_deref(),
         )
         .map(|(_, stem)| format!("{stem}.theme"));
         if let (Some(old), Some(file)) = (old, stem)
-            && let Some(e) = errors.iter().find(|e| e.file() == file)
+            && !list.iter().any(|t| t.id == old.id)
         {
-            if !list.iter().any(|t| t.id == old.id) {
-                list.push(old);
-            }
+            // The chosen file fails, is gone or is empty (a save in
+            // progress): keep the look in use.
+            let message = match errors.iter().find(|e| e.file() == file) {
+                Some(e) => ("theme-error-kept", Some(self.theme_error(e))),
+                None => ("theme-file-missing", None),
+            };
+            list.push(old);
             if report {
-                let error = self.theme_error(e);
-                let msg = self.t("theme-error-kept", &[("error", error.into())]);
-                self.status = Some((msg, true));
+                let args: Vec<_> = message.1.map(|e| ("error", e.into())).into_iter().collect();
+                self.status = Some((self.t(message.0, &args), true));
             }
         }
         self.themes.list = list;
@@ -637,5 +659,69 @@ mod tests {
         s.theme_file_saved(&d.path().join("themes/sand.theme"));
         s.theme_file_saved(&d.path().join("notes.txt"));
         assert!(!s.themes.is_loading());
+    }
+
+    /// A deleted or emptied chosen file keeps the look and says so; the
+    /// restored file applies (#933).
+    #[test]
+    fn a_missing_or_empty_chosen_file_keeps_the_look() {
+        let d = themes_dir();
+        let file = d.path().join("themes/ocean.theme");
+        let ctx = egui::Context::default();
+        let mut s = shell_in(d.path(), Some("user:ocean"));
+        run(&ctx, &mut s);
+        let old = Some(egui::Color32::from_rgb(0x00, 0x11, 0x22));
+        for gone in [true, false] {
+            if gone {
+                std::fs::remove_file(&file).unwrap();
+            } else {
+                std::fs::write(&file, "").unwrap();
+            }
+            s.status = None;
+            s.own_theme_maybe_edited();
+            run_until_read(&ctx, &mut s);
+            run(&ctx, &mut s);
+            assert_eq!(drawn(&ctx, &s), old, "the look stays");
+            let (msg, is_error) = s.status.clone().expect("a status message");
+            let want = if gone {
+                "missing or empty"
+            } else {
+                "name is missing"
+            };
+            assert!(is_error && msg.contains(want), "{msg}");
+        }
+        std::fs::write(&file, "name = Ocean\ncanvas = #334455\n").unwrap();
+        s.theme_file_saved(&file);
+        run_until_read(&ctx, &mut s);
+        run(&ctx, &mut s);
+        assert_eq!(
+            drawn(&ctx, &s),
+            Some(egui::Color32::from_rgb(0x33, 0x44, 0x55))
+        );
+    }
+
+    /// A bad edit saved while another read is in flight still reaches
+    /// the status bar, from the follow-up read (#933).
+    #[test]
+    fn a_bad_save_during_a_read_is_still_reported() {
+        let d = themes_dir();
+        let file = d.path().join("themes/ocean.theme");
+        let ctx = egui::Context::default();
+        let mut s = shell_in(d.path(), Some("user:ocean"));
+        run(&ctx, &mut s);
+        s.read_themes(); // in flight, not for an edit
+        assert!(s.themes.is_loading());
+        std::fs::write(&file, "name = Ocean\ncanvas = blue\n").unwrap();
+        s.theme_file_saved(&file);
+        run_until_read(&ctx, &mut s);
+        for _ in 0..500 {
+            if s.status.is_some() && !s.themes.is_loading() {
+                break;
+            }
+            run(&ctx, &mut s);
+            std::thread::sleep(std::time::Duration::from_millis(2));
+        }
+        let (msg, is_error) = s.status.clone().expect("a status message");
+        assert!(is_error && msg.contains("ocean.theme, line 2"), "{msg}");
     }
 }

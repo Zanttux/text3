@@ -843,6 +843,7 @@ theme-error-encoding = a(z) { $file } nem UTF-8 szöveg
 theme-error-read = a(z) { $file } nem olvasható: { $reason }
 theme-error-too-many = a(z) { $file } nem lett beolvasva: csak az első { $max } témafájl kerül beolvasásra
 theme-error-kept = { $error }. A téma megtartja a jelenlegi megjelenését; javítsa ki a fájlt, és mentse újra.
+theme-file-missing = A témafájl hiányzik vagy üres. A téma megtartja a jelenlegi megjelenését; állítsa vissza a fájlt, és mentse.
 
 file-print = Nyomtatás…
 file-export-pdf = Exportálás PDF-be…

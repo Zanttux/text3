@@ -843,6 +843,7 @@ theme-error-encoding = { $file } er ikke UTF-8-tekst
 theme-error-read = { $file } kunne ikke leses: { $reason }
 theme-error-too-many = { $file } ble ikke lest: bare de første { $max } temafilene leses
 theme-error-kept = { $error }. Temaet beholder det nåværende utseendet; rett filen og lagre på nytt.
+theme-file-missing = Temafilen mangler eller er tom. Temaet beholder det nåværende utseendet; gjenopprett filen og lagre den.
 
 file-print = Skriv ut…
 file-export-pdf = Eksporter som PDF…

@@ -897,6 +897,7 @@ theme-error-encoding = { $file } — не текст в UTF-8
 theme-error-read = Не удалось прочитать { $file }: { $reason }
 theme-error-too-many = { $file } не прочитан: читаются только первые { $max } файлов тем
 theme-error-kept = { $error }. Тема сохраняет текущий вид; исправьте файл и сохраните снова.
+theme-file-missing = Файл темы отсутствует или пуст. Тема сохраняет текущий вид; восстановите файл и сохраните его.
 
 file-print = Печать…
 file-export-pdf = Экспорт в PDF…

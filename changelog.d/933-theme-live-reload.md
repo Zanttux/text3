@@ -10,3 +10,6 @@
   background read on a save of that file in a tab; nothing for bundled
   themes and nothing new before the first frame. Icon-pack reload waits for
   slice 5 (#937). New string `theme-error-kept` in all 26 locales.
+- #933 follow-up: a deleted or emptied chosen theme file keeps the current
+  look and says so (new string `theme-file-missing`, 26 locales); a bad save
+  during another read still reaches the status bar.

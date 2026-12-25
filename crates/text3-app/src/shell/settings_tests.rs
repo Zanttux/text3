@@ -42,11 +42,11 @@ fn reloading_themes_reapplies_an_edited_current_theme() {
     s.reload_themes();
     assert_eq!(s.applied_theme, None, "the edited theme is applied again");
 
-    // A removed file falls back to the plain theme, applied again too.
+    // A removed file keeps the look in use (#933).
     std::fs::remove_file(&file).unwrap();
     s.applied_theme = Some(key.clone());
     s.reload_themes();
-    assert_eq!(s.applied_theme, None, "the fallback is applied");
+    assert_eq!(s.applied_theme, Some(key.clone()), "the look stays");
 }
 
 fn frame(
