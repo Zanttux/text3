@@ -52,6 +52,19 @@ pub const NOTICE: Size = Size {
     min_width: None,
 };
 
+/// Where the window was last centred and whether the person has since
+/// moved or resized it (then it stays where they put it).
+#[derive(Debug, Clone, Copy)]
+struct Placement {
+    anchor: egui::Pos2,
+    moved: bool,
+}
+
+/// True when the window's centre is no longer where it was placed.
+fn moved_away(anchor: egui::Pos2, centre: egui::Pos2) -> bool {
+    (anchor - centre).abs().max_elem() > 1.5
+}
+
 /// What happened to the window this frame.
 #[derive(Debug, Default, Clone, Copy)]
 pub struct Shown {
@@ -82,9 +95,20 @@ pub fn window<R>(
     }
     let mut close = false;
     let center = ctx.content_rect().center();
+    let wid = egui::Id::unique(id);
+    let place_id = wid.with("placement");
+    // Until the person moves or resizes the window it stays centred in the
+    // main window, also when that is resized (or restored) after the first
+    // frame (#924).
+    let mut place: Placement = ctx.data(|d| d.get_temp(place_id)).unwrap_or(Placement {
+        anchor: center,
+        moved: false,
+    });
+    let recentre = !place.moved && place.anchor != center;
+    place.anchor = if place.moved { place.anchor } else { center };
     let frame = egui::Frame::window(&ctx.global_style()).inner_margin(12);
     let mut w = egui::Window::new(title)
-        .id(egui::Id::unique(id))
+        .id(wid)
         .title_bar(false)
         .collapsible(false)
         .resizable(size.resizable)
@@ -94,6 +118,9 @@ pub fn window<R>(
         .frame(frame);
     if let Some(h) = size.height {
         w = w.default_height(h);
+    }
+    if recentre {
+        w = w.current_pos(center);
     }
     // egui keeps the window's size within the main window; a minimum
     // larger than that would push it past the edges again (#445). It
@@ -124,6 +151,8 @@ pub fn window<R>(
     let Some(r) = r else {
         return (None, shown);
     };
+    place.moved |= moved_away(place.anchor, r.response.rect.center());
+    ctx.data_mut(|d| d.insert_temp(place_id, place));
     let layer = r.response.layer_id;
     let focused = ctx.memory(|m| m.focused());
     shown.focused = focused
@@ -143,4 +172,53 @@ pub fn window<R>(
         *open = false;
     }
     (r.inner, shown)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn frame(ctx: &egui::Context, screen: egui::Vec2, open: &mut bool) -> egui::Rect {
+        let mut input = egui::RawInput::default();
+        input.screen_rect = Some(egui::Rect::from_min_size(egui::Pos2::ZERO, screen));
+        let mut rect = egui::Rect::NOTHING;
+        let mut out = ctx.run_ui(input, |ui| {
+            let c = ui.ctx().clone();
+            let (_, _) = window(&c, "t924", "T", ABOUT, open, "Close", true, |ui| {
+                rect = ui.min_rect();
+                ui.label("x");
+            });
+        });
+        out.textures_delta.clear();
+        rect
+    }
+
+    #[test]
+    fn stays_centred_when_main_window_resizes() {
+        let ctx = egui::Context::default();
+        let mut open = true;
+        for _ in 0..3 {
+            frame(&ctx, egui::vec2(800.0, 600.0), &mut open);
+        }
+        let a = frame(&ctx, egui::vec2(800.0, 600.0), &mut open);
+        let mut b = a;
+        for _ in 0..4 {
+            b = frame(&ctx, egui::vec2(1600.0, 1200.0), &mut open);
+        }
+        assert!((a.center().x - 400.0).abs() < 20.0);
+        assert!((b.center().x - 800.0).abs() < 20.0, "{b:?}");
+        assert!((b.center().y - 600.0).abs() < 40.0, "{b:?}");
+    }
+
+    #[test]
+    fn moved_window_is_left_alone() {
+        assert!(moved_away(
+            egui::pos2(400.0, 300.0),
+            egui::pos2(450.0, 300.0)
+        ));
+        assert!(!moved_away(
+            egui::pos2(400.0, 300.0),
+            egui::pos2(400.5, 300.0)
+        ));
+    }
 }
