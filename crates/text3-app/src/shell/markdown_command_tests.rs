@@ -233,6 +233,49 @@ fn markdown_check_mark_follows_a_narrow_pane() {
     assert!(s.item_state(MenuAction::MarkdownSplit).checked);
 }
 
+/// The split limit is remembered for Markdown only: a text file that was
+/// once above it opens its preview when saved as Markdown (#389).
+#[test]
+fn large_text_file_is_not_kept_as_source_when_it_becomes_markdown() {
+    let ctx = egui::Context::default();
+    let dir = tempfile::tempdir().unwrap();
+    let txt = dir.path().join("a.txt");
+    let body = "a\n".repeat(DEFAULT_SPLIT_MAX_BYTES / 2 + 1);
+    std::fs::write(&txt, &body).unwrap();
+    let mut s = md_shell();
+    s.open(&txt);
+    let id = s.ws.active().id;
+    draw_pane(&mut s, &ctx, 1200.0);
+    s.editor_mut().replace_range(0..body.len(), "# Title\n");
+    let md = dir.path().join("a.md");
+    assert!(matches!(s.editor_mut().save_as(&md), SaveOutcome::Saved));
+    draw_pane(&mut s, &ctx, 1200.0);
+    assert_eq!(s.pane_mode(id, Some(1200.0)), PaneContent::EditorAndPreview);
+}
+
+/// Distraction-free mode draws the active tab in slot 0 even when another
+/// pane of the split is focused: the check mark follows its width (#389).
+#[test]
+fn markdown_check_mark_follows_distraction_free_width() {
+    let ctx = egui::Context::default();
+    let dir = tempfile::tempdir().unwrap();
+    let md = dir.path().join("a.md");
+    std::fs::write(&md, "# Title\n").unwrap();
+    let mut s = md_shell();
+    s.open(&md);
+    draw_pane(&mut s, &ctx, 500.0);
+    s.split_pane(Direction::Right);
+    s.cycle_pane(true);
+    assert_ne!(s.split.as_ref().unwrap().focused().slot, 0);
+    s.open(&md);
+    // Another pane than the focused one leaves the width alone.
+    draw_pane(&mut s, &ctx, 1200.0);
+    assert!(s.item_state(MenuAction::MarkdownSource).checked);
+    s.dispatch(MenuAction::DistractionFree, &ctx);
+    draw_pane(&mut s, &ctx, 1200.0);
+    assert!(s.item_state(MenuAction::MarkdownSplit).checked);
+}
+
 /// Saving a file as Markdown shows the preview beside it; saving
 /// Markdown as another type shows the editor alone.
 #[test]
