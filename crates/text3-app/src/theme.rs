@@ -38,14 +38,97 @@ pub struct Palette {
     /// A high-contrast palette: thicker strokes and focus ring, no
     /// shadows, opaque selection.
     pub high_contrast: bool,
+    /// Optional colours a theme file may set on top of the base ones
+    /// (#934). Unset, everything draws as it did before they existed.
+    pub ui: UiKeys,
+}
+
+/// Optional UI colours of a theme (#934): a theme file sets them, the
+/// bundled themes leave them all unset. Each unset key falls back to what
+/// the colour was before the key existed, so an old theme looks the same.
+/// 11 keys of 5 bytes: 55 bytes on a palette, read when drawing, never
+/// computed per frame.
+#[derive(Debug, Clone, Copy, PartialEq, Default)]
+pub struct UiKeys {
+    pub tab_active: Option<Color32>,
+    pub tab_inactive: Option<Color32>,
+    pub tab_hover: Option<Color32>,
+    pub tab_accent: Option<Color32>,
+    pub gutter: Option<Color32>,
+    pub line_number_active: Option<Color32>,
+    pub current_line: Option<Color32>,
+    pub selection: Option<Color32>,
+    pub find_match: Option<Color32>,
+    pub find_match_current: Option<Color32>,
+    pub bracket_match: Option<Color32>,
+}
+
+impl UiKeys {
+    /// No key set.
+    pub const NONE: Self = Self {
+        tab_active: None,
+        tab_inactive: None,
+        tab_hover: None,
+        tab_accent: None,
+        gutter: None,
+        line_number_active: None,
+        current_line: None,
+        selection: None,
+        find_match: None,
+        find_match_current: None,
+        bracket_match: None,
+    };
 }
 
 impl Palette {
-    /// The selection fill behind text: the accent, faint; an opaque light
+    /// The active tab's background: `tab-active`, else the canvas.
+    pub fn tab_active_bg(&self) -> Color32 {
+        self.ui.tab_active.unwrap_or(self.canvas)
+    }
+
+    /// An inactive tab's background: `tab-inactive`, else the surface.
+    pub fn tab_inactive_bg(&self) -> Color32 {
+        self.ui.tab_inactive.unwrap_or(self.surface)
+    }
+
+    /// The line on top of the active tab: `tab-accent`, else the accent.
+    pub fn tab_accent_colour(&self) -> Color32 {
+        self.ui.tab_accent.unwrap_or(self.accent)
+    }
+
+    /// The line numbers of caret lines: `line-number-active`, else text.
+    pub fn line_number_active_colour(&self) -> Color32 {
+        self.ui.line_number_active.unwrap_or(self.text)
+    }
+
+    /// Find matches in the text: `match`, else the warning colour, faint.
+    pub fn find_match_bg(&self) -> Color32 {
+        self.ui
+            .find_match
+            .unwrap_or_else(|| self.warning.gamma_multiply(0.35))
+    }
+
+    /// The match the find bar is on: `match-current`, else the same as
+    /// the other matches.
+    pub fn find_match_current_bg(&self) -> Color32 {
+        self.ui
+            .find_match_current
+            .unwrap_or_else(|| self.find_match_bg())
+    }
+
+    /// The outline of a bracket pair: `bracket-match`, else muted.
+    pub fn bracket_match_colour(&self) -> Color32 {
+        self.ui.bracket_match.unwrap_or(self.muted)
+    }
+
+    /// The selection fill behind text: `selection` when the theme sets
+    /// it; else the accent, faint; an opaque light
     /// tint in the light high-contrast palette, where any accent tint
     /// would take syntax colours below 7:1 (#246).
     pub fn selection(&self) -> Color32 {
-        if self.high_contrast && !self.dark {
+        if let Some(c) = self.ui.selection {
+            c
+        } else if self.high_contrast && !self.dark {
             hex(0xD6DFBF)
         } else {
             self.accent.gamma_multiply(0.3)
@@ -98,6 +181,7 @@ pub const LIGHT: Palette = Palette {
     warning: Color32::from_rgb(0x8A, 0x52, 0x00),
     syntax: TEXT3_LIGHT_SYNTAX,
     high_contrast: false,
+    ui: UiKeys::NONE,
 };
 
 /// Neutral dark grays with a light brand green (#191).
@@ -114,6 +198,7 @@ pub const DARK: Palette = Palette {
     warning: Color32::from_rgb(0xF6, 0xC6, 0x6D),
     syntax: TEXT3_DARK_SYNTAX,
     high_contrast: false,
+    ui: UiKeys::NONE,
 };
 
 /// High-contrast palette: pure black/white with a yellow accent.
@@ -130,6 +215,7 @@ pub const HIGH_CONTRAST: Palette = Palette {
     warning: Color32::from_rgb(0xFF, 0xD6, 0x0A),
     syntax: HC_DARK_SYNTAX,
     high_contrast: true,
+    ui: UiKeys::NONE,
 };
 
 /// The dark syntax colours with a lighter comment, so every colour is
@@ -165,6 +251,7 @@ pub const LIGHT_HIGH_CONTRAST: Palette = Palette {
         attribute: hex(0x2D3940),
     },
     high_contrast: true,
+    ui: UiKeys::NONE,
 };
 
 const fn shadow(y: i8, blur: u8, alpha: u8) -> egui::epaint::Shadow {
@@ -427,7 +514,7 @@ impl Palette {
 }
 
 /// Premultiplied colour `fg` painted over the opaque `bg`.
-fn over(fg: Color32, bg: Color32) -> Color32 {
+pub(crate) fn over(fg: Color32, bg: Color32) -> Color32 {
     let keep = 1.0 - f32::from(fg.a()) / 255.0;
     let mix = |c: u8, b: u8| (f32::from(c) + f32::from(b) * keep).round().min(255.0) as u8;
     Color32::from_rgb(
