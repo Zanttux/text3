@@ -1,5 +1,6 @@
 #!/usr/bin/env python3
-"""Check the Mac App Store listing texts in store/mas/ (#225).
+"""Check the Mac App Store listing texts in store/mas/ (#225) and the
+Microsoft Store listing texts in store/msstore/ (#410).
 
 Every interface language in locales/ has an App Store localization folder
 (LOCALES below maps them), every folder has every file, and each text is
@@ -19,6 +20,7 @@ from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[2]
 STORE = ROOT / "store/mas"
+MS_STORE = ROOT / "store/msstore"
 
 # Interface locale (locales/) -> App Store Connect localization code
 # (developer.apple.com, "Managing metadata in your app by using locale
@@ -48,6 +50,31 @@ FILES = {
 # localization.
 SHOT_SIZES = {(1280, 800), (1440, 900), (2560, 1600), (2880, 1800)}
 SHOTS_MAX = 10
+
+
+# Microsoft Store listing (store/msstore/<language>/). Partner Center limits,
+# counted in Unicode code points. Source: Microsoft Learn, "Add and edit Store
+# listing info" (windows/apps/publish/publish-your-app/pwa/add-and-edit-store-listing-info,
+# fetched 2026-12-25): Description 10,000 characters; What's new 1,500;
+# Product features up to 20 of at most 200 characters each; Short description
+# 1,000 (only the first 270 show in some views). Search terms: 7 terms and
+# 21 words in all (the MSI/EXE page says 40 characters a term; the repository's
+# 7 x 30 draft from #406 is kept, as it is the stricter). Copyright and
+# product name limits are not in the fetched page: 200 characters is used for
+# both (conservative; not verified in Partner Center).
+MS_LIMITS = {
+    "name.txt": 200,
+    "short_description.txt": 1000,
+    "description.txt": 10000,
+    "whats_new.txt": 1500,
+    "copyright.txt": 200,
+}
+MS_FEATURES_MAX, MS_FEATURE_LEN = 20, 200
+MS_TERMS_MAX, MS_TERM_LEN, MS_TERM_WORDS = 7, 30, 21
+MS_SHORT_SHOWN = 270
+# Screenshots: PNG, 1366x768 to 3840x2160, at most 10 per language (#406).
+MS_SHOT_MIN, MS_SHOT_MAX, MS_SHOTS_MAX = (1366, 768), (3840, 2160), 10
+MS_FILES = list(MS_LIMITS) + ["features.txt", "search_terms.txt"]
 
 
 def png_info(data: bytes):
@@ -100,6 +127,85 @@ def check_shots(d: Path) -> list:
     return errors
 
 
+def read_text(f: Path, errors: list):
+    rel = f.relative_to(ROOT) if f.is_relative_to(ROOT) else f
+    if not f.is_file():
+        errors.append(f"{rel}: missing")
+        return None
+    try:
+        return f.read_text(encoding="utf-8").rstrip("\n")
+    except UnicodeDecodeError:
+        errors.append(f"{rel}: not UTF-8")
+        return None
+
+
+def check_msstore(store: Path = None) -> list:
+    """Errors for the Microsoft Store listing texts. Languages present
+    (store/msstore/<language>/) each need every file; en-US is required."""
+    store = MS_STORE if store is None else store
+    errors = []
+    langs = sorted(p for p in store.iterdir() if p.is_dir()) if store.is_dir() else []
+    if "en-US" not in [p.name for p in langs]:
+        errors.append(f"{store}: the en-US listing is required")
+    for d in langs:
+        for name in MS_FILES:
+            text = read_text(d / name, errors)
+            if text is None:
+                continue
+            rel = (d / name).relative_to(ROOT) if (d / name).is_relative_to(ROOT) else d / name
+            if not text.strip():
+                errors.append(f"{rel}: empty")
+                continue
+            if name in MS_LIMITS and len(text) > MS_LIMITS[name]:
+                errors.append(f"{rel}: {len(text)} characters, limit {MS_LIMITS[name]}")
+            if name in ("name.txt", "copyright.txt", "short_description.txt") and "\n" in text:
+                errors.append(f"{rel}: must be one line")
+            if name == "name.txt" and "Text³" not in text:
+                errors.append(f"{rel}: the name must contain Text³")
+            if name == "short_description.txt" and len(text) > MS_SHORT_SHOWN:
+                errors.append(f"{rel}: {len(text)} characters; only the first {MS_SHORT_SHOWN} show in some views")
+            if name in ("features.txt", "search_terms.txt"):
+                lines = text.split("\n")
+                if any(not l.strip() for l in lines):
+                    errors.append(f"{rel}: empty line")
+                if any(l != l.strip() for l in lines):
+                    errors.append(f"{rel}: no spaces around entries")
+                if any(l.lstrip().startswith(("-", "*", "•")) for l in lines):
+                    errors.append(f"{rel}: no bullets (the Store adds them)")
+                if len({l.lower() for l in lines}) != len(lines):
+                    errors.append(f"{rel}: duplicate entry")
+            if name == "features.txt":
+                if len(lines) > MS_FEATURES_MAX:
+                    errors.append(f"{rel}: {len(lines)} features, at most {MS_FEATURES_MAX}")
+                for l in lines:
+                    if len(l) > MS_FEATURE_LEN:
+                        errors.append(f"{rel}: a feature has {len(l)} characters, limit {MS_FEATURE_LEN}: {l[:30]}…")
+            if name == "search_terms.txt":
+                if len(lines) > MS_TERMS_MAX:
+                    errors.append(f"{rel}: {len(lines)} search terms, at most {MS_TERMS_MAX}")
+                for l in lines:
+                    if len(l) > MS_TERM_LEN:
+                        errors.append(f"{rel}: search term over {MS_TERM_LEN} characters: {l}")
+                if sum(len(l.split()) for l in lines) > MS_TERM_WORDS:
+                    errors.append(f"{rel}: more than {MS_TERM_WORDS} words in all search terms")
+        shots = d / "screenshots"
+        if shots.is_dir():
+            files = sorted(p for p in shots.iterdir() if not p.name.startswith("."))
+            if len(files) > MS_SHOTS_MAX:
+                errors.append(f"{shots}: {len(files)} screenshots, at most {MS_SHOTS_MAX}")
+            for f in files:
+                info = png_info(f.read_bytes()) if f.is_file() and f.suffix == ".png" else None
+                if info is None:
+                    errors.append(f"{f}: not a PNG file")
+                    continue
+                w, h = info[0], info[1]
+                if not (MS_SHOT_MIN[0] <= w <= MS_SHOT_MAX[0] and MS_SHOT_MIN[1] <= h <= MS_SHOT_MAX[1]):
+                    errors.append(f"{f}: {w}×{h} pixels, want between 1366×768 and 3840×2160")
+                if info[4]:
+                    errors.append(f"{f}: animated PNG, want a still image")
+    return errors
+
+
 def check() -> list:
     errors = []
     ui = sorted(p.name for p in (ROOT / "locales").iterdir() if p.is_dir())
@@ -146,12 +252,12 @@ def check() -> list:
 
 
 def main() -> int:
-    errors = check()
+    errors = check() + check_msstore()
     for e in errors:
         print(e, file=sys.stderr)
     if errors:
         return 1
-    print(f"store metadata: {len(set(LOCALES.values()))} localizations OK")
+    print(f"store metadata: {len(set(LOCALES.values()))} localizations OK, Microsoft Store listing OK")
     return 0
 
 

@@ -885,6 +885,7 @@ change-deleted-end = 第 { $index }/{ $total } 处更改，在末尾删除
 change-none = 自上次提交以来没有更改。
 change-not-committed = 此文件没有已提交的版本。
 change-too-large = 文件太大，无法显示更改标记。
+compare-committed-unavailable = 无法开始读取已提交的版本。
 change-tip-added = 已添加的行
 change-tip-changed = 已修改的行
 change-tip-deleted = 上方有已删除的行

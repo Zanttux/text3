@@ -967,6 +967,7 @@ change-deleted-end = Зміна { $index } з { $total }, видалено в к
 change-none = Немає змін з останнього коміту.
 change-not-committed = Цей файл не має закоміченої версії.
 change-too-large = Файл завеликий для позначок змін.
+compare-committed-unavailable = Не вдалося почати читання зафіксованої версії.
 change-tip-added = Доданий рядок
 change-tip-changed = Змінений рядок
 change-tip-deleted = Видалені рядки вище

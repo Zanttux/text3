@@ -885,6 +885,7 @@ change-deleted-end = 変更 { $index }/{ $total }、末尾で削除
 change-none = 最後のコミット以降の変更はありません。
 change-not-committed = このファイルにはコミット済みのバージョンがありません。
 change-too-large = ファイルが大きすぎるため変更マークを表示できません。
+compare-committed-unavailable = コミット済みバージョンの読み取りを開始できませんでした。
 change-tip-added = 追加された行
 change-tip-changed = 変更された行
 change-tip-deleted = 上で削除された行

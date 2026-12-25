@@ -885,6 +885,7 @@ change-deleted-end = 변경 { $index }/{ $total }, 끝에서 삭제됨
 change-none = 마지막 커밋 이후 변경 사항이 없습니다.
 change-not-committed = 이 파일에는 커밋된 버전이 없습니다.
 change-too-large = 파일이 너무 커서 변경 표시를 할 수 없습니다.
+compare-committed-unavailable = 커밋된 버전 읽기를 시작할 수 없습니다.
 change-tip-added = 추가된 줄
 change-tip-changed = 변경된 줄
 change-tip-deleted = 위에서 삭제된 줄

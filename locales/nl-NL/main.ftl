@@ -913,6 +913,7 @@ change-deleted-end = Wijziging { $index } van { $total }, verwijderd aan het ein
 change-none = Geen wijzigingen sinds de laatste commit.
 change-not-committed = Dit bestand heeft geen gecommitte versie.
 change-too-large = Bestand te groot voor wijzigingsmarkeringen.
+compare-committed-unavailable = Het lezen van de gecommitte versie kon niet worden gestart.
 change-tip-added = Toegevoegde regel
 change-tip-changed = Gewijzigde regel
 change-tip-deleted = Verwijderde regels hierboven

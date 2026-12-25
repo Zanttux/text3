@@ -913,6 +913,7 @@ change-deleted-end = Αλλαγή { $index } από { $total }, διαγραφή
 change-none = Καμία αλλαγή από το τελευταίο commit.
 change-not-committed = Αυτό το αρχείο δεν έχει έκδοση σε commit.
 change-too-large = Το αρχείο είναι πολύ μεγάλο για σημάνσεις αλλαγών.
+compare-committed-unavailable = Δεν ήταν δυνατή η έναρξη ανάγνωσης της committed έκδοσης.
 change-tip-added = Γραμμή που προστέθηκε
 change-tip-changed = Γραμμή που άλλαξε
 change-tip-deleted = Διαγραμμένες γραμμές από πάνω

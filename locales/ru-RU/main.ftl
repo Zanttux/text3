@@ -967,6 +967,7 @@ change-deleted-end = Изменение { $index } из { $total }, удален
 change-none = Нет изменений с последнего коммита.
 change-not-committed = У этого файла нет закоммиченной версии.
 change-too-large = Файл слишком велик для отметок изменений.
+compare-committed-unavailable = Не удалось начать чтение зафиксированной версии.
 change-tip-added = Добавленная строка
 change-tip-changed = Изменённая строка
 change-tip-deleted = Удалённые строки выше

@@ -913,6 +913,7 @@ change-deleted-end = { $index }. változás ({ $total } közül), törölve a v�
 change-none = Nincs változás az utolsó véglegesítés óta.
 change-not-committed = Ennek a fájlnak nincs véglegesített verziója.
 change-too-large = A fájl túl nagy a változásjelölésekhez.
+compare-committed-unavailable = A véglegesített verzió olvasását nem sikerült elindítani.
 change-tip-added = Hozzáadott sor
 change-tip-changed = Módosított sor
 change-tip-deleted = Fent törölt sorok

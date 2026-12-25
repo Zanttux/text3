@@ -913,6 +913,7 @@ change-deleted-end = Ändring { $index } av { $total }, borttaget i slutet
 change-none = Inga ändringar sedan senaste incheckningen.
 change-not-committed = Den här filen har ingen incheckad version.
 change-too-large = Filen är för stor för ändringsmarkeringar.
+compare-committed-unavailable = Det gick inte att starta läsningen av den committade versionen.
 change-tip-added = Tillagd rad
 change-tip-changed = Ändrad rad
 change-tip-deleted = Borttagna rader ovanför

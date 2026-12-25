@@ -914,6 +914,7 @@ change-deleted-end = Modifica { $index } di { $total }, eliminazione alla fine
 change-none = Nessuna modifica dall’ultimo commit.
 change-not-committed = Questo file non ha una versione nel commit.
 change-too-large = File troppo grande per i segni di modifica.
+compare-committed-unavailable = Impossibile avviare la lettura della versione di cui è stato fatto il commit.
 change-tip-added = Riga aggiunta
 change-tip-changed = Riga modificata
 change-tip-deleted = Righe eliminate sopra

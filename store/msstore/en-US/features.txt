@@ -1,0 +1,10 @@
+Tabs, a split editor of up to four panes, multiple cursors and column selection
+Find and replace with regular expressions and a preview before Replace All; search and replace across a folder
+Unchanged files save byte for byte; line endings and encodings are kept; saves are atomic
+Will not overwrite a file another program changed; unsaved text survives a crash
+Local history keeps earlier saved versions on your PC so you can restore them
+Markdown source, split and preview, with Mermaid diagrams drawn natively and nothing loaded from the network
+Syntax highlighting for 39 languages; JSON validate, format and minify; editable JSON, XML and YAML trees and CSV grid
+Side-by-side comparison with another tab, a file, the saved version or the clipboard
+Log viewer for files of any size, with level colours, filtering and follow mode
+Light, dark and high-contrast themes; interface in 26 languages; Notepad++ shortcut preset

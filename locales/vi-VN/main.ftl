@@ -885,6 +885,7 @@ change-deleted-end = Thay đổi { $index }/{ $total }, đã xóa ở cuối
 change-none = Không có thay đổi kể từ commit gần nhất.
 change-not-committed = Tệp này không có phiên bản đã commit.
 change-too-large = Tệp quá lớn để đánh dấu thay đổi.
+compare-committed-unavailable = Không thể bắt đầu đọc phiên bản đã commit.
 change-tip-added = Dòng đã thêm
 change-tip-changed = Dòng đã sửa
 change-tip-deleted = Các dòng đã xóa ở trên

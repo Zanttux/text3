@@ -1,0 +1,1 @@
+A native, open-source text editor for text, code, Markdown and data files. Works offline, needs no account and collects no data. Every feature is also in the free download.

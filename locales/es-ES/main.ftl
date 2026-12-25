@@ -914,6 +914,7 @@ change-deleted-end = Cambio { $index } de { $total }, eliminado al final
 change-none = No hay cambios desde la última confirmación.
 change-not-committed = Este archivo no tiene una versión confirmada.
 change-too-large = Archivo demasiado grande para las marcas de cambios.
+compare-committed-unavailable = No se pudo iniciar la lectura de la versión confirmada.
 change-tip-added = Línea añadida
 change-tip-changed = Línea modificada
 change-tip-deleted = Líneas eliminadas arriba
