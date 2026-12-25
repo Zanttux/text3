@@ -42,15 +42,42 @@ fn find_src() -> PathBuf {
     if let Ok(p) = env::var("T3_GRAMMAR_SRC") {
         return PathBuf::from(p);
     }
+    // `cargo metadata` of the whole workspace wants every package of every
+    // platform downloaded, which an offline or per-target build does not
+    // have. A one-package project that depends on exactly the locked version
+    // of the grammar resolves from what is already in Cargo's cache and gives
+    // the same source directory (also for vendored or replaced sources).
+    let out_dir = PathBuf::from(env::var("OUT_DIR").expect("OUT_DIR"));
+    let lock = Path::new(&env::var("CARGO_MANIFEST_DIR").expect("CARGO_MANIFEST_DIR"))
+        .join("../../Cargo.lock");
+    println!("cargo:rerun-if-changed={}", lock.display());
+    let version = fs::read_to_string(&lock)
+        .ok()
+        .and_then(|t| {
+            let at = t.find("name = \"tree-sitter-c-sharp\"\nversion = \"")?;
+            let rest = &t[at + "name = \"tree-sitter-c-sharp\"\nversion = \"".len()..];
+            Some(rest[..rest.find('"')?].to_string())
+        })
+        .unwrap_or_else(|| "0.24.0".into());
+    let probe = out_dir.join("probe");
+    fs::create_dir_all(probe.join("src")).expect("probe dir");
+    fs::write(probe.join("src/lib.rs"), "").expect("probe lib");
+    fs::write(
+        probe.join("Cargo.toml"),
+        format!(
+            "[package]\nname = \"t3-probe\"\nversion = \"0.0.0\"\nedition = \"2021\"\n\n[workspace]\n\n[dependencies]\ntree-sitter-c-sharp = \"={version}\"\n"
+        ),
+    )
+    .expect("probe manifest");
     let cargo = env::var("CARGO").unwrap_or_else(|_| "cargo".into());
-    let manifest = Path::new(&env::var("CARGO_MANIFEST_DIR").unwrap()).join("Cargo.toml");
-    let mut cmd = Command::new(cargo);
-    cmd.args(["metadata", "--format-version", "1", "--locked", "--offline"])
-        .arg("--filter-platform")
-        .arg(env::var("TARGET").unwrap())
+    let out = Command::new(cargo)
+        .args(["metadata", "--format-version", "1", "--offline"])
         .arg("--manifest-path")
-        .arg(&manifest);
-    let out = cmd.output().expect("cannot run cargo metadata");
+        .arg(probe.join("Cargo.toml"))
+        // Not the build's own target directory: no lock on it is taken.
+        .env("CARGO_TARGET_DIR", out_dir.join("probe-target"))
+        .output()
+        .expect("cannot run cargo metadata");
     assert!(
         out.status.success(),
         "cargo metadata failed: {}",
