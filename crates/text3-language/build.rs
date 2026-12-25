@@ -51,14 +51,22 @@ fn find_src() -> PathBuf {
     let lock = Path::new(&env::var("CARGO_MANIFEST_DIR").expect("CARGO_MANIFEST_DIR"))
         .join("../../Cargo.lock");
     println!("cargo:rerun-if-changed={}", lock.display());
-    let version = fs::read_to_string(&lock)
-        .ok()
-        .and_then(|t| {
-            let at = t.find("name = \"tree-sitter-c-sharp\"\nversion = \"")?;
-            let rest = &t[at + "name = \"tree-sitter-c-sharp\"\nversion = \"".len()..];
-            Some(rest[..rest.find('"')?].to_string())
-        })
-        .unwrap_or_else(|| "0.24.0".into());
+    let version = {
+        let text = fs::read_to_string(&lock).expect("cannot read Cargo.lock");
+        let mut lines = text.lines();
+        let mut found = None;
+        while let Some(l) = lines.next() {
+            if l.trim() == "name = \"tree-sitter-c-sharp\"" {
+                found = lines
+                    .next()
+                    .and_then(|v| v.trim().strip_prefix("version = \""))
+                    .and_then(|v| v.strip_suffix('"'))
+                    .map(String::from);
+                break;
+            }
+        }
+        found.expect("tree-sitter-c-sharp version not found in Cargo.lock")
+    };
     let probe = out_dir.join("probe");
     fs::create_dir_all(probe.join("src")).expect("probe dir");
     fs::write(probe.join("src/lib.rs"), "").expect("probe lib");
@@ -170,6 +178,31 @@ fn main() {
 
     // The harness runs here, so it is compiled for the host, not the target.
     let host = env::var("HOST").unwrap();
+    for v in [
+        "CC",
+        "CFLAGS",
+        "HOST_CC",
+        "HOST_CFLAGS",
+        "CC_ENABLE_DEBUG_OUTPUT",
+    ] {
+        println!("cargo:rerun-if-env-changed={v}");
+    }
+    // The table image is dumped by the host and read by the target as raw
+    // bytes, so both must lay out the C types the same way: same byte order
+    // and the same ABI family (MSVC and GNU differ in struct and bit-field
+    // layout rules). A cross build that breaks this must fail here, not
+    // produce a wrong parser.
+    let target = env::var("TARGET").unwrap();
+    let host_little = cfg!(target_endian = "little");
+    let target_little = env::var("CARGO_CFG_TARGET_ENDIAN").unwrap() == "little";
+    assert!(
+        host_little == target_little,
+        "packed grammar tables: host and target byte order differ"
+    );
+    assert!(
+        host.ends_with("-msvc") == target.ends_with("-msvc"),
+        "packed grammar tables: host and target C ABI families (MSVC or GNU) differ"
+    );
     let tool = cc::Build::new()
         .host(&host)
         .target(&host)
@@ -185,6 +218,7 @@ fn main() {
     let mut cmd = tool.to_command();
     if tool.is_like_msvc() {
         cmd.arg("/nologo")
+            .arg("/utf-8")
             .arg("/w")
             .arg(format!("/I{}", src_dir.display()))
             .arg(format!("/Fe{}", exe.display()))
@@ -250,7 +284,9 @@ fn main() {
         .file(out.join("parser_packed.c"))
         .file(src_dir.join("scanner.c"))
         .warnings(false);
-    if !b.get_compiler().is_like_msvc() {
+    if b.get_compiler().is_like_msvc() {
+        b.flag("/utf-8");
+    } else {
         b.std("c11");
     }
     for f in SCANNER_FNS {

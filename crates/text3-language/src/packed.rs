@@ -7,11 +7,10 @@
 //!
 //! Lifetime: tree-sitter parsers and trees keep a raw pointer to the
 //! language, and the tables are plain static memory, so they are never
-//! released while the process lives (about 5 MB of resident memory once a C#
-//! file has been opened). Freeing them would need proof that no `Tree`,
+//! released while the process lives (up to about 7 MB resident after the first
+//! C# file, since every table is written). Freeing them would need proof that no `Tree`,
 //! `Parser` or query still points at them; that is not cheap to guarantee, so
 //! it is not done.
-use std::sync::Once;
 use tree_sitter_language::LanguageFn;
 
 include!(concat!(env!("OUT_DIR"), "/tables_len.rs"));
@@ -24,20 +23,22 @@ unsafe extern "C" {
     fn t3_tables_len() -> usize;
 }
 
-static INIT: Once = Once::new();
+static READY: std::sync::OnceLock<bool> = std::sync::OnceLock::new();
 
 /// Inflate the tables once (first caller; others wait) and return the
-/// language.
-pub(crate) fn c_sharp() -> tree_sitter::Language {
-    INIT.call_once(|| {
+/// language, or `None` if the packed data cannot be unpacked (the language
+/// then simply has no syntax colouring; nothing panics or poisons).
+pub(crate) fn c_sharp() -> Option<tree_sitter::Language> {
+    let ok = *READY.get_or_init(|| {
         // SAFETY: the C side owns a static of `t3_tables_len()` bytes that
         // nothing reads before this runs (tree-sitter only sees the language
-        // through the value returned below). `call_once` gives exclusive
-        // access for the write, and the Once's release ordering publishes it
-        // to every later caller.
+        // through the value returned below). `get_or_init` gives exclusive
+        // access for the write, and publishes it to every later caller.
         #[allow(unsafe_code)]
         unsafe {
-            assert_eq!(t3_tables_len(), RAW_LEN, "packed C# table size mismatch");
+            if t3_tables_len() != RAW_LEN {
+                return false;
+            }
             let dst = std::slice::from_raw_parts_mut(t3_tables_ptr(), RAW_LEN);
             let mut core = Box::new(miniz_oxide::inflate::core::DecompressorOxide::new());
             let (status, _, n) = miniz_oxide::inflate::core::decompress(
@@ -47,17 +48,18 @@ pub(crate) fn c_sharp() -> tree_sitter::Language {
                 0,
                 miniz_oxide::inflate::core::inflate_flags::TINFL_FLAG_USING_NON_WRAPPING_OUTPUT_BUF,
             );
-            assert!(
-                status == miniz_oxide::inflate::TINFLStatus::Done && n == RAW_LEN,
-                "packed C# tables are corrupt"
-            );
+            status == miniz_oxide::inflate::TINFLStatus::Done && n == RAW_LEN
         }
     });
+    if !ok {
+        return None;
+    }
     // SAFETY: `t3_packed_c_sharp` is the grammar's language function (the
     // generated `tree_sitter_c_sharp`, renamed), whose signature is the one
     // `LanguageFn` expects; it returns a pointer to a static `TSLanguage`.
     #[allow(unsafe_code)]
-    unsafe { LanguageFn::from_raw(t3_packed_c_sharp) }.into()
+    let f = unsafe { LanguageFn::from_raw(t3_packed_c_sharp) };
+    Some(f.into())
 }
 
 #[cfg(test)]
@@ -122,15 +124,21 @@ namespace Demo {
     #[test]
     fn packed_matches_stock_tree_and_highlights() {
         let stock = digest(tree_sitter_c_sharp::LANGUAGE.into());
-        let packed = digest(c_sharp());
+        let packed = digest(c_sharp().unwrap());
         assert!(stock.2 > 100);
         assert_eq!(stock, packed);
     }
 
     #[test]
     fn language_is_stable_across_calls() {
-        assert_eq!(c_sharp().abi_version(), c_sharp().abi_version());
-        assert_eq!(c_sharp().node_kind_count(), c_sharp().node_kind_count());
+        assert_eq!(
+            c_sharp().unwrap().abi_version(),
+            c_sharp().unwrap().abi_version()
+        );
+        assert_eq!(
+            c_sharp().unwrap().node_kind_count(),
+            c_sharp().unwrap().node_kind_count()
+        );
     }
 
     /// Cost of the first use (inflate) against the stock grammar's first
@@ -140,7 +148,7 @@ namespace Demo {
     #[ignore = "timing, run by hand"]
     fn first_use_timing() {
         let t = std::time::Instant::now();
-        let lang = c_sharp();
+        let lang = c_sharp().unwrap();
         let inflate = t.elapsed();
         let t = std::time::Instant::now();
         let mut p = Parser::new();

@@ -528,7 +528,7 @@ impl Lang {
                 );
                 return Some((tree_sitter_cpp::LANGUAGE.into(), q.into()));
             }
-            Lang::CSharp => (packed::c_sharp(), tree_sitter_c_sharp::HIGHLIGHTS_QUERY),
+            Lang::CSharp => (packed::c_sharp()?, tree_sitter_c_sharp::HIGHLIGHTS_QUERY),
             Lang::Go => (
                 tree_sitter_go::LANGUAGE.into(),
                 tree_sitter_go::HIGHLIGHTS_QUERY,

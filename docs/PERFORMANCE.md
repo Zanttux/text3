@@ -880,7 +880,7 @@ macOS arm64 release build (Apple M5), main `0a7c67c` against this change, clean 
 | First parse of a 1 KB file after it | 0.12 to 0.46 ms | 0.12 to 0.46 ms | same |
 | Start-up, plain text | unchanged | unchanged | nothing runs before the first C# file |
 
-Resident memory: about +5 MB once a C# file has been opened (the inflated tables are anonymous memory; stock pages are file-backed and only touched pages count). They are not released while the process lives: tree-sitter parsers and trees keep a raw pointer to the language, so freeing the tables needs proof that none is alive, which is not cheap to guarantee; the 7 MB is kept as a static and documented in `packed.rs`.
+Resident memory: up to about 7 MB once a C# file has been opened (all tables are written) (the inflated tables are anonymous memory; stock pages are file-backed and only touched pages count). They are not released while the process lives: tree-sitter parsers and trees keep a raw pointer to the language, so freeing the tables needs proof that none is alive, which is not cheap to guarantee; the 7 MB is kept as a static and documented in `packed.rs`.
 
 Correctness: `packed_matches_stock_tree_and_highlights` compares the syntax tree and the full highlight event stream (FNV digests) of the stock and the packed grammar; the existing C# highlight, outline, fold and incremental tests pass unchanged (124 passed). Windows and Linux builds are proved by the CI matrix of the pull request. Next: the same for C++, TypeScript/TSX, Ruby and PHP (follow-up issue).
 
