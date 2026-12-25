@@ -939,3 +939,21 @@ compare-committed-unavailable = Impossibile avviare la lettura della versione di
 change-tip-added = Riga aggiunta
 change-tip-changed = Riga modificata
 change-tip-deleted = Righe eliminate sopra
+
+# Extension packages, data only (#942). A package is a folder in the
+# extensions folder; “package” and “extension” mean that, not a software
+# update or a spelling dictionary.
+extensions-open-folder = Apri cartella delle estensioni
+extensions-folder-failed = Impossibile aprire la cartella delle estensioni: { $reason }
+extension-error-package = { $package }: { $reason }
+extension-error-manifest = package.toml manca o non è valido
+extension-error-id = il nome della cartella può usare solo a-z, 0-9 e «-», al massimo 32 caratteri
+extension-error-limit = più di { $max } { $what }
+extension-what-packages = pacchetti
+extension-what-files = file
+extension-error-link = «{ $file }» è un collegamento; i collegamenti non vengono seguiti
+extension-error-recipe = { $file } non è testo UTF-8 di al massimo { $max } KB
+extension-error-clash = «{ $name }» è già in uso; questo non è stato caricato
+extension-error-claimed = «{ $name }» usa tipi di file che un linguaggio integrato gestisce già; questo non è stato caricato
+extension-error-more = e altri { $count } problemi
+extension-what-recipe-mb = MB di file di ricette

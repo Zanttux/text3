@@ -909,3 +909,21 @@ compare-committed-unavailable = 無法開始讀取已提交的版本。
 change-tip-added = 已新增的行
 change-tip-changed = 已修改的行
 change-tip-deleted = 上方有已刪除的行
+
+# Extension packages, data only (#942). A package is a folder in the
+# extensions folder; “package” and “extension” mean that, not a software
+# update or a spelling dictionary.
+extensions-open-folder = 開啟擴充功能資料夾
+extensions-folder-failed = 無法開啟擴充功能資料夾：{ $reason }
+extension-error-package = { $package }：{ $reason }
+extension-error-manifest = package.toml 遺失或無效
+extension-error-id = 資料夾名稱只能使用 a-z、0-9 和「-」，最多 32 個字元
+extension-error-limit = 超過 { $max } 個{ $what }
+extension-what-packages = 套件
+extension-what-files = 檔案
+extension-error-link = 「{ $file }」是連結；不會跟隨連結
+extension-error-recipe = { $file } 不是不超過 { $max } KB 的 UTF-8 文字
+extension-error-clash = 「{ $name }」已被使用；此項未載入
+extension-error-claimed = 「{ $name }」使用內建語言已處理的檔案類型；此項未載入
+extension-error-more = 以及另外 { $count } 個問題
+extension-what-recipe-mb = MB 的配方檔案

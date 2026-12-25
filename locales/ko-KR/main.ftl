@@ -909,3 +909,21 @@ compare-committed-unavailable = 커밋된 버전 읽기를 시작할 수 없습�
 change-tip-added = 추가된 줄
 change-tip-changed = 변경된 줄
 change-tip-deleted = 위에서 삭제된 줄
+
+# Extension packages, data only (#942). A package is a folder in the
+# extensions folder; “package” and “extension” mean that, not a software
+# update or a spelling dictionary.
+extensions-open-folder = 확장 폴더 열기
+extensions-folder-failed = 확장 폴더를 열 수 없습니다: { $reason }
+extension-error-package = { $package }: { $reason }
+extension-error-manifest = package.toml이 없거나 올바르지 않습니다
+extension-error-id = 폴더 이름에는 a-z, 0-9, “-”만 쓸 수 있으며 최대 32자입니다
+extension-error-limit = { $max }개를 넘는 { $what }
+extension-what-packages = 패키지
+extension-what-files = 파일
+extension-error-link = “{ $file }”은(는) 링크입니다. 링크는 따라가지 않습니다
+extension-error-recipe = { $file }은(는) { $max }KB 이하의 UTF-8 텍스트가 아닙니다
+extension-error-clash = “{ $name }”은(는) 이미 사용 중입니다. 이 항목은 불러오지 않았습니다
+extension-error-claimed = “{ $name }”은(는) 기본 제공 언어가 이미 처리하는 파일 형식을 사용합니다. 이 항목은 불러오지 않았습니다
+extension-error-more = 외 { $count }개의 문제
+extension-what-recipe-mb = MB의 레시피 파일

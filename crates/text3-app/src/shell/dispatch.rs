@@ -92,7 +92,9 @@ impl Shell {
                     self.editor().file().is_some() && self.history.is_some()
                 }
                 MenuAction::ClearHistory => self.history.is_some(),
-                MenuAction::OpenLanguagesFolder => self.settings_dir.is_some(),
+                MenuAction::OpenLanguagesFolder | MenuAction::OpenExtensionsFolder => {
+                    self.settings_dir.is_some()
+                }
                 MenuAction::GoToHeading => Self::is_markdown(self.editor()),
                 // Not in the grid or tree (F2 edits a cell there) nor in a
                 // preview on its own.
@@ -338,6 +340,12 @@ impl Shell {
             MenuAction::OpenLanguagesFolder => {
                 if let Some(dir) = self.languages_dir() {
                     self.open_settings_folder(&dir, "language-folder-failed");
+                }
+                return;
+            }
+            MenuAction::OpenExtensionsFolder => {
+                if let Some(dir) = self.extensions_dir() {
+                    self.open_settings_folder(&dir, "extensions-folder-failed");
                 }
                 return;
             }

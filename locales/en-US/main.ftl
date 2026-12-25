@@ -1025,3 +1025,21 @@ compare-committed-unavailable = Could not start reading the committed version.
 change-tip-added = Added line
 change-tip-changed = Changed line
 change-tip-deleted = Deleted lines above
+
+# Extension packages, data only (#942). A package is a folder in the
+# extensions folder; “package” and “extension” mean that, not a software
+# update or a spelling dictionary.
+extensions-open-folder = Open Extensions Folder
+extensions-folder-failed = The extensions folder could not be opened: { $reason }
+extension-error-package = { $package }: { $reason }
+extension-error-manifest = package.toml is missing or invalid
+extension-error-id = the folder name may only use a-z, 0-9 and “-”, at most 32 characters
+extension-error-limit = more than { $max } { $what }
+extension-what-packages = packages
+extension-what-files = files
+extension-error-link = “{ $file }” is a link; links are not followed
+extension-error-recipe = { $file } is not UTF-8 text of at most { $max } KB
+extension-error-clash = “{ $name }” is already used; this one was not loaded
+extension-error-claimed = “{ $name }” uses file types that a built-in language already handles; this one was not loaded
+extension-error-more = and { $count } more problems
+extension-what-recipe-mb = MB of recipe files

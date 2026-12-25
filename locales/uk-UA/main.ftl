@@ -992,3 +992,21 @@ compare-committed-unavailable = Не вдалося почати читання 
 change-tip-added = Доданий рядок
 change-tip-changed = Змінений рядок
 change-tip-deleted = Видалені рядки вище
+
+# Extension packages, data only (#942). A package is a folder in the
+# extensions folder; “package” and “extension” mean that, not a software
+# update or a spelling dictionary.
+extensions-open-folder = Відкрити теку розширень
+extensions-folder-failed = Не вдалося відкрити теку розширень: { $reason }
+extension-error-package = { $package }: { $reason }
+extension-error-manifest = package.toml відсутній або недійсний
+extension-error-id = назва теки може містити лише a-z, 0-9 і «-», не більше 32 символів
+extension-error-limit = понад { $max } { $what }
+extension-what-packages = пакетів
+extension-what-files = файлів
+extension-error-link = «{ $file }» — посилання; посилання не відкриваються
+extension-error-recipe = { $file } не є текстом UTF-8 розміром не більше { $max } КБ
+extension-error-clash = «{ $name }» уже використовується; цей не завантажено
+extension-error-claimed = «{ $name }» використовує типи файлів, які вже обробляє вбудована мова; цей не завантажено
+extension-error-more = і ще проблем: { $count }
+extension-what-recipe-mb = МБ файлів рецептів

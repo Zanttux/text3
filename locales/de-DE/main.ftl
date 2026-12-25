@@ -938,3 +938,21 @@ compare-committed-unavailable = Das Lesen der committeten Version konnte nicht g
 change-tip-added = Hinzugefügte Zeile
 change-tip-changed = Geänderte Zeile
 change-tip-deleted = Darüber gelöschte Zeilen
+
+# Extension packages, data only (#942). A package is a folder in the
+# extensions folder; “package” and “extension” mean that, not a software
+# update or a spelling dictionary.
+extensions-open-folder = Erweiterungsordner öffnen
+extensions-folder-failed = Der Erweiterungsordner konnte nicht geöffnet werden: { $reason }
+extension-error-package = { $package }: { $reason }
+extension-error-manifest = package.toml fehlt oder ist ungültig
+extension-error-id = der Ordnername darf nur a-z, 0-9 und „-“ enthalten, höchstens 32 Zeichen
+extension-error-limit = mehr als { $max } { $what }
+extension-what-packages = Pakete
+extension-what-files = Dateien
+extension-error-link = „{ $file }“ ist ein Link; Links werden nicht verfolgt
+extension-error-recipe = { $file } ist kein UTF-8-Text mit höchstens { $max } KB
+extension-error-clash = „{ $name }“ wird bereits verwendet; dieses wurde nicht geladen
+extension-error-claimed = „{ $name }“ nutzt Dateitypen, die eine eingebaute Sprache schon abdeckt; diese wurde nicht geladen
+extension-error-more = und { $count } weitere Probleme
+extension-what-recipe-mb = MB Rezeptdateien

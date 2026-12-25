@@ -10,6 +10,7 @@
 **Guides**
 - [[Make your own theme|Make-your-own-theme]]
 - [[Make your own language|Make-your-own-language]]
+- [[Extension packages|Extension-packages]]
 - [[Languages|Languages]]
 - [[Markdown|Markdown]]
 - [[Large files and logs|Large-files-and-logs]]

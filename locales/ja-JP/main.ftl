@@ -909,3 +909,21 @@ compare-committed-unavailable = コミット済みバージョンの読み取り
 change-tip-added = 追加された行
 change-tip-changed = 変更された行
 change-tip-deleted = 上で削除された行
+
+# Extension packages, data only (#942). A package is a folder in the
+# extensions folder; “package” and “extension” mean that, not a software
+# update or a spelling dictionary.
+extensions-open-folder = 拡張機能フォルダーを開く
+extensions-folder-failed = 拡張機能フォルダーを開けませんでした: { $reason }
+extension-error-package = { $package }: { $reason }
+extension-error-manifest = package.toml がないか、無効です
+extension-error-id = フォルダー名には a-z、0-9、「-」だけを使え、32 文字までです
+extension-error-limit = { $max } 個を超える{ $what }
+extension-what-packages = パッケージ
+extension-what-files = ファイル
+extension-error-link = 「{ $file }」はリンクです。リンクはたどりません
+extension-error-recipe = { $file } は { $max } KB 以下の UTF-8 テキストではありません
+extension-error-clash = 「{ $name }」はすでに使われています。これは読み込まれませんでした
+extension-error-claimed = 「{ $name }」は組み込み言語がすでに扱っているファイル種別を使っています。これは読み込まれませんでした
+extension-error-more = ほか { $count } 件の問題
+extension-what-recipe-mb = MB のレシピファイル

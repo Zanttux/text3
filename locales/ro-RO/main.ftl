@@ -964,3 +964,21 @@ compare-committed-unavailable = Citirea versiunii comise nu a putut fi pornită.
 change-tip-added = Rând adăugat
 change-tip-changed = Rând modificat
 change-tip-deleted = Rânduri șterse deasupra
+
+# Extension packages, data only (#942). A package is a folder in the
+# extensions folder; “package” and “extension” mean that, not a software
+# update or a spelling dictionary.
+extensions-open-folder = Deschide dosarul de extensii
+extensions-folder-failed = Dosarul de extensii nu a putut fi deschis: { $reason }
+extension-error-package = { $package }: { $reason }
+extension-error-manifest = package.toml lipsește sau este invalid
+extension-error-id = numele dosarului poate folosi doar a-z, 0-9 și „-”, cel mult 32 de caractere
+extension-error-limit = mai mult de { $max } { $what }
+extension-what-packages = pachete
+extension-what-files = fișiere
+extension-error-link = „{ $file }” este o legătură; legăturile nu sunt urmate
+extension-error-recipe = { $file } nu este text UTF-8 de cel mult { $max } KB
+extension-error-clash = „{ $name }” este deja folosit; acesta nu a fost încărcat
+extension-error-claimed = „{ $name }” folosește tipuri de fișiere pe care un limbaj încorporat le tratează deja; acesta nu a fost încărcat
+extension-error-more = și încă { $count } probleme
+extension-what-recipe-mb = MB de fișiere de rețete
