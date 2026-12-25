@@ -1,0 +1,39 @@
+# Spike for #976 (ADR 0009 option b). Not a workspace member, not shipped.
+[package]
+name = "t3-packed-csharp"
+version = "0.0.0"
+edition = "2021"
+publish = false
+
+[workspace]
+
+[dependencies]
+tree-sitter = "0.27"
+tree-sitter-highlight = "0.27"
+tree-sitter-language = "0.1"
+# Only for HIGHLIGHTS_QUERY. Its LANGUAGE is never referenced in the
+# "packed" binary, so the linker drops the crate's parser object.
+tree-sitter-c-sharp = "0.24.0"
+miniz_oxide = "0.9"
+
+[build-dependencies]
+cc = "1.1"
+miniz_oxide = "0.9"
+
+[profile.release]
+opt-level = "z"
+lto = "fat"
+codegen-units = 1
+panic = "abort"
+strip = true
+
+[profile.release.package.tree-sitter]
+opt-level = 3
+[profile.release.package.tree-sitter-highlight]
+opt-level = 3
+[profile.release.package.tree-sitter-c-sharp]
+opt-level = "z"
+
+[features]
+default = []
+stock = []
