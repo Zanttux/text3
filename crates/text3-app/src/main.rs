@@ -433,6 +433,7 @@ fn main() -> eframe::Result {
             shell.install_menu(&cc.egui_ctx);
             shell.auto_update_check(&cc.egui_ctx);
             shell.offer_default_apps();
+            shell.offer_support_note();
             text3_app::startprobe::mark("app");
             // On Windows also reachable at the end of the session (#603).
             Ok(shell::end_session::app(shell))

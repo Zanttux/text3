@@ -320,6 +320,17 @@ impl Shell {
                                                 }
                                                 ui.end_row();
                                             }
+                                            // The one-time note after an update (#917),
+                                            // last: apart from the history group.
+                                            ui.label("");
+                                            let mut note = !s.support_note_off;
+                                            setting_check(
+                                                ui,
+                                                &mut note,
+                                                l("settings-support-note"),
+                                            );
+                                            s.support_note_off = !note;
+                                            ui.end_row();
                                         });
                                 });
                             }

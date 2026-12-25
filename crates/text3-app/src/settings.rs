@@ -190,6 +190,10 @@ pub struct Settings {
     /// separate from `default_apps_asked`, so people who answered the
     /// default-apps offer before it existed see it once.
     pub updates_asked: bool,
+    /// The version the one-time support note last had its turn in (#917).
+    pub support_note_seen_version: Option<String>,
+    /// The support note is off ("Don't show this again", Settings).
+    pub support_note_off: bool,
     /// The project folder: the folder sidebar's, Find in Folder's and
     /// Go to Anything's (roadmap: folder sidebar).
     pub project_folder: Option<PathBuf>,
@@ -240,6 +244,8 @@ impl Default for Settings {
             show_counts: true,
             default_apps_asked: false,
             updates_asked: false,
+            support_note_seen_version: None,
+            support_note_off: false,
             project_folder: None,
             sidebar_open: false,
             tab_scroll_arrows: false,
@@ -316,6 +322,12 @@ impl Settings {
         ));
         if self.updates_asked {
             out.push_str("updates_asked=true\n");
+        }
+        if let Some(v) = &self.support_note_seen_version {
+            out.push_str(&format!("support_note_seen_version={v}\n"));
+        }
+        if self.support_note_off {
+            out.push_str("support_note_off=true\n");
         }
         if self.minimap {
             out.push_str("minimap=true\n");
@@ -442,6 +454,10 @@ impl Settings {
                 "show_counts" => s.show_counts = v.parse().unwrap_or(true),
                 "default_apps_asked" => s.default_apps_asked = v.parse().unwrap_or(false),
                 "updates_asked" => s.updates_asked = v.parse().unwrap_or(false),
+                "support_note_seen_version" if !v.is_empty() && v.len() <= 40 => {
+                    s.support_note_seen_version = Some(v.to_owned())
+                }
+                "support_note_off" => s.support_note_off = v.parse().unwrap_or(false),
                 "editor_font" if !v.is_empty() && v.len() <= 200 => {
                     s.editor_font = Some(v.to_owned())
                 }
@@ -674,6 +690,8 @@ mod tests {
             show_counts: false,
             default_apps_asked: true,
             updates_asked: true,
+            support_note_seen_version: Some("0.2.5".into()),
+            support_note_off: true,
             project_folder: Some(PathBuf::from("/home/me/project")),
             sidebar_open: true,
             tab_scroll_arrows: true,

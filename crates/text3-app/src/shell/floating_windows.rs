@@ -20,6 +20,7 @@ impl Shell {
             (Floating::About, self.about_open),
             (Floating::ReplacePreview, self.replace_preview.is_some()),
             (Floating::DefaultApps, self.default_apps.is_some()),
+            (Floating::Support, self.support_open),
         ]
         .into_iter()
         .filter_map(|(k, open)| open.then_some(k))
@@ -58,6 +59,7 @@ impl Shell {
             Floating::History => self.history_open = false,
             Floating::About => self.about_open = false,
             Floating::ReplacePreview => self.replace_preview = None,
+            Floating::Support => self.support_answered(),
             Floating::DefaultApps => {
                 if let Some(state) = self.default_apps.take() {
                     self.setup_answered(&state);
