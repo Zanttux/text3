@@ -18,6 +18,7 @@ impl Shell {
             MenuAction::WordWrap => self.settings.word_wrap,
             MenuAction::CheckSpelling => self.spell_enabled(id),
             MenuAction::Minimap => self.settings.minimap,
+            MenuAction::VimMode => self.settings.vim_keys,
             MenuAction::Toolbar => self.settings.toolbar_visible,
             MenuAction::Outline => self.outline_open,
             MenuAction::FolderSidebar => self.settings.sidebar_open,
@@ -914,6 +915,11 @@ impl Shell {
             }
             MenuAction::Minimap => {
                 self.settings.minimap = !self.settings.minimap;
+                self.save_settings();
+                return;
+            }
+            MenuAction::VimMode => {
+                self.settings.vim_keys = !self.settings.vim_keys;
                 self.save_settings();
                 return;
             }

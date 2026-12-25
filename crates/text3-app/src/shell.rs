@@ -1911,6 +1911,12 @@ impl Shell {
         } else {
             None
         };
+        let vim = self.settings.vim_keys.then(|| crate::view::VimLabels {
+            normal: self.t("vim-announce-normal", &[]),
+            insert: self.t("vim-announce-insert", &[]),
+            visual: self.t("vim-announce-visual", &[]),
+            visual_line: self.t("vim-announce-visual-line", &[]),
+        });
         // Field borrows, not `slot_view`, so the tab can be borrowed too.
         let view = if pane == 0 {
             self.views.entry(id).or_default()
@@ -1938,6 +1944,7 @@ impl Shell {
             spell_menu,
             minimap: self.settings.minimap && self.focus_mode.is_none(),
             words,
+            vim,
         };
         let highlights: &[std::ops::Range<usize>] = if self.find.open && active {
             &self.find.matches.ranges
@@ -1965,8 +1972,12 @@ impl Shell {
             }
         }
         let spell_action = view.spell_action.take();
+        let vim_too_large = std::mem::take(&mut view.vim_too_large);
         if touched {
             self.status = None;
+        }
+        if vim_too_large {
+            self.status = Some((self.t("vim-too-large", &[]), true));
         }
         self.after_words(id, pane);
         if let Some(a) = spell_action {
@@ -2872,3 +2883,6 @@ mod canvas_tests;
 
 #[cfg(test)]
 mod status_same_frame_tests;
+
+#[cfg(test)]
+mod vim_tests;

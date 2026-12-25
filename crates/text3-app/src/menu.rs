@@ -115,6 +115,8 @@ pub enum MenuAction {
     NextSpellingError,
     PrevSpellingError,
     Minimap,
+    /// Toggle the Vim key mode (#959).
+    VimMode,
     Outline,
     DistractionFree,
     GoToLine,
@@ -177,7 +179,7 @@ pub enum MenuAction {
 }
 
 impl MenuAction {
-    pub const ALL: [MenuAction; 147] = [
+    pub const ALL: [MenuAction; 148] = [
         Self::New,
         Self::Open,
         Self::Save,
@@ -266,6 +268,7 @@ impl MenuAction {
         Self::NextSpellingError,
         Self::PrevSpellingError,
         Self::Minimap,
+        Self::VimMode,
         Self::Outline,
         Self::DistractionFree,
         Self::GoToLine,
@@ -418,6 +421,7 @@ impl MenuAction {
             Self::NextSpellingError => "edit.next-spelling-error",
             Self::PrevSpellingError => "edit.prev-spelling-error",
             Self::Minimap => "view.minimap",
+            Self::VimMode => "tools.vim-mode",
             Self::Outline => "view.outline",
             Self::DistractionFree => "view.distraction-free",
             Self::GoToLine => "edit.go-to-line",
@@ -586,6 +590,7 @@ impl MenuAction {
             Self::NextSpellingError => "edit-next-spelling-error",
             Self::PrevSpellingError => "edit-prev-spelling-error",
             Self::Minimap => "view-minimap",
+            Self::VimMode => "view-vim-mode",
             Self::Outline => "view-outline",
             Self::DistractionFree => "view-distraction-free",
             Self::GoToLine => "edit-go-to-line",
@@ -820,6 +825,7 @@ impl MenuAction {
             | Self::OpenLanguagesFolder
             | Self::WordWrap
             | Self::Minimap
+            | Self::VimMode
             | Self::About
             | Self::XmlValidate
             | Self::XmlFormat
@@ -1060,6 +1066,8 @@ const TOOLS_ITEMS: &[Item] = &[
     Sep,
     Sub("menu-compare", COMPARE_ITEMS),
     Sub("menu-macros", MACRO_ITEMS),
+    Sep,
+    A(MenuAction::VimMode),
 ];
 const FOLDING_ITEMS: &[Item] = &[
     A(MenuAction::Fold),
@@ -1210,6 +1218,7 @@ impl MenuAction {
             Self::WordWrap
             | Self::Toolbar
             | Self::Minimap
+            | Self::VimMode
             | Self::Outline
             | Self::FolderSidebar
             | Self::StructuredView
@@ -1738,6 +1747,7 @@ mod native {
             | MenuAction::OpenLanguagesFolder
             | MenuAction::WordWrap
             | MenuAction::Minimap
+            | MenuAction::VimMode
             | MenuAction::About
             | MenuAction::XmlValidate
             | MenuAction::XmlFormat

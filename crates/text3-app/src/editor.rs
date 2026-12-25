@@ -203,6 +203,15 @@ pub struct Editor {
     saved_bytes: Option<SavedBytes>,
 }
 
+/// What [`Editor::vim_key`] learned from the Vim layer.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct VimKey {
+    /// The key was the layer's; false: handle it as usual.
+    pub handled: bool,
+    /// A count would have produced too much text and was refused.
+    pub too_large: bool,
+}
+
 impl Default for Editor {
     fn default() -> Self {
         Self::new()
@@ -911,6 +920,42 @@ impl Editor {
         self.insert_at_cursors(&after);
         self.sels = Selections::new(next, primary, self.doc.len_chars());
         Ok(true)
+    }
+
+    /// Feed one key to the Vim layer (#959) and apply its answer: edits as
+    /// undo steps (`merge` joins an edit into the one before, so a command
+    /// or an Insert session is one step), selections, and undo or redo with
+    /// the caret from the history. Returns what the layer reported.
+    pub fn vim_key(&mut self, vim: &mut text3_core::vim::Vim, key: text3_core::vim::Key) -> VimKey {
+        use text3_core::vim::Action;
+        let caret = self.sels.primary().head;
+        let nl = self.newline();
+        let feed = vim.feed(key, self.doc.rope(), caret, nl);
+        for action in feed.actions {
+            match action {
+                Action::Edit { change, merge } => {
+                    let mark = self.doc.undo_mark();
+                    let end = change.range.start + change.text.chars().count();
+                    let tx = Transaction::single(change);
+                    self.goal = None;
+                    self.commit(tx, Selections::single(Selection::cursor(end)));
+                    if merge && mark > 0 {
+                        self.doc.merge_undo_since(mark - 1);
+                    }
+                }
+                Action::SetSelection { anchor, head } => self.set_selection(anchor, head),
+                Action::Undo => {
+                    self.execute(Command::Undo);
+                }
+                Action::Redo => {
+                    self.execute(Command::Redo);
+                }
+            }
+        }
+        VimKey {
+            handled: feed.handled,
+            too_large: feed.too_large,
+        }
     }
 
     /// Replace a char range with `text` as one undoable edit.

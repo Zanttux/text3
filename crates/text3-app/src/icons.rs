@@ -308,6 +308,11 @@ pub fn of(action: MenuAction) -> Option<&'static [Seg]> {
         A::FolderSidebar => FOLDER_SIDEBAR,
         A::Outline => OUTLINE,
         A::Minimap => MINIMAP,
+        // A block caret and a bar caret: the two shapes of the modes.
+        A::VimMode => &[
+            Closed(&[(2.5, 3.5), (8.5, 3.5), (8.5, 12.5), (2.5, 12.5)]),
+            Line(&[(12.5, 3.5), (12.5, 12.5)]),
+        ],
         A::Cut => CUT,
         A::Copy => COPY,
         A::Paste => PASTE,

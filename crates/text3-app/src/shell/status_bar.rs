@@ -48,6 +48,37 @@ impl Shell {
             });
     }
 
+    /// The Vim mode's status text (`NORMAL`, `NORMAL 2d`) and its spoken
+    /// form (#959); `None` in Standard key mode.
+    pub(super) fn vim_status(&self, id: TabId) -> Option<(String, String)> {
+        use text3_core::vim::Mode;
+        if !self.settings.vim_keys {
+            return None;
+        }
+        let slot = self.split.as_ref().map_or(0, |s| s.focused().slot);
+        let view = if slot == 0 {
+            self.views.get(&id)
+        } else {
+            self.pane_views.get(&(slot, id))
+        };
+        let (mode, pending) = view
+            .and_then(|v| v.vim_state())
+            .unwrap_or((Mode::Normal, String::new()));
+        let key = match mode {
+            Mode::Normal => "normal",
+            Mode::Insert => "insert",
+            Mode::Visual => "visual",
+            Mode::VisualLine => "visual-line",
+        };
+        let name = self.t(&format!("vim-mode-{key}"), &[]);
+        let said = self.t(&format!("vim-announce-{key}"), &[]);
+        Some(if pending.is_empty() {
+            (name, said)
+        } else {
+            (format!("{name} {pending}"), format!("{said}, {pending}"))
+        })
+    }
+
     /// The count item's text and its full spoken form.
     fn count_label(&self, v: &text3_app::counts::View) -> (String, String) {
         let num = |n: Option<u64>| n.map_or_else(|| "—".to_owned(), |n| self.l10n.number(n));
@@ -343,6 +374,19 @@ impl Shell {
             (bw::status_text(ui, job, None), dot, name)
         });
         let pos_g = text(&pos);
+        // The Vim mode (#959): its name in words, never colour alone, with
+        // room kept for the longest name and some pending keys.
+        let vim_seg = self.vim_status(id).map(|(label, spoken)| {
+            let room = ["normal", "insert", "visual", "visual-line"]
+                .iter()
+                .map(|m| self.t(&format!("vim-mode-{m}"), &[]))
+                .max_by_key(|t| t.chars().count())
+                .unwrap_or_default();
+            let room_w = width(&text(&format!("{room} 8888")));
+            let g = text(&label);
+            (room_w, g, spoken)
+        });
+        let vim_w = vim_seg.as_ref().map_or(0.0, |(room, _, _)| *room);
         let selections = selections.map(|s| (text(&s), s));
         // The counts' room at the wider of their two forms, so the bar
         // does not change as a selection starts and ends.
@@ -357,7 +401,7 @@ impl Shell {
         let fit = bw::fit_status(
             ui.available_width(),
             bw::StatusWidths {
-                fixed: width(&pos_g),
+                fixed: width(&pos_g) + vim_w,
                 recording: recording.as_ref().map_or(0.0, |(g, _, _)| width(g)),
                 recording_dot: recording.as_ref().map_or(0.0, |(_, d, _)| width(d)),
                 message: message_w,
@@ -393,6 +437,11 @@ impl Shell {
             // one in a window narrower than the bar's minimum.
             let row = ui.max_rect();
             let stop = |r: &egui::Response| (r.rect.right() <= row.right() + 0.5).then_some(r.id);
+            if let Some((room, g, spoken)) = vim_seg {
+                let used = width(&g);
+                bw::status_segment(ui, "vim-mode", g, p.text, Segment::Static, &spoken, None);
+                ui.add_space((room - used).max(0.0));
+            }
             if let Some((g, dot, name)) = recording {
                 // Collapsed: still named in full, and in the tooltip.
                 let (g, tip) = if fit.recording_label {
