@@ -5,7 +5,7 @@
   security-sensitive change and a new execution surface, so they fall
   under "Reserved decisions" in docs/AUTONOMY.md (security-sensitive
   changes, permissions). Nothing in this ADR is built until the owner
-  approves. Proposed as D57.
+  approves. Proposed as D58.
 - Issue: #464 (gap 1 of 5 in docs/PRODUCT.md; E16, roadmap M8).
 - Docs only: no production code, no new crate and no measurement was
   run for this ADR. Every figure that would need a build is marked
