@@ -74,6 +74,10 @@ without it they are not shown and Go to Anything stays on Ctrl+P (see
 | Next Spelling Error | `F7` | `Cmd+;` |
 | Previous Spelling Error | `Shift+F7` | `Cmd+Shift+;` |
 
+On macOS, Indent Lines and Outdent Lines also answer to `Cmd+Option+Right` and
+`Cmd+Option+Left`, for layouts such as Finnish and German where `[` and `]`
+need Option. The alias goes away if you set your own chord for the command.
+
 Bold, Italic, Inline Code and Link work in Markdown files
 (**Edit › Markdown**).
 
