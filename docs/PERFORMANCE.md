@@ -767,7 +767,7 @@ Where the bytes of the release binary go, and what the release profile does abou
 | Locales | 1.0 MB | 26 Fluent files, compiled in; deflated since 2026-12-03 (0.32 MB, see below). |
 | Other | 2.1 MB | Constants, strings, relocations, symbol stubs; icons 0.06 MB. |
 
-Per-grammar sizes re-measured 2026-12-25 on main `15bf8671` (macOS arm64 binary 42.53 MB): the grammars' C objects are 26.43 MB (62 %), C# 7.25, C++ 3.44, TypeScript and TSX 2.86, Ruby 2.11, PHP 2.06, Bash 1.37; removing C# shrinks the binary by 7.30 MB, removing the five largest by 16.84 MB. Options (fewer grammars on the table lexer, tables deflated in the binary: 26.56 → 2.50 MB, 6.2 ms to inflate C#'s, grammar files) with costs and risks are in docs/adr/0008-grammar-binary-size.md (proposed, #333); re-run with `scripts/measure-grammar-size.py`.
+Per-grammar sizes re-measured 2026-12-25 on main `15bf8671` (macOS arm64 binary 42.53 MB): the grammars' C objects are 26.43 MB (62 %), C# 7.25, C++ 3.44, TypeScript and TSX 2.86, Ruby 2.11, PHP 2.06, Bash 1.37; removing C# shrinks the binary by 7.30 MB, removing the five largest by 16.84 MB. Options (fewer grammars on the table lexer, tables deflated in the binary: 26.56 → 2.50 MB, 6.2 ms to inflate C#'s, grammar files) with costs and risks are in docs/adr/0009-grammar-binary-size.md (proposed, #333); re-run with `scripts/measure-grammar-size.py`.
 
 Release profiles tried, macOS arm64 binary (same commit, clean build on an Apple M5). CPU times from a headless benchmark of the hot paths on the same machine (index and filter a 200 MB log, find in 50 MB, Tree-sitter highlighting of a 450 KB Rust file, Windows-1252 decoding, egui's first frame), medians of 3 alternating runs of 7, against main:
 

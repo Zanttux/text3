@@ -1,8 +1,12 @@
-# ADR 0008: Tree-sitter parse tables and the binary's size
+# ADR 0009: Tree-sitter parse tables and the binary's size
 
 - Date: 2026-12-25
-- Status: Proposed. PM decides (D58). Investigation for #333; no
-  production behaviour changes in the pull request that adds this file.
+- Status: Accepted (2026-12-25, D60; PM decision under D58). Move
+  Zig, R and PowerShell to the table lexer now (about 2.2 MB). Keep Ruby,
+  PHP (its HTML injection) and C# on Tree-sitter for now. Spike option (b),
+  compressed tables, as a separate issue. Option (c) is dropped as a size
+  measure. No production behaviour changes in the pull request that adds
+  this file.
 - Issue: #333 (from #310, D39).
 
 ## Context
