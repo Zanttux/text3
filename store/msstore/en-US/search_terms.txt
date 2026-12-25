@@ -1,0 +1,7 @@
+text editor
+code editor
+markdown
+json
+csv
+log viewer
+compare files
