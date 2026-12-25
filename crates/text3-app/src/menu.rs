@@ -124,6 +124,8 @@ pub enum MenuAction {
     PrevBookmark,
     NextChange,
     PrevChange,
+    StageChange,
+    DiscardChange,
     GoToBookmark,
     ClearBookmarks,
     GotoAnything,
@@ -177,7 +179,7 @@ pub enum MenuAction {
 }
 
 impl MenuAction {
-    pub const ALL: [MenuAction; 147] = [
+    pub const ALL: [MenuAction; 149] = [
         Self::New,
         Self::Open,
         Self::Save,
@@ -275,6 +277,8 @@ impl MenuAction {
         Self::PrevBookmark,
         Self::NextChange,
         Self::PrevChange,
+        Self::StageChange,
+        Self::DiscardChange,
         Self::GoToBookmark,
         Self::ClearBookmarks,
         Self::GotoAnything,
@@ -427,6 +431,8 @@ impl MenuAction {
             Self::PrevBookmark => "edit.prev-bookmark",
             Self::NextChange => "edit.next-change",
             Self::PrevChange => "edit.prev-change",
+            Self::StageChange => "edit.stage-change",
+            Self::DiscardChange => "edit.discard-change",
             Self::GoToBookmark => "edit.go-to-bookmark",
             Self::ClearBookmarks => "edit.clear-bookmarks",
             Self::GotoAnything => "edit.goto-anything",
@@ -595,6 +601,8 @@ impl MenuAction {
             Self::PrevBookmark => "edit-prev-bookmark",
             Self::NextChange => "edit-next-change",
             Self::PrevChange => "edit-prev-change",
+            Self::StageChange => "edit-stage-change",
+            Self::DiscardChange => "edit-discard-change",
             Self::GoToBookmark => "edit-go-to-bookmark",
             Self::ClearBookmarks => "edit-clear-bookmarks",
             Self::GotoAnything => "edit-goto-anything",
@@ -834,6 +842,8 @@ impl MenuAction {
             | Self::CompareCommitted
             | Self::NextChange
             | Self::PrevChange
+            | Self::StageChange
+            | Self::DiscardChange
             | Self::CompareFile
             | Self::PlayMacroTimes
             | Self::SaveMacro
@@ -1167,6 +1177,8 @@ const GO_TO_ITEMS: &[Item] = &[
     Sep,
     A(MenuAction::NextChange),
     A(MenuAction::PrevChange),
+    A(MenuAction::StageChange),
+    A(MenuAction::DiscardChange),
 ];
 /// Edit, regrouped to 17 entries (#471 G1).
 const EDIT_ITEMS: &[Item] = &[
@@ -1752,6 +1764,8 @@ mod native {
             | MenuAction::CompareCommitted
             | MenuAction::NextChange
             | MenuAction::PrevChange
+            | MenuAction::StageChange
+            | MenuAction::DiscardChange
             | MenuAction::CompareFile
             | MenuAction::PlayMacroTimes
             | MenuAction::SaveMacro

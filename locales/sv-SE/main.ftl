@@ -918,6 +918,17 @@ tools-compare-committed = Jämför med incheckad version
 compare-committed-label = Incheckad version
 edit-next-change = Nästa ändring
 edit-prev-change = Föregående ändring
+edit-stage-change = Köa ändring
+edit-discard-change = Kassera ändring
+change-staged = Ändring { $index } av { $total } köad.
+change-discarded = Ändring { $index } av { $total } kasserad.
+change-already-staged = Ändring { $index } är redan köad.
+change-none-here = Det finns ingen ändring vid markören.
+change-err-no-git = Git hittades inte. Inget ändrades.
+change-err-locked = Git är upptaget med en annan åtgärd (index.lock). Försök igen om en stund.
+change-err-conflict = Filen har sammanfogningskonflikter. Lös dem först.
+change-err-failed = Ändringen kunde inte köas: { $reason }. Din text är oförändrad.
+change-err-encoding = Bara UTF-8-filer kan köas. Inget ändrades.
 settings-change-marks = Markera ändrade rader i marginalen
 change-added = Ändring { $index } av { $total }, { $count ->
     [1] rad { $first }

@@ -972,6 +972,17 @@ tools-compare-committed = Porównaj z wersją z commita
 compare-committed-label = Wersja z commita
 edit-next-change = Następna zmiana
 edit-prev-change = Poprzednia zmiana
+edit-stage-change = Dodaj zmianę do poczekalni
+edit-discard-change = Odrzuć zmianę
+change-staged = Zmiana { $index } z { $total } dodana do poczekalni.
+change-discarded = Zmiana { $index } z { $total } odrzucona.
+change-already-staged = Zmiana { $index } jest już w poczekalni.
+change-none-here = Przy karetce nie ma zmiany.
+change-err-no-git = Nie znaleziono Gita. Nic nie zostało zmienione.
+change-err-locked = Git jest zajęty inną operacją (index.lock). Spróbuj ponownie za chwilę.
+change-err-conflict = Ten plik ma konflikty scalania. Najpierw je rozwiąż.
+change-err-failed = Nie udało się dodać zmiany do poczekalni: { $reason }. Tekst pozostał bez zmian.
+change-err-encoding = Do poczekalni można dodawać tylko pliki UTF-8. Nic nie zostało zmienione.
 settings-change-marks = Oznaczaj zmienione wiersze na marginesie
 change-added = Zmiana { $index } z { $total }, { $count ->
     [1] wiersz { $first }

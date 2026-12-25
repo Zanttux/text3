@@ -136,6 +136,10 @@ pub struct ContextLabels {
     pub copy: String,
     pub paste: String,
     pub select_all: String,
+    /// Stage Change and Discard Change, shown with a change at the caret
+    /// (#929).
+    pub stage_change: String,
+    pub discard_change: String,
 }
 
 /// The widest text in a popup menu (points): a spelling suggestion in
@@ -556,6 +560,9 @@ pub struct EditorView {
     pub long_parts: Vec<std::ops::Range<usize>>,
     /// Add to Dictionary / Ignore chosen in the right-click menu.
     pub spell_action: Option<SpellAction>,
+    /// Stage (true) or Discard Change chosen in the right-click menu
+    /// (#929); the shell runs it.
+    pub change_action: Option<bool>,
     /// The spelling part (word and suggestions) the right-click menu was
     /// last drawn with, while it is open: when it changes the menu is
     /// measured again before it is shown (#413).
@@ -1485,6 +1492,7 @@ impl EditorView {
             let has_selection = editor.selections().iter().any(|s| !s.is_empty());
             let caret = editor.selections().primary().head;
             let mut spell_action = None;
+            let mut change_action = None;
             let spell_menu = opts
                 .spell_menu
                 .as_ref()
@@ -1570,6 +1578,27 @@ impl EditorView {
                     editor.execute(Command::SelectAll);
                     done = true;
                 }
+                // A change at the caret: Stage and Discard (#929).
+                let in_change = opts.changes.as_ref().is_some_and(|c| {
+                    let rope = editor.document().rope();
+                    text3_tools::changes::at_line(
+                        &c.list,
+                        rope.len_lines(),
+                        rope.char_to_line(caret),
+                    )
+                    .is_some()
+                });
+                if in_change {
+                    ui.separator();
+                    if ui.button(&labels.stage_change).clicked() {
+                        change_action = Some(true);
+                        done = true;
+                    }
+                    if ui.button(&labels.discard_change).clicked() {
+                        change_action = Some(false);
+                        done = true;
+                    }
+                }
                 if done {
                     changed = true;
                     response.request_focus();
@@ -1580,6 +1609,9 @@ impl EditorView {
 
             if spell_action.is_some() {
                 self.spell_action = spell_action;
+            }
+            if change_action.is_some() {
+                self.change_action = change_action;
             }
             if !response.dragged() {
                 self.block_from = None;
@@ -3131,14 +3163,17 @@ mod tests {
             Change {
                 lines: 0..1,
                 kind: MarkKind::Added,
+                base: 0..0,
             },
             Change {
                 lines: 1..2,
                 kind: MarkKind::Changed,
+                base: 1..2,
             },
             Change {
                 lines: 3..3,
                 kind: MarkKind::Deleted,
+                base: 3..4,
             },
         ];
         let (bars, triangles) = shapes(Some(ChangeMarks {

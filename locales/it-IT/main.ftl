@@ -919,6 +919,17 @@ tools-compare-committed = Confronta con la versione salvata nel commit
 compare-committed-label = Versione del commit
 edit-next-change = Modifica successiva
 edit-prev-change = Modifica precedente
+edit-stage-change = Aggiungi modifica all’area di staging
+edit-discard-change = Scarta modifica
+change-staged = Modifica { $index } di { $total } aggiunta all’area di staging.
+change-discarded = Modifica { $index } di { $total } scartata.
+change-already-staged = La modifica { $index } è già nell’area di staging.
+change-none-here = Nessuna modifica in corrispondenza del cursore.
+change-err-no-git = Git non è stato trovato. Non è stato modificato nulla.
+change-err-locked = Git è occupato con un’altra operazione (index.lock). Riprova tra un attimo.
+change-err-conflict = Questo file ha conflitti di merge. Risolvili prima.
+change-err-failed = Impossibile aggiungere la modifica all’area di staging: { $reason }. Il testo è invariato.
+change-err-encoding = Solo i file UTF-8 possono essere aggiunti all’area di staging. Non è stato modificato nulla.
 settings-change-marks = Segna le righe modificate nel margine
 change-added = Modifica { $index } di { $total }, { $count ->
     [1] riga { $first }

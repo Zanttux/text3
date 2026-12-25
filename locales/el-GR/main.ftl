@@ -918,6 +918,17 @@ tools-compare-committed = Σύγκριση με την έκδοση του commi
 compare-committed-label = Έκδοση του commit
 edit-next-change = Επόμενη αλλαγή
 edit-prev-change = Προηγούμενη αλλαγή
+edit-stage-change = Προσθήκη αλλαγής στο στάδιο
+edit-discard-change = Απόρριψη αλλαγής
+change-staged = Η αλλαγή { $index } από { $total } προστέθηκε στο στάδιο.
+change-discarded = Η αλλαγή { $index } από { $total } απορρίφθηκε.
+change-already-staged = Η αλλαγή { $index } είναι ήδη στο στάδιο.
+change-none-here = Δεν υπάρχει αλλαγή στη θέση του δρομέα.
+change-err-no-git = Το Git δεν βρέθηκε. Δεν άλλαξε τίποτα.
+change-err-locked = Το Git είναι απασχολημένο με άλλη λειτουργία (index.lock). Δοκιμάστε ξανά σε λίγο.
+change-err-conflict = Αυτό το αρχείο έχει συγκρούσεις συγχώνευσης. Επιλύστε τις πρώτα.
+change-err-failed = Δεν ήταν δυνατή η προσθήκη της αλλαγής στο στάδιο: { $reason }. Το κείμενό σας δεν άλλαξε.
+change-err-encoding = Μόνο αρχεία UTF-8 μπορούν να προστεθούν στο στάδιο. Δεν άλλαξε τίποτα.
 settings-change-marks = Σήμανση αλλαγμένων γραμμών στο περιθώριο
 change-added = Αλλαγή { $index } από { $total }, { $count ->
     [1] γραμμή { $first }

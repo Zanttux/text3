@@ -918,6 +918,17 @@ tools-compare-committed = Sammenlign med innsjekket versjon
 compare-committed-label = Innsjekket versjon
 edit-next-change = Neste endring
 edit-prev-change = Forrige endring
+edit-stage-change = Stage endring
+edit-discard-change = Forkast endring
+change-staged = Endring { $index } av { $total } er stagetet.
+change-discarded = Endring { $index } av { $total } er forkastet.
+change-already-staged = Endring { $index } er allerede stagetet.
+change-none-here = Det er ingen endring ved tekstmarkøren.
+change-err-no-git = Fant ikke Git. Ingenting ble endret.
+change-err-locked = Git er opptatt med en annen operasjon (index.lock). Prøv igjen om litt.
+change-err-conflict = Filen har flettekonflikter. Løs dem først.
+change-err-failed = Kunne ikke stage endringen: { $reason }. Teksten er uendret.
+change-err-encoding = Bare UTF-8-filer kan stages. Ingenting ble endret.
 settings-change-marks = Merk endrede linjer i margen
 change-added = Endring { $index } av { $total }, { $count ->
     [1] linje { $first }

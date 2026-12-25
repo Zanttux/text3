@@ -943,6 +943,17 @@ tools-compare-committed = Comparar com a versão confirmada
 compare-committed-label = Versão confirmada
 edit-next-change = Próxima alteração
 edit-prev-change = Alteração anterior
+edit-stage-change = Preparar alteração
+edit-discard-change = Descartar alteração
+change-staged = Alteração { $index } de { $total } preparada.
+change-discarded = Alteração { $index } de { $total } descartada.
+change-already-staged = A alteração { $index } já está preparada.
+change-none-here = Não há alteração no cursor.
+change-err-no-git = O Git não foi encontrado. Nada foi alterado.
+change-err-locked = O Git está ocupado com outra operação (index.lock). Tente novamente em instantes.
+change-err-conflict = Este arquivo tem conflitos de mesclagem. Resolva-os primeiro.
+change-err-failed = Não foi possível preparar a alteração: { $reason }. Seu texto não foi alterado.
+change-err-encoding = Somente arquivos UTF-8 podem ser preparados. Nada foi alterado.
 settings-change-marks = Marcar linhas alteradas na margem
 change-added = Alteração { $index } de { $total }, { $count ->
     [1] linha { $first }

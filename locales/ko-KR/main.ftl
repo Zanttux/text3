@@ -889,6 +889,17 @@ tools-compare-committed = 커밋된 버전과 비교
 compare-committed-label = 커밋된 버전
 edit-next-change = 다음 변경
 edit-prev-change = 이전 변경
+edit-stage-change = 변경 사항 스테이지
+edit-discard-change = 변경 사항 취소
+change-staged = 변경 { $index }/{ $total }을(를) 스테이지했습니다.
+change-discarded = 변경 { $index }/{ $total }을(를) 취소했습니다.
+change-already-staged = 변경 { $index }은(는) 이미 스테이지되어 있습니다.
+change-none-here = 캐럿 위치에 변경 사항이 없습니다.
+change-err-no-git = Git을 찾을 수 없습니다. 아무것도 변경되지 않았습니다.
+change-err-locked = Git이 다른 작업 중입니다(index.lock). 잠시 후 다시 시도하세요.
+change-err-conflict = 이 파일에는 병합 충돌이 있습니다. 먼저 해결하세요.
+change-err-failed = 변경 사항을 스테이지할 수 없습니다: { $reason }. 텍스트는 그대로입니다.
+change-err-encoding = UTF-8 파일만 스테이지할 수 있습니다. 아무것도 변경되지 않았습니다.
 settings-change-marks = 변경된 줄을 여백에 표시
 change-added = 변경 { $index }/{ $total }, { $count ->
     [1] { $first }행

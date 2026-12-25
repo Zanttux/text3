@@ -918,6 +918,17 @@ tools-compare-committed = Mit committeter Version vergleichen
 compare-committed-label = Committete Version
 edit-next-change = Nächste Änderung
 edit-prev-change = Vorherige Änderung
+edit-stage-change = Änderung vormerken
+edit-discard-change = Änderung verwerfen
+change-staged = Änderung { $index } von { $total } vorgemerkt.
+change-discarded = Änderung { $index } von { $total } verworfen.
+change-already-staged = Änderung { $index } ist schon vorgemerkt.
+change-none-here = An der Schreibmarke gibt es keine Änderung.
+change-err-no-git = Git wurde nicht gefunden. Es wurde nichts geändert.
+change-err-locked = Git ist mit einem anderen Vorgang beschäftigt (index.lock). Versuchen Sie es gleich noch einmal.
+change-err-conflict = Diese Datei hat Merge-Konflikte. Lösen Sie sie zuerst.
+change-err-failed = Die Änderung konnte nicht vorgemerkt werden: { $reason }. Ihr Text ist unverändert.
+change-err-encoding = Nur UTF-8-Dateien können vorgemerkt werden. Es wurde nichts geändert.
 settings-change-marks = Geänderte Zeilen am Rand markieren
 change-added = Änderung { $index } von { $total }, { $count ->
     [1] Zeile { $first }

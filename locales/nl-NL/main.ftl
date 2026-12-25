@@ -918,6 +918,17 @@ tools-compare-committed = Vergelijken met gecommitte versie
 compare-committed-label = Gecommitte versie
 edit-next-change = Volgende wijziging
 edit-prev-change = Vorige wijziging
+edit-stage-change = Wijziging stagen
+edit-discard-change = Wijziging verwerpen
+change-staged = Wijziging { $index } van { $total } gestaged.
+change-discarded = Wijziging { $index } van { $total } verworpen.
+change-already-staged = Wijziging { $index } is al gestaged.
+change-none-here = Er is geen wijziging bij de cursor.
+change-err-no-git = Git is niet gevonden. Er is niets gewijzigd.
+change-err-locked = Git is bezig met een andere bewerking (index.lock). Probeer het zo opnieuw.
+change-err-conflict = Dit bestand heeft samenvoegconflicten. Los ze eerst op.
+change-err-failed = De wijziging kon niet worden gestaged: { $reason }. Uw tekst is ongewijzigd.
+change-err-encoding = Alleen UTF-8-bestanden kunnen worden gestaged. Er is niets gewijzigd.
 settings-change-marks = Gewijzigde regels in de marge markeren
 change-added = Wijziging { $index } van { $total }, { $count ->
     [1] regel { $first }

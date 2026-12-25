@@ -918,6 +918,17 @@ tools-compare-committed = Összehasonlítás a véglegesített verzióval
 compare-committed-label = Véglegesített verzió
 edit-next-change = Következő változás
 edit-prev-change = Előző változás
+edit-stage-change = Változás előkészítése
+edit-discard-change = Változás elvetése
+change-staged = A(z) { $index }. változás ({ $total }-ból) előkészítve.
+change-discarded = A(z) { $index }. változás ({ $total }-ból) elvetve.
+change-already-staged = A(z) { $index }. változás már elő van készítve.
+change-none-here = A kurzornál nincs változás.
+change-err-no-git = A Git nem található. Semmi sem változott.
+change-err-locked = A Git másik művelettel van elfoglalva (index.lock). Próbálja újra egy pillanat múlva.
+change-err-conflict = Ebben a fájlban egyesítési ütközések vannak. Először oldja fel őket.
+change-err-failed = A változást nem sikerült előkészíteni: { $reason }. A szöveg változatlan.
+change-err-encoding = Csak UTF-8 fájlok készíthetők elő. Semmi sem változott.
 settings-change-marks = Módosított sorok jelölése a margón
 change-added = { $index }. változás ({ $total } közül), { $count ->
     [1] { $first }. sor

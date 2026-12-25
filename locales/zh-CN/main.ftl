@@ -889,6 +889,17 @@ tools-compare-committed = 与已提交版本比较
 compare-committed-label = 已提交版本
 edit-next-change = 下一处更改
 edit-prev-change = 上一处更改
+edit-stage-change = 暂存更改
+edit-discard-change = 放弃更改
+change-staged = 已暂存第 { $index } 处更改（共 { $total } 处）。
+change-discarded = 已放弃第 { $index } 处更改（共 { $total } 处）。
+change-already-staged = 第 { $index } 处更改已暂存。
+change-none-here = 光标处没有更改。
+change-err-no-git = 未找到 Git。未做任何更改。
+change-err-locked = Git 正忙于其他操作（index.lock）。请稍后重试。
+change-err-conflict = 此文件存在合并冲突。请先解决。
+change-err-failed = 无法暂存该更改：{ $reason }。您的文本未改变。
+change-err-encoding = 只能暂存 UTF-8 文件。未做任何更改。
 settings-change-marks = 在边栏标记已更改的行
 change-added = 第 { $index }/{ $total } 处更改，{ $count ->
     [1] 第 { $first } 行

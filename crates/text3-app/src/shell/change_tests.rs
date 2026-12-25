@@ -323,3 +323,159 @@ fn compare_without_a_reader_shows_a_status() {
     assert_eq!(h.status(), "Could not start reading the committed version.");
     assert!(h.shell.changes.compare_pending.is_none());
 }
+
+// Stage and Discard Change (#929). These run the real `git` program on a
+// temporary repository and are skipped where it is missing.
+
+fn git(dir: &Path, args: &[&str]) -> String {
+    let out = std::process::Command::new("git")
+        .arg("-C")
+        .arg(dir)
+        .args(["-c", "user.name=t", "-c", "user.email=t@example.com"])
+        .args(["-c", "commit.gpgsign=false", "-c", "core.autocrlf=false"])
+        .args(args)
+        .output()
+        .expect("run git");
+    assert!(
+        out.status.success(),
+        "git {args:?}: {}",
+        String::from_utf8_lossy(&out.stderr)
+    );
+    String::from_utf8_lossy(&out.stdout).into_owned()
+}
+
+/// A real repository with `a.txt` committed as `bytes`, or none without
+/// `git`.
+fn real_repo(dir: &Path, bytes: &[u8]) -> Option<PathBuf> {
+    if !text3_io::gitindex::available() {
+        eprintln!("git not found: skipped");
+        return None;
+    }
+    git(dir, &["init", "-q"]);
+    let file = dir.join("a.txt");
+    std::fs::write(&file, bytes).unwrap();
+    git(dir, &["add", "a.txt"]);
+    git(dir, &["commit", "-q", "-m", "one"]);
+    Some(file)
+}
+
+const TEN: &str = "l1\nl2\nl3\nl4\nl5\nl6\nl7\nl8\nl9\nl10\n";
+
+#[test]
+fn stage_one_of_two_changes() {
+    let mut h = H::new(true);
+    let Some(path) = real_repo(h.dir.path(), TEN.as_bytes()) else {
+        return;
+    };
+    let edited = TEN.replace("l2\n", "L2\n").replace("l9\n", "L9\n");
+    std::fs::write(&path, &edited).unwrap();
+    h.shell.open(&path);
+    h.frame();
+    h.until("the marks", |h| h.marks().len() == 2);
+    let ctx = h.ctx.clone();
+    h.shell.editor_mut().go_to(1, 0);
+    assert!(h.shell.enabled(MenuAction::StageChange));
+    h.shell.dispatch(MenuAction::StageChange, &ctx);
+    h.until("staged", |h| h.status() == "Staged change 1 of 2.");
+    let dir = h.dir.path().to_path_buf();
+    assert_eq!(
+        git(&dir, &["show", ":a.txt"]),
+        TEN.replace("l2\n", "L2\n"),
+        "only the first change is in the index"
+    );
+    assert_eq!(std::fs::read(&path).unwrap(), edited.as_bytes());
+    // Again: already staged.
+    h.shell.dispatch(MenuAction::StageChange, &ctx);
+    h.until("already", |h| h.status() == "Change 1 is already staged.");
+    // The second one.
+    h.shell.editor_mut().go_to(8, 0);
+    h.shell.dispatch(MenuAction::StageChange, &ctx);
+    h.until("second", |h| h.status() == "Staged change 2 of 2.");
+    assert_eq!(git(&dir, &["show", ":a.txt"]), edited);
+    // No change at the caret: disabled and a message.
+    h.shell.editor_mut().go_to(4, 0);
+    assert!(!h.shell.enabled(MenuAction::StageChange));
+    h.shell.dispatch(MenuAction::StageChange, &ctx);
+    h.until("none here", |h| {
+        h.status() == "There is no change at the caret."
+    });
+}
+
+#[test]
+fn stage_keeps_crlf() {
+    let mut h = H::new(true);
+    let crlf = TEN.replace('\n', "\r\n");
+    let Some(path) = real_repo(h.dir.path(), crlf.as_bytes()) else {
+        return;
+    };
+    let edited = crlf.replace("l3\r\n", "L3\r\n");
+    std::fs::write(&path, &edited).unwrap();
+    h.shell.open(&path);
+    h.frame();
+    h.until("the marks", |h| h.marks().len() == 1);
+    h.shell.editor_mut().go_to(2, 0);
+    let ctx = h.ctx.clone();
+    h.shell.dispatch(MenuAction::StageChange, &ctx);
+    h.until("staged", |h| h.status() == "Staged change 1 of 1.");
+    let dir = h.dir.path().to_path_buf();
+    assert_eq!(git(&dir, &["show", ":a.txt"]), edited);
+}
+
+#[test]
+fn stage_refuses_a_file_that_is_not_utf8() {
+    let mut h = H::new(true);
+    let mut bytes = vec![0xff, 0xfe];
+    for u in "one\ntwo\n".encode_utf16() {
+        bytes.extend_from_slice(&u.to_le_bytes());
+    }
+    let Some(path) = real_repo(h.dir.path(), &bytes) else {
+        return;
+    };
+    let mut edited = vec![0xff, 0xfe];
+    for u in "one\nTWO\n".encode_utf16() {
+        edited.extend_from_slice(&u.to_le_bytes());
+    }
+    std::fs::write(&path, &edited).unwrap();
+    h.shell.open(&path);
+    h.frame();
+    h.until("the marks", |h| h.marks().len() == 1);
+    h.shell.editor_mut().go_to(1, 0);
+    let ctx = h.ctx.clone();
+    h.shell.dispatch(MenuAction::StageChange, &ctx);
+    assert_eq!(
+        h.status(),
+        "Only UTF-8 files can be staged. Nothing was changed."
+    );
+    let dir = h.dir.path().to_path_buf();
+    assert_eq!(
+        git(&dir, &["diff", "--cached", "--name-only"]),
+        "",
+        "nothing staged"
+    );
+}
+
+#[test]
+fn discard_is_one_undoable_edit() {
+    let mut h = H::new(true);
+    let Some(path) = real_repo(h.dir.path(), TEN.as_bytes()) else {
+        return;
+    };
+    let edited = TEN.replace("l2\n", "L2\nextra\n").replace("l9\n", "");
+    std::fs::write(&path, &edited).unwrap();
+    h.shell.open(&path);
+    h.frame();
+    h.until("the marks", |h| h.marks().len() == 2);
+    let ctx = h.ctx.clone();
+    h.shell.editor_mut().go_to(1, 0);
+    h.shell.dispatch(MenuAction::DiscardChange, &ctx);
+    h.until("discarded", |h| h.status() == "Discarded change 1 of 2.");
+    let text = |h: &H| h.shell.editor().document().rope().to_string();
+    assert_eq!(text(&h), TEN.replace("l9\n", ""));
+    assert_eq!(
+        std::fs::read(&path).unwrap(),
+        edited.as_bytes(),
+        "no disk write"
+    );
+    h.shell.editor_mut().execute(text3_app::Command::Undo);
+    assert_eq!(text(&h), edited, "one Undo restores it");
+}

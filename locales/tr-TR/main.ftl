@@ -918,6 +918,17 @@ tools-compare-committed = İşlenmiş sürümle karşılaştır
 compare-committed-label = İşlenmiş sürüm
 edit-next-change = Sonraki değişiklik
 edit-prev-change = Önceki değişiklik
+edit-stage-change = Değişikliği hazırla
+edit-discard-change = Değişikliği at
+change-staged = { $total } değişiklikten { $index }. hazırlandı.
+change-discarded = { $total } değişiklikten { $index }. atıldı.
+change-already-staged = { $index }. değişiklik zaten hazırlanmış.
+change-none-here = İmleçte değişiklik yok.
+change-err-no-git = Git bulunamadı. Hiçbir şey değiştirilmedi.
+change-err-locked = Git başka bir işlemle meşgul (index.lock). Biraz sonra yeniden deneyin.
+change-err-conflict = Bu dosyada birleştirme çakışmaları var. Önce bunları çözün.
+change-err-failed = Değişiklik hazırlanamadı: { $reason }. Metniniz değişmedi.
+change-err-encoding = Yalnızca UTF-8 dosyaları hazırlanabilir. Hiçbir şey değiştirilmedi.
 settings-change-marks = Değişen satırları kenar boşluğunda işaretle
 change-added = Değişiklik { $index }/{ $total }, { $count ->
     [1] satır { $first }

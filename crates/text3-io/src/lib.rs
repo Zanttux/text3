@@ -13,6 +13,7 @@ mod encoding;
 mod file;
 mod fnv;
 pub mod git;
+pub mod gitindex;
 pub mod history;
 pub mod logfile;
 pub mod recovery;
