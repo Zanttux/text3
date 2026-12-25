@@ -1,0 +1,104 @@
+# Recipes
+
+A recipe is a named chain of Smart Actions that turns text into text, for
+example "decode Base64, format the JSON, sort the lines". You write it
+once as a small file and run it on any text.
+
+A recipe is data, never code: it cannot run scripts, read files, use the
+network or evaluate expressions. It is also not a macro. A macro replays
+recorded keystrokes at the cursor; a recipe is a pure function of its input,
+so you can preview it, repeat it and share it as a file.
+
+## Run a recipe
+
+- Open the command palette and type **Recipe:** and part of the name.
+- Or choose **Tools › Recipes › Run Recipe…**.
+
+The recipe runs on every selection on its own, or on the whole document
+when nothing is selected, the same as **Tools › Convert**. It is all or
+nothing: if one step fails on one selection, your text stays as it was and
+the status bar says which step failed and why.
+
+- A small selection (up to 1 MiB) is changed at once.
+- The whole document, or more than 1 MiB of selected text, opens the same
+  preview panel as Replace All: the changed lines, then **Apply Recipe** or
+  Cancel.
+- All steps and all cursors are one undo step.
+- Long runs happen in the background. After 300 ms a small window shows
+  progress and a Cancel button (Esc also cancels). Cancelling leaves your
+  text untouched.
+
+Nothing is read until you open the palette or **Run Recipe…**, so recipes
+cost nothing at start-up. There is no default shortcut; bind one in
+**Settings › Keyboard shortcuts** if you want.
+
+## Where recipes live
+
+**Tools › Recipes › Open Recipes Folder** opens (and creates, if missing)
+the `recipes` folder in Text³'s settings folder. Put one file per recipe
+there, named `something.t3recipe.json`. At most 200 files are read.
+
+## The file format
+
+One UTF-8 JSON file, at most 64 KiB:
+
+```json
+{
+  "version": 1,
+  "name": "Decode and tidy",
+  "steps": [
+    { "id": "convert.base64_decode" },
+    { "id": "json.format", "args": { "indent": 4 } },
+    { "id": "lines.sort", "args": { "descending": true } }
+  ]
+}
+```
+
+- `version` is 1. A newer version is rejected.
+- `name` is shown in the palette (1 to 100 characters; long names are cut
+  in the middle).
+- `steps` has 1 to 32 steps, run in order. Each has an `id` and, where the
+  action takes any, `args`.
+
+An unknown step id, an unknown or wrongly typed argument, too many steps or
+a file that is too large rejects the whole recipe; nothing runs. A recipe
+file that does not load is still listed, and choosing it says what is wrong.
+
+## Step ids
+
+| Id | What it does | Arguments |
+|---|---|---|
+| `convert.base64_encode` | Base64 encode | none |
+| `convert.base64_decode` | Base64 decode | none |
+| `convert.url_encode` | Percent-encode | none |
+| `convert.url_decode` | Percent-decode | none |
+| `convert.timestamp` | Unix time to ISO 8601 and back (UTC) | none |
+| `json.format` | Indent JSON | `indent` 1 to 8, `tabs` true or false |
+| `json.minify` | Remove spaces in JSON | none |
+| `lines.sort` | Sort lines | `descending` true or false |
+| `lines.unique` | Remove duplicate lines | none |
+| `lines.trim_trailing` | Trim trailing spaces | none |
+| `lines.convert_newlines` | Change line endings | `to`: `lf` or `crlf` (required) |
+| `text.upper_case` | UPPER CASE | none |
+| `text.lower_case` | lower case | none |
+| `indent.convert` | Convert indentation | `to`: `tabs` or `spaces` (required), `indent`, `tab` 1 to 16 |
+
+Ids are never renamed or reused. Generating a random UUID is not a step,
+because a recipe has to give the same result every time.
+
+## More examples
+
+Tidy a log excerpt:
+
+```json
+{"version":1,"name":"Unique sorted lines","steps":[
+  {"id":"lines.trim_trailing"},
+  {"id":"lines.sort"},
+  {"id":"lines.unique"}]}
+```
+
+Make a string safe for a URL and back again is two recipes, one per direction:
+
+```json
+{"version":1,"name":"URL encode","steps":[{"id":"convert.url_encode"}]}
+```

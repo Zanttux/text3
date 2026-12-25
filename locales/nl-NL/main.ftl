@@ -936,3 +936,24 @@ compare-committed-unavailable = Het lezen van de gecommitte versie kon niet word
 change-tip-added = Toegevoegde regel
 change-tip-changed = Gewijzigde regel
 change-tip-deleted = Verwijderde regels hierboven
+
+# Recipes (#956)
+menu-recipes = Recepten
+tools-run-recipe = Recept uitvoeren…
+tools-open-recipes-folder = Receptenmap openen
+recipe-palette-entry = Recept: { $name }
+recipe-pick-hint = Kies een recept om uit te voeren
+recipe-pick-none = Nog geen recepten. Zet .t3recipe.json-bestanden in de receptenmap (Hulpmiddelen › Recepten › Receptenmap openen).
+recipe-error-step-failed = Stap { $n } ({ $action }) kon niet worden uitgevoerd: { $reason }. Je tekst is niet gewijzigd.
+recipe-error-unknown-step = Dit recept gebruikt een actie die Text³ niet heeft ({ $id }). Het is niet uitgevoerd.
+recipe-error-invalid = Dit receptbestand is ongeldig. Je tekst is niet gewijzigd.
+recipe-cancelled = Recept geannuleerd. Je tekst is niet gewijzigd.
+recipe-done = Recept klaar. Stappen: { $count }. Ongedaan maken herstelt het.
+recipe-stale = De tekst is gewijzigd terwijl het recept liep. Je tekst is niet gewijzigd.
+recipe-reason-too-large = het resultaat is groter dan 64 MB
+recipe-running = { $name } wordt uitgevoerd…
+recipe-preview-title = Voorbeeld: { $name }
+recipe-preview-confirm = Recept toepassen
+recipe-folder-failed = De receptenmap kon niet worden geopend: { $reason }
+recipe-loading = Recepten zoeken…
+recipe-error-crashed = Het recept is onverwacht gestopt. Je tekst is niet gewijzigd.

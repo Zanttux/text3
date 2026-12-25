@@ -91,6 +91,7 @@ mod fonts;
 mod pickers;
 use fonts::*;
 use pickers::*;
+use recipes_run::PaletteCmd;
 use window_place::WindowPlace;
 mod bench;
 mod changes;
@@ -120,6 +121,9 @@ mod preview_bench;
 mod preview_pane;
 mod print;
 mod quit_wait;
+mod recipes_run;
+#[cfg(test)]
+mod recipes_tests;
 mod session;
 mod sidebar;
 mod spelling;
@@ -166,7 +170,9 @@ type CaretPosition = (TabId, Revision, usize, usize, usize);
 struct ReplacePreview {
     tab: TabId,
     revision: Revision,
-    tx: text3_core::Transaction,
+    /// The replacements; a recipe's result (#956) has `recipe` instead.
+    tx: Option<text3_core::Transaction>,
+    recipe: Option<recipes_run::Pending>,
     count: usize,
     /// (line, before, after) for the first changed lines.
     lines: Vec<(usize, String, String)>,
@@ -660,6 +666,12 @@ pub struct Shell {
     /// Saved, named macros (the `macros` file in the config folder).
     saved_macros: MacroStore,
     replace_preview: Option<ReplacePreview>,
+    /// A recipe running off the UI thread (#956).
+    recipe_job: Option<recipes_run::Running>,
+    /// The recipe files, listed when the palette or picker opens and
+    /// dropped when it closes: nothing is read before that.
+    recipe_list: Option<Vec<text3_app::recipes::Entry>>,
+    recipe_listing: Option<text3_app::recipes::Listing>,
     about_open: bool,
     /// The one-time support note is open (#917), its check box, and the
     /// first frame (Done takes focus).
@@ -1250,6 +1262,9 @@ impl Shell {
             macro_cmds: Vec::new(),
             saved_macros,
             replace_preview: None,
+            recipe_job: None,
+            recipe_list: None,
+            recipe_listing: None,
             about_open: false,
             support_open: false,
             support_off: false,
@@ -1434,7 +1449,8 @@ impl Shell {
                     self.replace_preview = Some(ReplacePreview {
                         tab: id,
                         revision: doc.revision(),
-                        tx,
+                        tx: Some(tx),
+                        recipe: None,
                         count,
                         lines,
                     });
@@ -2396,6 +2412,7 @@ impl eframe::App for Shell {
         self.default_apps_window(&ctx);
         self.history_window(&ctx);
         self.replace_preview_window(&ctx);
+        self.recipe_frame(&ctx);
         self.about_window(&ctx);
         self.support_window(&ctx);
         self.encoding_window(&ctx);
@@ -2420,12 +2437,12 @@ impl eframe::App for Shell {
         {
             self.goto_palette(&ctx);
         } else if self.palette.open && self.dialog.is_none() {
-            let entries: Vec<Entry> = MenuAction::ALL
+            let mut entries: Vec<Entry<PaletteCmd>> = MenuAction::ALL
                 .into_iter()
                 .filter(|a| *a != MenuAction::CommandPalette)
                 .filter(|a| a.available())
                 .map(|a| Entry {
-                    action: a,
+                    action: PaletteCmd::Menu(a),
                     label: self.t(a.label_id(), &[]).trim_end_matches('…').to_owned(),
                     shortcut: a
                         .shortcut(&self.settings.keymap)
@@ -2434,14 +2451,22 @@ impl eframe::App for Shell {
                     enabled: self.enabled(a),
                 })
                 .collect();
+            entries.extend(self.recipe_palette_entries());
             let hint = self.t("palette-placeholder", &[]);
             if let Some(a) = self.palette.show(&ctx, &entries, &hint) {
-                self.dispatch(a, &ctx);
+                match a {
+                    PaletteCmd::Menu(a) => self.dispatch(a, &ctx),
+                    PaletteCmd::Recipe(i) => self.run_listed_recipe(i),
+                }
                 self.refocus = true;
                 ctx.request_repaint();
             } else if !self.palette.open {
                 self.focus_active();
             }
+        }
+        if !self.palette.open {
+            self.recipe_list = None;
+            self.recipe_listing = None;
         }
         self.check_system_appearance(&ctx);
         self.apply_theme(&ctx);

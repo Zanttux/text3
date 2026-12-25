@@ -961,3 +961,24 @@ compare-committed-unavailable = Impossible de démarrer la lecture de la version
 change-tip-added = Ligne ajoutée
 change-tip-changed = Ligne modifiée
 change-tip-deleted = Lignes supprimées au-dessus
+
+# Recipes (#956)
+menu-recipes = Recettes
+tools-run-recipe = Exécuter une recette…
+tools-open-recipes-folder = Ouvrir le dossier des recettes
+recipe-palette-entry = Recette : { $name }
+recipe-pick-hint = Choisissez une recette à exécuter
+recipe-pick-none = Aucune recette pour l’instant. Placez des fichiers .t3recipe.json dans le dossier des recettes (Outils › Recettes › Ouvrir le dossier des recettes).
+recipe-error-step-failed = L’étape { $n } ({ $action }) n’a pas pu s’exécuter : { $reason }. Votre texte n’a pas été modifié.
+recipe-error-unknown-step = Cette recette utilise une action que Text³ ne connaît pas ({ $id }). Elle n’a pas été exécutée.
+recipe-error-invalid = Ce fichier de recette n’est pas valide. Votre texte n’a pas été modifié.
+recipe-cancelled = Recette annulée. Votre texte n’a pas été modifié.
+recipe-done = Recette terminée. Étapes : { $count }. Annuler la rétablit.
+recipe-stale = Le texte a changé pendant l’exécution de la recette. Votre texte n’a pas été modifié.
+recipe-reason-too-large = le résultat dépasse 64 Mo
+recipe-running = Exécution de { $name }…
+recipe-preview-title = Aperçu : { $name }
+recipe-preview-confirm = Appliquer la recette
+recipe-folder-failed = Le dossier des recettes n’a pas pu être ouvert : { $reason }
+recipe-loading = Recherche des recettes…
+recipe-error-crashed = La recette s’est arrêtée de façon inattendue. Votre texte n’a pas été modifié.

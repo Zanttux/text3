@@ -936,3 +936,24 @@ compare-committed-unavailable = Commit edilmiş sürümün okunması başlatıla
 change-tip-added = Eklenen satır
 change-tip-changed = Değiştirilen satır
 change-tip-deleted = Yukarıda silinen satırlar
+
+# Recipes (#956)
+menu-recipes = Tarifler
+tools-run-recipe = Tarifi Çalıştır…
+tools-open-recipes-folder = Tarifler Klasörünü Aç
+recipe-palette-entry = Tarif: { $name }
+recipe-pick-hint = Çalıştırılacak bir tarif seçin
+recipe-pick-none = Henüz tarif yok. .t3recipe.json dosyalarını tarifler klasörüne koyun (Araçlar › Tarifler › Tarifler Klasörünü Aç).
+recipe-error-step-failed = { $n }. adım ({ $action }) çalıştırılamadı: { $reason }. Metniniz değiştirilmedi.
+recipe-error-unknown-step = Bu tarif Text³’ün bilmediği bir eylem kullanıyor ({ $id }). Çalıştırılmadı.
+recipe-error-invalid = Bu tarif dosyası geçerli değil. Metniniz değiştirilmedi.
+recipe-cancelled = Tarif iptal edildi. Metniniz değiştirilmedi.
+recipe-done = Tarif tamamlandı. Adım sayısı: { $count }. Geri al onu eski haline getirir.
+recipe-stale = Tarif çalışırken metin değişti. Metniniz değiştirilmedi.
+recipe-reason-too-large = sonuç 64 MB’tan büyük
+recipe-running = { $name } çalıştırılıyor…
+recipe-preview-title = Önizleme: { $name }
+recipe-preview-confirm = Tarifi Uygula
+recipe-folder-failed = Tarifler klasörü açılamadı: { $reason }
+recipe-loading = Tarifler aranıyor…
+recipe-error-crashed = Tarif beklenmedik şekilde durdu. Metniniz değiştirilmedi.

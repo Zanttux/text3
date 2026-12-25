@@ -990,3 +990,24 @@ compare-committed-unavailable = Nie udało się rozpocząć odczytu zatwierdzone
 change-tip-added = Dodany wiersz
 change-tip-changed = Zmieniony wiersz
 change-tip-deleted = Usunięte wiersze powyżej
+
+# Recipes (#956)
+menu-recipes = Przepisy
+tools-run-recipe = Uruchom przepis…
+tools-open-recipes-folder = Otwórz folder przepisów
+recipe-palette-entry = Przepis: { $name }
+recipe-pick-hint = Wybierz przepis do uruchomienia
+recipe-pick-none = Brak przepisów. Umieść pliki .t3recipe.json w folderze przepisów (Narzędzia › Przepisy › Otwórz folder przepisów).
+recipe-error-step-failed = Krok { $n } ({ $action }) nie mógł zostać wykonany: { $reason }. Tekst nie został zmieniony.
+recipe-error-unknown-step = Ten przepis używa akcji, której Text³ nie ma ({ $id }). Nie został uruchomiony.
+recipe-error-invalid = Ten plik przepisu jest nieprawidłowy. Tekst nie został zmieniony.
+recipe-cancelled = Przepis anulowany. Tekst nie został zmieniony.
+recipe-done = Przepis zakończony. Kroki: { $count }. Cofnij przywraca tekst.
+recipe-stale = Tekst zmienił się podczas działania przepisu. Tekst nie został zmieniony.
+recipe-reason-too-large = wynik jest większy niż 64 MB
+recipe-running = Uruchamianie: { $name }…
+recipe-preview-title = Podgląd: { $name }
+recipe-preview-confirm = Zastosuj przepis
+recipe-folder-failed = Nie udało się otworzyć folderu przepisów: { $reason }
+recipe-loading = Szukanie przepisów…
+recipe-error-crashed = Przepis nieoczekiwanie się zatrzymał. Tekst nie został zmieniony.
