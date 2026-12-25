@@ -1755,7 +1755,18 @@ impl EditorView {
                     {
                         let before = vim.mode();
                         match vim_route(&event, before) {
-                            VimRoute::Pass => {}
+                            VimRoute::Pass => {
+                                // Cut or paste ends a Visual selection.
+                                if matches!(event, Event::Cut | Event::Paste(_))
+                                    && matches!(
+                                        before,
+                                        text3_core::vim::Mode::Visual
+                                            | text3_core::vim::Mode::VisualLine
+                                    )
+                                {
+                                    vim.reset();
+                                }
+                            }
                             VimRoute::Swallow => vim_done = true,
                             VimRoute::Feed(key) => {
                                 if key.code == text3_core::vim::KeyCode::Esc
@@ -4651,6 +4662,59 @@ mod tests {
         assert!(p.view.vim.is_none());
         p.frame(typed('x'));
         assert!(p.editor.document().text().contains('x'));
+    }
+
+    #[test]
+    fn vim_visual_selection_is_inclusive_so_copy_matches_y() {
+        let mut p = vim_probe("abcdef\nxy\nz");
+        type_str(&mut p, "vlll");
+        assert_eq!(p.editor.copy().as_deref(), Some("abcd"));
+        // Cmd+C is the editor's copy of that selection.
+        p.frame(vec![Event::Copy]);
+        assert_eq!(p.editor.copy().as_deref(), Some("abcd"));
+        // Moving on keeps the layer's head, not the selection's end.
+        type_str(&mut p, "h");
+        assert_eq!(p.editor.copy().as_deref(), Some("abc"));
+        type_str(&mut p, "y");
+        assert_eq!(p.editor.copy(), None);
+        assert_eq!(p.head(), 0);
+    }
+
+    #[test]
+    fn vim_backward_visual_includes_the_anchor_and_head_chars() {
+        let mut p = vim_probe("abcdef");
+        type_str(&mut p, "lll");
+        type_str(&mut p, "v");
+        type_str(&mut p, "hh");
+        // Anchor d (3), head b (1): b, c, d.
+        assert_eq!(p.editor.copy().as_deref(), Some("bcd"));
+        type_str(&mut p, "d");
+        assert_eq!(p.editor.document().text(), "aef");
+    }
+
+    #[test]
+    fn vim_visual_head_on_a_multibyte_char() {
+        let mut p = vim_probe("aä😀b");
+        type_str(&mut p, "vll");
+        assert_eq!(p.editor.copy().as_deref(), Some("aä😀"));
+        type_str(&mut p, "d");
+        assert_eq!(p.editor.document().text(), "b");
+    }
+
+    #[test]
+    fn vim_visual_line_selects_whole_lines_with_their_breaks() {
+        let mut p = vim_probe("one\ntwo\nthree\n");
+        type_str(&mut p, "Vj");
+        assert_eq!(p.editor.copy().as_deref(), Some("one\ntwo\n"));
+        type_str(&mut p, "j");
+        assert_eq!(p.editor.copy().as_deref(), Some("one\ntwo\nthree\n"));
+        // Backward from the second line.
+        p.frame(vec![key_event(Key::Escape, NONE)]);
+        p.editor.set_selection(5, 5);
+        type_str(&mut p, "Vk");
+        assert_eq!(p.editor.copy().as_deref(), Some("one\ntwo\n"));
+        type_str(&mut p, "d");
+        assert_eq!(p.editor.document().text(), "three\n");
     }
 
     #[test]

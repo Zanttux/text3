@@ -37,6 +37,10 @@ The choice is saved. The editor then starts every tab in Normal mode.
 - **Undo**: `u` undoes and `Ctrl+R` redoes, using the editor's own
   history. A Normal-mode command is one undo step and so is a whole
   Insert session.
+- Visual mode is inclusive, as in Vim: the selection includes the
+  character under the block caret, in both directions, and line-wise
+  Visual selects whole lines with their line breaks. Copy, Cut, Find in
+  selection and the Tools commands act on exactly what `y` or `d` would.
 - **Counts that would make too much text** (a huge `p` count) are
   refused with a notice in the status bar; nothing changes.
 
@@ -47,7 +51,7 @@ The choice is saved. The editor then starts every tab in Normal mode.
   working. The one exception is `Ctrl+R` in Normal mode (redo).
 - Arrow keys, Home, End, Page Up and Page Down work in every mode.
 - `Esc` belongs to Vim mode while it is on, so it does not leave the
-  editor. Use Focus Next Region (see [Keyboard shortcuts](Keyboard-shortcuts)) to move focus out.
+  editor. Press F6 (Focus Next Region, see [Keyboard shortcuts](Keyboard-shortcuts)) to move focus out of the editor; screen reader users should know that Esc does not do it here.
 - While an input method (IME) is composing text, Vim mode steps aside,
   so composed text is never taken for commands.
 - With several carets, Insert mode types at all of them as usual;
@@ -55,12 +59,10 @@ The choice is saved. The editor then starts every tab in Normal mode.
 
 ## What does not work (yet or at all)
 
+
 - Not yet: `/`, `n`, `N` and the `:` command line. Use Find and the
   menus for now.
 - Not planned: macros (`q`, `@`), named registers (only Vim's one
   unnamed register, separate from the system clipboard), marks, text
   objects (`iw`, `i"`), block Visual mode, `:s`, `:set`, key mappings,
   plugins, splits and Vimscript.
-- Visual mode selects from the anchor to the character under the
-  caret; the highlight does not yet include that last character, the
-  block caret shows it.
