@@ -32,6 +32,8 @@ pub struct ViewOptions {
     pub changes: Option<ChangeMarks>,
     /// Line numbers and fold markers (hidden in distraction-free mode).
     pub gutter: bool,
+    /// Index in `highlights` of the match the find bar is on (#934).
+    pub current_match: Option<usize>,
     /// The minimap strip at the right edge (View › Minimap).
     pub minimap: bool,
     /// Misspelled words (absolute char ranges, ascending), underlined.
@@ -1983,6 +1985,14 @@ impl EditorView {
                 .then(|| text3_core::selection::matching_bracket(rope, primary_head, 20_000))
                 .flatten();
             let mut caret_rect = None;
+            // A theme's own gutter background (#934); none unless set.
+            if let (true, Some(c)) = (opts.gutter, palette.ui.gutter) {
+                painter.rect_filled(
+                    Rect::from_min_max(origin, pos2(text_x, origin.y + content_h)),
+                    0.0,
+                    c,
+                );
+            }
             self.long_parts.clear();
             // The rows' lines, read top to bottom (#311).
             let mut lines = LineWalker::new(rope);
@@ -2032,17 +2042,34 @@ impl EditorView {
                     gx + galley.pos_from_cursor(CCursor::new(col)).min.x
                 };
 
-                let first_hit = highlights.partition_point(|h| h.end <= start);
-                for h in highlights[first_hit..]
-                    .iter()
-                    .take_while(|h| h.start < row_end)
+                // A theme's current-line colour (#934); none unless set.
+                if let Some(c) = palette.ui.current_line
+                    && caret_lines.contains(&line)
+                    && seg.start == 0
                 {
+                    painter.rect_filled(
+                        Rect::from_min_max(pos2(text_x, y), pos2(rect.right(), y + row_h)),
+                        0.0,
+                        c,
+                    );
+                }
+                let first_hit = highlights.partition_point(|h| h.end <= start);
+                for (i, h) in highlights[first_hit..]
+                    .iter()
+                    .enumerate()
+                    .take_while(|(_, h)| h.start < row_end)
+                {
+                    let current = opts.current_match == Some(first_hit + i);
                     let x0 = x_of(h.start.max(start));
                     let x1 = x_of(h.end.min(seg_end)).max(x0 + 2.0);
                     painter.rect_filled(
                         Rect::from_min_max(pos2(x0, y), pos2(x1, y + row_h)),
                         2.0,
-                        palette.warning.gamma_multiply(0.35),
+                        if current {
+                            palette.find_match_current_bg()
+                        } else {
+                            palette.find_match_bg()
+                        },
                     );
                 }
 
@@ -2140,7 +2167,7 @@ impl EditorView {
                         (line + 1).to_string(),
                         font.clone(),
                         if caret_line {
-                            palette.text
+                            palette.line_number_active_colour()
                         } else {
                             palette.muted
                         },
@@ -2210,7 +2237,7 @@ impl EditorView {
                             painter.rect_stroke(
                                 r,
                                 2.0,
-                                Stroke::new(1.0, palette.muted),
+                                Stroke::new(1.0, palette.bracket_match_colour()),
                                 egui::StrokeKind::Inside,
                             );
                         }
@@ -3043,6 +3070,7 @@ mod tests {
                 marks: Vec::new(),
                 changes: None,
                 gutter: true,
+                current_match: None,
                 spelling: Vec::new(),
                 spell_menu: None,
                 minimap: false,
@@ -3097,6 +3125,7 @@ mod tests {
                 marks: Vec::new(),
                 changes,
                 gutter: true,
+                current_match: None,
                 spelling: Vec::new(),
                 spell_menu: None,
                 minimap: false,
@@ -3338,6 +3367,7 @@ mod tests {
                     marks: Vec::new(),
                     changes: None,
                     gutter: true,
+                    current_match: None,
                     spelling: Vec::new(),
                     spell_menu: None,
                     minimap: false,

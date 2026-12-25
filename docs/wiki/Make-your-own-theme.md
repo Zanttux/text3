@@ -76,6 +76,22 @@ that folder.
 | `type` | Type and class names. |
 | `tag` | Tags in HTML and XML. |
 | `attribute` | Attributes in HTML and XML, and properties. |
+| `tab-active` | The active tab's background. Without it: `canvas`. |
+| `tab-inactive` | The other tabs' background. Without it: `surface`. |
+| `tab-hover` | A tab under the pointer. Without it: no change. |
+| `tab-accent` | The line on top of the active tab. Without it: `accent`. |
+| `gutter` | The background of the line-number column. Without it: none, the canvas shows. |
+| `line-number-active` | The line numbers of lines that hold the caret. Without it: `text`. |
+| `current-line` | The background of lines that hold the caret. Without it: none. |
+| `selection` | Selected text and highlighted list rows, as one solid colour. Without it: a see-through tint of `accent`. |
+| `match` | Find matches in the text. Without it: a faint `warning`. |
+| `match-current` | The find match the caret is on. Without it: the same as `match`. |
+| `bracket-match` | The outline of a bracket pair. Without it: `muted`. |
+
+The keys from `tab-active` on are optional extras: a theme that leaves
+them out looks exactly as it did before they existed. Colours with
+see-through selection or match tints should still keep text readable:
+`text` on `selection` and on `match` at least 4.5:1.
 
 Any other key makes the file invalid.
 
@@ -130,6 +146,19 @@ function = #82aaff
 type = #ffd479
 tag = #ff9e9e
 attribute = #9fd8e8
+
+# Tabs and editor details (all optional)
+tab-active = #1b2430      # active tab background (default: canvas)
+tab-inactive = #1a222e    # other tabs (default: surface)
+tab-hover = #263344       # tab under the pointer (default: none)
+tab-accent = #6cb6ff      # line on the active tab (default: accent)
+gutter = #1e2833          # line-number column (default: none)
+line-number-active = #dce3ea  # numbers of caret lines (default: text)
+current-line = #202c3a    # line with the caret (default: none)
+selection = #2d4a6a       # selected text (default: accent, tinted)
+match = #5a4a1e           # find matches (default: warning, tinted)
+match-current = #8a6d1f   # the match find is on (default: match)
+bracket-match = #8b9bb0   # outline of a bracket pair (default: muted)
 ```
 
 ## A short theme
