@@ -50,6 +50,26 @@ tag = #569cd6
 attribute = #9cdcfe
 ```
 
+Optional extras (#934), each falling back to what the colour was before
+the key existed, so older files and the bundled themes look the same:
+`tab-active` (canvas), `tab-inactive` (surface), `tab-hover` (none),
+`tab-accent` (accent), `gutter` (none), `line-number-active` (text),
+`current-line` (none), `selection` (accent, tinted), `match` (warning,
+tinted), `match-current` (match), `bracket-match` (muted). The palette grows by 11 optional colours (55 bytes), read
+only where they are drawn. Bundled themes set none; their contrast
+pairs for tabs, line numbers and brackets are in the AA test.
+
+Batch B (#935): `sidebar`, `statusbar`, `minimap` (all surface),
+`toolbar` (the window background), `minimap-view` (text, faint),
+`diff-add` / `git-new` / `git-modified` (accent), `diff-remove` /
+`git-deleted` (error) and `focus` (accent; only used when it keeps 3:1 on
+canvas, surface and selected rows). 11 more optional colours: 55 bytes,
+22 keys and 110 bytes in all, read only where drawn, nothing computed
+per frame. No `git-conflict`, `diff-change` or `scrollbar` key: nothing
+in Text³ draws them. The VS Code/`.tmTheme` import (#964) can map its
+`sideBar`, `statusBar`, `minimap`, gutter and `focusBorder` colours to
+these keys.
+
 `name` is required; missing colours come from the Text³ dark theme (or
 the light one with `dark = false`). Files over 64 KB or not UTF-8,
 unknown keys and colours that are not `#RRGGBB` are reported in Settings,

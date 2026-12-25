@@ -116,7 +116,7 @@ impl Shell {
         let r = egui::Panel::left("folder-sidebar")
             .resizable(true)
             .default_size(240.0)
-            .frame(egui::Frame::NONE.fill(p.surface))
+            .frame(egui::Frame::NONE.fill(p.sidebar_bg()))
             .show(ui, |ui| {
                 focus.edge(ui, Region::Sidebar, Edge::Head);
                 event = sidebar.show(ui, &labels, active.as_deref());
@@ -205,7 +205,7 @@ impl Shell {
         let r = egui::Panel::left("outline")
             .resizable(true)
             .default_size(220.0)
-            .frame(egui::Frame::NONE.fill(p.surface))
+            .frame(egui::Frame::NONE.fill(p.sidebar_bg()))
             .show(ui, |ui| {
                 focus.edge(ui, Region::Outline, Edge::Head);
                 let panel = ui.max_rect();
