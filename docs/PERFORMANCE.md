@@ -868,6 +868,24 @@ macOS arm64 release binary (Apple M5, stripped), main `2dbb8297` against the fir
 | #466 first slice, own read-only reader (`text3_io::git`), worker, diff, gutter, commands, 15 strings × 26 locales | 42,427,840 B (+115,792 B, +0.27 %) | 0 |
 | main + `gix` probe only | 42,894,608 B (+582,560 B, +1.38 %) | 63 |
 
+
+### Packed C# parse tables (2026-12-26, #982, ADR 0009 option b, step 1)
+
+The C# grammar is the largest (7.1 MB of tables). `crates/text3-language/build.rs` (own code, G10) finds the grammar crate's `parser.c` through `cargo metadata --offline` of a one-package probe project that pins the locked grammar version (whole-workspace metadata needs every platform's crates downloaded and failed offline in CI; no registry globbing; `T3_GRAMMAR_SRC` overrides), compiles a harness for the host (`HOST`, not the cross target; `cl` or `cc` flags by compiler family) that includes the unmodified `parser.c` and dumps the six pointer-free tables, deflates them with miniz_oxide (already in the build), and compiles a transformed copy of `parser.c` (tables moved into one zero-initialised static; language and scanner symbols renamed) plus the grammar's `scanner.c` for the target. `packed::c_sharp()` inflates the tables on the first C# document; plain text and every other language never touch them.
+
+macOS arm64 release build (Apple M5), main `0a7c67c` against this change, clean builds of both:
+
+| What | main | packed | Change |
+|---|---|---|---|
+| Binary | 42,527,040 B | 35,773,696 B | −6.75 MB (−15.9 %) |
+| First `language()` call (inflate 7.07 MB) | — | 2.46 ms warm (2.46, 2.46), 5.6 ms the first run after a build | |
+| First parse of a 1 KB file after it | 0.12 to 0.46 ms | 0.12 to 0.46 ms | same |
+| Start-up, plain text | unchanged | unchanged | nothing runs before the first C# file |
+
+Resident memory: up to about 7 MB once a C# file has been opened (all tables are written) (the inflated tables are anonymous memory; stock pages are file-backed and only touched pages count). They are not released while the process lives: tree-sitter parsers and trees keep a raw pointer to the language, so freeing the tables needs proof that none is alive, which is not cheap to guarantee; the 7 MB is kept as a static and documented in `packed.rs`.
+
+Correctness: `packed_matches_stock_tree_and_highlights` compares the syntax tree and the full highlight event stream (FNV digests) of the stock and the packed grammar; the existing C# highlight, outline, fold and incremental tests pass unchanged (124 passed). Windows and Linux builds are proved by the CI matrix of the pull request. Next: the same for C++, TypeScript/TSX, Ruby and PHP (follow-up issue).
+
 ## Over time
 
 Text³'s own start-up and memory per change are in docs/BENCHMARKS.md
