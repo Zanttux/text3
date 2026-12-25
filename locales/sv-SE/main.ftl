@@ -151,6 +151,7 @@ menu-encoding = Teckenkodning
 menu-format = Formatera och validera
 menu-clean-lines = Sortera och rensa rader
 menu-case = Ändra skiftläge
+menu-convert = Konvertera
 menu-line-endings = Radslut
 menu-indentation = Indrag
 menu-compare = Jämför
@@ -172,6 +173,24 @@ tools-unique-lines = Ta bort dubblettrader
 tools-trim-trailing = Ta bort blanksteg i radslut
 tools-upper-case = Versaler
 tools-lower-case = Gemener
+tools-base64-encode = Base64-koda
+tools-base64-decode = Base64-avkoda
+tools-url-encode = URL-koda
+tools-url-decode = URL-avkoda
+tools-timestamp-utc = Konvertera tidsstämpel (UTC)
+tools-timestamp-local = Konvertera tidsstämpel (lokal)
+tools-uuid-insert = Infoga UUID
+tools-base64-error = Ogiltig Base64: oväntat tecken på position { $position }
+tools-base64-not-text = Avkodad Base64 är inte giltig UTF-8-text
+tools-url-error = Ogiltig procentkodning på position { $position }
+tools-timestamp-error = Varken en Unix-tidsstämpel eller ett ISO 8601-datum
+tools-convert-partial = { $count ->
+    [one] 1 markering kunde inte konverteras; inget ändrades
+   *[other] { $count } markeringar kunde inte konverteras; inget ändrades
+}
+tools-too-large = Markeringen är för stor för att konverteras (gräns 10 MB)
+tools-timestamp-done = Konverterat med { $zone }
+tools-zone-local = lokal tid (UTC{ $offset })
 tools-to-lf = Konvertera radslut till LF
 tools-to-crlf = Konvertera radslut till CRLF
 tools-indent-default = Använd standardindrag

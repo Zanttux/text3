@@ -159,6 +159,7 @@ menu-encoding = Kodowanie
 menu-format = Formatuj i sprawdź
 menu-clean-lines = Sortuj i porządkuj wiersze
 menu-case = Zmień wielkość liter
+menu-convert = Konwertuj
 menu-line-endings = Końce wierszy
 menu-indentation = Wcięcia
 menu-compare = Porównaj
@@ -180,6 +181,24 @@ tools-unique-lines = Usuń zduplikowane wiersze
 tools-trim-trailing = Usuń końcowe białe znaki
 tools-upper-case = Wielkie litery
 tools-lower-case = Małe litery
+tools-base64-encode = Koduj Base64
+tools-base64-decode = Dekoduj Base64
+tools-url-encode = Koduj URL
+tools-url-decode = Dekoduj URL
+tools-timestamp-utc = Konwertuj znacznik czasu (UTC)
+tools-timestamp-local = Konwertuj znacznik czasu (lokalny)
+tools-uuid-insert = Wstaw UUID
+tools-base64-error = Nieprawidłowy Base64: nieoczekiwany znak na pozycji { $position }
+tools-base64-not-text = Zdekodowany Base64 nie jest prawidłowym tekstem UTF-8
+tools-url-error = Nieprawidłowe kodowanie procentowe na pozycji { $position }
+tools-timestamp-error = To nie jest znacznik czasu Unix ani data ISO 8601
+tools-convert-partial = { $count ->
+    [one] Nie można przekonwertować 1 zaznaczenia; nic nie zmieniono
+   *[other] Nie można przekonwertować zaznaczeń: { $count }; nic nie zmieniono
+}
+tools-too-large = Zaznaczenie jest zbyt duże do konwersji (limit 10 MB)
+tools-timestamp-done = Przekonwertowano w strefie: { $zone }
+tools-zone-local = czas lokalny (UTC{ $offset })
 tools-to-lf = Konwertuj znaki końca wiersza na LF
 tools-to-crlf = Konwertuj znaki końca wiersza na CRLF
 tools-indent-default = Użyj domyślnych wcięć

@@ -151,6 +151,7 @@ menu-encoding = Merkistö
 menu-format = Muotoile ja tarkista
 menu-clean-lines = Lajittele ja siivoa rivit
 menu-case = Muuta kirjainkoko
+menu-convert = Muunna
 menu-line-endings = Rivinvaihdot
 menu-indentation = Sisennys
 menu-compare = Vertaa
@@ -172,6 +173,24 @@ tools-unique-lines = Poista toistuvat rivit
 tools-trim-trailing = Poista rivien lopun välilyönnit
 tools-upper-case = Isot kirjaimet
 tools-lower-case = Pienet kirjaimet
+tools-base64-encode = Base64-koodaus
+tools-base64-decode = Base64-purku
+tools-url-encode = URL-koodaus
+tools-url-decode = URL-purku
+tools-timestamp-utc = Muunna aikaleima (UTC)
+tools-timestamp-local = Muunna aikaleima (paikallinen)
+tools-uuid-insert = Lisää UUID
+tools-base64-error = Virheellinen Base64: odottamaton merkki kohdassa { $position }
+tools-base64-not-text = Puretun Base64:n sisältö ei ole kelvollista UTF-8-tekstiä
+tools-url-error = Virheellinen prosenttikoodaus kohdassa { $position }
+tools-timestamp-error = Ei ole Unix-aikaleima eikä ISO 8601 -päivämäärä
+tools-convert-partial = { $count ->
+    [one] 1 valintaa ei voitu muuntaa; mitään ei muutettu
+   *[other] { $count } valintaa ei voitu muuntaa; mitään ei muutettu
+}
+tools-too-large = Valinta on liian suuri muunnettavaksi (raja 10 Mt)
+tools-timestamp-done = Muunnettu: { $zone }
+tools-zone-local = paikallinen aika (UTC{ $offset })
 tools-to-lf = Muunna rivinvaihdot LF-muotoon
 tools-to-crlf = Muunna rivinvaihdot CRLF-muotoon
 tools-indent-default = Käytä oletussisennystä

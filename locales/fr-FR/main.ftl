@@ -155,6 +155,7 @@ menu-encoding = Encodage
 menu-format = Formater et valider
 menu-clean-lines = Trier et nettoyer les lignes
 menu-case = Changer la casse
+menu-convert = Convertir
 menu-line-endings = Fins de ligne
 menu-indentation = Indentation
 menu-compare = Comparer
@@ -176,6 +177,24 @@ tools-unique-lines = Supprimer les lignes en double
 tools-trim-trailing = Supprimer les espaces en fin de ligne
 tools-upper-case = Majuscules
 tools-lower-case = Minuscules
+tools-base64-encode = Encoder en Base64
+tools-base64-decode = Décoder le Base64
+tools-url-encode = Encoder l'URL
+tools-url-decode = Décoder l'URL
+tools-timestamp-utc = Convertir l'horodatage (UTC)
+tools-timestamp-local = Convertir l'horodatage (local)
+tools-uuid-insert = Insérer un UUID
+tools-base64-error = Base64 non valide : caractère inattendu à la position { $position }
+tools-base64-not-text = Le Base64 décodé n'est pas un texte UTF-8 valide
+tools-url-error = Encodage en pourcentage non valide à la position { $position }
+tools-timestamp-error = Ni un horodatage Unix ni une date ISO 8601
+tools-convert-partial = { $count ->
+    [one] 1 sélection n'a pas pu être convertie ; rien n'a changé
+   *[other] { $count } sélections n'ont pas pu être converties ; rien n'a changé
+}
+tools-too-large = La sélection est trop grande pour être convertie (limite 10 Mo)
+tools-timestamp-done = Converti avec { $zone }
+tools-zone-local = heure locale (UTC{ $offset })
 tools-to-lf = Convertir les fins de ligne en LF
 tools-to-crlf = Convertir les fins de ligne en CRLF
 tools-indent-default = Utiliser l’indentation par défaut

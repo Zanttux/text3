@@ -833,6 +833,82 @@ impl Editor {
         Ok(true)
     }
 
+    /// Convert the text of every selection on its own with `f` (Smart
+    /// Actions, #926) as one undoable edit; with no selection, the whole
+    /// document. Nothing changes unless every selection converts: the
+    /// error is the first one and how many selections failed. Returns
+    /// whether the text changed. Empty selections among others stay as
+    /// they are.
+    pub fn convert_each(
+        &mut self,
+        mut f: impl FnMut(&str) -> Result<String, text3_tools::convert::ConvertError>,
+    ) -> Result<bool, (text3_tools::convert::ConvertError, usize)> {
+        use text3_tools::convert::{ConvertError, LIMIT};
+        let whole = self.sels.iter().all(|s| s.is_empty());
+        let ranges: Vec<std::ops::Range<usize>> = if whole {
+            std::iter::once(0..self.doc.len_chars()).collect()
+        } else {
+            self.sels.iter().map(|s| s.range()).collect()
+        };
+        // A chars-to-bytes bound first, so a huge selection is not copied.
+        let big = ranges.iter().map(|r| r.len()).sum::<usize>() > LIMIT;
+        let before: Vec<String> = if big {
+            Vec::new()
+        } else {
+            ranges
+                .iter()
+                .map(|r| self.doc.rope().slice(r.clone()).into())
+                .collect()
+        };
+        if big || before.iter().map(String::len).sum::<usize>() > LIMIT {
+            return Err((ConvertError::TooLarge, 1));
+        }
+        let mut after = Vec::with_capacity(before.len());
+        let (mut failed, mut first) = (0, None);
+        for text in &before {
+            if text.is_empty() {
+                after.push(String::new());
+                continue;
+            }
+            match f(text) {
+                Ok(t) => after.push(t),
+                Err(e) => {
+                    failed += 1;
+                    first.get_or_insert(e);
+                }
+            }
+        }
+        if let Some(e) = first {
+            return Err((e, failed));
+        }
+        if after == before {
+            return Ok(false);
+        }
+        if whole {
+            self.select(0..self.doc.len_chars());
+            self.execute(Command::Insert(after.remove(0)));
+            self.select(0..0);
+            return Ok(true);
+        }
+        // Selections stay selected around the results.
+        let mut shift = 0isize;
+        let mut next = Vec::with_capacity(ranges.len());
+        for (r, t) in ranges.iter().zip(&after) {
+            let start = (r.start as isize + shift) as usize;
+            let len = t.chars().count();
+            shift += len as isize - r.len() as isize;
+            next.push(Selection::new(start, start + len));
+        }
+        let primary = self
+            .sels
+            .iter()
+            .position(|s| s.range() == self.sels.primary().range())
+            .unwrap_or(0);
+        self.insert_at_cursors(&after);
+        self.sels = Selections::new(next, primary, self.doc.len_chars());
+        Ok(true)
+    }
+
     /// Replace a char range with `text` as one undoable edit.
     pub fn replace_range(&mut self, range: std::ops::Range<usize>, text: &str) {
         self.select(range);
@@ -2141,6 +2217,49 @@ mod tests {
         assert_eq!(ed.transform(|_| Err::<String, _>("bad")), Err("bad"));
         ed.execute(Command::Undo);
         assert_eq!(ed.document().text(), "a\nb\nc");
+    }
+
+    #[test]
+    fn convert_each_is_all_or_nothing_in_one_undo() {
+        use text3_tools::convert as c;
+        let mut ed = Editor::new();
+        ed.execute(Command::Insert("Zm9v and YmFy and !!".into()));
+        // Two selections that decode: both change, one undo step.
+        let two = |a: (usize, usize), b: (usize, usize), len| {
+            Selections::new(
+                vec![Selection::new(a.0, a.1), Selection::new(b.0, b.1)],
+                0,
+                len,
+            )
+        };
+        ed.sels = two((0, 4), (9, 13), 20);
+        assert_eq!(ed.selections().len(), 2);
+        assert_eq!(ed.convert_each(c::base64_decode), Ok(true));
+        assert_eq!(ed.document().text(), "foo and bar and !!");
+        let kept: Vec<_> = ed.selections().iter().map(|s| s.range()).collect();
+        assert_eq!(kept, [0..3, 8..11], "selections stay around the results");
+        ed.execute(Command::Undo);
+        assert_eq!(ed.document().text(), "Zm9v and YmFy and !!");
+        // One of two fails: nothing changes and the failures are counted.
+        ed.sels = two((0, 4), (18, 20), 20);
+        let before = ed.document().text();
+        assert_eq!(
+            ed.convert_each(c::base64_decode),
+            Err((c::ConvertError::Base64 { position: 1 }, 1))
+        );
+        assert_eq!(ed.document().text(), before);
+        // No selection: the whole document.
+        ed.select(0..0);
+        assert_eq!(ed.convert_each(|t| Ok(c::url_encode(t))), Ok(true));
+        assert_eq!(ed.document().text(), "Zm9v%20and%20YmFy%20and%20%21%21");
+    }
+
+    #[test]
+    fn convert_each_refuses_over_the_limit() {
+        let mut ed = Editor::new();
+        ed.execute(Command::Insert("x".repeat(text3_tools::convert::LIMIT + 1)));
+        let r = ed.convert_each(|t| Ok(t.to_owned()));
+        assert_eq!(r, Err((text3_tools::convert::ConvertError::TooLarge, 1)));
     }
 
     #[test]

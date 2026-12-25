@@ -151,6 +151,7 @@ menu-encoding = Codifica
 menu-format = Formatta e convalida
 menu-clean-lines = Ordina e pulisci righe
 menu-case = Maiuscole/minuscole
+menu-convert = Converti
 menu-line-endings = Fine riga
 menu-indentation = Rientro
 menu-compare = Confronta
@@ -172,6 +173,24 @@ tools-unique-lines = Rimuovi righe duplicate
 tools-trim-trailing = Rimuovi spazi a fine riga
 tools-upper-case = Maiuscole
 tools-lower-case = Minuscole
+tools-base64-encode = Codifica Base64
+tools-base64-decode = Decodifica Base64
+tools-url-encode = Codifica URL
+tools-url-decode = Decodifica URL
+tools-timestamp-utc = Converti timestamp (UTC)
+tools-timestamp-local = Converti timestamp (locale)
+tools-uuid-insert = Inserisci UUID
+tools-base64-error = Base64 non valido: carattere imprevisto alla posizione { $position }
+tools-base64-not-text = Il Base64 decodificato non è testo UTF-8 valido
+tools-url-error = Codifica percentuale non valida alla posizione { $position }
+tools-timestamp-error = Non è un timestamp Unix né una data ISO 8601
+tools-convert-partial = { $count ->
+    [one] Impossibile convertire 1 selezione; nulla è cambiato
+   *[other] Impossibile convertire { $count } selezioni; nulla è cambiato
+}
+tools-too-large = La selezione è troppo grande per essere convertita (limite 10 MB)
+tools-timestamp-done = Convertito con { $zone }
+tools-zone-local = ora locale (UTC{ $offset })
 tools-to-lf = Converti fine riga in LF
 tools-to-crlf = Converti fine riga in CRLF
 tools-indent-default = Usa il rientro predefinito

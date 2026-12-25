@@ -155,6 +155,7 @@ menu-encoding = Codificare
 menu-format = Formatare și validare
 menu-clean-lines = Sortare și curățare rânduri
 menu-case = Schimbare majuscule/minuscule
+menu-convert = Convertește
 menu-line-endings = Sfârșituri de rând
 menu-indentation = Indentare
 menu-compare = Comparare
@@ -176,6 +177,24 @@ tools-unique-lines = Elimină liniile duplicate
 tools-trim-trailing = Elimină spațiile de la final
 tools-upper-case = Majuscule
 tools-lower-case = Minuscule
+tools-base64-encode = Codifică Base64
+tools-base64-decode = Decodifică Base64
+tools-url-encode = Codifică URL
+tools-url-decode = Decodifică URL
+tools-timestamp-utc = Convertește marcajul de timp (UTC)
+tools-timestamp-local = Convertește marcajul de timp (local)
+tools-uuid-insert = Inserează UUID
+tools-base64-error = Base64 nevalid: caracter neașteptat la poziția { $position }
+tools-base64-not-text = Base64 decodat nu este text UTF-8 valid
+tools-url-error = Codificare procentuală nevalidă la poziția { $position }
+tools-timestamp-error = Nu este un marcaj de timp Unix și nici o dată ISO 8601
+tools-convert-partial = { $count ->
+    [one] 1 selecție nu a putut fi convertită; nimic nu s-a schimbat
+   *[other] { $count } selecții nu au putut fi convertite; nimic nu s-a schimbat
+}
+tools-too-large = Selecția este prea mare pentru conversie (limită 10 MB)
+tools-timestamp-done = Convertit folosind { $zone }
+tools-zone-local = ora locală (UTC{ $offset })
 tools-to-lf = Convertește terminațiile de linie în LF
 tools-to-crlf = Convertește terminațiile de linie în CRLF
 tools-indent-default = Folosește indentarea implicită
