@@ -152,7 +152,9 @@ T = {
         "cta": "Download Text³ {version}", "src": "Source on GitHub",
         "hero_alt": "The Text³ window with a file open in the editor",
         "stats_h": "Measured, not claimed",
-        "stats_where": "{os} · rank {rank} of {of}",
+        "stats_where": "{os} · {nth} of {of}",
+        "stats_other": {"next": "Next best: {value} {other}", "best": "Best: {value} {other}"},
+        "ordinal": {1: "1st", 2: "2nd", 3: "3rd"}, "ordinal_n": "{n}th",
         "stats_more": "Lower is better. Every test, every system and every editor below.",
         "stats": [("macOS", "Open a 100 MB file"), ("Windows", "Memory, 100 MB file"),
                   ("Linux", "Start-up"), ("Windows", "Open a 10 MB file")],
@@ -365,9 +367,18 @@ def stats_strip(t, sb):
         if not c:
             continue
         figure, _, unit = c["value"].partition(" ")
-        where = t["stats_where"].format(os=os_name, rank=c["rank"], of=c["of"])
+        rank = c["rank"]
+        nth = t["ordinal"].get(rank) or t["ordinal_n"].format(n=rank)
+        where = t["stats_where"].format(os=os_name, nth=nth, of=c["of"])
+        other = t["stats_other"][c["other_word"]].format(value=c["other_value"], other=c["other"])
+        mine, theirs = num(c["value"]), num(c["other_value"])
+        top = max(mine, theirs) or 1
         items.append(f'<li><p class="num">{e(figure)}<span>&nbsp;{e(unit)}</span></p>'
-                     f'<p class="what">{e(row)}</p><p class="where">{e(where)}</p></li>')
+                     f'<p class="what">{e(row)}</p>'
+                     f'<p class="where"><span class="rank {rank_class(rank)}" aria-hidden="true">{rank}</span>{e(where)}</p>'
+                     f'<p class="mini" aria-hidden="true"><span class="bar"><i class="me" style="width:{mine / top * 100:.1f}%"></i></span>'
+                     f'<span class="bar"><i style="width:{theirs / top * 100:.1f}%"></i></span></p>'
+                     f'<p class="runner">{e(other)}</p></li>')
     return "".join(items)
 
 
@@ -458,7 +469,7 @@ def page(t, tag, sb=None, direct=True):
 <a class="skip" href="#content">{e(t['skip'])}</a>
 <header class="top">
   <a class="brand" href="./"><img src="{r}favicon.svg" alt="" width="28" height="28">{e(t['product'])}</a>
-  <nav aria-label="{e(t['navigation'])}">{nav}</nav>
+  <nav aria-label="{e(t['navigation'])}">{nav}<a class="nav-gh" href="{REPO}">{e(t['github'])}</a></nav>
   <a class="gh" href="{REPO}">{e(t['github'])}</a>
 </header>
 <main id="content">
@@ -474,7 +485,7 @@ def page(t, tag, sb=None, direct=True):
 
 <section class="stats" aria-labelledby="stats-h">
   <div class="wrap">
-    <h2 id="stats-h" class="vh">{e(t['stats_h'])}</h2>
+    <h2 id="stats-h" class="eyebrow">{e(t['stats_h'])}</h2>
     <ul>{stats_strip(t, sb)}</ul>
     <p class="more"><a href="#speed">{e(t['stats_more'])}</a></p>
   </div>

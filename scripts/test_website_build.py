@@ -215,8 +215,20 @@ class Speed(unittest.TestCase):
         html = build.page(build.T["en"], "v1.2.3", sb)
         # Every system and test has a bar pair; the larger value is full width.
         pairs = sum(1 for s in sb["systems"] for r in sb["rows"] if s["cells"].get(r))
-        self.assertEqual(html.count('<i class="me"'), pairs)
-        self.assertEqual(html.count('width:100.0%'), pairs)
+        speed = html[html.index('id="speed"'):html.index('id="features"')]
+        self.assertEqual(speed.count('<i class="me"'), pairs)
+        self.assertEqual(speed.count('width:100.0%'), pairs)
+
+    def test_numbers_band_shows_the_runner_up(self):
+        """The big figures carry their proof: rank, the next or best editor
+        and a bar pair, all from the data (#918 review)."""
+        html = build.page(build.T["en"], "v1.2.3", self.SB)
+        band = html[html.index('<section class="stats"'):html.index('id="speed"')]
+        self.assertIn('<h2 id="stats-h" class="eyebrow">Measured, not claimed</h2>', band)
+        self.assertIn('<p class="num">124<span>&nbsp;ms</span></p>', band)
+        self.assertIn('<span class="rank r1" aria-hidden="true">1</span>Linux · 1st of 8', band)
+        self.assertIn('<p class="runner">Next best: 126 ms Geany</p>', band)
+        self.assertIn('<i class="me" style="width:98.4%">', band)
 
     def test_bars_share_a_unit(self):
         """"1.1 s" against "750 ms" is the longer bar (Linux, Open a 10 MB file)."""
