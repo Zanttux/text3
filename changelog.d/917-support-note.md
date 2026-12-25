@@ -1,0 +1,4 @@
+### Added
+- About says how Text³ is funded and links to GitHub Sponsors and to starring the project on GitHub (store builds show only the star link). After an update, never on a first install, one non-blocking "Support Text³" note appears once per new version; "Don't show this again" or Settings › General › Show the support note after updates turns it off. Nothing is sent until a link is clicked (#917).
+## Status
+- #917: `text3_app::support::should_show_support` (table-tested) decides; `support_note_seen_version` and `support_note_off` in settings; floating window in `shell/support_note.rs`; 11 strings in all 26 locales. The note is shown at most once per version and not while another floating window is open (then next launch). Start-up cost when not shown: one version comparison, plus one settings write only on the first start of a new version. Not measured (no benchmarks run). Screenshots pending G1 review.

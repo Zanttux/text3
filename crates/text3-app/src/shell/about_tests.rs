@@ -34,6 +34,7 @@ fn about_links_to_source_and_privacy_policy() {
             "https://github.com/Zanttux/text3",
         ),
         ("Privacy policy", PRIVACY_POLICY_URL),
+        ("Star Text³ on GitHub", "https://github.com/Zanttux/text3"),
     ];
     // Store builds leave the sponsor link out (App Review 3.1.1/3.2.1).
     if !text3_app::STORE {

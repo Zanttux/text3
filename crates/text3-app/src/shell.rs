@@ -124,6 +124,7 @@ mod session;
 mod sidebar;
 mod spelling;
 mod structured_view;
+mod support_note;
 mod syntax_jobs;
 #[cfg(test)]
 mod syntax_tests;
@@ -300,6 +301,7 @@ enum Floating {
     About,
     ReplacePreview,
     DefaultApps,
+    Support,
 }
 
 /// How a Markdown tab is shown.
@@ -659,6 +661,11 @@ pub struct Shell {
     saved_macros: MacroStore,
     replace_preview: Option<ReplacePreview>,
     about_open: bool,
+    /// The one-time support note is open (#917), its check box, and the
+    /// first frame (Done takes focus).
+    support_open: bool,
+    support_off: bool,
+    support_focus: bool,
     /// The Text³ lockups shown in About, light and dark (each decoded the
     /// first time About shows it).
     about_logo: [Option<egui::TextureHandle>; 2],
@@ -1245,6 +1252,9 @@ impl Shell {
             saved_macros,
             replace_preview: None,
             about_open: false,
+            support_open: false,
+            support_off: false,
+            support_focus: false,
             about_logo: [None, None],
             headings: None,
             goto: Default::default(),
@@ -2313,6 +2323,7 @@ impl eframe::App for Shell {
         self.history_window(&ctx);
         self.replace_preview_window(&ctx);
         self.about_window(&ctx);
+        self.support_window(&ctx);
         self.encoding_window(&ctx);
         // After a command run from the palette: keyboard focus goes back
         // to the document unless the command moved it somewhere (a dialog,
@@ -2701,6 +2712,8 @@ mod count_tests;
 
 #[cfg(test)]
 mod about_tests;
+#[cfg(test)]
+mod support_tests;
 
 #[cfg(test)]
 mod page_key_tests;
