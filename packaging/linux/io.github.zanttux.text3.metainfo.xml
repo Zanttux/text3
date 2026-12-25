@@ -1,0 +1,300 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!-- Shown by Linux software centres and Flathub. The texts are lines of the
+     store listing (store/mas/<code>/subtitle.txt and description.txt); every
+     interface language is here (scripts/test_metainfo.py). New releases go
+     first in <releases> (docs/RELEASE.md). -->
+<component type="desktop-application">
+  <id>io.github.zanttux.text3</id>
+  <metadata_license>CC0-1.0</metadata_license>
+  <project_license>MPL-2.0</project_license>
+  <name>Text³</name>
+  <developer id="io.github.zanttux">
+    <name translate="no">Text³ project</name>
+  </developer>
+  <summary>Editor for text, code and data</summary>
+  <summary xml:lang="cs">Editor textu, kódu a dat</summary>
+  <summary xml:lang="da">Editor til tekst, kode og data</summary>
+  <summary xml:lang="de">Editor für Text, Code, Daten</summary>
+  <summary xml:lang="el">Επεξεργαστής κειμένου, κώδικα</summary>
+  <summary xml:lang="es">Editor de texto, código, datos</summary>
+  <summary xml:lang="fi">Teksti-, koodi- ja dataeditori</summary>
+  <summary xml:lang="fr">Éditeur texte, code et données</summary>
+  <summary xml:lang="hu">Szöveg-, kód-, adatszerkesztő</summary>
+  <summary xml:lang="id">Editor teks, kode, dan data</summary>
+  <summary xml:lang="it">Editor di testo, codice e dati</summary>
+  <summary xml:lang="ja">テキスト、コード、データ用エディタ</summary>
+  <summary xml:lang="ko">텍스트, 코드, 데이터용 편집기</summary>
+  <summary xml:lang="nb">Editor for tekst, kode og data</summary>
+  <summary xml:lang="nl">Editor voor tekst, code, data</summary>
+  <summary xml:lang="pl">Edytor tekstu, kodu i danych</summary>
+  <summary xml:lang="pt-BR">Editor de texto, código, dados</summary>
+  <summary xml:lang="pt">Editor de texto, código, dados</summary>
+  <summary xml:lang="ro">Editor de text, cod și date</summary>
+  <summary xml:lang="ru">Редактор текста, кода и данных</summary>
+  <summary xml:lang="sv">Editor för text, kod och data</summary>
+  <summary xml:lang="tr">Metin, kod ve veri düzenleyici</summary>
+  <summary xml:lang="uk">Редактор тексту, коду й даних</summary>
+  <summary xml:lang="vi">Biên tập văn bản, mã, dữ liệu</summary>
+  <summary xml:lang="zh-CN">文本、代码和数据编辑器</summary>
+  <summary xml:lang="zh-TW">文字、程式碼和資料編輯器</summary>
+  <description>
+    <p>Text³ is a native text editor for everyday text, code, configuration files, Markdown and data. It is written in Rust, opens quickly and works entirely offline.</p>
+    <p xml:lang="cs">Text³ je nativní textový editor pro běžný text, kód, konfigurační soubory, Markdown a data. Je napsaný v Rustu, rychle se otevírá a funguje zcela offline.</p>
+    <p xml:lang="da">Text³ er en indbygget teksteditor til hverdagstekst, kode, konfigurationsfiler, Markdown og data. Den er skrevet i Rust, åbner hurtigt og virker helt offline.</p>
+    <p xml:lang="de">Text³ ist ein nativer Texteditor für alltägliche Texte, Code, Konfigurationsdateien, Markdown und Daten. Er ist in Rust geschrieben, startet schnell und funktioniert vollständig offline.</p>
+    <p xml:lang="el">Το Text³ είναι ένας εγγενής επεξεργαστής κειμένου για καθημερινό κείμενο, κώδικα, αρχεία ρυθμίσεων, Markdown και δεδομένα. Είναι γραμμένο σε Rust, ανοίγει γρήγορα και λειτουργεί πλήρως εκτός σύνδεσης.</p>
+    <p xml:lang="es">Text³ es un editor de texto nativo para texto cotidiano, código, archivos de configuración, Markdown y datos. Está escrito en Rust, se abre rápido y funciona totalmente sin conexión.</p>
+    <p xml:lang="fi">Text³ on natiivi tekstieditori arkiseen tekstiin, koodiin, asetustiedostoihin, Markdowniin ja dataan. Se on kirjoitettu Rustilla, avautuu nopeasti ja toimii kokonaan ilman verkkoa.</p>
+    <p xml:lang="fr">Text³ est un éditeur de texte natif pour le texte de tous les jours, le code, les fichiers de configuration, Markdown et les données. Il est écrit en Rust, s’ouvre rapidement et fonctionne entièrement hors ligne.</p>
+    <p xml:lang="hu">A Text³ natív szövegszerkesztő hétköznapi szövegekhez, kódhoz, konfigurációs fájlokhoz, Markdownhoz és adatokhoz. Rust nyelven készült, gyorsan megnyílik, és teljesen offline működik.</p>
+    <p xml:lang="id">Text³ adalah editor teks native untuk teks sehari-hari, kode, berkas konfigurasi, Markdown, dan data. Ditulis dengan Rust, cepat dibuka, dan bekerja sepenuhnya offline.</p>
+    <p xml:lang="it">Text³ è un editor di testo nativo per testi di tutti i giorni, codice, file di configurazione, Markdown e dati. È scritto in Rust, si apre rapidamente e funziona interamente offline.</p>
+    <p xml:lang="ja">Text³ は、日常のテキスト、コード、設定ファイル、Markdown、データのためのネイティブなテキストエディタです。Rust で書かれており、すばやく開き、完全にオフラインで動作します。</p>
+    <p xml:lang="ko">Text³는 일상적인 텍스트, 코드, 설정 파일, Markdown, 데이터를 위한 네이티브 텍스트 편집기입니다. Rust로 작성되어 빠르게 열리며 완전히 오프라인으로 작동합니다.</p>
+    <p xml:lang="nb">Text³ er en nativ tekstredigerer for hverdagstekst, kode, konfigurasjonsfiler, Markdown og data. Den er skrevet i Rust, åpner raskt og fungerer helt frakoblet.</p>
+    <p xml:lang="nl">Text³ is een native teksteditor voor alledaagse tekst, code, configuratiebestanden, Markdown en data. Hij is geschreven in Rust, opent snel en werkt volledig offline.</p>
+    <p xml:lang="pl">Text³ to natywny edytor tekstu do codziennych tekstów, kodu, plików konfiguracyjnych, Markdown i danych. Jest napisany w Rust, szybko się otwiera i działa całkowicie offline.</p>
+    <p xml:lang="pt-BR">O Text³ é um editor de texto nativo para textos do dia a dia, código, arquivos de configuração, Markdown e dados. É escrito em Rust, abre rapidamente e funciona totalmente offline.</p>
+    <p xml:lang="pt">O Text³ é um editor de texto nativo para textos do dia a dia, código, ficheiros de configuração, Markdown e dados. Está escrito em Rust, abre rapidamente e funciona totalmente offline.</p>
+    <p xml:lang="ro">Text³ este un editor de text nativ pentru text de zi cu zi, cod, fișiere de configurare, Markdown și date. Este scris în Rust, se deschide rapid și funcționează complet offline.</p>
+    <p xml:lang="ru">Text³ — нативный текстовый редактор для повседневного текста, кода, файлов конфигурации, Markdown и данных. Он написан на Rust, быстро запускается и полностью работает офлайн.</p>
+    <p xml:lang="sv">Text³ är en inbyggd textredigerare för vardaglig text, kod, konfigurationsfiler, Markdown och data. Den är skriven i Rust, startar snabbt och fungerar helt offline.</p>
+    <p xml:lang="tr">Text³; günlük metinler, kod, yapılandırma dosyaları, Markdown ve veriler için yerel bir metin düzenleyicidir. Rust ile yazılmıştır, hızlı açılır ve tamamen çevrimdışı çalışır.</p>
+    <p xml:lang="uk">Text³ — нативний текстовий редактор для повсякденного тексту, коду, файлів конфігурації, Markdown і даних. Він написаний на Rust, швидко відкривається й повністю працює офлайн.</p>
+    <p xml:lang="vi">Text³ là trình soạn thảo văn bản gốc dành cho văn bản hằng ngày, mã, tệp cấu hình, Markdown và dữ liệu. Ứng dụng được viết bằng Rust, mở nhanh và hoạt động hoàn toàn ngoại tuyến.</p>
+    <p xml:lang="zh-CN">Text³ 是一款原生文本编辑器，适用于日常文本、代码、配置文件、Markdown 和数据。它使用 Rust 编写，启动迅速，完全离线工作。</p>
+    <p xml:lang="zh-TW">Text³ 是一款原生文字編輯器，適用於日常文字、程式碼、設定檔、Markdown 和資料。它以 Rust 撰寫，開啟迅速，完全離線運作。</p>
+    <ul>
+      <li>Tabs (reorder, pin, close others) and a split editor</li>
+      <li xml:lang="cs">Karty (změna pořadí, připnutí, zavření ostatních) a rozdělený editor</li>
+      <li xml:lang="da">Faner (omarranger, fastgør, luk andre) og en opdelt editor</li>
+      <li xml:lang="de">Tabs (neu anordnen, anheften, andere schließen) und ein geteilter Editor</li>
+      <li xml:lang="el">Καρτέλες (αναδιάταξη, καρφίτσωμα, κλείσιμο άλλων) και διαιρεμένος επεξεργαστής</li>
+      <li xml:lang="es">Pestañas (reordenar, fijar, cerrar las demás) y editor dividido</li>
+      <li xml:lang="fi">Välilehdet (järjestely, kiinnitys, muiden sulkeminen) ja jaettu editori</li>
+      <li xml:lang="fr">Onglets (réorganiser, épingler, fermer les autres) et éditeur fractionné</li>
+      <li xml:lang="hu">Lapok (átrendezés, rögzítés, a többi bezárása) és felosztott szerkesztő</li>
+      <li xml:lang="id">Tab (ubah urutan, sematkan, tutup tab lain) dan editor terbagi</li>
+      <li xml:lang="it">Schede (riordina, blocca, chiudi le altre) ed editor diviso</li>
+      <li xml:lang="ja">タブ（並べ替え、固定、他のタブを閉じる）と分割エディタ</li>
+      <li xml:lang="ko">탭(순서 변경, 고정, 다른 탭 닫기)과 분할 편집기</li>
+      <li xml:lang="nb">Faner (endre rekkefølge, feste, lukke andre) og delt editor</li>
+      <li xml:lang="nl">Tabbladen (volgorde wijzigen, vastmaken, andere sluiten) en een gesplitste editor</li>
+      <li xml:lang="pl">Karty (zmiana kolejności, przypinanie, zamykanie pozostałych) i podzielony edytor</li>
+      <li xml:lang="pt-BR">Abas (reordenar, fixar, fechar outras) e editor dividido</li>
+      <li xml:lang="pt">Separadores (reordenar, afixar, fechar os outros) e editor dividido</li>
+      <li xml:lang="ro">File (reordonare, fixare, închiderea celorlalte) și editor împărțit</li>
+      <li xml:lang="ru">Вкладки (перестановка, закрепление, закрытие других) и разделённый редактор</li>
+      <li xml:lang="sv">Flikar (ordna om, fäst, stäng andra) och delad editor</li>
+      <li xml:lang="tr">Sekmeler (yeniden sıralama, sabitleme, diğerlerini kapatma) ve bölünmüş düzenleyici</li>
+      <li xml:lang="uk">Вкладки (зміна порядку, закріплення, закриття інших) і розділений редактор</li>
+      <li xml:lang="vi">Thẻ (sắp xếp lại, ghim, đóng các thẻ khác) và trình soạn thảo chia đôi</li>
+      <li xml:lang="zh-CN">标签页（重新排序、固定、关闭其他标签页）和拆分编辑器</li>
+      <li xml:lang="zh-TW">標籤頁（重新排序、釘選、關閉其他標籤頁）和分割編輯器</li>
+      <li>Multiple cursors, column selection, Select Next Occurrence</li>
+      <li xml:lang="cs">Více kurzorů, sloupcový výběr, Vybrat další výskyt</li>
+      <li xml:lang="da">Flere markører, kolonnemarkering, Marker næste forekomst</li>
+      <li xml:lang="de">Mehrere Cursor, Spaltenauswahl, Nächstes Vorkommen auswählen</li>
+      <li xml:lang="el">Πολλαπλοί δρομείς, επιλογή στήλης, Επιλογή επόμενης εμφάνισης</li>
+      <li xml:lang="es">Varios cursores, selección en columna, Seleccionar siguiente coincidencia</li>
+      <li xml:lang="fi">Useat kohdistimet, sarakevalinta, Valitse seuraava esiintymä</li>
+      <li xml:lang="fr">Curseurs multiples, sélection en colonne, Sélectionner l’occurrence suivante</li>
+      <li xml:lang="hu">Több kurzor, oszlopkijelölés, Következő előfordulás kijelölése</li>
+      <li xml:lang="id">Banyak kursor, pemilihan kolom, Pilih Kemunculan Berikutnya</li>
+      <li xml:lang="it">Cursori multipli, selezione a colonna, Seleziona occorrenza successiva</li>
+      <li xml:lang="ja">マルチカーソル、矩形選択、「次の出現箇所を選択」</li>
+      <li xml:lang="ko">다중 커서, 열 선택, 다음 항목 선택</li>
+      <li xml:lang="nb">Flere markører, kolonnemerking, Merk neste forekomst</li>
+      <li xml:lang="nl">Meerdere cursors, kolomselectie, Selecteer volgende overeenkomst</li>
+      <li xml:lang="pl">Wiele kursorów, zaznaczanie kolumnowe, Zaznacz następne wystąpienie</li>
+      <li xml:lang="pt-BR">Vários cursores, seleção de coluna, Selecionar próxima ocorrência</li>
+      <li xml:lang="pt">Vários cursores, seleção em coluna, Selecionar ocorrência seguinte</li>
+      <li xml:lang="ro">Cursoare multiple, selecție pe coloane, Selectează următoarea apariție</li>
+      <li xml:lang="ru">Несколько курсоров, выделение столбцов, «Выделить следующее вхождение»</li>
+      <li xml:lang="sv">Flera markörer, kolumnmarkering, Markera nästa förekomst</li>
+      <li xml:lang="tr">Çoklu imleç, sütun seçimi, Sonraki Eşleşmeyi Seç</li>
+      <li xml:lang="uk">Кілька курсорів, виділення стовпців, «Виділити наступне входження»</li>
+      <li xml:lang="vi">Nhiều con trỏ, chọn theo cột, Chọn lần xuất hiện tiếp theo</li>
+      <li xml:lang="zh-CN">多光标、列选择、选择下一个匹配项</li>
+      <li xml:lang="zh-TW">多重游標、欄選取、選取下一個符合項目</li>
+      <li>Unchanged files are saved byte for byte; line endings and encodings are kept</li>
+      <li xml:lang="cs">Nezměněné soubory se ukládají bajt po bajtu; konce řádků a kódování se zachovají</li>
+      <li xml:lang="da">Uændrede filer gemmes byte for byte; linjeskift og tegnkodninger bevares</li>
+      <li xml:lang="de">Unveränderte Dateien werden Byte für Byte gespeichert; Zeilenenden und Kodierungen bleiben erhalten</li>
+      <li xml:lang="el">Τα αρχεία χωρίς αλλαγές αποθηκεύονται byte προς byte· οι αλλαγές γραμμής και οι κωδικοποιήσεις διατηρούνται</li>
+      <li xml:lang="es">Los archivos sin cambios se guardan byte a byte; se conservan los finales de línea y las codificaciones</li>
+      <li xml:lang="fi">Muuttamattomat tiedostot tallennetaan tavu tavulta; rivinvaihdot ja merkistökoodaukset säilyvät</li>
+      <li xml:lang="fr">Les fichiers non modifiés sont enregistrés octet par octet ; fins de ligne et encodages sont conservés</li>
+      <li xml:lang="hu">A változatlan fájlok bájtról bájtra mentődnek; a sorvégek és a kódolások megmaradnak</li>
+      <li xml:lang="id">Berkas yang tidak diubah disimpan byte demi byte; akhir baris dan pengodean dipertahankan</li>
+      <li xml:lang="it">I file non modificati vengono salvati byte per byte; fine riga e codifiche vengono mantenuti</li>
+      <li xml:lang="ja">変更していないファイルはバイト単位でそのまま保存され、改行コードとエンコーディングも保持されます</li>
+      <li xml:lang="ko">변경하지 않은 파일은 바이트 단위로 그대로 저장되며 줄 끝과 인코딩이 유지됩니다</li>
+      <li xml:lang="nb">Uendrede filer lagres byte for byte; linjeskift og tegnkodinger beholdes</li>
+      <li xml:lang="nl">Ongewijzigde bestanden worden byte voor byte opgeslagen; regeleinden en coderingen blijven behouden</li>
+      <li xml:lang="pl">Niezmienione pliki są zapisywane bajt w bajt; znaki końca wiersza i kodowania są zachowywane</li>
+      <li xml:lang="pt-BR">Arquivos não alterados são salvos byte a byte; quebras de linha e codificações são mantidas</li>
+      <li xml:lang="pt">Os ficheiros não alterados são guardados byte a byte; as quebras de linha e as codificações são mantidas</li>
+      <li xml:lang="ro">Fișierele nemodificate sunt salvate octet cu octet; terminațiile de linie și codificările sunt păstrate</li>
+      <li xml:lang="ru">Неизменённые файлы сохраняются байт в байт; окончания строк и кодировки сохраняются</li>
+      <li xml:lang="sv">Oförändrade filer sparas byte för byte; radslut och teckenkodningar behålls</li>
+      <li xml:lang="tr">Değiştirilmemiş dosyalar bayt bayt kaydedilir; satır sonları ve kodlamalar korunur</li>
+      <li xml:lang="uk">Незмінені файли зберігаються байт у байт; закінчення рядків і кодування зберігаються</li>
+      <li xml:lang="vi">Tệp không thay đổi được lưu đúng từng byte; ký tự xuống dòng và bảng mã được giữ nguyên</li>
+      <li xml:lang="zh-CN">未更改的文件逐字节保存；保留换行符和编码</li>
+      <li xml:lang="zh-TW">未變更的檔案逐位元組儲存；保留行尾符號和編碼</li>
+      <li>Source, split and preview, with tables, task lists, coloured code blocks and local images</li>
+      <li xml:lang="cs">Zdroj, rozdělené zobrazení a náhled, s tabulkami, seznamy úkolů, barevnými bloky kódu a místními obrázky</li>
+      <li xml:lang="da">Kilde, opdelt visning og eksempel med tabeller, opgavelister, farvede kodeblokke og lokale billeder</li>
+      <li xml:lang="de">Quelltext, geteilte Ansicht und Vorschau, mit Tabellen, Aufgabenlisten, farbigen Codeblöcken und lokalen Bildern</li>
+      <li xml:lang="el">Πηγαίος κώδικας, διαιρεμένη προβολή και προεπισκόπηση, με πίνακες, λίστες εργασιών, χρωματισμένα μπλοκ κώδικα και τοπικές εικόνες</li>
+      <li xml:lang="es">Código, vista dividida y vista previa, con tablas, listas de tareas, bloques de código coloreados e imágenes locales</li>
+      <li xml:lang="fi">Lähde, jaettu näkymä ja esikatselu, taulukot, tehtävälistat, väritetyt koodilohkot ja paikalliset kuvat</li>
+      <li xml:lang="fr">Source, vue fractionnée et aperçu, avec tableaux, listes de tâches, blocs de code colorés et images locales</li>
+      <li xml:lang="hu">Forrás, osztott nézet és előnézet, táblázatokkal, feladatlistákkal, színezett kódblokkokkal és helyi képekkel</li>
+      <li xml:lang="id">Sumber, tampilan terbagi, dan pratinjau, dengan tabel, daftar tugas, blok kode berwarna, dan gambar lokal</li>
+      <li xml:lang="it">Sorgente, vista divisa e anteprima, con tabelle, elenchi di attività, blocchi di codice colorati e immagini locali</li>
+      <li xml:lang="ja">ソース、分割、プレビューの表示。表、タスクリスト、色付きのコードブロック、ローカル画像に対応</li>
+      <li xml:lang="ko">소스, 분할, 미리보기 보기와 표, 작업 목록, 색상이 적용된 코드 블록, 로컬 이미지 지원</li>
+      <li xml:lang="nb">Kilde, delt visning og forhåndsvisning, med tabeller, oppgavelister, fargelagte kodeblokker og lokale bilder</li>
+      <li xml:lang="nl">Bron, gesplitst en voorvertoning, met tabellen, takenlijsten, gekleurde codeblokken en lokale afbeeldingen</li>
+      <li xml:lang="pl">Źródło, widok podzielony i podgląd, z tabelami, listami zadań, kolorowanymi blokami kodu i lokalnymi obrazami</li>
+      <li xml:lang="pt-BR">Código-fonte, divisão e visualização, com tabelas, listas de tarefas, blocos de código coloridos e imagens locais</li>
+      <li xml:lang="pt">Código-fonte, divisão e pré-visualização, com tabelas, listas de tarefas, blocos de código coloridos e imagens locais</li>
+      <li xml:lang="ro">Sursă, împărțit și previzualizare, cu tabele, liste de sarcini, blocuri de cod colorate și imagini locale</li>
+      <li xml:lang="ru">Исходный текст, разделённый вид и просмотр, с таблицами, списками задач, цветными блоками кода и локальными изображениями</li>
+      <li xml:lang="sv">Källa, delad vy och förhandsvisning, med tabeller, uppgiftslistor, färgade kodblock och lokala bilder</li>
+      <li xml:lang="tr">Kaynak, bölünmüş görünüm ve önizleme; tablolar, görev listeleri, renkli kod blokları ve yerel görsellerle</li>
+      <li xml:lang="uk">Вихідний текст, розділений вигляд і перегляд, з таблицями, списками завдань, кольоровими блоками коду й локальними зображеннями</li>
+      <li xml:lang="vi">Mã nguồn, chia đôi và xem trước, với bảng, danh sách công việc, khối mã có màu và hình ảnh cục bộ</li>
+      <li xml:lang="zh-CN">源代码、拆分和预览，支持表格、任务列表、彩色代码块和本地图片</li>
+      <li xml:lang="zh-TW">原始碼、分割和預覽，支援表格、工作清單、彩色程式碼區塊和本機圖片</li>
+      <li>Nothing in a document runs or loads from the network</li>
+      <li xml:lang="cs">Nic v dokumentu se nespouští ani nenačítá ze sítě</li>
+      <li xml:lang="da">Intet i et dokument køres eller indlæses fra netværket</li>
+      <li xml:lang="de">Nichts in einem Dokument wird ausgeführt oder aus dem Netz geladen</li>
+      <li xml:lang="el">Τίποτα σε ένα έγγραφο δεν εκτελείται ούτε φορτώνεται από το δίκτυο</li>
+      <li xml:lang="es">Nada de un documento se ejecuta ni se carga desde la red</li>
+      <li xml:lang="fi">Mikään dokumentissa ei suoritu eikä lataudu verkosta</li>
+      <li xml:lang="fr">Rien dans un document ne s’exécute ni ne se charge depuis le réseau</li>
+      <li xml:lang="hu">Egy dokumentumban semmi sem fut, és semmi sem töltődik be a hálózatról</li>
+      <li xml:lang="id">Tidak ada isi dokumen yang dijalankan atau dimuat dari jaringan</li>
+      <li xml:lang="it">Nulla in un documento viene eseguito o caricato dalla rete</li>
+      <li xml:lang="ja">ドキュメント内のものが実行されたり、ネットワークから読み込まれたりすることはありません</li>
+      <li xml:lang="ko">문서의 어떤 내용도 실행되거나 네트워크에서 불러오지 않습니다</li>
+      <li xml:lang="nb">Ingenting i et dokument kjøres eller lastes inn fra nettverket</li>
+      <li xml:lang="nl">Niets in een document wordt uitgevoerd of van het netwerk geladen</li>
+      <li xml:lang="pl">Nic w dokumencie nie jest uruchamiane ani wczytywane z sieci</li>
+      <li xml:lang="pt-BR">Nada em um documento é executado ou carregado da rede</li>
+      <li xml:lang="pt">Nada num documento é executado ou carregado a partir da rede</li>
+      <li xml:lang="ro">Nimic dintr-un document nu rulează și nu se încarcă din rețea</li>
+      <li xml:lang="ru">Ничто в документе не выполняется и не загружается из сети</li>
+      <li xml:lang="sv">Inget i ett dokument körs eller läses in från nätverket</li>
+      <li xml:lang="tr">Bir belgedeki hiçbir şey çalıştırılmaz veya ağdan yüklenmez</li>
+      <li xml:lang="uk">Ніщо в документі не виконується й не завантажується з мережі</li>
+      <li xml:lang="vi">Không có gì trong tài liệu được chạy hoặc tải từ mạng</li>
+      <li xml:lang="zh-CN">文档中的任何内容都不会运行，也不会从网络加载</li>
+      <li xml:lang="zh-TW">文件中的任何內容都不會執行，也不會從網路載入</li>
+      <li>Editable JSON, XML and YAML trees and an editable CSV grid</li>
+      <li xml:lang="cs">Upravitelné stromy JSON, XML a YAML a upravitelná mřížka CSV</li>
+      <li xml:lang="da">Redigerbare JSON-, XML- og YAML-træer og et redigerbart CSV-gitter</li>
+      <li xml:lang="de">Bearbeitbare JSON-, XML- und YAML-Bäume und ein bearbeitbares CSV-Raster</li>
+      <li xml:lang="el">Επεξεργάσιμα δέντρα JSON, XML και YAML και επεξεργάσιμο πλέγμα CSV</li>
+      <li xml:lang="es">Árboles JSON, XML y YAML editables y una cuadrícula CSV editable</li>
+      <li xml:lang="fi">Muokattavat JSON-, XML- ja YAML-puut sekä muokattava CSV-taulukko</li>
+      <li xml:lang="fr">Arbres JSON, XML et YAML modifiables et une grille CSV modifiable</li>
+      <li xml:lang="hu">Szerkeszthető JSON-, XML- és YAML-fák és szerkeszthető CSV-rács</li>
+      <li xml:lang="id">Pohon JSON, XML, dan YAML yang dapat diedit serta kisi CSV yang dapat diedit</li>
+      <li xml:lang="it">Alberi JSON, XML e YAML modificabili e una griglia CSV modificabile</li>
+      <li xml:lang="ja">編集可能な JSON、XML、YAML のツリーと、編集可能な CSV グリッド</li>
+      <li xml:lang="ko">편집 가능한 JSON, XML, YAML 트리와 편집 가능한 CSV 그리드</li>
+      <li xml:lang="nb">Redigerbare JSON-, XML- og YAML-trær og et redigerbart CSV-rutenett</li>
+      <li xml:lang="nl">Bewerkbare JSON-, XML- en YAML-bomen en een bewerkbaar CSV-raster</li>
+      <li xml:lang="pl">Edytowalne drzewa JSON, XML i YAML oraz edytowalna siatka CSV</li>
+      <li xml:lang="pt-BR">Árvores JSON, XML e YAML editáveis e uma grade CSV editável</li>
+      <li xml:lang="pt">Árvores JSON, XML e YAML editáveis e uma grelha CSV editável</li>
+      <li xml:lang="ro">Arbori JSON, XML și YAML editabili și o grilă CSV editabilă</li>
+      <li xml:lang="ru">Редактируемые деревья JSON, XML и YAML и редактируемая таблица CSV</li>
+      <li xml:lang="sv">Redigerbara JSON-, XML- och YAML-träd och ett redigerbart CSV-rutnät</li>
+      <li xml:lang="tr">Düzenlenebilir JSON, XML ve YAML ağaçları ile düzenlenebilir bir CSV tablosu</li>
+      <li xml:lang="uk">Редаговані дерева JSON, XML і YAML та редагована таблиця CSV</li>
+      <li xml:lang="vi">Cây JSON, XML và YAML có thể chỉnh sửa và lưới CSV có thể chỉnh sửa</li>
+      <li xml:lang="zh-CN">可编辑的 JSON、XML 和 YAML 树以及可编辑的 CSV 表格</li>
+      <li xml:lang="zh-TW">可編輯的 JSON、XML 和 YAML 樹狀結構以及可編輯的 CSV 表格</li>
+      <li>A log viewer for files of any size, with level colours, filtering and follow mode</li>
+      <li xml:lang="cs">Prohlížeč protokolů pro soubory libovolné velikosti, s barvami podle úrovně, filtrováním a režimem sledování</li>
+      <li xml:lang="da">En logfremviser til filer af enhver størrelse med farver efter niveau, filtrering og følgetilstand</li>
+      <li xml:lang="de">Eine Protokollanzeige für Dateien jeder Größe, mit Farben je Stufe, Filtern und Folgen-Modus</li>
+      <li xml:lang="el">Προβολή αρχείων καταγραφής για αρχεία κάθε μεγέθους, με χρώματα ανά επίπεδο, φιλτράρισμα και λειτουργία παρακολούθησης</li>
+      <li xml:lang="es">Un visor de registros para archivos de cualquier tamaño, con colores por nivel, filtrado y modo de seguimiento</li>
+      <li xml:lang="fi">Lokikatselu minkä tahansa kokoisille tiedostoille, tasokohtaiset värit, suodatus ja seurantatila</li>
+      <li xml:lang="fr">Une visionneuse de journaux pour les fichiers de toute taille, avec couleurs par niveau, filtrage et mode suivi</li>
+      <li xml:lang="hu">Naplómegjelenítő bármilyen méretű fájlhoz, szintenkénti színekkel, szűréssel és követési móddal</li>
+      <li xml:lang="id">Penampil log untuk berkas berukuran berapa pun, dengan warna per level, penyaringan, dan mode ikuti</li>
+      <li xml:lang="it">Un visualizzatore di log per file di qualsiasi dimensione, con colori per livello, filtri e modalità Segui</li>
+      <li xml:lang="ja">どんなサイズのファイルも開けるログビューア（レベルごとの色分け、フィルタ、追従モード付き）</li>
+      <li xml:lang="ko">크기에 관계없이 파일을 열 수 있는 로그 뷰어(수준별 색상, 필터링, 따라가기 모드)</li>
+      <li xml:lang="nb">En loggviser for filer av alle størrelser, med nivåfarger, filtrering og følgemodus</li>
+      <li xml:lang="nl">Een logviewer voor bestanden van elke grootte, met kleuren per niveau, filteren en volgmodus</li>
+      <li xml:lang="pl">Przeglądarka logów dla plików dowolnej wielkości, z kolorami poziomów, filtrowaniem i trybem śledzenia</li>
+      <li xml:lang="pt-BR">Um visualizador de logs para arquivos de qualquer tamanho, com cores por nível, filtragem e modo de acompanhamento</li>
+      <li xml:lang="pt">Um visualizador de registos para ficheiros de qualquer tamanho, com cores por nível, filtragem e modo de acompanhamento</li>
+      <li xml:lang="ro">Un vizualizator de jurnale pentru fișiere de orice dimensiune, cu culori pe niveluri, filtrare și mod de urmărire</li>
+      <li xml:lang="ru">Просмотрщик журналов для файлов любого размера, с цветами уровней, фильтрацией и режимом слежения</li>
+      <li xml:lang="sv">En loggvisare för filer av alla storlekar, med nivåfärger, filtrering och följläge</li>
+      <li xml:lang="tr">Her boyutta dosya için düzey renkleri, filtreleme ve takip moduna sahip bir günlük görüntüleyici</li>
+      <li xml:lang="uk">Переглядач журналів для файлів будь-якого розміру, з кольорами рівнів, фільтруванням і режимом стеження</li>
+      <li xml:lang="vi">Trình xem nhật ký cho tệp ở mọi kích thước, với màu theo mức, bộ lọc và chế độ theo dõi</li>
+      <li xml:lang="zh-CN">适用于任意大小文件的日志查看器，支持级别颜色、筛选和跟随模式</li>
+      <li xml:lang="zh-TW">適用於任何大小檔案的記錄檢視器，支援層級顏色、篩選和跟隨模式</li>
+    </ul>
+  </description>
+  <launchable type="desktop-id">io.github.zanttux.text3.desktop</launchable>
+  <provides>
+    <binary>text3</binary>
+  </provides>
+  <url type="homepage">https://zanttux.github.io/text3/</url>
+  <url type="bugtracker">https://github.com/Zanttux/text3/issues</url>
+  <url type="help">https://github.com/Zanttux/text3/wiki</url>
+  <url type="vcs-browser">https://github.com/Zanttux/text3</url>
+  <url type="contribute">https://github.com/Zanttux/text3/blob/main/CONTRIBUTING.md</url>
+  <url type="donation">https://github.com/sponsors/Zanttux</url>
+  <screenshots>
+    <screenshot type="default">
+      <image type="source" width="1600" height="1200">https://raw.githubusercontent.com/Zanttux/text3/8b1fabca105285a3df63aa47a37e114f38b00526/docs/screenshots/markdown.png</image>
+    </screenshot>
+    <screenshot>
+      <image type="source" width="1600" height="1200">https://raw.githubusercontent.com/Zanttux/text3/8b1fabca105285a3df63aa47a37e114f38b00526/docs/screenshots/editor.png</image>
+    </screenshot>
+    <screenshot>
+      <image type="source" width="1600" height="1200">https://raw.githubusercontent.com/Zanttux/text3/8b1fabca105285a3df63aa47a37e114f38b00526/docs/screenshots/find.png</image>
+    </screenshot>
+    <screenshot>
+      <image type="source" width="1600" height="1200">https://raw.githubusercontent.com/Zanttux/text3/8b1fabca105285a3df63aa47a37e114f38b00526/docs/screenshots/csv.png</image>
+    </screenshot>
+    <screenshot>
+      <image type="source" width="1600" height="1200">https://raw.githubusercontent.com/Zanttux/text3/8b1fabca105285a3df63aa47a37e114f38b00526/docs/screenshots/split.png</image>
+    </screenshot>
+    <screenshot>
+      <image type="source" width="1600" height="1200">https://raw.githubusercontent.com/Zanttux/text3/8b1fabca105285a3df63aa47a37e114f38b00526/docs/screenshots/log.png</image>
+    </screenshot>
+  </screenshots>
+  <content_rating type="oars-1.1"/>
+  <releases>
+    <release version="0.2.6" date="2026-12-21" type="development">
+      <url type="details">https://github.com/Zanttux/text3/releases/tag/v0.2.6</url>
+    </release>
+    <release version="0.2.5" date="2026-12-14" type="development">
+      <url type="details">https://github.com/Zanttux/text3/releases/tag/v0.2.5</url>
+    </release>
+    <release version="0.2.4" date="2026-12-03" type="development">
+      <url type="details">https://github.com/Zanttux/text3/releases/tag/v0.2.4</url>
+    </release>
+    <release version="0.2.3" date="2026-12-02" type="development">
+      <url type="details">https://github.com/Zanttux/text3/releases/tag/v0.2.3</url>
+    </release>
+    <release version="0.2.2" date="2026-11-28" type="development">
+      <url type="details">https://github.com/Zanttux/text3/releases/tag/v0.2.2</url>
+    </release>
+  </releases>
+</component>

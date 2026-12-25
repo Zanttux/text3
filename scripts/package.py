@@ -477,6 +477,11 @@ def linux_deb(ver, arch, dist, notices):
         os.path.join(ROOT, "packaging", "linux", "io.github.zanttux.text3.desktop"),
         p("usr", "share", "applications", "io.github.zanttux.text3.desktop"),
     )
+    # What software centres show about the app (#378).
+    shutil.copy2(
+        os.path.join(ROOT, "packaging", "linux", "io.github.zanttux.text3.metainfo.xml"),
+        p("usr", "share", "metainfo", "io.github.zanttux.text3.metainfo.xml"),
+    )
     shutil.copy2(os.path.join(ROOT, "LICENSE"), p("usr", "share", "doc", "text3", "copyright"))
     shutil.copytree(os.path.join(ROOT, "assets", "fonts"), p("usr", "share", "text3", "fonts"))
     shutil.copy2(notices, p("usr", "share", "doc", "text3", "THIRD_PARTY_NOTICES.md"))
