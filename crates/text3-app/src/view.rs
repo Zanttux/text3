@@ -1074,7 +1074,7 @@ impl EditorView {
             }
         };
         let painter = ui.painter_at(strip.expand2(vec2(1.0, 0.0)));
-        painter.rect_filled(strip, 0.0, palette.surface);
+        painter.rect_filled(strip, 0.0, palette.minimap_bg());
         painter.vline(
             strip.left() - 0.5,
             strip.y_range(),
@@ -1091,7 +1091,16 @@ impl EditorView {
             ),
             vec2(MINI_W, (on_screen * MINI_PITCH).max(2.0)),
         );
-        if palette.high_contrast {
+        if let Some(c) = palette.ui.minimap_view {
+            // The theme's own colour (#935): a faint fill, a solid outline.
+            painter.rect(
+                view,
+                0.0,
+                c.gamma_multiply(0.25),
+                Stroke::new(if palette.high_contrast { 2.0 } else { 1.0 }, c),
+                egui::StrokeKind::Inside,
+            );
+        } else if palette.high_contrast {
             painter.rect_stroke(
                 view,
                 0.0,
@@ -2138,17 +2147,28 @@ impl EditorView {
                     let gx0 = origin.x;
                     if let Some(k) = kind {
                         let row_rect = Rect::from_min_size(pos2(gx0, y), vec2(0.0, row_h));
-                        change_bar(&painter, k, row_rect, origin.y, wide, palette.accent);
+                        let c = if k == text3_tools::changes::MarkKind::Added {
+                            palette.change_added_colour()
+                        } else {
+                            palette.change_modified_colour()
+                        };
+                        change_bar(&painter, k, row_rect, origin.y, wide, c);
                     }
                     let deleted_here = seg.start == 0 && deleted_before(&ch.list, line);
                     let deleted_end = seg.last
                         && line + 1 == line_count0
                         && deleted_before(&ch.list, line_count0);
                     if deleted_here {
-                        deleted_mark(&painter, gx0, y, wide, palette.error);
+                        deleted_mark(&painter, gx0, y, wide, palette.change_deleted_colour());
                     }
                     if deleted_end {
-                        deleted_mark(&painter, gx0, y + row_h, wide, palette.error);
+                        deleted_mark(
+                            &painter,
+                            gx0,
+                            y + row_h,
+                            wide,
+                            palette.change_deleted_colour(),
+                        );
                     }
                     if let Some(p) = gutter_pointer
                         && p.x < gx0 + 8.0
