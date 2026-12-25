@@ -1934,6 +1934,13 @@ impl Shell {
             marks,
             changes,
             gutter: self.focus_mode.is_none(),
+            current_match: (self.find.open && active)
+                .then(|| {
+                    self.find
+                        .matches
+                        .index_of(&editor.selections().primary().range())
+                })
+                .flatten(),
             spelling,
             spell_menu,
             minimap: self.settings.minimap && self.focus_mode.is_none(),
