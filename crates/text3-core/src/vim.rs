@@ -1,0 +1,1681 @@
+//! Optional Vim key mode, slice 1 (#958, design in #930): a pure key-state
+//! machine with no UI. The host feeds abstract key events plus the current
+//! text and caret; the machine answers with [`Action`]s (edits as
+//! [`Change`]s, selection changes, undo/redo) that the host applies in
+//! order. Nothing here exists until a host builds a [`Vim`]: it holds no
+//! heap memory until a register, a recorded command or an insert session
+//! needs some, and the host keeps it out of the typing path while the mode
+//! is off.
+//!
+//! Scope (the keys of the approved design only): Normal, Insert and
+//! Visual (character and line) modes; motions `h j k l w b e 0 $ gg G`
+//! with counts; operators `d c y` with motions and doubled (`dd cc yy`);
+//! `x p P i a I A o O`; `u` and Ctrl+R (as [`Action::Undo`] and
+//! [`Action::Redo`]); `.` repeats the last change; Esc resets any pending
+//! state. Positions are `char` indices, columns count `char`s. Lines end at
+//! `\n`, and a `\r` before it belongs to the terminator, so CRLF documents
+//! work with the same motions. A final terminator ends the last line, it
+//! does not start another.
+//!
+//! Visual mode reports its selection as the anchor and the head char; the
+//! head char is part of the selection (as in Vim). Insert mode is handled
+//! here as well (characters, Enter, Backspace), so that `.` and counted
+//! inserts can repeat what was typed; the host should route keys here
+//! while the machine is in Insert, and bypass it during IME composition.
+//!
+//! Undo grouping: [`Action::Edit`] has `merge`. The first edit of a command
+//! has `merge == false`; later edits of the same command or insert session
+//! have `merge == true` and the host joins them into the step before
+//! (`Document::merge_undo_since`), so each command and each insert session
+//! is one undo step.
+//!
+//! Not in this slice: registers beyond the unnamed one, text objects,
+//! marks, macros, block visual, `V`-mode `p`, repeating Visual-mode
+//! changes with `.`.
+
+use ropey::Rope;
+
+use crate::Change;
+use crate::words::is_word_char;
+
+/// The modes the machine can be in.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Mode {
+    Normal,
+    Insert,
+    /// Character-wise Visual (`v`).
+    Visual,
+    /// Line-wise Visual (`V`).
+    VisualLine,
+}
+
+/// What a key is, apart from its modifiers.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum KeyCode {
+    Char(char),
+    Esc,
+    Enter,
+    Backspace,
+    /// Any other key (arrows, Tab, function keys): never handled here.
+    Other,
+}
+
+/// An abstract key event. Shift is already part of the char.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct Key {
+    pub code: KeyCode,
+    pub ctrl: bool,
+    pub alt: bool,
+    /// Cmd (macOS) or the Windows/Super key.
+    pub cmd: bool,
+}
+
+impl Key {
+    pub fn new(code: KeyCode) -> Self {
+        Self {
+            code,
+            ctrl: false,
+            alt: false,
+            cmd: false,
+        }
+    }
+    pub fn ch(c: char) -> Self {
+        Self::new(KeyCode::Char(c))
+    }
+    pub fn ctrl(c: char) -> Self {
+        Self {
+            ctrl: true,
+            ..Self::ch(c)
+        }
+    }
+    pub fn esc() -> Self {
+        Self::new(KeyCode::Esc)
+    }
+}
+
+/// What the host should do, in order.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum Action {
+    /// Apply this change to the document (`char` indices as of now).
+    /// `merge`: join the undo step into the previous one.
+    Edit { change: Change, merge: bool },
+    /// Set the selection: caret at `head`; `anchor == head` is a plain
+    /// caret. In Visual modes the head char is selected too.
+    SetSelection { anchor: usize, head: usize },
+    /// Undo one step (the host places the caret from the history).
+    Undo,
+    /// Redo one step.
+    Redo,
+}
+
+/// The answer to one key.
+#[derive(Debug, Clone, PartialEq, Eq, Default)]
+pub struct Feed {
+    /// False: the key is not for the Vim layer (modifier chords, other
+    /// keys); the host handles it as usual. The state is untouched.
+    pub handled: bool,
+    pub actions: Vec<Action>,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum Op {
+    Delete,
+    Change,
+    Yank,
+}
+
+impl Op {
+    fn ch(self) -> char {
+        match self {
+            Op::Delete => 'd',
+            Op::Change => 'c',
+            Op::Yank => 'y',
+        }
+    }
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum Kind {
+    Excl,
+    Incl,
+    Line,
+}
+
+#[derive(Debug, Clone, Copy)]
+struct Mv {
+    to: usize,
+    kind: Kind,
+}
+
+#[derive(Debug, Clone, Copy)]
+struct Line {
+    start: usize,
+    /// End of the content (before the terminator).
+    end: usize,
+    /// Start of the next line; equals `end` when unterminated.
+    next: usize,
+}
+
+struct Register {
+    text: String,
+    linewise: bool,
+}
+
+/// The key-state machine. Build one only when the mode is turned on.
+#[derive(Debug, Default)]
+pub struct Vim {
+    mode: ModeCell,
+    count: Option<usize>,
+    op_count: Option<usize>,
+    op: Option<Op>,
+    g: bool,
+    want_col: Option<usize>,
+    expect_caret: Option<usize>,
+    anchor: usize,
+    reg: Option<RegisterCell>,
+    rec: Vec<Key>,
+    rec_count: Option<usize>,
+    last: Vec<Key>,
+    last_count: Option<usize>,
+    dirty: bool,
+    no_repeat: bool,
+    replaying: bool,
+    merge_next: bool,
+    ins_text: String,
+    ins_count: usize,
+}
+
+// `Debug`/`Default` helpers for the private fields.
+#[derive(Debug, Clone, Copy)]
+struct ModeCell(Mode);
+impl Default for ModeCell {
+    fn default() -> Self {
+        ModeCell(Mode::Normal)
+    }
+}
+struct RegisterCell(Register);
+impl std::fmt::Debug for RegisterCell {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.write_str("Register")
+    }
+}
+
+struct Ctx<'a> {
+    rope: Rope,
+    caret: usize,
+    nl: &'a str,
+    actions: Vec<Action>,
+    undone: bool,
+}
+
+// ---- text helpers -------------------------------------------------------
+
+fn len(r: &Rope) -> usize {
+    r.len_chars()
+}
+
+fn at(r: &Rope, i: usize) -> Option<char> {
+    r.get_char(i)
+}
+
+fn line_start(r: &Rope, p: usize) -> usize {
+    let mut i = p.min(len(r));
+    while i > 0 && at(r, i - 1) != Some('\n') {
+        i -= 1;
+    }
+    i
+}
+
+fn bounds(r: &Rope, p: usize) -> Line {
+    let n = len(r);
+    let start = line_start(r, p);
+    let mut i = start;
+    while i < n && at(r, i) != Some('\n') {
+        i += 1;
+    }
+    if i < n {
+        let end = if i > start && at(r, i - 1) == Some('\r') {
+            i - 1
+        } else {
+            i
+        };
+        Line {
+            start,
+            end,
+            next: i + 1,
+        }
+    } else {
+        Line {
+            start,
+            end: i,
+            next: i,
+        }
+    }
+}
+
+/// The caret position that belongs to an in-buffer position in Normal
+/// mode: on a char, not past the last one, and at the line start of an
+/// empty line.
+fn norm(r: &Rope, p: usize) -> usize {
+    let mut p = p.min(len(r));
+    if p == len(r) && p > 0 && at(r, p - 1) == Some('\n') {
+        p -= 1;
+    }
+    let l = bounds(r, p);
+    if l.end > l.start {
+        p.min(l.end - 1).max(l.start)
+    } else {
+        l.start
+    }
+}
+
+fn first_nonblank(r: &Rope, l: Line) -> usize {
+    let mut i = l.start;
+    while i < l.end && matches!(at(r, i), Some(' ' | '\t')) {
+        i += 1;
+    }
+    if i >= l.end {
+        // A blank line: the last char, as Normal mode keeps the caret on one.
+        return if l.end > l.start { l.end - 1 } else { l.start };
+    }
+    i
+}
+
+fn last_line(r: &Rope) -> Line {
+    let n = len(r);
+    if n > 0 && at(r, n - 1) == Some('\n') {
+        bounds(r, n - 1)
+    } else {
+        bounds(r, n)
+    }
+}
+
+fn line_number(r: &Rope, n: usize) -> Line {
+    let mut l = bounds(r, 0);
+    for _ in 1..n {
+        if l.next >= len(r) {
+            break;
+        }
+        l = bounds(r, l.next);
+    }
+    l
+}
+
+fn cls(c: char) -> u8 {
+    if c.is_whitespace() {
+        0
+    } else if is_word_char(c) {
+        1
+    } else {
+        2
+    }
+}
+
+fn empty_line_at(r: &Rope, i: usize) -> bool {
+    line_start(r, i) == i
+        && (at(r, i) == Some('\n') || (at(r, i) == Some('\r') && at(r, i + 1) == Some('\n')))
+}
+
+fn word_fwd(r: &Rope, p: usize) -> usize {
+    let n = len(r);
+    let mut i = p;
+    if i >= n {
+        return n;
+    }
+    let k = cls(r.char(i));
+    if k != 0 {
+        while i < n && cls(r.char(i)) == k {
+            i += 1;
+        }
+    }
+    while i < n {
+        let c = r.char(i);
+        if c == '\n' {
+            i += 1;
+            if i < n && empty_line_at(r, i) {
+                break;
+            }
+        } else if cls(c) == 0 {
+            i += 1;
+        } else {
+            break;
+        }
+    }
+    i
+}
+
+fn word_end(r: &Rope, p: usize) -> usize {
+    let n = len(r);
+    if n == 0 {
+        return 0;
+    }
+    let mut i = p + 1;
+    while i < n && cls(r.char(i)) == 0 {
+        i += 1;
+    }
+    if i >= n {
+        return n - 1;
+    }
+    let k = cls(r.char(i));
+    while i + 1 < n && cls(r.char(i + 1)) == k {
+        i += 1;
+    }
+    i
+}
+
+fn word_back(r: &Rope, p: usize) -> usize {
+    if p == 0 {
+        return 0;
+    }
+    let mut i = p - 1;
+    loop {
+        let c = r.char(i);
+        if cls(c) != 0 {
+            break;
+        }
+        if empty_line_at(r, i) || i == 0 {
+            return i;
+        }
+        i -= 1;
+    }
+    let k = cls(r.char(i));
+    while i > 0 && cls(r.char(i - 1)) == k {
+        i -= 1;
+    }
+    i
+}
+
+fn text_of(r: &Rope, from: usize, to: usize) -> String {
+    r.slice(from..to).to_string()
+}
+
+fn mul(a: Option<usize>, b: Option<usize>) -> Option<usize> {
+    match (a, b) {
+        (None, None) => None,
+        (a, b) => Some(a.unwrap_or(1).saturating_mul(b.unwrap_or(1))),
+    }
+}
+
+// ---- the machine --------------------------------------------------------
+
+impl Vim {
+    pub fn new() -> Self {
+        Self::default()
+    }
+
+    pub fn mode(&self) -> Mode {
+        self.mode.0
+    }
+
+    /// Pending keys for the status bar, e.g. `2d` or `g`; empty when idle.
+    pub fn pending(&self) -> String {
+        let mut s = String::new();
+        if let Some(n) = self.op_count {
+            s.push_str(&n.to_string());
+        }
+        if let Some(op) = self.op {
+            s.push(op.ch());
+        }
+        if let Some(n) = self.count {
+            s.push_str(&n.to_string());
+        }
+        if self.g {
+            s.push('g');
+        }
+        s
+    }
+
+    /// Drop pending count/operator/`g` (focus change, external caret move).
+    pub fn reset_pending(&mut self) {
+        self.count = None;
+        self.op_count = None;
+        self.op = None;
+        self.g = false;
+    }
+
+    /// Back to Normal mode with nothing pending (not recorded as a change).
+    pub fn reset(&mut self) {
+        self.reset_pending();
+        self.mode.0 = Mode::Normal;
+        self.rec.clear();
+        self.dirty = false;
+        self.no_repeat = false;
+        self.merge_next = false;
+        self.ins_text.clear();
+    }
+
+    fn idle(&self) -> bool {
+        self.mode.0 != Mode::Insert
+            && self.op.is_none()
+            && self.count.is_none()
+            && self.op_count.is_none()
+            && !self.g
+    }
+
+    /// Feed one key. `rope` and `caret` are the document as it is now;
+    /// `newline` is its line ending (`"\n"` or `"\r\n"`), used for new lines.
+    pub fn feed(&mut self, key: Key, rope: &Rope, caret: usize, newline: &str) -> Feed {
+        let in_normal_ctrl_r = key.ctrl
+            && !key.alt
+            && !key.cmd
+            && key.code == KeyCode::Char('r')
+            && self.mode.0 == Mode::Normal;
+        if (key.ctrl && !in_normal_ctrl_r) || key.alt || key.cmd {
+            return Feed::default();
+        }
+        if key.code == KeyCode::Other {
+            return Feed::default();
+        }
+        if matches!(key.code, KeyCode::Enter | KeyCode::Backspace) && self.mode.0 != Mode::Insert {
+            return Feed::default();
+        }
+        let mut ctx = Ctx {
+            rope: rope.clone(),
+            caret: caret.min(len(rope)),
+            nl: newline,
+            actions: Vec::new(),
+            undone: false,
+        };
+        if self.expect_caret != Some(ctx.caret) {
+            self.want_col = None;
+        }
+        let start = (ctx.caret, self.anchor, self.mode.0);
+        self.handle(&mut ctx, key);
+        self.finalize();
+        if !ctx.undone {
+            let visual = matches!(self.mode.0, Mode::Visual | Mode::VisualLine);
+            let anchor = if visual { self.anchor } else { ctx.caret };
+            let changed = !ctx.actions.is_empty()
+                || start != (ctx.caret, self.anchor, self.mode.0)
+                || ctx.caret != caret;
+            if changed {
+                ctx.actions.push(Action::SetSelection {
+                    anchor,
+                    head: ctx.caret,
+                });
+            }
+        }
+        self.expect_caret = Some(ctx.caret);
+        Feed {
+            handled: true,
+            actions: ctx.actions,
+        }
+    }
+
+    fn finalize(&mut self) {
+        let idle = self.idle();
+        if idle && !self.replaying {
+            if self.dirty && !self.no_repeat && self.mode.0 == Mode::Normal && !self.rec.is_empty()
+            {
+                self.last = std::mem::take(&mut self.rec);
+                self.last_count = self.rec_count;
+            }
+            self.rec.clear();
+        }
+        if idle {
+            self.dirty = false;
+            self.no_repeat = false;
+            self.merge_next = false;
+        }
+    }
+
+    fn handle(&mut self, ctx: &mut Ctx<'_>, key: Key) {
+        let is_dot = self.mode.0 == Mode::Normal
+            && self.op.is_none()
+            && !self.g
+            && key.code == KeyCode::Char('.');
+        if !self.replaying && !is_dot {
+            let digit_prefix = self.mode.0 != Mode::Insert
+                && self.rec.is_empty()
+                && matches!(key.code, KeyCode::Char('1'..='9'))
+                || (self.mode.0 != Mode::Insert
+                    && self.rec.is_empty()
+                    && key.code == KeyCode::Char('0')
+                    && self.count.is_some());
+            if !digit_prefix {
+                if self.rec.is_empty() {
+                    self.rec_count = self.count;
+                }
+                self.rec.push(key);
+            }
+        }
+        match self.mode.0 {
+            Mode::Insert => self.insert_key(ctx, key),
+            _ => match key.code {
+                KeyCode::Esc => {
+                    self.reset_pending();
+                    if self.mode.0 != Mode::Normal {
+                        self.mode.0 = Mode::Normal;
+                        ctx.caret = norm(&ctx.rope, ctx.caret);
+                    }
+                }
+                KeyCode::Char(c) => {
+                    if key.ctrl {
+                        // Only Ctrl+R in Normal mode gets here.
+                        let n = self.count.take().unwrap_or(1).min(1000);
+                        self.reset_pending();
+                        for _ in 0..n {
+                            ctx.actions.push(Action::Redo);
+                        }
+                        ctx.undone = true;
+                    } else {
+                        self.normal_key(ctx, c);
+                    }
+                }
+                _ => {}
+            },
+        }
+    }
+
+    // ---- insert mode ----------------------------------------------------
+
+    fn edit(&mut self, ctx: &mut Ctx<'_>, from: usize, to: usize, text: &str) {
+        if from == to && text.is_empty() {
+            return;
+        }
+        ctx.rope.remove(from..to);
+        ctx.rope.insert(from, text);
+        ctx.actions.push(Action::Edit {
+            change: Change::replace(from..to, text),
+            merge: self.merge_next,
+        });
+        self.merge_next = true;
+        self.dirty = true;
+    }
+
+    fn start_insert(&mut self, ctx: &mut Ctx<'_>, at_pos: usize, repeat: usize) {
+        ctx.caret = at_pos;
+        self.mode.0 = Mode::Insert;
+        self.ins_text.clear();
+        self.ins_count = repeat;
+        self.dirty = true;
+    }
+
+    fn insert_key(&mut self, ctx: &mut Ctx<'_>, key: Key) {
+        match key.code {
+            KeyCode::Char(c) => {
+                let mut b = [0u8; 4];
+                let s = c.encode_utf8(&mut b);
+                self.edit(ctx, ctx.caret, ctx.caret, s);
+                ctx.caret += 1;
+                self.ins_text.push(c);
+            }
+            KeyCode::Enter => {
+                let nl = ctx.nl.to_string();
+                self.edit(ctx, ctx.caret, ctx.caret, &nl);
+                ctx.caret += nl.chars().count();
+                self.ins_text.push_str(&nl);
+            }
+            KeyCode::Backspace => {
+                if ctx.caret > 0 {
+                    let mut from = ctx.caret - 1;
+                    if at(&ctx.rope, from) == Some('\n')
+                        && from > 0
+                        && at(&ctx.rope, from - 1) == Some('\r')
+                    {
+                        from -= 1;
+                    }
+                    self.edit(ctx, from, ctx.caret, "");
+                    ctx.caret = from;
+                    self.ins_text.pop();
+                }
+            }
+            KeyCode::Esc => {
+                if self.ins_count > 1 && !self.ins_text.is_empty() {
+                    let text = self.ins_text.repeat(self.ins_count - 1);
+                    self.edit(ctx, ctx.caret, ctx.caret, &text);
+                    ctx.caret += text.chars().count();
+                }
+                self.mode.0 = Mode::Normal;
+                self.ins_text.clear();
+                let ls = line_start(&ctx.rope, ctx.caret);
+                if ctx.caret > ls {
+                    ctx.caret -= 1;
+                }
+                ctx.caret = norm(&ctx.rope, ctx.caret);
+            }
+            _ => {}
+        }
+    }
+
+    // ---- normal / visual ------------------------------------------------
+
+    fn normal_key(&mut self, ctx: &mut Ctx<'_>, c: char) {
+        if (c.is_ascii_digit() && c != '0') || (c == '0' && self.count.is_some()) {
+            let d = c as usize - '0' as usize;
+            self.count = Some(
+                self.count
+                    .unwrap_or(0)
+                    .saturating_mul(10)
+                    .saturating_add(d)
+                    .min(100_000_000),
+            );
+            return;
+        }
+        let visual = self.mode.0 != Mode::Normal;
+        if self.g {
+            self.g = false;
+            if c == 'g' {
+                self.motion_key(ctx, 'g');
+            } else {
+                self.reset_pending();
+            }
+            return;
+        }
+        if let Some(op) = self.op {
+            if c == op.ch() {
+                self.line_op(ctx, op);
+            } else if c == 'g' {
+                self.g = true;
+            } else if is_motion(c) {
+                self.motion_key(ctx, c);
+            } else {
+                self.reset_pending();
+            }
+            return;
+        }
+        if visual {
+            self.visual_key(ctx, c);
+            return;
+        }
+        match c {
+            'd' | 'c' | 'y' => {
+                self.op = Some(match c {
+                    'd' => Op::Delete,
+                    'c' => Op::Change,
+                    _ => Op::Yank,
+                });
+                self.op_count = self.count.take();
+            }
+            'g' => self.g = true,
+            'x' => {
+                let n = self.count.take().unwrap_or(1);
+                let l = bounds(&ctx.rope, ctx.caret);
+                let to = ctx.caret.saturating_add(n).min(l.end);
+                self.want_col = None;
+                self.do_op(
+                    ctx,
+                    Op::Delete,
+                    Span {
+                        from: ctx.caret,
+                        to,
+                        linewise: false,
+                    },
+                );
+            }
+            'p' | 'P' => self.paste(ctx, c == 'p'),
+            'i' | 'a' | 'I' | 'A' | 'o' | 'O' => self.enter_insert(ctx, c),
+            'v' => self.enter_visual(ctx, Mode::Visual),
+            'V' => self.enter_visual(ctx, Mode::VisualLine),
+            'u' => {
+                let n = self.count.take().unwrap_or(1).min(1000);
+                for _ in 0..n {
+                    ctx.actions.push(Action::Undo);
+                }
+                ctx.undone = true;
+            }
+            '.' => self.dot(ctx),
+            c if is_motion(c) => self.motion_key(ctx, c),
+            _ => self.reset_pending(),
+        }
+    }
+
+    fn enter_visual(&mut self, ctx: &mut Ctx<'_>, m: Mode) {
+        self.count = None;
+        self.mode.0 = m;
+        self.anchor = ctx.caret;
+        self.no_repeat = true;
+    }
+
+    fn visual_key(&mut self, ctx: &mut Ctx<'_>, c: char) {
+        match c {
+            'v' | 'V' => {
+                let m = if c == 'v' {
+                    Mode::Visual
+                } else {
+                    Mode::VisualLine
+                };
+                if self.mode.0 == m {
+                    self.mode.0 = Mode::Normal;
+                } else {
+                    self.mode.0 = m;
+                }
+                self.count = None;
+            }
+            'o' => {
+                std::mem::swap(&mut self.anchor, &mut ctx.caret);
+                self.count = None;
+            }
+            'd' | 'x' | 'c' | 'y' => {
+                let op = match c {
+                    'd' | 'x' => Op::Delete,
+                    'c' => Op::Change,
+                    _ => Op::Yank,
+                };
+                let span = self.visual_span(ctx);
+                self.count = None;
+                self.mode.0 = Mode::Normal;
+                self.rec.clear();
+                self.do_op(ctx, op, span);
+                self.no_repeat = true;
+            }
+            'g' => self.g = true,
+            c if is_motion(c) => self.motion_key(ctx, c),
+            _ => self.reset_pending(),
+        }
+    }
+
+    fn visual_span(&self, ctx: &Ctx<'_>) -> Span {
+        let lo = self.anchor.min(ctx.caret);
+        let hi = self.anchor.max(ctx.caret);
+        if self.mode.0 == Mode::VisualLine {
+            Span {
+                from: lo,
+                to: hi,
+                linewise: true,
+            }
+        } else {
+            Span {
+                from: lo,
+                to: (hi + 1).min(len(&ctx.rope)),
+                linewise: false,
+            }
+        }
+    }
+
+    fn enter_insert(&mut self, ctx: &mut Ctx<'_>, c: char) {
+        let n = self.count.take().unwrap_or(1);
+        self.want_col = None;
+        let l = bounds(&ctx.rope, ctx.caret);
+        match c {
+            'i' => self.start_insert(ctx, ctx.caret, n),
+            'a' => {
+                let p = if l.end > l.start {
+                    ctx.caret + 1
+                } else {
+                    ctx.caret
+                };
+                self.start_insert(ctx, p, n);
+            }
+            'I' => {
+                let mut i = l.start;
+                while i < l.end && matches!(at(&ctx.rope, i), Some(' ' | '\t')) {
+                    i += 1;
+                }
+                self.start_insert(ctx, i, n);
+            }
+            'A' => self.start_insert(ctx, l.end, n),
+            'o' => {
+                let nl = ctx.nl.to_string();
+                self.edit(ctx, l.end, l.end, &nl);
+                self.start_insert(ctx, l.end + nl.chars().count(), 1);
+            }
+            _ => {
+                let nl = ctx.nl.to_string();
+                self.edit(ctx, l.start, l.start, &nl);
+                self.start_insert(ctx, l.start, 1);
+            }
+        }
+    }
+
+    fn dot(&mut self, ctx: &mut Ctx<'_>) {
+        let given = self.count.take();
+        if self.last.is_empty() {
+            return;
+        }
+        if given.is_some() {
+            self.last_count = given;
+        }
+        let keys = self.last.clone();
+        let count = self.last_count;
+        self.replaying = true;
+        self.count = count;
+        for k in keys {
+            self.handle(ctx, k);
+        }
+        self.replaying = false;
+        if !self.idle() || self.mode.0 != Mode::Normal {
+            self.reset();
+            ctx.caret = norm(&ctx.rope, ctx.caret);
+        }
+        self.dirty = false;
+    }
+
+    // ---- motions --------------------------------------------------------
+
+    fn motion_key(&mut self, ctx: &mut Ctx<'_>, c: char) {
+        let total = mul(self.op_count.take(), self.count.take());
+        let op = self.op.take();
+        let visual = self.mode.0 != Mode::Normal;
+        let caret = ctx.caret;
+        // `cw` on a word behaves like `ce`, without hopping to the next word.
+        let mv = if op == Some(Op::Change)
+            && c == 'w'
+            && at(&ctx.rope, caret).is_some_and(|ch| cls(ch) != 0)
+        {
+            self.change_word(ctx, total.unwrap_or(1))
+        } else {
+            self.motion(ctx, c, total, op.is_some())
+        };
+        if !matches!(c, 'j' | 'k') {
+            self.want_col = None;
+        }
+        let Some(mv) = mv else {
+            return;
+        };
+        match op {
+            None => {
+                ctx.caret = match mv.kind {
+                    Kind::Line => mv.to,
+                    _ => norm(&ctx.rope, mv.to),
+                };
+                let _ = visual;
+            }
+            Some(op) => {
+                let n = len(&ctx.rope);
+                let span = match mv.kind {
+                    Kind::Line => Span {
+                        from: caret.min(mv.to),
+                        to: caret.max(mv.to),
+                        linewise: true,
+                    },
+                    Kind::Excl => Span {
+                        from: caret.min(mv.to),
+                        to: caret.max(mv.to),
+                        linewise: false,
+                    },
+                    Kind::Incl => Span {
+                        from: caret.min(mv.to),
+                        to: (caret.max(mv.to) + 1).min(n),
+                        linewise: false,
+                    },
+                };
+                self.do_op(ctx, op, span);
+            }
+        }
+    }
+
+    fn change_word(&mut self, ctx: &Ctx<'_>, count: usize) -> Option<Mv> {
+        let r = &ctx.rope;
+        let n = len(r);
+        let mut i = ctx.caret;
+        let k = cls(r.char(i));
+        while i + 1 < n && cls(r.char(i + 1)) == k {
+            i += 1;
+        }
+        for _ in 1..count {
+            let j = word_end(r, i);
+            if j == i {
+                break;
+            }
+            i = j;
+        }
+        Some(Mv {
+            to: i,
+            kind: Kind::Incl,
+        })
+    }
+
+    fn motion(&mut self, ctx: &Ctx<'_>, c: char, total: Option<usize>, for_op: bool) -> Option<Mv> {
+        let r = &ctx.rope;
+        let n = len(r);
+        let caret = ctx.caret;
+        let count = total.unwrap_or(1);
+        let l = bounds(r, caret);
+        match c {
+            'h' => Some(Mv {
+                to: caret.saturating_sub(count).max(l.start),
+                kind: Kind::Excl,
+            }),
+            'l' => {
+                let limit = if for_op {
+                    l.end
+                } else {
+                    l.end.saturating_sub(1).max(l.start)
+                };
+                Some(Mv {
+                    to: caret.saturating_add(count).min(limit).max(caret.min(limit)),
+                    kind: Kind::Excl,
+                })
+            }
+            '0' => Some(Mv {
+                to: l.start,
+                kind: Kind::Excl,
+            }),
+            '$' => {
+                let mut t = l;
+                for _ in 1..count {
+                    if t.next >= n {
+                        break;
+                    }
+                    t = bounds(r, t.next);
+                }
+                if t.end > t.start {
+                    Some(Mv {
+                        to: t.end - 1,
+                        kind: Kind::Incl,
+                    })
+                } else {
+                    Some(Mv {
+                        to: t.start,
+                        kind: Kind::Excl,
+                    })
+                }
+            }
+            'j' | 'k' => {
+                let col = self.want_col.unwrap_or(caret - l.start);
+                let mut t = l;
+                let mut moved = 0;
+                for _ in 0..count {
+                    if c == 'j' {
+                        if t.next >= n {
+                            break;
+                        }
+                        t = bounds(r, t.next);
+                    } else {
+                        if t.start == 0 {
+                            break;
+                        }
+                        t = bounds(r, t.start - 1);
+                    }
+                    moved += 1;
+                }
+                if moved == 0 {
+                    return None;
+                }
+                self.want_col = Some(col);
+                let width = t.end - t.start;
+                let to = if width == 0 {
+                    t.start
+                } else {
+                    t.start + col.min(width - 1)
+                };
+                Some(Mv {
+                    to,
+                    kind: Kind::Line,
+                })
+            }
+            'g' | 'G' => {
+                let t = if c == 'G' {
+                    match total {
+                        Some(k) => line_number(r, k),
+                        None => last_line(r),
+                    }
+                } else {
+                    line_number(r, total.unwrap_or(1))
+                };
+                Some(Mv {
+                    to: first_nonblank(r, t),
+                    kind: Kind::Line,
+                })
+            }
+            'w' => {
+                let mut i = caret;
+                for _ in 0..count {
+                    let j = word_fwd(r, i);
+                    if j == i {
+                        break;
+                    }
+                    i = j;
+                }
+                if for_op {
+                    // An operator stops at the end of the line the last
+                    // word is on instead of eating the line break.
+                    let s = bounds(r, caret).start;
+                    if i > s && line_start(r, i) == i {
+                        let prev = bounds(r, i - 1);
+                        if prev.end >= caret {
+                            i = prev.end;
+                        }
+                    }
+                }
+                Some(Mv {
+                    to: i,
+                    kind: Kind::Excl,
+                })
+            }
+            'e' => {
+                let mut i = caret;
+                for _ in 0..count {
+                    i = word_end(r, i);
+                }
+                Some(Mv {
+                    to: i,
+                    kind: Kind::Incl,
+                })
+            }
+            'b' => {
+                let mut i = caret;
+                for _ in 0..count {
+                    let j = word_back(r, i);
+                    if j == i {
+                        break;
+                    }
+                    i = j;
+                }
+                Some(Mv {
+                    to: i,
+                    kind: Kind::Excl,
+                })
+            }
+            _ => None,
+        }
+    }
+
+    // ---- operators ------------------------------------------------------
+
+    /// `dd`, `cc`, `yy`: the current line and `count - 1` more.
+    fn line_op(&mut self, ctx: &mut Ctx<'_>, op: Op) {
+        let total = mul(self.op_count.take(), self.count.take()).unwrap_or(1);
+        self.op = None;
+        self.want_col = None;
+        let r = &ctx.rope;
+        let mut t = bounds(r, ctx.caret);
+        for _ in 1..total {
+            if t.next >= len(r) {
+                break;
+            }
+            t = bounds(r, t.next);
+        }
+        let span = Span {
+            from: ctx.caret,
+            to: t.start,
+            linewise: true,
+        };
+        self.do_op(ctx, op, span);
+    }
+
+    fn do_op(&mut self, ctx: &mut Ctx<'_>, op: Op, span: Span) {
+        let r = ctx.rope.clone();
+        if span.linewise {
+            let first = bounds(&r, span.from.min(span.to));
+            let last = bounds(&r, span.from.max(span.to));
+            let (a, b) = (first.start, last.next);
+            let mut text = text_of(&r, a, b);
+            if !text.ends_with('\n') {
+                text.push_str(ctx.nl);
+            }
+            self.reg = Some(RegisterCell(Register {
+                text,
+                linewise: true,
+            }));
+            match op {
+                Op::Yank => {
+                    let here = bounds(&r, ctx.caret);
+                    if first.start < here.start {
+                        let col = ctx.caret - here.start;
+                        let w = first.end - first.start;
+                        ctx.caret = first.start + col.min(w.saturating_sub(1));
+                    }
+                }
+                Op::Change => {
+                    self.edit(ctx, a, last.end, "");
+                    self.start_insert(ctx, a, 1);
+                }
+                Op::Delete => {
+                    let mut from = a;
+                    if b == len(&r) && last.next == last.end && from > 0 {
+                        // The last line has no terminator: take the one
+                        // before it along, so no empty line is left.
+                        from -= 1;
+                        if from > 0 && at(&r, from - 1) == Some('\r') {
+                            from -= 1;
+                        }
+                    }
+                    self.edit(ctx, from, b, "");
+                    let p = from.min(len(&ctx.rope));
+                    let p = if p == len(&ctx.rope) && p > 0 && at(&ctx.rope, p - 1) == Some('\n') {
+                        p - 1
+                    } else {
+                        p
+                    };
+                    let l = bounds(&ctx.rope, p);
+                    ctx.caret = first_nonblank(&ctx.rope, l);
+                }
+            }
+            return;
+        }
+        let (from, to) = (span.from, span.to);
+        self.reg = Some(RegisterCell(Register {
+            text: text_of(&r, from, to),
+            linewise: false,
+        }));
+        match op {
+            Op::Yank => ctx.caret = norm(&ctx.rope, from),
+            Op::Delete => {
+                self.edit(ctx, from, to, "");
+                ctx.caret = norm(&ctx.rope, from);
+            }
+            Op::Change => {
+                self.edit(ctx, from, to, "");
+                self.start_insert(ctx, from, 1);
+            }
+        }
+    }
+
+    fn paste(&mut self, ctx: &mut Ctx<'_>, after: bool) {
+        let n = self.count.take().unwrap_or(1).min(10_000);
+        self.want_col = None;
+        let Some(RegisterCell(reg)) = &self.reg else {
+            return;
+        };
+        let (text, linewise) = (reg.text.clone(), reg.linewise);
+        let l = bounds(&ctx.rope, ctx.caret);
+        if linewise {
+            let (pos, body) = if after {
+                if l.next > l.end {
+                    (l.next, text.repeat(n))
+                } else {
+                    // Last line without terminator: break the line first.
+                    let t = text
+                        .strip_suffix("\r\n")
+                        .or_else(|| text.strip_suffix('\n'))
+                        .unwrap_or(&text);
+                    let mut b = String::new();
+                    for i in 0..n {
+                        b.push_str(ctx.nl);
+                        b.push_str(t);
+                        let _ = i;
+                    }
+                    (l.end, b)
+                }
+            } else {
+                (l.start, text.repeat(n))
+            };
+            self.edit(ctx, pos, pos, &body);
+            let first = if after && l.next == l.end {
+                pos + ctx.nl.chars().count()
+            } else {
+                pos
+            };
+            ctx.caret = first_nonblank(&ctx.rope, bounds(&ctx.rope, first));
+        } else {
+            let pos = if after && l.end > l.start {
+                ctx.caret + 1
+            } else {
+                ctx.caret
+            };
+            let body = text.repeat(n);
+            let chars = body.chars().count();
+            self.edit(ctx, pos, pos, &body);
+            ctx.caret = if body.contains('\n') {
+                pos
+            } else {
+                (pos + chars).saturating_sub(1)
+            };
+            ctx.caret = norm(&ctx.rope, ctx.caret);
+        }
+    }
+}
+
+#[derive(Debug, Clone, Copy)]
+struct Span {
+    from: usize,
+    to: usize,
+    linewise: bool,
+}
+
+fn is_motion(c: char) -> bool {
+    matches!(c, 'h' | 'j' | 'k' | 'l' | 'w' | 'b' | 'e' | '0' | '$' | 'G')
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::{Document, Transaction};
+
+    const MARK: char = '\u{2038}';
+
+    struct H {
+        doc: Document,
+        caret: usize,
+        vim: Vim,
+        nl: &'static str,
+        mark: usize,
+    }
+
+    impl H {
+        fn new(spec: &str, nl: &'static str) -> Self {
+            let caret = spec.chars().position(|c| c == MARK).unwrap_or(0);
+            let text: String = spec.chars().filter(|&c| c != MARK).collect();
+            Self {
+                doc: Document::from_saved_text(&text),
+                caret,
+                vim: Vim::new(),
+                nl,
+                mark: 0,
+            }
+        }
+
+        fn keys(&mut self, keys: &str) {
+            let mut it = keys.chars().peekable();
+            while let Some(c) = it.next() {
+                let key = if c == '<' {
+                    let mut name = String::new();
+                    for d in it.by_ref() {
+                        if d == '>' {
+                            break;
+                        }
+                        name.push(d);
+                    }
+                    match name.as_str() {
+                        "Esc" => Key::esc(),
+                        "CR" => Key::new(KeyCode::Enter),
+                        "BS" => Key::new(KeyCode::Backspace),
+                        "C-r" => Key::ctrl('r'),
+                        other => panic!("key {other}"),
+                    }
+                } else {
+                    Key::ch(c)
+                };
+                self.press(key);
+            }
+        }
+
+        fn press(&mut self, key: Key) -> Feed {
+            let f = self.vim.feed(key, self.doc.rope(), self.caret, self.nl);
+            for a in &f.actions {
+                match a {
+                    Action::Edit { change, merge } => {
+                        if !merge {
+                            self.mark = self.doc.undo_mark();
+                        }
+                        self.doc
+                            .apply(&Transaction::single(change.clone()))
+                            .expect("edit applies");
+                        self.doc.merge_undo_since(self.mark);
+                    }
+                    Action::SetSelection { head, .. } => self.caret = *head,
+                    Action::Undo => {
+                        if let Some(c) = self.doc.undo_carets() {
+                            self.caret = c[0];
+                        }
+                        self.caret = norm(self.doc.rope(), self.caret);
+                    }
+                    Action::Redo => {
+                        if let Some(c) = self.doc.redo_carets() {
+                            self.caret = c[0];
+                        }
+                        self.caret = norm(self.doc.rope(), self.caret);
+                    }
+                }
+            }
+            f
+        }
+
+        fn show(&self) -> String {
+            let mut s = self.doc.text();
+            let byte = s.char_indices().nth(self.caret).map_or(s.len(), |(b, _)| b);
+            s.insert(byte, MARK);
+            s
+        }
+    }
+
+    fn run(spec: &str, keys: &str) -> String {
+        let mut h = H::new(spec, "\n");
+        h.keys(keys);
+        h.show()
+    }
+
+    fn run_crlf(spec: &str, keys: &str) -> String {
+        let mut h = H::new(spec, "\r\n");
+        h.keys(keys);
+        h.show()
+    }
+
+    #[test]
+    fn table_lf() {
+        let m = MARK;
+        let cases: &[(&str, &str, &str)] = &[
+            // motions and counts
+            ("‸abc def", "l", "a‸bc def"),
+            ("‸abc def", "3l", "abc‸ def"),
+            ("‸abc def", "99l", "abc de‸f"),
+            ("abc‸ def", "2h", "a‸bc def"),
+            ("‸abc def ghi", "w", "abc ‸def ghi"),
+            ("‸abc def ghi", "2w", "abc def ‸ghi"),
+            ("‸abc def", "e", "ab‸c def"),
+            ("ab‸c def", "e", "abc de‸f"),
+            ("abc d‸ef", "b", "abc ‸def"),
+            ("abc ‸def", "b", "‸abc def"),
+            ("foo.bar‸ baz", "b", "foo.‸bar baz"),
+            ("a‸bc", "0", "‸abc"),
+            ("‸abc\ndef", "$", "ab‸c\ndef"),
+            ("‸abc\ndef\nghi", "2$", "abc\nde‸f\nghi"),
+            ("a‸bc\ndef\nghi", "j", "abc\nd‸ef\nghi"),
+            ("abc\nd‸ef\nghi", "k", "a‸bc\ndef\nghi"),
+            ("ab‸cd\nx\nabcd", "jj", "abcd\nx\nab‸cd"),
+            ("ab‸cd\nx\nabcd", "j", "abcd\n‸x\nabcd"),
+            ("‸a\nb\nc", "G", "a\nb\n‸c"),
+            ("‸a\nb\nc\n", "G", "a\nb\n‸c\n"),
+            ("a\nb\n‸c", "gg", "‸a\nb\nc"),
+            ("‸a\nb\nc", "2G", "a\n‸b\nc"),
+            ("‸a\nb\nc", "3gg", "a\nb\n‸c"),
+            ("a\n  b\n‸c", "gg", "‸a\n  b\nc"),
+            ("‸a\n  b\nc", "2G", "a\n  ‸b\nc"),
+            // empty lines are words
+            ("‸a\n\nb", "w", "a\n‸\nb"),
+            ("a\n‸\nb", "w", "a\n\n‸b"),
+            ("a\n\n‸b", "b", "a\n‸\nb"),
+            // operators
+            ("‸abc def", "dw", "‸def"),
+            ("‸abc def ghi", "2dw", "‸ghi"),
+            ("‸abc def ghi", "d2w", "‸ghi"),
+            ("‸abc def", "de", "‸ def"),
+            ("abc ‸def", "db", "‸def"),
+            ("a‸bc def", "d$", "‸a"),
+            ("ab‸c", "d0", "‸c"),
+            ("a‸bcd", "dl", "a‸cd"),
+            ("ab‸c", "dl", "a‸b"),
+            ("abc ‸def\nxyz", "dw", "abc‸ \nxyz"),
+            ("‸ab\ncd\nef", "dd", "‸cd\nef"),
+            ("ab\n‸cd\nef", "dd", "ab\n‸ef"),
+            ("ab\ncd\n‸ef", "dd", "ab\n‸cd"),
+            ("ab\ncd\n‸ef\n", "dd", "ab\n‸cd\n"),
+            ("‸ab\ncd\nef", "2dd", "‸ef"),
+            ("‸ab\ncd\nef", "dj", "‸ef"),
+            ("ab\n‸cd\nef", "dk", "‸ef"),
+            ("‸ab\ncd\nef", "dG", "‸"),
+            ("ab\ncd\n‸ef", "dgg", "‸"),
+            ("‸ab", "dd", "‸"),
+            ("a‸b", "x", "‸a"),
+            ("‸abc", "2x", "‸c"),
+            ("‸abc", "9x", "‸"),
+            ("‸abc def", "cwxy<Esc>", "x‸y def"),
+            ("a‸bc def", "cwX<Esc>", "a‸X def"),
+            ("‸abc def", "ccz<Esc>", "‸z"),
+            ("ab\n‸cd\nef", "ccz<Esc>", "ab\n‸z\nef"),
+            ("‸abc", "c$Q<Esc>", "‸Q"),
+            // yank and paste
+            ("‸abc def", "ywwP", "abc abc‸ def"),
+            ("‸abc def", "yw$p", "abc defabc‸ "),
+            ("‸ab\ncd", "yyp", "ab\n‸ab\ncd"),
+            ("‸ab\ncd", "yyP", "‸ab\nab\ncd"),
+            ("ab\n‸cd", "yyp", "ab\ncd\n‸cd"),
+            ("‸ab\ncd", "yy2p", "ab\n‸ab\nab\ncd"),
+            ("‸ab\ncd", "ddp", "cd\n‸ab"),
+            ("‸abc", "xp", "b‸ac"),
+            ("‸abc", "xP", "‸abc"),
+            ("ab\n‸cd", "kyyjp", "ab\ncd\n‸ab"),
+            ("ab\n‸cd", "ykp", "ab\n‸ab\ncd\ncd"),
+            ("‸abc", "p", "‸abc"),
+            // insert family
+            ("a‸bc", "iX<Esc>", "a‸Xbc"),
+            ("a‸bc", "aX<Esc>", "ab‸Xc"),
+            ("  a‸bc", "IX<Esc>", "  ‸Xabc"),
+            ("a‸bc", "AX<Esc>", "abc‸X"),
+            ("a‸b\ncd", "oX<Esc>", "ab\n‸X\ncd"),
+            ("a‸b\ncd", "OX<Esc>", "‸X\nab\ncd"),
+            ("ab\nc‸d", "oX<Esc>", "ab\ncd\n‸X"),
+            ("a‸b", "ix<CR>y<Esc>", "ax\n‸yb"),
+            ("a‸b", "ixy<BS><BS><Esc>", "‸ab"),
+            ("a‸b", "3iX<Esc>", "aXX‸Xb"),
+            ("‸", "ihi<Esc>", "h‸i"),
+            // multi-byte
+            ("‸äö日本 x", "w", "äö日本 ‸x"),
+            ("‸äö日本 x", "e", "äö日‸本 x"),
+            ("‸äö日本", "2x", "‸日本"),
+            ("‸日本語\nabc", "jl", "日本語\na‸bc"),
+            ("日本‸語\nabcd", "j", "日本語\nab‸cd"),
+            ("‸😀a", "x", "‸a"),
+            ("‸😀a", "ylp", "😀‸😀a"),
+            // undo, redo
+            ("‸abc", "xu", "a‸bc"),
+            ("‸abc", "xxuu<C-r>", "‸bc"),
+            ("‸abc", "iXY<Esc>u", "‸abc"),
+            ("‸abc", "ddu", "ab‸c"),
+            // dot
+            ("‸a b c d", "dw.", "‸c d"),
+            ("‸a b c d e", "dw2.", "‸d e"),
+            ("‸a b c d e f", "2dw.", "‸e f"),
+            ("‸abcdef", "x...", "‸ef"),
+            ("a‸b", "iX<Esc>.", "a‸XXb"),
+            ("‸a\nb\nc\nd", "dd.", "‸c\nd"),
+            ("‸ab\nc", "AX<Esc>j.", "abX\nc‸X"),
+            ("‸a b", "cwZ<Esc>w.", "Z ‸Z"),
+            ("‸a\nb", "oX<Esc>.", "a\nX\n‸X\nb"),
+            ("‸ab", "3iX<Esc>.", "XXXX‸XXab"),
+            ("‸ab", ".", "‸ab"),
+            ("‸abc", "xyl.", "‸c"),
+            // pending state and reset
+            ("‸abc", "d<Esc>x", "‸bc"),
+            ("‸abc", "2<Esc>x", "‸bc"),
+            ("‸abc", "dzx", "‸bc"),
+            ("‸abc", "gzx", "‸bc"),
+            ("‸abc", "d2<Esc>l", "a‸bc"),
+            ("‸abc", "zzz", "‸abc"),
+            // edges
+            ("‸", "x", "‸"),
+            ("‸", "dd", "‸"),
+            ("‸", "w", "‸"),
+            ("‸", "e", "‸"),
+            ("‸", "b", "‸"),
+            ("‸", "$", "‸"),
+            ("‸", "j", "‸"),
+            ("‸", "G", "‸"),
+            ("‸", "dw", "‸"),
+            ("‸", "yyp", "\n‸"),
+            ("‸\n", "x", "‸\n"),
+            ("‸a", "dd", "‸"),
+            ("a‸b", "k", "a‸b"),
+        ];
+        let mut bad = Vec::new();
+        for (spec, keys, want) in cases {
+            let got = run(spec, keys);
+            if got != *want {
+                bad.push(format!("{spec:?} + {keys:?}: got {got:?}, want {want:?}"));
+            }
+        }
+        assert!(bad.is_empty(), "{}", bad.join("\n"));
+        assert_eq!(m, MARK);
+    }
+
+    #[test]
+    fn table_crlf() {
+        let cases: &[(&str, &str, &str)] = &[
+            ("‸ab\r\ncd\r\n", "$", "a‸b\r\ncd\r\n"),
+            ("‸ab\r\ncd\r\n", "j", "ab\r\n‸cd\r\n"),
+            ("a‸b\r\ncd\r\nef", "jj", "ab\r\ncd\r\ne‸f"),
+            ("‸ab\r\ncd\r\n", "G", "ab\r\n‸cd\r\n"),
+            ("‸ab\r\ncd\r\n", "dd", "‸cd\r\n"),
+            ("ab\r\n‸cd", "dd", "‸ab"),
+            ("ab\r\n‸cd\r\n", "dd", "‸ab\r\n"),
+            ("‸ab\r\ncd", "yyp", "ab\r\n‸ab\r\ncd"),
+            ("ab\r\n‸cd", "yyp", "ab\r\ncd\r\n‸cd"),
+            ("‸ab\r\ncd", "oX<Esc>", "ab\r\n‸X\r\ncd"),
+            ("‸ab\r\ncd", "OX<Esc>", "‸X\r\nab\r\ncd"),
+            ("ab‸\r\ncd", "ix<CR>y<Esc>", "abx\r\n‸y\r\ncd"),
+            ("‸ab\r\n\r\ncd", "w", "ab\r\n‸\r\ncd"),
+            ("ab ‸cd\r\nef", "dw", "ab‸ \r\nef"),
+            ("‸ab\r\ncd", "A!<Esc>", "ab‸!\r\ncd"),
+            ("ab\r\n‸cd", "i<BS><Esc>", "a‸bcd"),
+            ("‸ab\r\ncd", "ccx<Esc>", "‸x\r\ncd"),
+            ("‸ab\r\ncd\r\n", "dj", "‸"),
+        ];
+        for (spec, keys, want) in cases {
+            assert_eq!(run_crlf(spec, keys), *want, "{spec:?} + {keys:?}");
+        }
+    }
+
+    #[test]
+    fn visual_modes() {
+        let cases: &[(&str, &str, &str)] = &[
+            ("‸abc def", "vld", "‸c def"),
+            ("‸abc def", "vex", "‸ def"),
+            ("‸abc def", "vey$p", "abc defab‸c"),
+            ("a‸bc", "vd", "a‸c"),
+            ("‸abc def", "vwd", "‸ef"),
+            ("‸abc\ndef\nghi", "Vjd", "‸ghi"),
+            ("ab\n‸cd\nef", "Vd", "ab\n‸ef"),
+            ("ab\n‸cd\nef", "Vjd", "‸ab"),
+            ("‸ab\ncd", "Vcx<Esc>", "‸x\ncd"),
+            ("‸abc def", "vl<Esc>x", "a‸c def"),
+            ("a‸bcd", "vlohd", "‸d"),
+            ("‸abc", "vlcZ<Esc>", "‸Zc"),
+            ("‸ab\ncd", "Vyjp", "ab\ncd\n‸ab"),
+            ("‸abc", "vvx", "‸bc"),
+            ("‸abc", "vVd", ""),
+        ];
+        for (spec, keys, want) in cases {
+            if want.is_empty() {
+                // Line-wise over the only line leaves an empty buffer.
+                let mut h = H::new(spec, "\n");
+                h.keys(keys);
+                assert_eq!(h.doc.text(), "", "{spec:?} + {keys:?}");
+                continue;
+            }
+            assert_eq!(run(spec, keys), *want, "{spec:?} + {keys:?}");
+        }
+    }
+
+    #[test]
+    fn visual_reports_selection() {
+        let mut h = H::new("‸abcd", "\n");
+        let f = h.press(Key::ch('v'));
+        assert_eq!(h.vim.mode(), Mode::Visual);
+        assert!(f.handled);
+        let f = h.press(Key::ch('l'));
+        assert_eq!(
+            f.actions.last(),
+            Some(&Action::SetSelection { anchor: 0, head: 1 })
+        );
+        h.press(Key::esc());
+        assert_eq!(h.vim.mode(), Mode::Normal);
+    }
+
+    #[test]
+    fn modifier_chords_bypass() {
+        let mut h = H::new("‸abc", "\n");
+        for key in [
+            Key {
+                cmd: true,
+                ..Key::ch('s')
+            },
+            Key {
+                alt: true,
+                ..Key::ch('x')
+            },
+            Key::ctrl('s'),
+            Key::ctrl('f'),
+            Key::new(KeyCode::Other),
+            Key::new(KeyCode::Enter),
+        ] {
+            let f = h.press(key);
+            assert!(!f.handled && f.actions.is_empty(), "{key:?}");
+        }
+        assert_eq!(h.doc.text(), "abc");
+        // Ctrl+R is only claimed in Normal mode.
+        h.keys("i");
+        let f = h.press(Key::ctrl('r'));
+        assert!(!f.handled);
+    }
+
+    #[test]
+    fn modes_and_pending() {
+        let mut h = H::new("‸abc def", "\n");
+        assert_eq!(h.vim.mode(), Mode::Normal);
+        h.keys("2d");
+        assert_eq!(h.vim.pending(), "2d");
+        h.keys("3");
+        assert_eq!(h.vim.pending(), "2d3");
+        h.press(Key::esc());
+        assert_eq!(h.vim.pending(), "");
+        h.keys("g");
+        assert_eq!(h.vim.pending(), "g");
+        h.keys("i");
+        assert_eq!(h.vim.pending(), "");
+        assert_eq!(h.vim.mode(), Mode::Normal);
+        h.keys("i");
+        assert_eq!(h.vim.mode(), Mode::Insert);
+        h.press(Key::esc());
+        assert_eq!(h.vim.mode(), Mode::Normal);
+        h.keys("v");
+        assert_eq!(h.vim.mode(), Mode::Visual);
+        h.keys("V");
+        assert_eq!(h.vim.mode(), Mode::VisualLine);
+        h.keys("V");
+        assert_eq!(h.vim.mode(), Mode::Normal);
+    }
+
+    #[test]
+    fn each_command_and_insert_session_is_one_undo_step() {
+        let mut h = H::new("‸abc", "\n");
+        h.keys("ixyz<Esc>");
+        assert_eq!(h.doc.text(), "xyzabc");
+        h.keys("u");
+        assert_eq!(h.doc.text(), "abc");
+        h.keys("cwq<Esc>");
+        assert_eq!(h.doc.text(), "q");
+        h.keys("u");
+        assert_eq!(h.doc.text(), "abc");
+        h.keys("ox<CR>y<Esc>");
+        assert_eq!(h.doc.text(), "abc\nx\ny");
+        h.keys("u");
+        assert_eq!(h.doc.text(), "abc");
+        h.keys("ix<Esc>.");
+        h.keys("u");
+        assert_eq!(h.doc.text(), "abxc");
+    }
+
+    #[test]
+    fn untouched_buffer_when_nothing_to_do() {
+        let mut h = H::new("‸abc", "\n");
+        let f = h.press(Key::ch('p'));
+        assert!(f.actions.iter().all(|a| !matches!(a, Action::Edit { .. })));
+    }
+
+    #[test]
+    fn out_of_range_caret_is_clamped() {
+        let mut v = Vim::new();
+        let r = Rope::from_str("ab");
+        let f = v.feed(Key::ch('l'), &r, 99, "\n");
+        assert!(f.handled);
+        assert!(f.actions.iter().all(|a| match a {
+            Action::SetSelection { head, .. } => *head <= 2,
+            _ => true,
+        }));
+    }
+
+    #[test]
+    fn random_keys_never_panic_and_keep_the_caret_in_bounds() {
+        let keys: Vec<Key> = "hjklwbe0$gGdcyxpPiaIAoOvVu.123\n"
+            .chars()
+            .map(Key::ch)
+            .chain([
+                Key::esc(),
+                Key::new(KeyCode::Enter),
+                Key::new(KeyCode::Backspace),
+                Key::ctrl('r'),
+            ])
+            .collect();
+        for (seed, text) in [
+            (1u64, ""),
+            (2, "a"),
+            (3, "\n"),
+            (4, "ab cd\r\n\r\nef.gh\n"),
+            (5, "日本 語\nä\n\n\nx"),
+        ] {
+            for nl in ["\n", "\r\n"] {
+                let mut h = H::new(text, nl);
+                let mut state = seed;
+                for _ in 0..500 {
+                    state = state
+                        .wrapping_mul(6364136223846793005)
+                        .wrapping_add(1442695040888963407);
+                    let k = keys[(state >> 33) as usize % keys.len()];
+                    h.press(k);
+                    assert!(h.caret <= h.doc.len_chars(), "{text:?} {k:?}");
+                }
+            }
+        }
+    }
+
+    #[test]
+    fn idle_machine_holds_no_heap() {
+        let v = Vim::new();
+        assert_eq!(v.rec.capacity(), 0);
+        assert_eq!(v.last.capacity(), 0);
+        assert_eq!(v.ins_text.capacity(), 0);
+        assert!(v.reg.is_none());
+    }
+}
