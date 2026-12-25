@@ -179,6 +179,22 @@ const UI_KEYS: [(&str, &[&str]); 8] = [
     ("error", &["editorError.foreground", "errorForeground"]),
 ];
 
+/// The optional keys of #934, from VS Code workbench colours.
+const EXTRA_KEYS: [(&str, &[&str]); 9] = [
+    ("tab-active", &["tab.activeBackground"]),
+    ("tab-inactive", &["tab.inactiveBackground"]),
+    ("tab-hover", &["tab.hoverBackground"]),
+    ("tab-accent", &["tab.activeBorderTop"]),
+    ("gutter", &["editorGutter.background"]),
+    ("line-number-active", &["editorLineNumber.activeForeground"]),
+    ("current-line", &["editor.lineHighlightBackground"]),
+    ("selection", &["editor.selectionBackground"]),
+    ("match", &["editor.findMatchHighlightBackground"]),
+];
+
+const MATCH_CURRENT: &[&str] = &["editor.findMatchBackground"];
+const BRACKET_MATCH: &[&str] = &["editorBracketMatch.border"];
+
 const WARNING_KEYS: &[&str] = &["editorWarning.foreground", "list.warningForeground"];
 
 /// Token scope prefixes per syntax key, best first.
@@ -257,6 +273,17 @@ fn build(source: Source, fallback_name: &str) -> Result<Imported, ImportError> {
     }
     if let Some(c) = find(WARNING_KEYS, &mut colour_used) {
         out.push(("warning", flatten(c, under)));
+    }
+    for (key, names) in EXTRA_KEYS.iter().chain(
+        [
+            ("match-current", MATCH_CURRENT),
+            ("bracket-match", BRACKET_MATCH),
+        ]
+        .iter(),
+    ) {
+        if let Some(c) = find(names, &mut colour_used) {
+            out.push((key, flatten(c, under)));
+        }
     }
     let has = |out: &[(&str, Color32)], k: &str| out.iter().any(|(n, _)| *n == k);
 
@@ -631,6 +658,10 @@ fn read_plist(text: &str) -> Result<Source, ImportError> {
                     "foreground" => "editor.foreground",
                     "caret" => "editorCursor.foreground",
                     "selection" => "editor.selectionBackground",
+                    "lineHighlight" => "editor.lineHighlightBackground",
+                    "findHighlight" => "editor.findMatchHighlightBackground",
+                    "gutter" => "editorGutter.background",
+                    "gutterForeground" => "editorLineNumber.foreground",
                     _ => {
                         src.ignored += 1;
                         continue;
@@ -854,6 +885,10 @@ mod tests {
         <key>foreground</key><string>#D8DAE6</string>
         <key>caret</key><string>#66CCFF</string>
         <key>lineHighlight</key><string>#FFFFFF10</string>
+        <key>selection</key><string>#3A5FCD80</string>
+        <key>gutter</key><string>#161821</string>
+        <key>gutterForeground</key><string>#6B7089</string>
+        <key>invisibles</key><string>#333333</string>
       </dict>
     </dict>
     <dict>
@@ -892,6 +927,15 @@ mod tests {
     "editorError.foreground": "#C0392B",
     "editorGroup.border": "#D8D2C0",
     "tab.activeBackground": "#FFFFFF",
+    "tab.inactiveBackground": "#E6E2D6",
+    "tab.hoverBackground": "#F2EFE6",
+    "tab.activeBorderTop": "#7A3E9D",
+    "editorGutter.background": "#F4F1E8",
+    "editorLineNumber.activeForeground": "#2B2B2B",
+    "editor.lineHighlightBackground": "#00000010",
+    "editor.findMatchHighlightBackground": "#EA5C0055",
+    "editor.findMatchBackground": "#A8AC94",
+    "editorBracketMatch.border": "#888888",
   },
   "tokenColors": [
     { "scope": ["keyword", "storage.type"], "settings": { "foreground": "#7A3E9D", "fontStyle": "bold" } },
@@ -914,10 +958,23 @@ mod tests {
         assert_eq!(p.syntax.comment, Color32::from_rgb(0x70, 0x75, 0x90));
         assert_eq!(p.syntax.string, Color32::from_rgb(0xE6, 0xB4, 0x50));
         assert_eq!(p.syntax.keyword, Color32::from_rgb(0xFF, 0x7A, 0x93));
-        // Used: caret(accent), lineHighlight dropped, uuid dropped,
-        // markup rule dropped, fontStyle of the comment dropped.
+        // Dropped: uuid, invisibles, the markup rule and the comment's
+        // fontStyle.
         assert_eq!(r.dropped, 4);
-        assert!(r.colours >= 7);
+        let line = |k: &str| {
+            r.text
+                .lines()
+                .find_map(|l| l.strip_prefix(&format!("{k} = ")))
+                .map(str::to_owned)
+        };
+        assert_eq!(line("gutter").as_deref(), Some("#161821"));
+        assert_eq!(line("muted").as_deref(), Some("#6B7089"));
+        // #FFFFFF10 over #1B1D26 is a faint lift, not white.
+        let cl = line("current-line").unwrap();
+        assert_ne!(cl, "#FFFFFF");
+        assert!(cl.as_str() > "#1B1D26");
+        // #3A5FCD80 over the canvas lies between both.
+        assert_eq!(p.ui.selection, Some(Color32::from_rgb(0x27, 0x3E, 0x7C)));
     }
 
     #[test]
@@ -934,9 +991,26 @@ mod tests {
         // The selection colour has alpha: flattened onto the canvas, so
         // the accent is opaque and not the raw blue.
         assert_ne!(p.accent, Color32::from_rgb(0x33, 0x66, 0xFF));
-        // include, tab.activeBackground, the bold rule and keyword's
-        // fontStyle are not used.
-        assert_eq!(r.dropped, 4);
+        assert_eq!(p.ui.tab_active, Some(Color32::WHITE));
+        assert_eq!(p.ui.tab_inactive, Some(Color32::from_rgb(0xE6, 0xE2, 0xD6)));
+        assert_eq!(p.ui.tab_accent, Some(Color32::from_rgb(0x7A, 0x3E, 0x9D)));
+        assert_eq!(p.ui.gutter, Some(Color32::from_rgb(0xF4, 0xF1, 0xE8)));
+        assert_eq!(
+            p.ui.find_match_current,
+            Some(Color32::from_rgb(0xA8, 0xAC, 0x94))
+        );
+        assert_eq!(
+            p.ui.bracket_match,
+            Some(Color32::from_rgb(0x88, 0x88, 0x88))
+        );
+        assert!(p.ui.tab_hover.is_some() && p.ui.line_number_active.is_some());
+        // 6% black over the canvas: a little darker, same hue.
+        assert_eq!(p.ui.current_line, Some(Color32::from_rgb(0xEB, 0xE9, 0xE3)));
+        // The translucent orange is blended, not dropped or kept raw.
+        assert_ne!(p.ui.find_match, Some(Color32::from_rgb(0xEA, 0x5C, 0x00)));
+        assert!(p.ui.find_match.is_some());
+        // include, the bold rule and keyword's fontStyle are not used.
+        assert_eq!(r.dropped, 3);
     }
 
     #[test]

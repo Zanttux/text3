@@ -191,8 +191,15 @@ impl Shell {
                                 if missing {
                                     ax_name = format!("{ax_name}, {missing_l}");
                                 }
+                                // Room behind the tab for a theme's hover colour (#934).
+                                let hover_slot =
+                                    p.ui.tab_hover.map(|_| ui.painter().add(egui::Shape::Noop));
                                 let frame = egui::Frame::NONE
-                                    .fill(if is_active { p.canvas } else { p.surface })
+                                    .fill(if is_active {
+                                        p.tab_active_bg()
+                                    } else {
+                                        p.tab_inactive_bg()
+                                    })
                                     // A 24×24 close target (WCAG 2.5.8) in the
                                     // same tab height (#195).
                                     .inner_margin(egui::Margin {
@@ -308,7 +315,7 @@ impl Shell {
                                         rect.min,
                                         egui::vec2(rect.width(), 2.0),
                                     );
-                                    painter.rect_filled(top, 0.0, p.accent);
+                                    painter.rect_filled(top, 0.0, p.tab_accent_colour());
                                 } else {
                                     painter.hline(
                                         rect.x_range(),
@@ -329,6 +336,13 @@ impl Shell {
                                     egui::Id::unique(("text3-tab", tab.id)),
                                     egui::Sense::click_and_drag(),
                                 );
+                                if let (Some(slot), Some(c)) = (hover_slot, p.ui.tab_hover)
+                                    && !is_active
+                                    && r.hovered()
+                                {
+                                    ui.painter()
+                                        .set(slot, egui::Shape::rect_filled(rect, 0.0, c));
+                                }
                                 ui.ctx().accesskit_node_builder(r.id, |n| {
                                     n.set_role(egui::accesskit::Role::Tab);
                                     n.set_label(ax_name.as_str());

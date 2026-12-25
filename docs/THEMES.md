@@ -50,6 +50,15 @@ tag = #569cd6
 attribute = #9cdcfe
 ```
 
+Optional extras (#934), each falling back to what the colour was before
+the key existed, so older files and the bundled themes look the same:
+`tab-active` (canvas), `tab-inactive` (surface), `tab-hover` (none),
+`tab-accent` (accent), `gutter` (none), `line-number-active` (text),
+`current-line` (none), `selection` (accent, tinted), `match` (warning,
+tinted), `match-current` (match), `bracket-match` (muted). The palette grows by 11 optional colours (55 bytes), read
+only where they are drawn. Bundled themes set none; their contrast
+pairs for tabs, line numbers and brackets are in the AA test.
+
 `name` is required; missing colours come from the Text³ dark theme (or
 the light one with `dark = false`). Files over 64 KB or not UTF-8,
 unknown keys and colours that are not `#RRGGBB` are reported in Settings,
