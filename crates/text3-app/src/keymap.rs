@@ -147,7 +147,9 @@ impl Preset {
 
     /// `overrides` for macOS (`mac`) or any other platform. On macOS Cmd+H
     /// is the system's Hide (#395), so Replace keeps the default
-    /// Cmd+Option+F and Fold/Unfold move to Cmd+Option+[ and ].
+    /// Cmd+Option+F. Fold and Unfold use letters, not brackets (#889): on
+    /// Finnish, German and other layouts `[` needs Option, so
+    /// Cmd+Option+[ cannot be typed there.
     pub fn overrides_for(self, mac: bool) -> &'static [(&'static str, &'static str)] {
         match self {
             Preset::Default => &[],
@@ -163,8 +165,8 @@ impl Preset {
                 ("tools.upper-case", "Mod+Shift+U"),
                 ("tools.lower-case", "Mod+U"),
                 ("view.unfold-all", "Alt+Shift+0"),
-                ("view.fold", "Mod+Alt+OpenBracket"),
-                ("view.unfold", "Mod+Alt+CloseBracket"),
+                ("view.fold", "Mod+Alt+Shift+F"),
+                ("view.unfold", "Mod+Alt+Shift+U"),
                 ("edit.complete-word", "Mod+Enter"),
             ],
             Preset::NotepadPlusPlus => &[
@@ -363,6 +365,15 @@ mod tests {
             .copied()
             .collect();
         assert_eq!(on_mac["edit.replace"], "Mod+Alt+F");
+        // #889: no bracket chords with Option (unreachable where `[` needs
+        // Option) and no two preset chords alike.
+        let mut seen = std::collections::BTreeSet::new();
+        for (id, s) in Preset::NotepadPlusPlus.overrides_for(true) {
+            assert!(!(s.contains("Alt+") && s.contains("Bracket")), "{id}: {s}");
+            if *s != "none" {
+                assert!(seen.insert(*s), "{id}: duplicate chord {s}");
+            }
+        }
         // Every command keeps the same set of ids on both platforms.
         let ids = |m| {
             Preset::NotepadPlusPlus
