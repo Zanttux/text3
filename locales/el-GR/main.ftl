@@ -837,6 +837,7 @@ theme-error-line = { $file }, γραμμή { $line }: { $reason }
 theme-error-format = αναμενόταν κλειδί = τιμή
 theme-error-key = άγνωστο κλειδί «{ $key }»
 theme-error-color = το «{ $key }» δεν είναι χρώμα #RRGGBB
+theme-error-style = το «{ $key }» δέχεται μετά το χρώμα μόνο bold, italic ή underline
 theme-error-name = { $file }: το όνομα λείπει
 theme-error-size = το { $file } είναι μεγαλύτερο από { $max } KB
 theme-error-encoding = Το { $file } δεν είναι κείμενο UTF-8

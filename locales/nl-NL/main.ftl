@@ -837,6 +837,7 @@ theme-error-line = { $file }, regel { $line }: { $reason }
 theme-error-format = sleutel = waarde verwacht
 theme-error-key = onbekende sleutel ‘{ $key }’
 theme-error-color = ‘{ $key }’ is geen #RRGGBB-kleur
+theme-error-style = ‘{ $key }’ mag na de kleur alleen bold, italic of underline hebben
 theme-error-name = { $file }: de naam ontbreekt
 theme-error-size = { $file } is groter dan { $max } KB
 theme-error-encoding = { $file } is geen UTF-8-tekst

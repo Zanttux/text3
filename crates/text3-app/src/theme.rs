@@ -61,6 +61,44 @@ pub struct UiKeys {
     pub find_match: Option<Color32>,
     pub find_match_current: Option<Color32>,
     pub bracket_match: Option<Color32>,
+    /// Bold, italic and underline per syntax colour (#936).
+    pub styles: SyntaxStyles,
+}
+
+/// Font styles of a token colour, as bits.
+pub mod font {
+    pub const BOLD: u8 = 1;
+    pub const ITALIC: u8 = 2;
+    pub const UNDERLINE: u8 = 4;
+}
+
+/// Font style bits ([`font`]) of the nine syntax colours, 9 bytes. All
+/// zero (the default, and every bundled theme) draws exactly as before.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
+pub struct SyntaxStyles {
+    pub keyword: u8,
+    pub string: u8,
+    pub escape: u8,
+    pub comment: u8,
+    pub number: u8,
+    pub function: u8,
+    pub type_: u8,
+    pub tag: u8,
+    pub attribute: u8,
+}
+
+impl SyntaxStyles {
+    pub const NONE: Self = Self {
+        keyword: 0,
+        string: 0,
+        escape: 0,
+        comment: 0,
+        number: 0,
+        function: 0,
+        type_: 0,
+        tag: 0,
+        attribute: 0,
+    };
 }
 
 impl UiKeys {
@@ -77,6 +115,7 @@ impl UiKeys {
         find_match: None,
         find_match_current: None,
         bracket_match: None,
+        styles: SyntaxStyles::NONE,
     };
 }
 
@@ -711,6 +750,40 @@ pub fn syntax(p: &Palette, style: text3_language::Style) -> Color32 {
         S::Variable => p.text,
         S::Operator | S::Punctuation => p.muted,
     }
+}
+
+/// Font style bits ([`font`]) for `style`: 0 unless the theme sets some.
+pub fn syntax_font(p: &Palette, style: text3_language::Style) -> u8 {
+    use text3_language::Style as S;
+    let c = &p.ui.styles;
+    match style {
+        S::Keyword => c.keyword,
+        S::String => c.string,
+        S::Escape => c.escape,
+        S::Comment => c.comment,
+        S::Number | S::Constant => c.number,
+        S::Function => c.function,
+        S::Type => c.type_,
+        S::Tag => c.tag,
+        S::Attribute | S::Property => c.attribute,
+        S::Variable | S::Operator | S::Punctuation => 0,
+    }
+}
+
+/// The text format of a syntax span in colour `color` with font style
+/// bits `bits`. The editor font has only a regular face, so bold draws
+/// as regular (the colour still applies); italic is egui's slant and
+/// underline a 1 px line in the token colour. With no bits this is the
+/// plain format, byte for byte what it was before (#936).
+pub fn token_format(font: &egui::FontId, color: Color32, bits: u8) -> egui::text::TextFormat {
+    let mut f = egui::text::TextFormat::simple(font.clone(), color);
+    if bits != 0 {
+        f.italics = bits & self::font::ITALIC != 0;
+        if bits & self::font::UNDERLINE != 0 {
+            f.underline = egui::Stroke::new(1.0, color);
+        }
+    }
+    f
 }
 
 #[cfg(test)]

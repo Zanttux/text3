@@ -863,6 +863,7 @@ theme-error-line = { $file }, linia { $line }: { $reason }
 theme-error-format = se aștepta cheie = valoare
 theme-error-key = cheie necunoscută „{ $key }”
 theme-error-color = „{ $key }” nu este o culoare #RRGGBB
+theme-error-style = „{ $key }” poate avea după culoare doar bold, italic sau underline
 theme-error-name = { $file }: numele lipsește
 theme-error-size = { $file } depășește { $max } KB
 theme-error-encoding = { $file } nu este text UTF-8

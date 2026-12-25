@@ -891,6 +891,7 @@ theme-error-line = { $file }, řádek { $line }: { $reason }
 theme-error-format = očekáváno klíč = hodnota
 theme-error-key = neznámý klíč „{ $key }“
 theme-error-color = „{ $key }“ není barva ve formátu #RRGGBB
+theme-error-style = „{ $key }“ smí mít za barvou jen bold, italic nebo underline
 theme-error-name = { $file }: název chybí
 theme-error-size = { $file } je větší než { $max } KB
 theme-error-encoding = { $file } není text v kódování UTF-8

@@ -2875,7 +2875,13 @@ fn line_job(
         if a > cursor {
             job.append(&text[cursor..a], 0.0, plain.clone());
         }
-        let fmt = TextFormat::simple(font.clone(), theme::syntax(palette, s.style));
+        let color = theme::syntax(palette, s.style);
+        let bits = theme::syntax_font(palette, s.style);
+        let fmt = if bits == 0 {
+            TextFormat::simple(font.clone(), color)
+        } else {
+            theme::token_format(font, color, bits)
+        };
         job.append(&text[a..b], 0.0, fmt);
         cursor = b;
     }
@@ -2888,6 +2894,37 @@ fn line_job(
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// Font styles reach the layout job (#936): none set gives the plain
+    /// format (same galley cache key as before), italic and underline
+    /// differ, bold alone draws as regular.
+    #[test]
+    fn line_job_applies_token_font_styles() {
+        use crate::theme::{SyntaxStyles, font};
+        use text3_language::Style;
+        let font_id = FontId::monospace(14.0);
+        let spans = [CharSpan {
+            range: 0..2,
+            style: Style::Keyword,
+        }];
+        let base = theme::DARK;
+        let plain = line_job("fn x".into(), 0, &spans, &font_id, &base);
+        let want = egui::text::TextFormat::simple(font_id.clone(), base.syntax.keyword);
+        assert_eq!(plain.sections[0].format, want);
+        let mut p = base;
+        p.ui.styles = SyntaxStyles {
+            keyword: font::ITALIC | font::UNDERLINE,
+            ..SyntaxStyles::NONE
+        };
+        let job = line_job("fn x".into(), 0, &spans, &font_id, &p);
+        let f = &job.sections[0].format;
+        assert!(f.italics);
+        assert_eq!(f.underline.color, base.syntax.keyword);
+        assert!(!job.sections[1].format.italics, "plain text stays plain");
+        p.ui.styles.keyword = font::BOLD;
+        let job = line_job("fn x".into(), 0, &spans, &font_id, &p);
+        assert_eq!(job.sections[0].format, want, "bold alone: regular face");
+    }
 
     /// Minimap blocks: runs of non-blank characters per display row, tabs
     /// to the next stop, folded lines skipped.
