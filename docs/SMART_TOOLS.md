@@ -5,3 +5,7 @@ Action registry: id, label, applicable MIME/selection, input limits, pure transf
 
 ## Reusable pipelines
 Compose deterministic offline transformations as declarative, versioned steps with preview, cancellation, bounded resources and one undoable transaction. Import/export recipes as data, never executable scripts. Validate schemas and reject unknown steps. Example: Base64 decode → parse JSON → sort keys → format → replace selection.
+
+## Status (2026-12-25)
+Built: Smart Views for CSV (editable grid), JSON (tree), XML and YAML, Markdown preview and the log viewer; Smart Actions JSON validate, format and minify, sort and dedupe lines, trim whitespace, case conversion and newline conversion; diff of two tabs, files, the clipboard or the saved version, also as `text3 --diff`; Compare with Committed Version (#466).
+Open: Base64, URL encode/decode, UUID and timestamp actions (#926); reusable pipelines (#927).
