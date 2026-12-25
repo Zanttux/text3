@@ -842,6 +842,7 @@ theme-error-size = { $file } er større enn { $max } KB
 theme-error-encoding = { $file } er ikke UTF-8-tekst
 theme-error-read = { $file } kunne ikke leses: { $reason }
 theme-error-too-many = { $file } ble ikke lest: bare de første { $max } temafilene leses
+theme-error-kept = { $error }. Temaet beholder det nåværende utseendet; rett filen og lagre på nytt.
 
 file-print = Skriv ut…
 file-export-pdf = Eksporter som PDF…

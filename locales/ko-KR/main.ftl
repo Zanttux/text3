@@ -813,6 +813,7 @@ theme-error-size = { $file }의 크기가 { $max }KB를 넘습니다
 theme-error-encoding = { $file }은(는) UTF-8 텍스트가 아닙니다
 theme-error-read = { $file }을(를) 읽을 수 없습니다: { $reason }
 theme-error-too-many = { $file }을(를) 읽지 않았습니다: 처음 { $max }개의 테마 파일만 읽습니다
+theme-error-kept = { $error }. 테마는 현재 모양을 유지합니다. 파일을 수정한 뒤 다시 저장하세요.
 
 file-print = 프린트…
 file-export-pdf = PDF로 내보내기…

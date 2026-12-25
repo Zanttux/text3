@@ -842,6 +842,7 @@ theme-error-size = { $file } ist größer als { $max } KB
 theme-error-encoding = { $file } ist kein UTF-8-Text
 theme-error-read = { $file } konnte nicht gelesen werden: { $reason }
 theme-error-too-many = { $file } wurde nicht gelesen: Nur die ersten { $max } Designdateien werden gelesen
+theme-error-kept = { $error }. Das Design behält sein aktuelles Aussehen; korrigiere die Datei und speichere erneut.
 
 file-print = Drucken…
 file-export-pdf = Als PDF exportieren…

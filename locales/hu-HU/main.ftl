@@ -842,6 +842,7 @@ theme-error-size = a(z) { $file } nagyobb, mint { $max } KB
 theme-error-encoding = a(z) { $file } nem UTF-8 szöveg
 theme-error-read = a(z) { $file } nem olvasható: { $reason }
 theme-error-too-many = a(z) { $file } nem lett beolvasva: csak az első { $max } témafájl kerül beolvasásra
+theme-error-kept = { $error }. A téma megtartja a jelenlegi megjelenését; javítsa ki a fájlt, és mentse újra.
 
 file-print = Nyomtatás…
 file-export-pdf = Exportálás PDF-be…

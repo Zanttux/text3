@@ -896,6 +896,7 @@ theme-error-size = { $file } jest większy niż { $max } KB
 theme-error-encoding = { $file } nie jest tekstem UTF-8
 theme-error-read = Nie można odczytać { $file }: { $reason }
 theme-error-too-many = Nie odczytano { $file }: odczytywanych jest tylko pierwszych { $max } plików motywów
+theme-error-kept = { $error }. Motyw zachowuje obecny wygląd; popraw plik i zapisz ponownie.
 
 file-print = Drukuj…
 file-export-pdf = Eksportuj jako PDF…

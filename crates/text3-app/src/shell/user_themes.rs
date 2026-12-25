@@ -25,10 +25,18 @@ pub(super) struct UserThemes {
     again: bool,
     /// Settings › Appearance was shown last frame.
     shown: bool,
+    /// The chosen user theme's file as last seen: its id, modified time
+    /// and size (#933). Compared on window focus; no watcher runs.
+    stamp: Option<(String, Option<Stamp>)>,
+    /// The read in progress or queued was asked for by an edit of the
+    /// chosen file: say in the status bar if it is not used (#933).
+    report: bool,
     /// Reads used (tests).
     #[cfg(test)]
     used: usize,
 }
+
+type Stamp = (std::time::SystemTime, u64);
 
 impl UserThemes {
     /// A read of the folder is running (tests).
@@ -48,6 +56,7 @@ impl Shell {
         );
         self.themes.list = list;
         self.themes.errors = errors;
+        self.themes.stamp = self.own_stamp();
         // A chosen user theme not found by its file name (missing for now,
         // or a name the settings cannot spell): look for it in the folder,
         // in the background.
@@ -128,14 +137,73 @@ impl Shell {
         }
     }
 
+    /// The chosen user theme's file as it is now (`None` for a bundled
+    /// theme: nothing is watched for those). One `stat`.
+    fn own_stamp(&self) -> Option<(String, Option<Stamp>)> {
+        let id = self.settings.color_theme.as_deref()?;
+        let (path, _) = themes::chosen_path(self.settings_dir.as_deref(), Some(id))?;
+        let stamp = std::fs::metadata(path)
+            .ok()
+            .and_then(|m| Some((m.modified().ok()?, m.len())));
+        Some((id.to_owned(), stamp))
+    }
+
+    /// The window regained focus: if the chosen user theme's file changed
+    /// since it was last seen (an external editor), read it again in the
+    /// background (#933). A changed choice only records the new file.
+    pub(super) fn own_theme_maybe_edited(&mut self) {
+        let now = self.own_stamp();
+        let changed = match (&self.themes.stamp, &now) {
+            (Some((a, x)), Some((b, y))) => a == b && x != y,
+            _ => false,
+        };
+        self.themes.stamp = now;
+        if changed {
+            self.themes.report = true;
+            self.read_themes();
+        }
+    }
+
+    /// A file was saved at `path`: if it is the chosen user theme's file,
+    /// read it again (in the background) and say if it is not used.
+    pub(super) fn theme_file_saved(&mut self, path: &std::path::Path) {
+        let id = self.settings.color_theme.as_deref();
+        if !themes::is_chosen_file(self.settings_dir.as_deref(), id, path) {
+            return;
+        }
+        self.themes.stamp = self.own_stamp();
+        self.themes.report = true;
+        self.read_themes();
+    }
+
     /// Use a fresh read of the folder, and apply the chosen theme again
     /// when its colours changed (#394): `apply_theme` only notices a
-    /// different choice, not an edited file.
-    fn use_themes(&mut self, (list, errors): List) {
-        let before = self.chosen_palette().copied();
+    /// different choice, not an edited file. A chosen file that now fails
+    /// keeps the look in use, and its error is shown (#933).
+    fn use_themes(&mut self, (mut list, errors): List) {
+        let old = self.chosen_entry().cloned();
+        let before = old.as_ref().map(|t| t.palette);
+        let report = std::mem::take(&mut self.themes.report);
+        let stem = themes::chosen_path(
+            self.settings_dir.as_deref(),
+            self.settings.color_theme.as_deref(),
+        )
+        .map(|(_, stem)| format!("{stem}.theme"));
+        if let (Some(old), Some(file)) = (old, stem)
+            && let Some(e) = errors.iter().find(|e| e.file() == file)
+        {
+            if !list.iter().any(|t| t.id == old.id) {
+                list.push(old);
+            }
+            if report {
+                let error = self.theme_error(e);
+                let msg = self.t("theme-error-kept", &[("error", error.into())]);
+                self.status = Some((msg, true));
+            }
+        }
         self.themes.list = list;
         self.themes.errors = errors;
-        if before != self.chosen_palette().copied() {
+        if before != self.chosen_palette() {
             self.applied_theme = None;
         }
         #[cfg(test)]
@@ -491,5 +559,83 @@ mod tests {
             .map(|t| t.id.as_str())
             .collect();
         assert_eq!(users, ["user:ocean"], "listed once");
+    }
+
+    /// The chosen file edited elsewhere is read again when the window
+    /// regains focus; an unchanged file and a bundled theme read nothing
+    /// (#933).
+    #[test]
+    fn an_edit_of_the_chosen_file_is_applied_on_focus() {
+        let d = themes_dir();
+        let ctx = egui::Context::default();
+        let mut s = shell_in(d.path(), Some("user:ocean"));
+        run(&ctx, &mut s);
+        s.own_theme_maybe_edited();
+        assert!(!s.themes.is_loading(), "unchanged: nothing is read");
+        std::fs::write(
+            d.path().join("themes/ocean.theme"),
+            "name = Ocean\ncanvas = #334455\n# edited\n",
+        )
+        .unwrap();
+        s.own_theme_maybe_edited();
+        assert!(s.themes.is_loading());
+        run_until_read(&ctx, &mut s);
+        run(&ctx, &mut s);
+        assert_eq!(
+            drawn(&ctx, &s),
+            Some(egui::Color32::from_rgb(0x33, 0x44, 0x55))
+        );
+        s.own_theme_maybe_edited();
+        assert!(!s.themes.is_loading(), "seen once");
+
+        let mut b = shell_in(d.path(), Some("nord"));
+        run(&ctx, &mut b);
+        std::fs::write(d.path().join("themes/ocean.theme"), "name = X\n").unwrap();
+        b.own_theme_maybe_edited();
+        assert!(!b.themes.is_loading(), "a bundled theme watches nothing");
+    }
+
+    /// A bad edit keeps the look in use and says why; fixing the file
+    /// brings the new colours (#933).
+    #[test]
+    fn a_bad_edit_keeps_the_look_and_shows_the_error() {
+        let d = themes_dir();
+        let file = d.path().join("themes/ocean.theme");
+        let ctx = egui::Context::default();
+        let mut s = shell_in(d.path(), Some("user:ocean"));
+        run(&ctx, &mut s);
+        let old = Some(egui::Color32::from_rgb(0x00, 0x11, 0x22));
+        assert_eq!(drawn(&ctx, &s), old);
+
+        std::fs::write(&file, "name = Ocean\ncanvas = blue\n").unwrap();
+        s.theme_file_saved(&file);
+        run_until_read(&ctx, &mut s);
+        run(&ctx, &mut s);
+        assert_eq!(drawn(&ctx, &s), old, "the look stays");
+        let (msg, is_error) = s.status.clone().expect("a status message");
+        assert!(is_error && msg.contains("ocean.theme, line 2"), "{msg}");
+        assert!(s.themes.errors.iter().any(|e| e.file() == "ocean.theme"));
+
+        std::fs::write(&file, "name = Ocean\ncanvas = #334455\n").unwrap();
+        s.theme_file_saved(&file);
+        run_until_read(&ctx, &mut s);
+        run(&ctx, &mut s);
+        assert_eq!(
+            drawn(&ctx, &s),
+            Some(egui::Color32::from_rgb(0x33, 0x44, 0x55))
+        );
+        assert!(s.themes.errors.iter().all(|e| e.file() != "ocean.theme"));
+    }
+
+    /// Saving some other file reads nothing (#933).
+    #[test]
+    fn saving_another_file_reads_no_theme() {
+        let d = themes_dir();
+        let ctx = egui::Context::default();
+        let mut s = shell_in(d.path(), Some("user:ocean"));
+        run(&ctx, &mut s);
+        s.theme_file_saved(&d.path().join("themes/sand.theme"));
+        s.theme_file_saved(&d.path().join("notes.txt"));
+        assert!(!s.themes.is_loading());
     }
 }

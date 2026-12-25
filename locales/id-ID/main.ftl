@@ -813,6 +813,7 @@ theme-error-size = { $file } lebih besar dari { $max } KB
 theme-error-encoding = { $file } bukan teks UTF-8
 theme-error-read = { $file } tidak dapat dibaca: { $reason }
 theme-error-too-many = { $file } tidak dibaca: hanya { $max } file tema pertama yang dibaca
+theme-error-kept = { $error }. Tema mempertahankan tampilan saat ini; perbaiki file lalu simpan lagi.
 
 file-print = Cetak…
 file-export-pdf = Ekspor sebagai PDF…

@@ -896,6 +896,7 @@ theme-error-size = { $file } більший за { $max } КБ
 theme-error-encoding = { $file } — не текст у UTF-8
 theme-error-read = Не вдалося прочитати { $file }: { $reason }
 theme-error-too-many = { $file } не прочитано: читаються лише перші { $max } файлів тем
+theme-error-kept = { $error }. Тема зберігає поточний вигляд; виправте файл і збережіть знову.
 
 file-print = Друк…
 file-export-pdf = Експортувати як PDF…

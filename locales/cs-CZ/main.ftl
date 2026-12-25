@@ -896,6 +896,7 @@ theme-error-size = { $file } je větší než { $max } KB
 theme-error-encoding = { $file } není text v kódování UTF-8
 theme-error-read = { $file } nelze přečíst: { $reason }
 theme-error-too-many = { $file } nebyl načten: čte se jen prvních { $max } souborů motivů
+theme-error-kept = { $error }. Motiv si ponechává dosavadní vzhled; opravte soubor a uložte znovu.
 
 file-print = Tisk…
 file-export-pdf = Exportovat do PDF…
