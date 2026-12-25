@@ -1205,6 +1205,16 @@ pub fn of(action: MenuAction) -> Option<&'static [Seg]> {
     })
 }
 
+/// [`of`] drawn by the chosen icon pack when it has the icon (#937).
+pub fn themed(action: MenuAction) -> Option<&'static [Seg]> {
+    of(action).map(|b| crate::iconpack::themed(action.command_id(), b))
+}
+
+/// The tab strip's and toolbar's own glyphs through the chosen pack.
+pub fn pack_glyph(id: &str, builtin: &'static [Seg]) -> &'static [Seg] {
+    crate::iconpack::themed(id, builtin)
+}
+
 /// The stroke width of icons: 1.5 px, 2 px in high contrast.
 pub fn stroke_width(high_contrast: bool) -> f32 {
     if high_contrast { 2.0 } else { 1.5 }

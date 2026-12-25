@@ -332,7 +332,7 @@ impl Bar {
             icons::paint(
                 ui.painter(),
                 r.rect,
-                icons::MORE,
+                icons::pack_glyph("toolbar.more", icons::MORE),
                 color,
                 icons::stroke_width(p.high_contrast),
             );
@@ -684,7 +684,7 @@ impl Page {
                             .max_height(240.0)
                             .show(ui, |ui| {
                                 for action in MenuAction::ALL {
-                                    if let Some(icon) = icons::of(action) {
+                                    if let Some(icon) = icons::themed(action) {
                                         ui.horizontal(|ui| {
                                             let (rect, _) =
                                                 ui.allocate_exact_size(BUTTON, Sense::hover());
@@ -1020,8 +1020,8 @@ fn resolved_icon(appearance: &Appearance, action: MenuAction) -> Option<&'static
         .icons
         .get(action.command_id())
         .and_then(|id| MenuAction::from_id(id))
-        .and_then(icons::of)
-        .or_else(|| icons::of(action))
+        .and_then(icons::themed)
+        .or_else(|| icons::themed(action))
 }
 
 /// Shared settings and context-menu choices, localized only when opened.

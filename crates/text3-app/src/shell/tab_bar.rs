@@ -227,7 +227,10 @@ impl Shell {
                                             crate::icons::paint(
                                                 &painter,
                                                 r.rect,
-                                                crate::icons::PADLOCK,
+                                                crate::icons::pack_glyph(
+                                                    "tab.read-only",
+                                                    crate::icons::PADLOCK,
+                                                ),
                                                 p.muted,
                                                 crate::icons::stroke_width(p.high_contrast),
                                             );
@@ -254,7 +257,10 @@ impl Shell {
                                             crate::icons::paint(
                                                 &painter,
                                                 r.rect,
-                                                crate::icons::PIN,
+                                                crate::icons::pack_glyph(
+                                                    "tab.pin",
+                                                    crate::icons::PIN,
+                                                ),
                                                 p.muted,
                                                 crate::icons::stroke_width(p.high_contrast),
                                             );
@@ -499,7 +505,13 @@ impl Shell {
                     p.muted
                 };
                 let width = crate::icons::stroke_width(p.high_contrast);
-                crate::icons::paint(painter, rect, crate::icons::PLUS, color, width);
+                crate::icons::paint(
+                    painter,
+                    rect,
+                    crate::icons::pack_glyph("tab.new", crate::icons::PLUS),
+                    color,
+                    width,
+                );
             }
             // A strip widget: the ring goes inside (#438).
             theme::focus_ring_at(ui.ctx(), r.id, theme::RingAt::Inside);
