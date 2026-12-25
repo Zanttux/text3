@@ -43,17 +43,31 @@ pub fn base64_encode(text: &str) -> String {
 }
 
 /// Decode standard Base64 (padding optional) into UTF-8 text. White space
-/// around the text is ignored; anywhere else it is an error.
+/// around the text is kept as it is; line breaks (CR, LF) inside it, as in
+/// wrapped MIME or PEM data, are skipped; any other character outside the
+/// alphabet is an error.
 pub fn base64_decode(text: &str) -> Result<String, ConvertError> {
-    let lead = text.chars().take_while(|c| c.is_whitespace()).count();
     let body = text.trim();
-    let chars: Vec<char> = body.chars().collect();
-    let at = |i: usize| lead + i + 1;
-    let data_len = chars.iter().position(|&c| c == '=').unwrap_or(chars.len());
+    let start = text.len() - text.trim_start().len();
+    let (lead, tail) = (&text[..start], &text[start + body.len()..]);
+    let skipped = lead.chars().count();
+    // The characters that count, with their 1-based place in `text`.
+    let chars: Vec<(char, usize)> = body
+        .chars()
+        .enumerate()
+        .filter(|&(_, c)| c != '\r' && c != '\n')
+        .map(|(i, c)| (c, skipped + i + 1))
+        .collect();
+    let end = skipped + body.chars().count() + 1;
+    let at = |i: usize| chars.get(i).map_or(end, |&(_, p)| p);
+    let data_len = chars
+        .iter()
+        .position(|&(c, _)| c == '=')
+        .unwrap_or(chars.len());
     let pad = chars.len() - data_len;
     let mut bytes = Vec::with_capacity(chars.len() / 4 * 3 + 3);
     let (mut acc, mut bits) = (0u32, 0);
-    for (i, &c) in chars[..data_len].iter().enumerate() {
+    for (i, &(c, _)) in chars[..data_len].iter().enumerate() {
         let v = B64
             .iter()
             .position(|&b| char::from(b) == c)
@@ -74,7 +88,7 @@ pub fn base64_decode(text: &str) -> Result<String, ConvertError> {
     }
     if pad > 0 {
         // Padding must be `=` only, finish the quad, and be the end.
-        if let Some(i) = chars[data_len..].iter().position(|&c| c != '=') {
+        if let Some(i) = chars[data_len..].iter().position(|&(c, _)| c != '=') {
             return Err(ConvertError::Base64 {
                 position: at(data_len + i),
             });
@@ -86,7 +100,8 @@ pub fn base64_decode(text: &str) -> Result<String, ConvertError> {
             });
         }
     }
-    String::from_utf8(bytes).map_err(|_| ConvertError::NotUtf8)
+    let decoded = String::from_utf8(bytes).map_err(|_| ConvertError::NotUtf8)?;
+    Ok(format!("{lead}{decoded}{tail}"))
 }
 
 fn unreserved(b: u8) -> bool {
@@ -161,26 +176,28 @@ pub fn uuid_from_bytes(mut b: [u8; 16]) -> String {
     s
 }
 
-/// A new random version 4 UUID. The bits come from the standard library's
-/// randomly keyed hasher (seeded by the operating system) mixed with the
-/// clock and a counter: unique and unpredictable enough for identifiers,
+/// A new random version 4 UUID from the operating system's random
+/// source. Should that fail, the bits come from the standard library's
+/// randomly keyed hasher mixed with the clock and a counter: unique, but
 /// not meant for secrets.
 pub fn random_uuid() -> String {
-    use std::hash::{BuildHasher, Hasher};
-    use std::sync::atomic::{AtomicU64, Ordering};
-    static COUNTER: AtomicU64 = AtomicU64::new(0);
-    let nanos = std::time::SystemTime::now()
-        .duration_since(std::time::UNIX_EPOCH)
-        .map_or(0, |d| d.as_nanos() as u64);
-    let word = || {
-        let mut h = std::hash::RandomState::new().build_hasher();
-        h.write_u64(nanos);
-        h.write_u64(COUNTER.fetch_add(1, Ordering::Relaxed));
-        h.finish()
-    };
     let mut b = [0u8; 16];
-    b[..8].copy_from_slice(&word().to_le_bytes());
-    b[8..].copy_from_slice(&word().to_le_bytes());
+    if getrandom::fill(&mut b).is_err() {
+        use std::hash::{BuildHasher, Hasher};
+        use std::sync::atomic::{AtomicU64, Ordering};
+        static COUNTER: AtomicU64 = AtomicU64::new(0);
+        let nanos = std::time::SystemTime::now()
+            .duration_since(std::time::UNIX_EPOCH)
+            .map_or(0, |d| d.as_nanos() as u64);
+        let word = || {
+            let mut h = std::hash::RandomState::new().build_hasher();
+            h.write_u64(nanos);
+            h.write_u64(COUNTER.fetch_add(1, Ordering::Relaxed));
+            h.finish()
+        };
+        b[..8].copy_from_slice(&word().to_le_bytes());
+        b[8..].copy_from_slice(&word().to_le_bytes());
+    }
     uuid_from_bytes(b)
 }
 
@@ -396,9 +413,15 @@ mod tests {
         assert_eq!(base64_decode(&base64_encode(text)).as_deref(), Ok(text));
         assert_eq!(base64_decode("Zm9vYg").as_deref(), Ok("foob"), "no padding");
         assert_eq!(
-            base64_decode(" \r\nZm9v\n").as_deref(),
-            Ok("foo"),
-            "trimmed"
+            base64_decode(
+                " 
+Zm9v
+"
+            )
+            .as_deref(),
+            Ok(" 
+foo
+")
         );
     }
 

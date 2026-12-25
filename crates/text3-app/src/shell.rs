@@ -1711,6 +1711,7 @@ impl Shell {
             .map_or(0, |d| d.as_secs() as i64);
         let local = |t: i64| text3_platform::local_utc_offset(t);
         let result = match action {
+            MenuAction::InsertUuid if self.editor().document().is_read_only() => Ok(false),
             MenuAction::InsertUuid => {
                 let n = self.editor().selections().len();
                 let ids: Vec<String> = (0..n).map(|_| c::random_uuid()).collect();

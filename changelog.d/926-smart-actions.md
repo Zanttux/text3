@@ -10,3 +10,7 @@
   library's randomly keyed hasher) and a local UTC offset shim in
   `text3-platform`. 17 new strings in all 26 locales. No benchmarks taken:
   nothing runs before first paint and no typing path changed.
+- #926 review fixes: read-only documents are left alone, Base64 decode keeps
+  surrounding white space and accepts wrapped lines, UUIDs use the system
+  random source (`getrandom`, already in the tree), wiki describes the
+  timestamp rules and the Windows daylight-saving limit.

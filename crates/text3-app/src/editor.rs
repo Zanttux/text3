@@ -844,6 +844,9 @@ impl Editor {
         mut f: impl FnMut(&str) -> Result<String, text3_tools::convert::ConvertError>,
     ) -> Result<bool, (text3_tools::convert::ConvertError, usize)> {
         use text3_tools::convert::{ConvertError, LIMIT};
+        if self.doc.is_read_only() {
+            return Ok(false);
+        }
         let whole = self.sels.iter().all(|s| s.is_empty());
         let ranges: Vec<std::ops::Range<usize>> = if whole {
             std::iter::once(0..self.doc.len_chars()).collect()
@@ -887,7 +890,8 @@ impl Editor {
         if whole {
             self.select(0..self.doc.len_chars());
             self.execute(Command::Insert(after.remove(0)));
-            self.select(0..0);
+            // The result stays selected, as when a selection is converted.
+            self.select(0..self.doc.len_chars());
             return Ok(true);
         }
         // Selections stay selected around the results.
@@ -2248,10 +2252,23 @@ mod tests {
             Err((c::ConvertError::Base64 { position: 1 }, 1))
         );
         assert_eq!(ed.document().text(), before);
-        // No selection: the whole document.
+        // No selection: the whole document, selected afterwards.
         ed.select(0..0);
         assert_eq!(ed.convert_each(|t| Ok(c::url_encode(t))), Ok(true));
         assert_eq!(ed.document().text(), "Zm9v%20and%20YmFy%20and%20%21%21");
+        assert_eq!(ed.selections().primary().range(), 0..32);
+    }
+
+    #[test]
+    fn convert_each_leaves_a_read_only_document_alone() {
+        let mut ed = Editor::new();
+        ed.execute(Command::Insert("abc".into()));
+        ed.select(1..1);
+        ed.set_read_only(true);
+        let r = ed.convert_each(|t| Ok(t.to_uppercase()));
+        assert_eq!(r, Ok(false));
+        assert_eq!(ed.document().text(), "abc");
+        assert_eq!(ed.selections().primary().range(), 1..1, "caret stays");
     }
 
     #[test]

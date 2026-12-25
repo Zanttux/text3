@@ -3899,6 +3899,7 @@ dependencies = [
 name = "text3-tools"
 version = "0.2.6"
 dependencies = [
+ "getrandom 0.4.3",
  "proptest",
  "quick-xml 0.42.0",
  "saphyr-parser",

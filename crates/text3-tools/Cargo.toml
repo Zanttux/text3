@@ -10,6 +10,8 @@ publish.workspace = true
 
 [dependencies]
 thiserror.workspace = true
+# Random bytes for Insert UUID (#926); already in the tree (ahash, tempfile).
+getrandom = "0.4"
 similar = "3.2"
 quick-xml = "0.42"
 saphyr-parser = "0.4"
