@@ -301,6 +301,25 @@ impl Editor {
         self.missing
     }
 
+    /// The bound file was renamed or moved to `path` (folder sidebar,
+    /// #928). The text, undo history and unsaved changes stay; the file
+    /// on disk is the same, so what it looked like when loaded still
+    /// applies and the next save checks against it as before.
+    pub fn retarget(&mut self, path: PathBuf) {
+        if let Some(f) = &mut self.file {
+            f.path = path;
+        }
+    }
+
+    /// The bound file was moved to the trash: this buffer keeps its text
+    /// and path, and saving creates the file again (never replacing one
+    /// that appeared since), as for a file missing at restore.
+    pub fn mark_missing(&mut self) {
+        if self.file.is_some() {
+            self.missing = true;
+        }
+    }
+
     /// Set the primary selection (char indices, clamped to the text).
     pub fn set_selection(&mut self, anchor: usize, head: usize) {
         let len = self.doc.len_chars();

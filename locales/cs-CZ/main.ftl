@@ -869,6 +869,34 @@ sidebar-more = { $count ->
 sidebar-failed = Složku nelze přečíst: { $reason }
 sidebar-open = Otevřít
 sidebar-open-other-pane = Otevřít v druhém podokně
+sidebar-new-file = Nový soubor
+sidebar-new-folder = Nová složka
+sidebar-rename = Přejmenovat
+sidebar-trash = Přesunout do koše
+sidebar-name-field = Název
+sidebar-trashed = Přesunuto do { $bin ->
+   *[other] koše
+    }: { $name }
+sidebar-bin-macos = Koš
+sidebar-bin-windows = Koš
+sidebar-bin-other = Koš
+sidebar-trash-title = Přesunout { $name } do { $bin ->
+   *[other] koše
+    }?
+sidebar-trash-body = Položek uvnitř: { $count }. Můžete ji obnovit z { $bin ->
+   *[other] koše
+    }.
+sidebar-err-exists = { $name } tu už existuje.
+sidebar-err-invalid = Název nesmí být prázdný ani obsahovat \ : * ? { "\"" } < > |.
+sidebar-err-outside = Toto je mimo otevřenou složku.
+sidebar-err-rename = Nelze přejmenovat { $name }: { $reason }. Nic se nezměnilo.
+sidebar-err-create = Nelze vytvořit { $name }: { $reason }. Nic se nezměnilo.
+sidebar-err-trash = { $name } nelze přesunout do { $bin ->
+   *[other] koše
+    }: { $reason }. Nebylo smazáno.
+sidebar-renamed = Přejmenováno: { $name }
+sidebar-created = Vytvořeno: { $name }
+file-rename = Přejmenovat soubor
 goto-anything-no-folder = Uložte soubor nebo otevřete složku, abyste viděli její soubory.
 
 language-open-folder = Otevřít složku definic jazyků

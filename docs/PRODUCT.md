@@ -87,7 +87,7 @@ Also liked and present: macro recording, encoding detection and conversion [S7][
 | 2 | Language support and IntelliSense (Pylance 214 M installs; Capterra: language compatibility the most-praised point) [S23][S24] | Partly — 39 languages, `@symbol` jumps; no completion (#465) or language servers |
 | 3 | Built-in Git (G2: about 80 reviews; GitLens 54 M installs) [S23][S24] | No (#466) |
 | 4 | Free; "lightweight" (G2: about 65 reviews), while slowness with extensions and big folders is the main complaint [S24] | Yes — Apple M5 MacBook (2026-11-30): window 287 ms against 836 ms, 100 MB ready 566 ms against 4,300 ms, 243 MiB against 1,742 MiB; typing 22 ms against 19 ms. Windows VM: window 294 ms against 1,484 ms |
-| 5 | Explorer, split editors, command palette, multiple cursors, minimap [S25] | Partly — all present; the folder sidebar has no file operations (new, rename, delete, move) |
+| 5 | Explorer, split editors, command palette, multiple cursors, minimap [S25] | Yes — all present; the folder sidebar creates, renames, moves and moves to the system Trash (#928); no drag and drop, copy or multi-select yet |
 | 6 | Integrated terminal and debugger (Python Debugger 153 M installs) [S23][S25] | No, by design (not an IDE) |
 | 7 | Remote development (Remote - SSH 39 M installs) [S23] | No — files on mounted network folders only |
 | 8 | AI assistant (GitHub Copilot 75 M, Copilot Chat 80 M installs) [S23] | No, by design (E16) |

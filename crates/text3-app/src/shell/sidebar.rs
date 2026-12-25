@@ -106,6 +106,11 @@ impl Shell {
             open_other_pane: self.t("sidebar-open-other-pane", &[]),
             copy_path: self.t("file-copy-path", &[]),
             reveal: self.t(crate::menu::REVEAL_LABEL, &[]),
+            new_file: self.t("sidebar-new-file", &[]),
+            new_folder: self.t("sidebar-new-folder", &[]),
+            rename: self.t("sidebar-rename", &[]),
+            trash: self.t("sidebar-trash", &[]),
+            name_field: self.t("sidebar-name-field", &[]),
             no_access,
         };
         let active = self.editor().file().map(|f| f.path.clone());
@@ -146,6 +151,9 @@ impl Shell {
             }
             Some(E::CopyPath(path)) => self.copy_path_of(&path),
             Some(E::Reveal(path)) => self.reveal_path(&path),
+            Some(E::Rename { from, input }) => self.sidebar_rename(from, input),
+            Some(E::Create { dir, folder, input }) => self.sidebar_create(dir, folder, input),
+            Some(E::Trash { path, dir }) => self.sidebar_trash_request(path, dir),
             Some(E::OpenFolder) => self.open_folder(),
             Some(E::Close) => self.set_sidebar_open(false),
             Some(E::Leave) => {

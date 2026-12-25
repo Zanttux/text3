@@ -869,6 +869,34 @@ sidebar-more = { $count ->
 sidebar-failed = Не вдалося прочитати теку: { $reason }
 sidebar-open = Відкрити
 sidebar-open-other-pane = Відкрити в іншій панелі
+sidebar-new-file = Новий файл
+sidebar-new-folder = Нова тека
+sidebar-rename = Перейменувати
+sidebar-trash = Перемістити в смітник
+sidebar-name-field = Назва
+sidebar-trashed = Переміщено в { $bin ->
+   *[other] смітник
+    }: { $name }
+sidebar-bin-macos = смітник
+sidebar-bin-windows = смітник
+sidebar-bin-other = смітник
+sidebar-trash-title = Перемістити «{ $name }» у { $bin ->
+   *[other] смітник
+    }?
+sidebar-trash-body = Елементів усередині: { $count }. Її можна відновити зі { $bin ->
+   *[other] смітник
+    }а.
+sidebar-err-exists = { $name } уже існує тут.
+sidebar-err-invalid = Назва не може бути порожньою або містити \ : * ? { "\"" } < > |.
+sidebar-err-outside = Це поза відкритою текою.
+sidebar-err-rename = Не вдалося перейменувати { $name }: { $reason }. Нічого не змінено.
+sidebar-err-create = Не вдалося створити { $name }: { $reason }. Нічого не змінено.
+sidebar-err-trash = Не вдалося перемістити { $name } у { $bin ->
+   *[other] смітник
+    }: { $reason }. Елемент не видалено.
+sidebar-renamed = Перейменовано: { $name }
+sidebar-created = Створено: { $name }
+file-rename = Перейменувати файл
 goto-anything-no-folder = Збережіть файл або відкрийте теку, щоб побачити її файли.
 
 language-open-folder = Відкрити теку визначень мов

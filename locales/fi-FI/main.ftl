@@ -818,6 +818,34 @@ sidebar-more = { $count ->
 sidebar-failed = Kansiota ei voitu lukea: { $reason }
 sidebar-open = Avaa
 sidebar-open-other-pane = Avaa toisessa ruudussa
+sidebar-new-file = Uusi tiedosto
+sidebar-new-folder = Uusi kansio
+sidebar-rename = Nimeä uudelleen
+sidebar-trash = Siirrä roskakoriin
+sidebar-name-field = Nimi
+sidebar-trashed = Siirretty { $bin ->
+   *[other] roskakoriin
+    }: { $name }
+sidebar-bin-macos = roskakori
+sidebar-bin-windows = roskakori
+sidebar-bin-other = roskakori
+sidebar-trash-title = Siirretäänkö { $name } { $bin ->
+   *[other] roskakoriin
+    }?
+sidebar-trash-body = Kohteita sisällä: { $count }. Voit palauttaa sen { $bin ->
+   *[other] roskakorista
+    }.
+sidebar-err-exists = { $name } on jo olemassa täällä.
+sidebar-err-invalid = Nimi ei voi olla tyhjä eikä sisältää merkkejä \ : * ? { "\"" } < > |.
+sidebar-err-outside = Tämä on avoimen kansion ulkopuolella.
+sidebar-err-rename = Kohteen { $name } nimeäminen epäonnistui: { $reason }. Mitään ei muutettu.
+sidebar-err-create = Kohteen { $name } luonti epäonnistui: { $reason }. Mitään ei muutettu.
+sidebar-err-trash = Kohdetta { $name } ei voitu siirtää { $bin ->
+   *[other] roskakoriin
+    }: { $reason }. Sitä ei poistettu.
+sidebar-renamed = Nimetty uudelleen: { $name }
+sidebar-created = Luotu: { $name }
+file-rename = Nimeä tiedosto uudelleen
 goto-anything-no-folder = Tallenna tiedosto tai avaa kansio, niin sen tiedostot listataan.
 
 language-open-folder = Avaa kielimääritysten kansio

@@ -516,6 +516,23 @@ impl Shell {
                     self.t("history-purge-title", &[]),
                     self.t("history-purge-body", &[]),
                 ),
+                Dialog::ConfirmTrash(path, count) => {
+                    let bin = self.bin_name();
+                    let name = path
+                        .file_name()
+                        .map(|n| n.to_string_lossy().into_owned())
+                        .unwrap_or_default();
+                    (
+                        self.t(
+                            "sidebar-trash-title",
+                            &[("name", name.into()), ("bin", bin.clone().into())],
+                        ),
+                        self.t(
+                            "sidebar-trash-body",
+                            &[("count", (*count as i64).into()), ("bin", bin.into())],
+                        ),
+                    )
+                }
                 Dialog::ConfirmReplaceFiles(count, files) => (
                     self.t(
                         "replace-files-title",
@@ -629,6 +646,11 @@ impl Shell {
                     vec![Then::Close(Some(Action::ReplaceInFiles)), Then::Close(None)],
                     1,
                 ),
+                Dialog::ConfirmTrash(..) => (
+                    vec![b(self.t("sidebar-trash", &[]), Role::Primary), cancel()],
+                    vec![Then::Close(Some(Action::TrashFolder)), Then::Close(None)],
+                    1,
+                ),
                 Dialog::ConfirmPurge => (
                     vec![
                         b(self.t("history-purge-confirm", &[]), Role::Destructive),
@@ -694,6 +716,11 @@ impl Shell {
                 Some(Action::Revert) => self.revert(),
                 Some(Action::ReplaceInFiles) => self.replace_in_files(ctx),
                 Some(Action::PurgeHistory) => self.purge_history(),
+                Some(Action::TrashFolder) => {
+                    if let Dialog::ConfirmTrash(path, _) = &dialog {
+                        self.sidebar_trash(path);
+                    }
+                }
                 Some(Action::Overwrite) => {
                     let o = self.editor_mut().save_overwrite();
                     self.handle_save(o);

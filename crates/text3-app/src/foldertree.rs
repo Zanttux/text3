@@ -271,6 +271,106 @@ impl Tree {
         }
     }
 
+    /// An item was created, renamed, moved or trashed (#928): update the
+    /// listings already held instead of listing again, so the rows stay
+    /// where they are. `old` left its folder (a trashed or moved item),
+    /// `new` arrived in its folder, `dir` tells whether it is a folder. A
+    /// moved folder takes its listings and what is expanded under it
+    /// along; the selection follows `new`, or, for an item that only left,
+    /// goes to `select`.
+    pub fn applied(
+        &mut self,
+        old: Option<&Path>,
+        new: Option<&Path>,
+        dir: bool,
+        select: Option<PathBuf>,
+    ) {
+        if let Some(old) = old {
+            if let Some(Dir::Listed(l)) = old.parent().and_then(|p| self.dirs.get_mut(p)) {
+                l.entries.retain(|e| e.path != old);
+            }
+            let moved: Vec<PathBuf> = self
+                .dirs
+                .keys()
+                .filter(|k| k.starts_with(old))
+                .cloned()
+                .collect();
+            for k in moved {
+                let listing = self.dirs.remove(&k);
+                if let (Some(new), Ok(rest)) = (new, k.strip_prefix(old))
+                    && let Some(Dir::Listed(mut l)) = listing
+                {
+                    let to = crate::fileops::join_rel(new, rest);
+                    for e in &mut l.entries {
+                        if let Ok(r) = e.path.strip_prefix(old) {
+                            e.path = crate::fileops::join_rel(new, r);
+                        }
+                    }
+                    self.dirs.insert(to, Dir::Listed(l));
+                }
+            }
+            let open: Vec<PathBuf> = self
+                .expanded
+                .iter()
+                .filter(|p| p.starts_with(old))
+                .cloned()
+                .collect();
+            for p in open {
+                self.expanded.remove(&p);
+                if let Some(new) = new
+                    && let Ok(rest) = p.strip_prefix(old)
+                {
+                    self.expanded.insert(crate::fileops::join_rel(new, rest));
+                }
+            }
+        }
+        if let Some(new) = new {
+            let name = new
+                .file_name()
+                .map(|n| n.to_string_lossy().into_owned())
+                .unwrap_or_default();
+            if let Some(Dir::Listed(l)) = new.parent().and_then(|p| self.dirs.get_mut(p))
+                && !name.starts_with('.')
+                && !l.entries.iter().any(|e| e.path == new)
+            {
+                l.entries.push(Entry {
+                    name,
+                    path: new.to_owned(),
+                    dir,
+                });
+                l.entries.sort_by(|a, b| {
+                    b.dir
+                        .cmp(&a.dir)
+                        .then_with(|| natural_cmp(&a.name, &b.name))
+                });
+            }
+            self.selected = Some(new.to_owned());
+        } else if self
+            .selected
+            .as_deref()
+            .is_some_and(|s| old.is_some_and(|o| s.starts_with(o)))
+        {
+            self.selected = select;
+        }
+    }
+
+    /// The row to select when the entry at `path` goes: the next visible
+    /// entry of its folder, else the one before it, else its folder.
+    pub fn neighbour(&self, path: &Path) -> Option<PathBuf> {
+        let parent = path.parent()?;
+        if let Some(Dir::Listed(l)) = self.dirs.get(parent) {
+            let i = l.entries.iter().position(|e| e.path == path)?;
+            if let Some(e) = l
+                .entries
+                .get(i + 1)
+                .or_else(|| i.checked_sub(1).and_then(|j| l.entries.get(j)))
+            {
+                return Some(e.path.clone());
+            }
+        }
+        (self.root.as_deref() != Some(parent)).then(|| parent.to_owned())
+    }
+
     /// Expand the folders from the root down to `path` (a file or folder
     /// inside the root) and select it. Returns false when it is outside.
     pub fn reveal(&mut self, path: &Path) -> bool {
@@ -296,6 +396,67 @@ impl Tree {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    fn listed(dir: &Path, entries: &[(&str, bool)]) -> Dir {
+        Dir::Listed(Listing {
+            entries: entries
+                .iter()
+                .map(|(n, d)| Entry {
+                    name: (*n).into(),
+                    path: dir.join(n),
+                    dir: *d,
+                })
+                .collect(),
+            more: 0,
+        })
+    }
+
+    #[test]
+    fn applied_changes_keep_the_listings_and_follow_a_moved_folder() {
+        let root = PathBuf::from("/p");
+        let mut t = Tree::default();
+        t.set_root(Some(root.clone()));
+        t.dirs.insert(
+            root.clone(),
+            listed(&root, &[("a", true), ("z.txt", false)]),
+        );
+        t.dirs
+            .insert(root.join("a"), listed(&root.join("a"), &[("x.rs", false)]));
+        t.expanded.insert(root.join("a"));
+        t.selected = Some(root.join("a/x.rs"));
+        // Rename the folder a to b: its listing, what is open and the
+        // selection under it come along.
+        t.applied(Some(&root.join("a")), Some(&root.join("b")), true, None);
+        let Some(Dir::Listed(top)) = t.dirs.get(&root) else {
+            panic!()
+        };
+        let names: Vec<&str> = top.entries.iter().map(|e| e.name.as_str()).collect();
+        assert_eq!(names, ["b", "z.txt"]);
+        assert!(
+            matches!(t.dirs.get(&root.join("b")), Some(Dir::Listed(l)) if l.entries[0].path == root.join("b/x.rs"))
+        );
+        assert!(!t.dirs.contains_key(&root.join("a")));
+        assert!(t.expanded.contains(&root.join("b")));
+        assert_eq!(t.selected, Some(root.join("b")));
+        // A trashed file leaves; the selection goes to the neighbour.
+        t.selected = Some(root.join("z.txt"));
+        let next = t.neighbour(&root.join("z.txt"));
+        assert_eq!(next, Some(root.join("b")), "no next one: the one before");
+        t.applied(Some(&root.join("z.txt")), None, false, next.clone());
+        assert_eq!(t.selected, next);
+        // A new hidden file is not listed.
+        t.applied(None, Some(&root.join(".env")), false, None);
+        let Some(Dir::Listed(top)) = t.dirs.get(&root) else {
+            panic!()
+        };
+        assert_eq!(top.entries.len(), 1);
+        // A new file goes in its place in natural order.
+        t.applied(None, Some(&root.join("a2.txt")), false, None);
+        let Some(Dir::Listed(top)) = t.dirs.get(&root) else {
+            panic!()
+        };
+        assert_eq!(top.entries[1].name, "a2.txt");
+    }
 
     #[test]
     fn natural_order() {

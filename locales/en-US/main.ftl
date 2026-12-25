@@ -834,6 +834,26 @@ sidebar-more = { $count ->
 sidebar-failed = This folder could not be read: { $reason }
 sidebar-open = Open
 sidebar-open-other-pane = Open in Other Pane
+sidebar-new-file = New File
+sidebar-new-folder = New Folder
+sidebar-rename = Rename
+sidebar-trash = Move to Trash
+sidebar-name-field = Name
+sidebar-trashed = Moved { $name } to the { $bin }
+sidebar-bin-macos = Trash
+sidebar-bin-windows = Recycle Bin
+sidebar-bin-other = Trash
+sidebar-trash-title = Move { $name } to the { $bin }?
+sidebar-trash-body = Items inside: { $count }. You can restore it from the { $bin }.
+sidebar-err-exists = { $name } already exists here.
+sidebar-err-invalid = A name cannot be empty or contain \ : * ? { "\"" } < > |.
+sidebar-err-outside = That is outside the open folder.
+sidebar-err-rename = Could not rename { $name }: { $reason }. Nothing was changed.
+sidebar-err-create = Could not create { $name }: { $reason }. Nothing was changed.
+sidebar-err-trash = { $name } could not be moved to the { $bin }: { $reason }. It was not deleted.
+sidebar-renamed = Renamed: { $name }
+sidebar-created = Created: { $name }
+file-rename = Rename File
 goto-anything-no-folder = Save the file or open a folder to list its files.
 
 # User-defined syntax languages (#467). “Language” in the language-open-folder,

@@ -815,6 +815,34 @@ sidebar-more = { $count ->
 sidebar-failed = Bu klasör okunamadı: { $reason }
 sidebar-open = Aç
 sidebar-open-other-pane = Diğer Bölmede Aç
+sidebar-new-file = Yeni Dosya
+sidebar-new-folder = Yeni Klasör
+sidebar-rename = Yeniden Adlandır
+sidebar-trash = Çöp Kutusuna Taşı
+sidebar-name-field = Ad
+sidebar-trashed = { $name } { $bin ->
+   *[other] Çöp Kutusuna
+    } taşındı
+sidebar-bin-macos = Çöp Kutusu
+sidebar-bin-windows = Geri Dönüşüm Kutusu
+sidebar-bin-other = Çöp Kutusu
+sidebar-trash-title = { $name } { $bin ->
+   *[other] Çöp Kutusuna
+    } taşınsın mı?
+sidebar-trash-body = İçindeki öğe sayısı: { $count }. { $bin ->
+   *[other] Çöp Kutusundan
+    } geri yükleyebilirsiniz.
+sidebar-err-exists = { $name } burada zaten var.
+sidebar-err-invalid = Ad boş olamaz ve \ : * ? { "\"" } < > | içeremez.
+sidebar-err-outside = Burası açık klasörün dışında.
+sidebar-err-rename = { $name } yeniden adlandırılamadı: { $reason }. Hiçbir şey değişmedi.
+sidebar-err-create = { $name } oluşturulamadı: { $reason }. Hiçbir şey değişmedi.
+sidebar-err-trash = { $name } { $bin ->
+   *[other] Çöp Kutusuna
+    } taşınamadı: { $reason }. Silinmedi.
+sidebar-renamed = Yeniden adlandırıldı: { $name }
+sidebar-created = Oluşturuldu: { $name }
+file-rename = Dosyayı Yeniden Adlandır
 goto-anything-no-folder = Dosyalarını listelemek için dosyayı kaydedin veya bir klasör açın.
 
 language-open-folder = Dil Tanımları Klasörünü Aç
