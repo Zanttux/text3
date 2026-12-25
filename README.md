@@ -18,7 +18,7 @@
 # Text³
 
 Text³ is pronounced “Text Cubed”. Written in Rust for Windows, macOS and Linux.
-[Website](https://zanttux.github.io/text3/).
+[Website](https://text3.app/).
 
 ![Text³ in the dark theme: Markdown source on the left, the preview with a Mermaid sequence diagram on the right](docs/screenshots/markdown.webp)
 

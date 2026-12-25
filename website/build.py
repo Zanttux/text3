@@ -15,7 +15,7 @@ import urllib.request
 HERE = os.path.dirname(os.path.abspath(__file__))
 REPO = "https://github.com/Zanttux/text3"
 API_RELEASES = "https://api.github.com/repos/Zanttux/text3/releases?per_page=30"
-SITE = "https://zanttux.github.io/text3/"
+SITE = "https://text3.app/"
 NIGHTLY = REPO + "/releases/tag/nightly"
 MS_STORE = "https://apps.microsoft.com/detail/9PN9HLX007P7"
 # Mac App Store: set to "https://apps.apple.com/app/id6840298000" once the
