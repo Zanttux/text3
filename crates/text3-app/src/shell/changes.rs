@@ -29,7 +29,7 @@ pub(super) struct ChangeState {
     pending: Option<(TabId, bool)>,
     /// Compare with Committed Version waits for this tab's committed
     /// text.
-    compare_pending: Option<TabId>,
+    pub(super) compare_pending: Option<TabId>,
 }
 
 impl ChangeState {
@@ -70,16 +70,16 @@ impl Shell {
     /// Send tab `id` to be compared if its text or file changed since it
     /// was last sent (or `HEAD` may have moved); `compare` also asks for
     /// its committed text.
-    fn send_changes(&mut self, id: TabId, now: bool, compare: bool) {
+    fn send_changes(&mut self, id: TabId, now: bool, compare: bool) -> bool {
         let Some(i) = self.ws.position(id) else {
-            return;
+            return true;
         };
         let tab = &self.ws.tabs()[i];
         if tab.viewer {
-            return;
+            return true;
         }
         let Some(path) = tab.editor.file().map(|f| f.path.clone()) else {
-            return;
+            return true;
         };
         let rev = tab.editor.document().revision();
         let generation = self.changes.generation;
@@ -89,7 +89,7 @@ impl Shell {
             .get(&id)
             .is_some_and(|(r, p, g)| *r == rev && *p == path && *g == generation);
         if same && !now {
-            return;
+            return true;
         }
         let compare = compare.then(|| match tab.editor.line_ending() {
             text3_core::LineEnding::CrLf => Some("\r\n"),
@@ -107,8 +107,11 @@ impl Shell {
             now,
             compare,
         };
-        self.changes_worker().submit(job);
+        if !self.changes_worker().submit(job) {
+            return false;
+        }
         self.changes.sent.insert(id, (rev, path, generation));
+        true
     }
 
     /// Collect finished marks (before the editor draws them) and run a
@@ -292,8 +295,12 @@ impl Shell {
             return;
         }
         self.changes.generation += 1;
-        self.changes.compare_pending = Some(id);
-        self.send_changes(id, true, true);
+        if self.send_changes(id, true, true) {
+            self.changes.compare_pending = Some(id);
+        } else {
+            // The reader could not start: say so, do not fail silently.
+            self.status = Some((self.t("compare-committed-unavailable", &[]), false));
+        }
     }
 
     /// Show the committed text a Compare with Committed Version asked for.

@@ -928,6 +928,7 @@ change-deleted-end = Modificarea { $index } din { $total }, șters la sfârșit
 change-none = Nicio modificare de la ultimul commit.
 change-not-committed = Acest fișier nu are o versiune în commit.
 change-too-large = Fișier prea mare pentru marcajele de modificări.
+compare-committed-unavailable = Citirea versiunii comise nu a putut fi pornită.
 change-tip-added = Rând adăugat
 change-tip-changed = Rând modificat
 change-tip-deleted = Rânduri șterse deasupra
