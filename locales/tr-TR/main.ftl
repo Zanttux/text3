@@ -902,6 +902,7 @@ change-deleted-end = Değişiklik { $index }/{ $total }, sonda silindi
 change-none = Son işlemeden bu yana değişiklik yok.
 change-not-committed = Bu dosyanın işlenmiş bir sürümü yok.
 change-too-large = Dosya değişiklik işaretleri için çok büyük.
+compare-committed-unavailable = Commit edilmiş sürümün okunması başlatılamadı.
 change-tip-added = Eklenen satır
 change-tip-changed = Değiştirilen satır
 change-tip-deleted = Yukarıda silinen satırlar

@@ -53,6 +53,10 @@ const LIST_FILE_MAX: u64 = 32 << 20;
 /// Pack index files looked at.
 const PACKS_MAX: usize = 1_000;
 
+/// Pack index files opened for one object database (one comparison):
+/// about forty full scans of the most packs allowed.
+const IDX_OPENS_MAX: usize = 40_000;
+
 /// An object id: 20 bytes (SHA-1) or 32 (SHA-256).
 #[derive(Clone, Copy, PartialEq, Eq, Hash)]
 pub struct ObjectId {
@@ -130,14 +134,44 @@ fn invalid(what: &str) -> io::Error {
     io::Error::new(io::ErrorKind::InvalidData, format!("git: {what}"))
 }
 
+/// Open for reading without waiting: a FIFO swapped in after the type
+/// check must not block the open.
+#[cfg(unix)]
+fn open_nonblocking(path: &Path) -> io::Result<File> {
+    use std::os::unix::fs::OpenOptionsExt;
+    // O_NONBLOCK is 0x4 on Linux and 0x4 on the BSDs and macOS.
+    std::fs::OpenOptions::new()
+        .read(true)
+        .custom_flags(o_nonblock())
+        .open(path)
+}
+
+#[cfg(unix)]
+const fn o_nonblock() -> i32 {
+    #[cfg(any(target_os = "linux", target_os = "android"))]
+    {
+        0o4000
+    }
+    #[cfg(not(any(target_os = "linux", target_os = "android")))]
+    {
+        0x4
+    }
+}
+
+#[cfg(not(unix))]
+fn open_nonblocking(path: &Path) -> io::Result<File> {
+    File::open(path)
+}
+
 /// Open `path` only if it is a regular file (after symlinks): a FIFO or
 /// device in a hostile repository would block the reader forever.
 fn open_file(path: &Path) -> io::Result<File> {
     if !std::fs::metadata(path)?.is_file() {
         return Err(invalid("not a regular file"));
     }
-    let f = File::open(path)?;
-    // Swapped between the check and the open: still refused.
+    let f = open_nonblocking(path)?;
+    // Swapped between the check and the open: still refused (the open
+    // itself did not wait for a writer).
     if !f.metadata()?.is_file() {
         return Err(invalid("not a regular file"));
     }
@@ -443,6 +477,9 @@ struct Odb {
     /// Inflated delta data allowed per object ([`DELTA_BYTES_MAX`];
     /// smaller in tests).
     delta_budget: usize,
+    /// Pack index files still allowed to be opened for this database
+    /// ([`IDX_OPENS_MAX`]; smaller in tests).
+    idx_budget: usize,
 }
 
 /// Where an object is in a pack.
@@ -458,6 +495,7 @@ impl Odb {
             hash_len,
             packs: None,
             delta_budget: DELTA_BYTES_MAX,
+            idx_budget: IDX_OPENS_MAX,
         }
     }
 
@@ -498,6 +536,12 @@ impl Odb {
     fn find_in_packs(&mut self, id: &ObjectId) -> io::Result<Option<PackEntry>> {
         let hash_len = self.hash_len;
         for idx in self.pack_list().to_vec() {
+            // A long delta chain over many packs would open each index
+            // thousands of times: stop at a fixed number of opens.
+            self.idx_budget = self
+                .idx_budget
+                .checked_sub(1)
+                .ok_or_else(|| invalid("too many pack index lookups"))?;
             if let Some(offset) = idx_lookup(&idx, id, hash_len)? {
                 return Ok(Some(PackEntry {
                     pack: idx.with_extension("pack"),

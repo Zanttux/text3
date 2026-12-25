@@ -989,6 +989,7 @@ change-deleted-end = Change { $index } of { $total }, deleted at the end
 change-none = No changes since the last commit.
 change-not-committed = This file has no committed version.
 change-too-large = File too large for change marks.
+compare-committed-unavailable = Could not start reading the committed version.
 change-tip-added = Added line
 change-tip-changed = Changed line
 change-tip-deleted = Deleted lines above
