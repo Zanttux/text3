@@ -25,7 +25,9 @@ Release steps:
    `## [Unreleased]` to `## [x.y.z] — date` there and put a new, empty
    `## [Unreleased]` above it (the collate script and its tests need it).
 2. Cargo.toml version and the CHANGELOG.md `## [x.y.z]` section match the
-   tag.
+   tag, and the version with its date is the first `<release>` in
+   `packaging/linux/io.github.zanttux.text3.metainfo.xml`
+   (`scripts/test_metainfo.py` checks both).
 3. Push the `vX.Y.Z` tag; the Package workflow publishes the pre-release.
 4. Update the README status line: the version and its release link.
 5. The Website workflow rebuilds the site by itself after the tag's

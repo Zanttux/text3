@@ -956,6 +956,7 @@ change-deleted-end = Změna { $index } z { $total }, smazáno na konci
 change-none = Od posledního commitu žádné změny.
 change-not-committed = Tento soubor nemá verzi v commitu.
 change-too-large = Soubor je pro značky změn příliš velký.
+compare-committed-unavailable = Čtení potvrzené verze se nepodařilo spustit.
 change-tip-added = Přidaný řádek
 change-tip-changed = Změněný řádek
 change-tip-deleted = Smazané řádky výše

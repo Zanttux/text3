@@ -1,0 +1,6 @@
+### Changed
+- The website at text3.app has a new design: a white page with the Text³ window as its first picture, the measured editor comparison set large, screenshots of what the editor does, and a Download section with one card per system that links the release's files directly. It follows the system's light or dark appearance, works on phones and loads nothing from other sites.
+### Fixed
+- Website: in the speed bars, a result in seconds is no longer compared as if it were in milliseconds (Linux, Open a 10 MB file showed Text³'s 1.1 s bar almost empty next to 750 ms).
+## Status
+- #918: website redesign built to the G1 direction (ui-ux-designer, 2026-12-25). website/build.py and style.css rewritten (no JavaScript, system fonts, ochre only for the T³ mark, the one download button and rank-1 discs); screenshots as WebP 800/1600 (scripts/screenshots/shoot.py makes them); new tests: no request to another site, every loaded file is published by pages.yml, one download button, direct file links checked against the release (release page if a file is missing), bars share units. Page weight: HTML 32.5 KB, CSS 12.6 KB, hero 83 KB light / 90 KB dark (1600 px), first load ≤ 141 KB. Built on #915 (text3.app).

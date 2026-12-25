@@ -551,3 +551,38 @@ fn fifos_and_symlinked_refs_do_not_block() {
     fifo(&d.join(&hex[2..]));
     assert!(f.odb().read(&id, 100).is_err());
 }
+
+/// #898: a FIFO opened directly (as when it replaced a file after the
+/// type check) with no writer does not block the open.
+#[cfg(unix)]
+#[test]
+fn open_of_a_fifo_with_no_writer_does_not_block() {
+    let dir = tempfile::tempdir().unwrap();
+    let p = dir.path().join("fifo");
+    assert!(
+        std::process::Command::new("/usr/bin/mkfifo")
+            .arg(&p)
+            .status()
+            .unwrap()
+            .success()
+    );
+    let t = std::time::Instant::now();
+    let f = open_nonblocking(&p).expect("opens at once");
+    assert!(t.elapsed().as_secs() < 5);
+    assert!(!f.metadata().unwrap().is_file(), "and is then refused");
+}
+
+/// #898: a chain over many packs makes a bounded number of index opens.
+#[test]
+fn index_lookups_per_read_are_bounded() {
+    let mut f = Fixture::new();
+    let id = f.pack_obj(3, b"x", None);
+    f.write_pack();
+    let mut odb = f.odb();
+    odb.idx_budget = 3;
+    for _ in 0..3 {
+        assert!(odb.read(&id, 100).is_ok());
+    }
+    let err = odb.read(&id, 100).unwrap_err();
+    assert!(err.to_string().contains("too many"), "{err}");
+}
