@@ -765,6 +765,8 @@ pub struct Shell {
     shortcut_moved: Vec<String>,
     /// Result of the last Notepad++ shortcut import (text, is error).
     shortcut_import: Option<(String, bool)>,
+    /// The result line of the last Import theme (text, is an error).
+    theme_import: Option<(String, bool)>,
     palette: Palette,
     /// Spell check (roadmap): per-tab switch, engine, caches.
     spell: spelling::SpellState,
@@ -1292,6 +1294,7 @@ impl Shell {
             recording: None,
             shortcut_moved: Vec::new(),
             shortcut_import: None,
+            theme_import: None,
             palette: Palette::default(),
             compares: HashMap::new(),
             focus_mode: None,
@@ -2872,3 +2875,57 @@ mod canvas_tests;
 
 #[cfg(test)]
 mod status_same_frame_tests;
+
+/// Convert the chosen `.tmTheme` or VS Code theme into a new `.theme` file
+/// in `dir`: the one-line result (text, is an error) for Settings (#938).
+fn import_theme_file(path: &Path, dir: Option<&Path>, l10n: &Localizer) -> (String, bool) {
+    use crate::theme_import::{self, ImportError, MAX_BYTES};
+    use std::io::Read;
+    let lt = |id: &str, args: &[(&str, FluentValue<'_>)]| tr(l10n, id, args);
+    let name = path
+        .file_name()
+        .map(|n| n.to_string_lossy().into_owned())
+        .unwrap_or_default();
+    let fail = |reason: String| {
+        (
+            lt(
+                "settings-theme-import-failed",
+                &[("name", name.clone().into()), ("reason", reason.into())],
+            ),
+            true,
+        )
+    };
+    let Some(dir) = dir else {
+        return fail(lt("settings-theme-import-no-folder", &[]));
+    };
+    let mut bytes = Vec::new();
+    // Read at most one byte past the cap so a huge file is not loaded.
+    if let Err(e) =
+        std::fs::File::open(path).and_then(|f| f.take(MAX_BYTES as u64 + 1).read_to_end(&mut bytes))
+    {
+        return fail(e.to_string());
+    }
+    let stem = path
+        .file_stem()
+        .map(|n| n.to_string_lossy().into_owned())
+        .unwrap_or_default();
+    match theme_import::convert(&bytes, &stem) {
+        Ok(imported) => match theme_import::write_new(dir, &imported) {
+            Ok(file) => (
+                lt(
+                    "settings-theme-import-done",
+                    &[
+                        ("file", file.into()),
+                        ("colours", imported.colours.into()),
+                        ("dropped", imported.dropped.into()),
+                    ],
+                ),
+                false,
+            ),
+            Err(e) => fail(e.to_string()),
+        },
+        Err(ImportError::TooLarge) => fail(lt("settings-theme-import-too-large", &[])),
+        Err(ImportError::Invalid) => fail(lt("settings-theme-import-invalid", &[])),
+        Err(ImportError::NoColours) => fail(lt("settings-theme-import-no-colours", &[])),
+    }
+}

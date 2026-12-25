@@ -132,6 +132,14 @@ settings-theme = Motiv
 settings-theme-system = Podle systému
 settings-theme-system-detail = Řídí se systémovým nastavením světlého, tmavého a vysokého kontrastu.
 settings-theme-open-folder = Otevřít složku motivů
+settings-theme-import = Importovat motiv…
+settings-theme-import-hint = Vyberte TextMate .tmTheme nebo barevný motiv VS Code (.json). Jednou se převede na soubor .theme ve složce motivů.
+settings-theme-import-done = Importováno jako { $file }. Barvy: { $colours }. Nepoužitá nastavení: { $dropped }.
+settings-theme-import-failed = Soubor { $name } se nepodařilo importovat: { $reason }
+settings-theme-import-too-large = Soubor je větší než 1 MiB.
+settings-theme-import-invalid = Soubor není TextMate .tmTheme ani barevný motiv VS Code.
+settings-theme-import-no-colours = Motiv neobsahuje žádné barvy, které Text³ umí použít.
+settings-theme-import-no-folder = Složka nastavení neexistuje.
 # Settings › Appearance check box. The arrows scroll the row of open-file tabs sideways.
 settings-tab-scroll-arrows = Zobrazit šipky pro posouvání karet
 settings-tab-scroll-arrows-detail = Šipky se zobrazí vlevo od karet, když se nevejdou všechny karty.

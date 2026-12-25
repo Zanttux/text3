@@ -120,6 +120,14 @@ settings-theme = Tema
 settings-theme-system = Ikuti sistem
 settings-theme-system-detail = Mengikuti pengaturan terang, gelap, dan kontras tinggi sistem.
 settings-theme-open-folder = Buka Folder Tema
+settings-theme-import = Impor tema…
+settings-theme-import-hint = Pilih .tmTheme TextMate atau tema warna VS Code (.json). Tema dikonversi sekali menjadi berkas .theme di folder tema.
+settings-theme-import-done = Diimpor sebagai { $file }. Warna: { $colours }. Pengaturan tidak dipakai: { $dropped }.
+settings-theme-import-failed = Tidak dapat mengimpor { $name }: { $reason }
+settings-theme-import-too-large = Berkas lebih besar dari 1 MiB.
+settings-theme-import-invalid = Berkas ini bukan .tmTheme TextMate atau tema warna VS Code.
+settings-theme-import-no-colours = Tema tidak memiliki warna yang dapat dipakai Text³.
+settings-theme-import-no-folder = Folder pengaturan tidak ada.
 # Settings › Appearance check box. The arrows scroll the row of open-file tabs sideways.
 settings-tab-scroll-arrows = Tampilkan panah untuk menggulir tab
 settings-tab-scroll-arrows-detail = Panah muncul di sebelah kiri tab jika tidak semua tab muat.

@@ -124,6 +124,14 @@ settings-theme = Tema
 settings-theme-system = Según el sistema
 settings-theme-system-detail = Sigue los ajustes claro, oscuro y de alto contraste del sistema.
 settings-theme-open-folder = Abrir carpeta de temas
+settings-theme-import = Importar tema…
+settings-theme-import-hint = Elija un .tmTheme de TextMate o un tema de color de VS Code (.json). Se convierte una vez en un archivo .theme de la carpeta de temas.
+settings-theme-import-done = Importado como { $file }. Colores: { $colours }. Ajustes no usados: { $dropped }.
+settings-theme-import-failed = No se pudo importar { $name }: { $reason }
+settings-theme-import-too-large = El archivo supera 1 MiB.
+settings-theme-import-invalid = El archivo no es un .tmTheme de TextMate ni un tema de color de VS Code.
+settings-theme-import-no-colours = El tema no tiene colores que Text³ pueda usar.
+settings-theme-import-no-folder = No hay carpeta de ajustes.
 # Settings › Appearance check box. The arrows scroll the row of open-file tabs sideways.
 settings-tab-scroll-arrows = Mostrar flechas para desplazar las pestañas
 settings-tab-scroll-arrows-detail = Las flechas aparecen a la izquierda de las pestañas cuando no caben todas.

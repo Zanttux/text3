@@ -120,6 +120,14 @@ settings-theme = 테마
 settings-theme-system = 시스템 설정 따르기
 settings-theme-system-detail = 시스템의 밝게, 어둡게, 고대비 설정을 따릅니다.
 settings-theme-open-folder = 테마 폴더 열기
+settings-theme-import = 테마 가져오기…
+settings-theme-import-hint = TextMate .tmTheme 또는 VS Code 색 테마(.json)를 선택하세요. 테마 폴더에 .theme 파일로 한 번 변환됩니다.
+settings-theme-import-done = { $file }(으)로 가져왔습니다. 색: { $colours }. 사용하지 않은 설정: { $dropped }.
+settings-theme-import-failed = { $name }을(를) 가져올 수 없습니다: { $reason }
+settings-theme-import-too-large = 파일이 1 MiB보다 큽니다.
+settings-theme-import-invalid = TextMate .tmTheme도 VS Code 색 테마도 아닙니다.
+settings-theme-import-no-colours = Text³에서 쓸 수 있는 색이 테마에 없습니다.
+settings-theme-import-no-folder = 설정 폴더가 없습니다.
 # Settings › Appearance check box. The arrows scroll the row of open-file tabs sideways.
 settings-tab-scroll-arrows = 탭을 스크롤하는 화살표 표시
 settings-tab-scroll-arrows-detail = 모든 탭이 들어가지 않으면 탭 왼쪽에 화살표가 나타납니다.
