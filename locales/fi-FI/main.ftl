@@ -905,6 +905,7 @@ change-deleted-end = Muutos { $index }/{ $total }, poistettu lopusta
 change-none = Ei muutoksia viimeisimmän kommitin jälkeen.
 change-not-committed = Tällä tiedostolla ei ole kommitoitua versiota.
 change-too-large = Tiedosto on liian suuri muutosmerkinnöille.
+compare-committed-unavailable = Kommitoidun version lukemista ei voitu aloittaa.
 change-tip-added = Lisätty rivi
 change-tip-changed = Muutettu rivi
 change-tip-deleted = Rivejä poistettu yläpuolelta

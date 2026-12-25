@@ -874,6 +874,7 @@ change-deleted-end = Perubahan { $index } dari { $total }, dihapus di akhir
 change-none = Tidak ada perubahan sejak commit terakhir.
 change-not-committed = Berkas ini tidak memiliki versi commit.
 change-too-large = Berkas terlalu besar untuk tanda perubahan.
+compare-committed-unavailable = Tidak dapat memulai pembacaan versi yang di-commit.
 change-tip-added = Baris ditambahkan
 change-tip-changed = Baris diubah
 change-tip-deleted = Baris dihapus di atas
