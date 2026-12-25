@@ -96,6 +96,8 @@ pub(crate) struct Spec<'a> {
     pub atoms: bool,
     /// Characters an identifier may contain after its start (`x'`, `ok?`).
     pub ident_extra: &'a [u8],
+    /// R's raw strings: `r"(…)"`, `R'[…]'`, `r"--{…}--"`.
+    pub r_raw_strings: bool,
     /// Perl's POD blocks (`=pod` … `=cut`) are comments.
     pub pod: bool,
     pub folds: Folds<'a>,
@@ -120,6 +122,7 @@ impl Spec<'static> {
         sigils: &[],
         atoms: false,
         ident_extra: &[],
+        r_raw_strings: false,
         pod: false,
         folds: Folds::None,
     };
@@ -302,6 +305,14 @@ impl Lexer<'_> {
                 }
             }
         }
+        if spec.r_raw_strings
+            && matches!(b, b'r' | b'R')
+            && !self.after_ident()
+            && let Some(end) = self.r_raw_end()
+        {
+            self.emit(end, Some(Style::String));
+            return;
+        }
         for st in spec.strings {
             if self.at(st.open) {
                 let end = self.string_end(st);
@@ -451,6 +462,42 @@ impl Lexer<'_> {
             }
         }
         src.len()
+    }
+
+    /// The end of an R raw string starting at `r`/`R`: a quote, dashes, an
+    /// opening bracket, the text, the closing bracket, the same dashes and
+    /// quote. An unclosed one runs to the end of the text.
+    fn r_raw_end(&self) -> Option<usize> {
+        let src = self.src;
+        let quote = *src.get(self.pos + 1)?;
+        if quote != b'"' && quote != b'\'' {
+            return None;
+        }
+        let mut i = self.pos + 2;
+        while src.get(i) == Some(&b'-') {
+            i += 1;
+        }
+        let dashes = i - (self.pos + 2);
+        let close = match src.get(i)? {
+            b'(' => b')',
+            b'[' => b']',
+            b'{' => b'}',
+            _ => return None,
+        };
+        i += 1;
+        while i < src.len() {
+            if src[i] == close {
+                let rest = &src[i + 1..];
+                if rest.len() > dashes
+                    && rest[..dashes].iter().all(|&c| c == b'-')
+                    && rest[dashes] == quote
+                {
+                    return Some(i + dashes + 2);
+                }
+            }
+            i += 1;
+        }
+        Some(src.len())
     }
 
     fn string_end(&self, st: &Str) -> usize {
@@ -1302,19 +1349,6 @@ pub(crate) static ZIG: Spec<'static> = Spec {
 pub(crate) static R: Spec<'static> = Spec {
     line_comments: &["#"],
     strings: &[
-        // Raw strings (without the dashed forms): `r"(...)"`.
-        s("r\"(", ")\"", Escape::None, true),
-        s("r\"[", "]\"", Escape::None, true),
-        s("r\"{", "}\"", Escape::None, true),
-        s("R\"(", ")\"", Escape::None, true),
-        s("R\"[", "]\"", Escape::None, true),
-        s("R\"{", "}\"", Escape::None, true),
-        s("r'(", ")'", Escape::None, true),
-        s("r'[", "]'", Escape::None, true),
-        s("r'{", "}'", Escape::None, true),
-        s("R'(", ")'", Escape::None, true),
-        s("R'[", "]'", Escape::None, true),
-        s("R'{", "}'", Escape::None, true),
         s("\"", "\"", Escape::Backslash, true),
         s("'", "'", Escape::Backslash, true),
     ],
@@ -1336,6 +1370,7 @@ pub(crate) static R: Spec<'static> = Spec {
     calls: true,
     // `is.na`, `data.frame`, `my_var`.
     ident_extra: b".",
+    r_raw_strings: true,
     folds: Folds::Braces,
     ..Spec::BASE
 };
@@ -1499,7 +1534,23 @@ mod tests {
         assert!(has(&R, src, "is.na", Style::Function));
         assert!(has(&R, src, "1L", Style::Number));
         assert!(has(&R, "s <- 'a\\'b'", "'a\\'b'", Style::String));
-        assert!(has(&R, "r'[x]'", "r'[x]'", Style::String));
+        for raw in [
+            "r'[x]'",
+            "R\"{a}\"",
+            "r\"-(a)\")-\"",
+            "r\"--[a ]-\"]--\"",
+            "R'---{ x }--}---'",
+        ] {
+            let src = format!("v <- {raw} + 1");
+            assert!(
+                has(&R, &src, raw, Style::String),
+                "{raw}: {:?}",
+                styled(&R, &src)
+            );
+        }
+        // Not raw strings: a name ending in r, and `r` without brackets.
+        assert!(!has(&R, "bar\"(x)\"", "r\"(x)\"", Style::String));
+        assert!(has(&R, "r\"abc\"", "\"abc\"", Style::String));
     }
 
     #[test]
