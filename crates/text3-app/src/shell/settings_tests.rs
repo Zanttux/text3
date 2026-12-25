@@ -639,6 +639,21 @@ fn appearance_controls_are_named_and_keyboard_usable() {
     assert!(!egui::Popup::is_any_open(&ctx), "Escape closes the list");
     assert!(shell.settings_open, "and not Settings");
     assert_eq!(update.focus, ids[0].0, "the focus stays on Theme");
+    // Once the list is closed, the arrows move the focus again (#391),
+    // from the very next frame, whichever key closed it.
+    for close in [egui::Key::Escape, egui::Key::Enter] {
+        shell.settings_focus = true;
+        run(&mut shell, Vec::new());
+        run(&mut shell, vec![key(egui::Key::Tab)]);
+        run(&mut shell, vec![key(egui::Key::Space)]);
+        run(&mut shell, Vec::new());
+        assert!(egui::Popup::is_any_open(&ctx));
+        run(&mut shell, vec![key(close)]);
+        assert!(!egui::Popup::is_any_open(&ctx), "{close:?} closes the list");
+        run(&mut shell, vec![key(egui::Key::ArrowDown)]);
+        let update = run(&mut shell, Vec::new());
+        assert_ne!(update.focus, ids[0].0, "Down leaves Theme after {close:?}");
+    }
 }
 
 /// No translation widens or lengthens Settings (#362, #390): on every
