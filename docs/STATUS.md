@@ -1,6 +1,6 @@
 # Status
 
-Updated 2026-12-24. Version 0.2.6 (pre-alpha; tagged v0.2.6). `nightly`
+Updated 2026-12-25. Version 0.2.6 (pre-alpha; tagged v0.2.6). `nightly`
 pre-release published automatically from main (D23); its macOS build is
 signed and notarized, Windows and Linux builds are not signed.
 M0 complete except trademark search. M1 and M2 done. M3–M5 features
@@ -9,20 +9,20 @@ in M6 (packaging, docs, beta): store releases, printing, Windows
 verification and the public launch.
 
 
-## Release and launch state (2026-12-24)
+## Release and launch state (2026-12-25)
 - GitHub: v0.2.6 pre-alpha published 2026-12-21; `nightly` follows main.
 - Microsoft Store: owner pressed Publish for the first submission (0.2.4)
   on 2026-12-20. New versions upload through the Store API (#857); no
   live upload has been run from the workflow yet.
 - Mac App Store: 0.2.5 was rejected for a private API (#850, fixed by
-  #849). 0.2.6 is waiting for review (watcher state, 2026-12-24).
+  #849). 0.2.6 is waiting for review (watcher state, 2026-12-25).
   Versions are submitted through the App Store Connect API (#848).
 - Clearance (#591) is done. Launch point is when the store builds are
   live (#366); the owner writes and posts Reddit/Mastodon himself.
 - Full history before 2026-12-20: docs/archive/STATUS-2026-12.md. Read
   only the first 80 lines of this file at session start.
 
-## Since 2026-12-20 (to 2026-12-24)
+## Since 2026-12-20 (to 2026-12-25)
 - Automation: PM routes work to agents and Codex (D54); watcher every
   15 min; weekly hosted-runner editor comparison (#870, #775).
 - Performance: Page Down in a 10 MB file (#862), 100 MB open on Windows
@@ -33,8 +33,21 @@ verification and the public launch.
 - Not fixed: #874 (typing and Page Down under llvmpipe) was closed by
   #876, which added a test and findings only. Passing X11 Expose through
   to eframe and measuring skipped presents needs the Linux VM.
-- Next: store screenshot upload through the APIs (#875, ready); owner's
-  Windows PC benchmarks 2026-12-28 (#306, #327, #663).
+- Store screenshots upload through both store APIs (#879).
+- Features: Git change marks, Next/Previous Change and Compare with
+  Committed Version (#896; screenshots and start-up check in #899);
+  Linux Print notice follows GTK 3 (#894, part of #468); downloads for
+  Windows Arm64, Linux Arm64 and Intel Macs (#891).
+- Fixes: macOS menu and Notepad++ preset shortcuts (#887, #888),
+  trackpad input wait (#886), preview end anchor (#892), Settings Theme
+  picker keys and font-size suffix (#902, #905).
+- Performance: typing in large Markdown reuses buffers (#897); #821
+  stays open, about 9 MiB above its target.
+- Next: daily five `ready` + `priority` (#396, #577, #889, #893, #898);
+  draft PRs #895 and #901 wait for PM review (#901 review: FAIL);
+  owner's Windows PC benchmarks 2026-12-28 (#306, #327, #663).
+- Automation: Codex runs fail since 2026-12-25 (configured model not
+  available to the account); the loop falls back to Claude.
 
 ## Done
 - #849 (Codex): winit 0.30.13 is a separately vendored dependency with
