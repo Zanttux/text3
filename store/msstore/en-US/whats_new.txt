@@ -1,0 +1,5 @@
+First version in the Microsoft Store. It has the same features as the free download of Text³ 0.2.4.
+
+Changes in 0.2.4:
+- Holding or dragging the minimap with the mouse keeps the view steady under the pointer instead of jittering.
+- A user guide (install, shortcuts, settings, themes, Markdown, large files, spell check, troubleshooting and an FAQ) is on the project wiki.

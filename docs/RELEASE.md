@@ -259,7 +259,7 @@ Old screenshots are deleted after Apple has processed the new ones, except
 those removed first to stay within ten per set. It does not submit for
 review. After a stopped run, run the dry run and then the upload again.
 
-**Microsoft Store.** Reads `store/msstore/<language>/screenshots/*.png`
+**Microsoft Store.** The listing texts are `store/msstore/<language>/*.txt` (en-US today; `features.txt` and `search_terms.txt` hold one entry per line); `scripts/store/check_metadata.py` checks them against the Partner Center limits in CI. Reads `store/msstore/<language>/screenshots/*.png`
 (today en-US) and needs the `TEXT3_MS_*` variables above. The language
 listing must already exist. It creates a submission, replaces only the
 `Screenshot` images (packages, texts and other images are kept) and
