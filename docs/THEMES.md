@@ -79,7 +79,11 @@ yours to edit. A name that is taken is never overwritten: `-2`, `-3` and
 so on are used. The result line says how many colours were written and
 how many source settings were not used (fonts and styles, semantic
 tokens, icon themes, `include`, scopes with no key, other UI colours).
-Colours with alpha are flattened onto the canvas. Input is limited to
+The tab, gutter, line-highlight, selection, find-match and bracket-match
+colours map to the optional keys above. Colours with alpha are blended
+over the canvas, not dropped. The imported file is written in the format
+the user-theme parser reads (a test loads it back); Text³ does not check
+imported colours for contrast, see the contrast advice on the wiki page. Input is limited to
 1 MiB, 32 levels of nesting, no DTD subset or entities; VS Code's
 comments and trailing commas are accepted. The code runs only on the
 click. It is written from the public format descriptions (clean room,

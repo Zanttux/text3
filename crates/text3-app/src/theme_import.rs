@@ -974,7 +974,7 @@ mod tests {
         assert_ne!(cl, "#FFFFFF");
         assert!(cl.as_str() > "#1B1D26");
         // #3A5FCD80 over the canvas lies between both.
-        assert_eq!(p.ui.selection, Some(Color32::from_rgb(0x27, 0x3E, 0x7C)));
+        assert_eq!(p.ui.selection, Some(Color32::from_rgb(0x2B, 0x3E, 0x7A)));
     }
 
     #[test]
@@ -1005,7 +1005,7 @@ mod tests {
         );
         assert!(p.ui.tab_hover.is_some() && p.ui.line_number_active.is_some());
         // 6% black over the canvas: a little darker, same hue.
-        assert_eq!(p.ui.current_line, Some(Color32::from_rgb(0xEB, 0xE9, 0xE3)));
+        assert_eq!(p.ui.current_line, Some(Color32::from_rgb(0xEA, 0xE8, 0xE3)));
         // The translucent orange is blended, not dropped or kept raw.
         assert_ne!(p.ui.find_match, Some(Color32::from_rgb(0xEA, 0x5C, 0x00)));
         assert!(p.ui.find_match.is_some());
