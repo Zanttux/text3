@@ -1929,6 +1929,49 @@ mod tests {
         }
     }
 
+    /// #889: on a Finnish or German Mac `[` is Option+8, so Cmd+Option+[
+    /// arrives as the digit key and never matches a bracket chord. The
+    /// macOS Notepad++ Fold and Unfold chords are letters and match.
+    #[test]
+    fn mac_fold_chords_are_reachable_on_finnish_layout() {
+        use text3_app::keymap::{Chord, Preset};
+        let mods = egui::Modifiers {
+            alt: true,
+            mac_cmd: true,
+            command: true,
+            ..Default::default()
+        };
+        let shortcut = |id: &str| {
+            let (_, s) = Preset::NotepadPlusPlus
+                .overrides_for(true)
+                .iter()
+                .find(|o| o.0 == id)
+                .unwrap();
+            super::chord_to_egui(&Chord::parse(s).unwrap()).unwrap()
+        };
+        let consumed = |ev: egui::Event, sc: &egui::KeyboardShortcut| {
+            let ctx = egui::Context::default();
+            ctx.begin_pass(egui::RawInput {
+                events: vec![ev],
+                ..Default::default()
+            });
+            let hit = ctx.input_mut(|i| i.consume_shortcut(sc));
+            ctx.end_pass().textures_delta.clear();
+            hit
+        };
+        // The old chord: a Finnish Cmd+Option+8 is the Num8 key.
+        let old = egui::KeyboardShortcut::new(mods, egui::Key::OpenBracket);
+        assert!(!consumed(key(egui::Key::Num8, mods), &old));
+        let with_shift = egui::Modifiers {
+            shift: true,
+            ..mods
+        };
+        let fold = shortcut("view.fold");
+        let unfold = shortcut("view.unfold");
+        assert!(consumed(key(egui::Key::F, with_shift), &fold));
+        assert!(consumed(key(egui::Key::U, with_shift), &unfold));
+    }
+
     #[test]
     fn menus_get_the_first_free_letter_of_their_title() {
         let t = |v: &[&str]| v.iter().map(|s| s.to_string()).collect::<Vec<_>>();
