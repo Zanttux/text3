@@ -16,6 +16,11 @@ build = importlib.util.module_from_spec(_SPEC)
 _SPEC.loader.exec_module(build)
 
 
+def read_css():
+    with open(os.path.join(os.path.dirname(_PATH), "style.css"), encoding="utf-8") as f:
+        return f.read()
+
+
 class TagRules(unittest.TestCase):
     def test_numeric_order_newest_first(self):
         self.assertEqual(
@@ -89,22 +94,85 @@ class Fallbacks(unittest.TestCase):
 class Page(unittest.TestCase):
     def test_release_linked_before_nightly(self):
         html = build.page(build.T["en"], "v1.2.3")
-        self.assertIn('href="https://github.com/Zanttux/text3/releases/tag/v1.2.3">Download Text³ 1.2.3<', html)
-        self.assertLess(html.index("/releases/tag/v1.2.3", html.index('id="download"')),
-                        html.index("/releases/tag/nightly", html.index('id="download"')))
+        self.assertIn('<a class="btn primary" href="#download">Download Text³ 1.2.3</a>', html)
+        download = html.index('id="download"')
+        self.assertIn('href="https://github.com/Zanttux/text3/releases/tag/v1.2.3">Text³ 1.2.3<', html[download:])
+        self.assertLess(html.index("/releases/tag/v1.2.3", download),
+                        html.index("/releases/tag/nightly", download))
         self.assertNotIn("{version}", html)
+        self.assertIn("1.2.3 pre-alpha", html)
 
     def test_platform_downloads_and_keyboard_entry(self):
+        """#918: one ochre button, direct links to the release's files, and
+        never /releases/latest (it skips pre-releases, and every Text³
+        release is one)."""
         page = build.page(build.T["en"], "v1.2.3")
-        hero = page[page.index('<section class="hero band">'):page.index('<section class="stats')]
-        for label in build.T["en"]["platforms"]:
-            self.assertIn(f'href="{build.REPO}/releases/latest">{label}</a>', hero)
-        self.assertEqual(hero.count("<h1>"), 1)
+        self.assertEqual(page.count('class="btn primary"'), 1)
+        self.assertNotIn("/releases/latest", page)
+        for name in ("text3-1.2.3-windows-x86_64-setup.exe", "text3-1.2.3-windows-x86_64-portable.zip",
+                     "text3-1.2.3-macos-aarch64.dmg", "text3-1.2.3-macos-aarch64-portable.zip",
+                     "text3_1.2.3_amd64.deb", "text3-1.2.3-linux-x86_64-portable.tar.xz"):
+            self.assertIn(f'href="{build.REPO}/releases/download/v1.2.3/{name}"', page)
+        self.assertEqual(page.count("<h1>"), 1)
         self.assertIn('href="#content">Skip to content</a>', page)
         self.assertIn('<main id="content">', page)
-        self.assertIn('tabindex="0" role="region" aria-label="Download"', page)
-        self.assertEqual(page.count('class="feature-icon"'), len(build.T["en"]["feats"]))
+        self.assertIn('tabindex="0" role="region" aria-label="All numbers"', page)
         self.assertNotIn("<script", page)
+
+    def test_release_page_when_a_file_is_missing(self):
+        names = ["text3-1.2.3-windows-x86_64-setup.exe"]
+        self.assertFalse(build.links_ok("v1.2.3", names))
+        self.assertTrue(build.links_ok("v1.2.3", None))
+        files = [f for pair in build.dl_files("v1.2.3").values() for f in pair]
+        self.assertTrue(build.links_ok("v1.2.3", files + ["SHA256SUMS"]))
+        page = build.page(build.T["en"], "v1.2.3", direct=False)
+        self.assertNotIn("/releases/download/", page)
+        self.assertEqual(page.count(f'<a class="btn" href="{build.REPO}/releases/tag/v1.2.3">'), 6)
+
+    def test_hero_caret(self):
+        html = build.page(build.T["en"], "v1.2.3")
+        self.assertIn('data.<span class="caret" aria-hidden="true"></span>', html)
+        css = read_css()
+        motion = css[css.index("@media (prefers-reduced-motion: no-preference)"):]
+        self.assertIn(".caret { animation:", motion)
+        self.assertNotIn("animation", css[:css.index("@media (prefers-reduced-motion: no-preference)")])
+        self.assertIn("prefers-color-scheme: dark", css)
+
+
+class NoOtherSites(unittest.TestCase):
+    """PRIVACY.md: the page loads nothing from any other site. Links the
+    visitor clicks may point anywhere; nothing is fetched by itself."""
+
+    def requests(self, html):
+        urls = re.findall(r'<(?:img|source|script|iframe|video|audio|embed|object)\b[^>]*?\s(?:src|srcset|data)="([^"]*)"', html)
+        urls += [u for tag in re.findall(r"<link\b[^>]*>", html) if 'rel="canonical"' not in tag
+                 for u in re.findall(r'href="([^"]*)"', tag)]
+        return [part.strip().split(" ")[0] for u in urls for part in u.split(",")]
+
+    def test_page_and_css_request_nothing_elsewhere(self):
+        html = build.page(build.T["en"], "v1.2.3")
+        urls = self.requests(html)
+        self.assertIn("screenshots/light-1600.webp", urls)
+        for url in urls:
+            with self.subTest(url=url):
+                self.assertNotRegex(url, r"^(?:[a-z]+:|//)")
+        css = read_css()
+        self.assertNotIn("@import", css)
+        self.assertNotIn("url(", css)
+
+    def test_every_local_file_is_published(self):
+        """Each file the page loads is copied to the site by pages.yml."""
+        root = os.path.join(os.path.dirname(_PATH), "..")
+        with open(os.path.join(root, ".github", "workflows", "pages.yml"), encoding="utf-8") as f:
+            workflow = f.read()
+        html = build.page(build.T["en"], "v1.2.3")
+        for url in set(self.requests(html)):
+            with self.subTest(url=url):
+                if url.startswith("screenshots/"):
+                    self.assertTrue(os.path.exists(os.path.join(root, "docs", url)))
+                    self.assertIn("docs/screenshots/*.webp" if url.endswith(".webp") else "docs/" + url, workflow)
+                else:
+                    self.assertIn(url, workflow)
 
 
 class Speed(unittest.TestCase):
@@ -137,7 +205,7 @@ class Speed(unittest.TestCase):
                       '<a href="https://github.com/Zanttux/text3/issues/742">#742</a>, '
                       '<a href="https://github.com/Zanttux/text3/issues/741">#741</a>)</li>',
                       speed)
-        self.assertIn('class="score-cards"', speed)
+        self.assertIn('class="scroll"', speed)
         self.assertIn('<details class="all">', speed)
         self.assertIn('<i class="me" style="width:100.0%">', speed)  # Text³ 18 ms vs best 7.2 ms
         self.assertIn('<i style="width:40.0%">', speed)
@@ -147,15 +215,32 @@ class Speed(unittest.TestCase):
         html = build.page(build.T["en"], "v1.2.3", sb)
         # Every system and test has a bar pair; the larger value is full width.
         pairs = sum(1 for s in sb["systems"] for r in sb["rows"] if s["cells"].get(r))
-        self.assertEqual(html.count('<i class="me"'), pairs)
-        self.assertEqual(html.count('width:100.0%'), pairs)
+        speed = html[html.index('id="speed"'):html.index('id="features"')]
+        self.assertEqual(speed.count('<i class="me"'), pairs)
+        self.assertEqual(speed.count('width:100.0%'), pairs)
 
-    def test_hero_typing_demo_has_static_text(self):
-        html = build.page(build.T["en"], "v1.2.3")
-        self.assertIn('class="typed"', html)
-        self.assertIn("prefers-reduced-motion", open(os.path.join(os.path.dirname(_PATH), "style.css"), encoding="utf-8").read())
-        self.assertNotIn("compare-window.svg", html)
-        self.assertNotIn("TextEdit, CotEditor", html)
+    def test_numbers_band_shows_the_runner_up(self):
+        """The big figures carry their proof: rank, the next or best editor
+        and a bar pair, all from the data (#918 review)."""
+        html = build.page(build.T["en"], "v1.2.3", self.SB)
+        band = html[html.index('<section class="stats"'):html.index('id="speed"')]
+        self.assertIn('<h2 id="stats-h" class="eyebrow">Measured, not claimed</h2>', band)
+        self.assertIn('<p class="num">124<span>&nbsp;ms</span></p>', band)
+        self.assertIn('<span class="rank r1" aria-hidden="true">1</span>Linux · 1st of 8', band)
+        self.assertIn('<p class="runner">Next best: 126 ms Geany</p>', band)
+        self.assertIn('<i class="me" style="width:98.4%">', band)
+
+    def test_bars_share_a_unit(self):
+        """"1.1 s" against "750 ms" is the longer bar (Linux, Open a 10 MB file)."""
+        self.assertEqual(build.num("1.1 s"), 1100)
+        self.assertEqual(build.num("750 ms"), 750)
+        self.assertEqual(build.num("2 GiB"), 2048)
+        with self.assertRaises(SystemExit):
+            build.num("3 parsecs")
+        cell = {"rank": 2, "of": 8, "value": "1.1 s", "other": "Geany", "other_value": "750 ms"}
+        bars = build.bar_cell(build.T["en"], "Linux", cell)
+        self.assertIn('<i class="me" style="width:100.0%">', bars)
+        self.assertIn('<i style="width:68.2%">', bars)
 
     def test_committed_data_renders(self):
         sb = build.load_scoreboard()

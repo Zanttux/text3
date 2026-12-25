@@ -1,0 +1,17 @@
+Text³ ("Text Cubed") is a native text editor for everyday text, code, configuration files, Markdown and data. It is written in Rust and works entirely offline.
+
+This Microsoft Store version has the same features as the free download from the Text³ website. Text³ is open source under the Mozilla Public License 2.0. Buying it here is a way to support its development and to get updates through the Microsoft Store.
+
+Editing: tabs and a split editor, multiple cursors and column selection, keyboard macros, code folding, a command palette and Goto Anything, spell check with the Windows spell checker, and configurable shortcuts with a Notepad++ preset.
+
+Your files stay intact: unchanged files are saved byte for byte, line endings and encodings are kept, saves are atomic, and Text³ will not overwrite a file that another program changed. Unsaved text survives a crash. Local history keeps earlier saved versions on your PC.
+
+Markdown: source, split and preview, with Mermaid diagrams drawn natively. Nothing in a document runs or loads from the network.
+
+Data and logs: syntax highlighting for 39 languages, JSON formatting, editable JSON, XML and YAML trees, an editable CSV grid, side-by-side comparison, and a log viewer for files of any size.
+
+Privacy: no account, no ads, no telemetry. This version has no update check and makes no network connections of its own. Your files stay on your PC.
+
+Measured on Windows 11 ARM64 in a virtual machine without a GPU driver (Text³ 0.2.2, 2026-11-30): opening a 100 MB file took 0.9 s, against 0.4 s for Notepad++, 3.3 s for Visual Studio Code and 18.8 s for Notepad. Typing into a small file was slower than in Notepad and Notepad++. Method and all results: https://github.com/Zanttux/text3/blob/main/docs/PERFORMANCE.md
+
+Text³ is developed in public. Claude, an AI model by Anthropic, writes the code under the direction of the project's founder.

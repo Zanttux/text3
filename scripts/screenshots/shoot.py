@@ -32,7 +32,9 @@ website copy in website/screenshots/ when that folder exists; with --mas,
 store/mas/<App Store code>/screenshots/<n>-<scene>.png. The Markdown
 scene also writes docs/screenshots/markdown.webp, the README's top image:
 the same pixels, lossless WebP (about a third of the PNG's size), made by
-cwebp (`brew install webp`).
+cwebp (`brew install webp`). The scenes the website shows (WEB_SCENES)
+also get <scene>-800.webp and <scene>-1600.webp, lossy, for its srcset
+(#918).
 """
 
 import os
@@ -52,6 +54,7 @@ OUT = ROOT / "docs/screenshots"
 SIZE = (800, 600)  # points; 1600×1200 pixels on a Retina screen
 PROC = "text3"
 MAS_SIZE = (1440, 900)  # points; 2880×1800 pixels, a Mac App Store size
+WEB_SCENES = ["light", "markdown", "split", "find", "csv"]
 MAS_SCENES = ["editor", "markdown", "find", "csv", "split", "log"]
 LOCALE = "en-US"
 _FTL: dict = {}
@@ -337,8 +340,8 @@ def main() -> None:
         want = want or list(scenes)
         LOCALE = locales[0] if locales else "en-US"
         cwebp = shutil.which("cwebp")
-        if "markdown" in want and not cwebp:
-            raise SystemExit("the markdown scene needs cwebp for the README image: brew install webp")
+        if set(want) & set(WEB_SCENES) and not cwebp:
+            raise SystemExit("the README and website images need cwebp: brew install webp")
         for name in want:
             s = scenes[name]
             run(name, f, s["theme"], s["sess"], OUT / f"{name}.png", act=s.get("act"))
@@ -347,6 +350,14 @@ def main() -> None:
             subprocess.run([cwebp, "-quiet", "-lossless", "-z", "9", "-metadata", "none",
                             str(OUT / "markdown.png"), "-o", str(OUT / "markdown.webp")], check=True)
             print(f"markdown: {(OUT / 'markdown.webp').relative_to(ROOT)}")
+        for name in (n for n in want if n in WEB_SCENES):
+            # The website's copies (#918): two widths, lossy, alpha kept.
+            for width in (800, 1600):
+                out = OUT / f"{name}-{width}.webp"
+                subprocess.run([cwebp, "-quiet", "-q", "78", "-m", "6", "-alpha_q", "90",
+                                "-resize", str(width), "0", "-metadata", "none",
+                                str(OUT / f"{name}.png"), "-o", str(out)], check=True)
+                print(f"{name}: {out.relative_to(ROOT)}")
         site = ROOT / "website/screenshots"
         if site.is_dir() and LOCALE == "en-US":
             for name in want:

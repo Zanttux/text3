@@ -235,6 +235,12 @@ jobs:
           for m in bench/results/parts/*/manifest.json; do
             python3 scripts/bench/compose.py "$m" --check
           done
+      # Without appstreamcli, scripts/test_metainfo.py skips the validation
+      # of the Linux metainfo file (#378).
+      - name: install the AppStream validator
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends appstream
       # Script tests: change fragments (#487), packaging (#513).
       - name: script tests
         run: python3 -m unittest discover -s scripts -p 'test_*.py'

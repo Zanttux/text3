@@ -1,0 +1,4 @@
+### Internal
+- The Microsoft Store listing texts (name, short description, description, what's new, features, search terms, copyright) now live in `store/msstore/<language>/` next to the screenshots, and `scripts/store/check_metadata.py` (already run in CI for the Mac App Store texts) checks them against the Partner Center limits (#410).
+## Status
+- #410: en-US texts moved verbatim from the #406 draft; limits from Microsoft Learn (description 10,000, what's new 1,500, 20 features of 200, 7 search terms of 30 and 21 words, short description 1,000 with a 270 warning); copyright/name 200 are conservative guesses, not found in the docs. Search-term length differs between Microsoft pages (30 vs 40); the stricter is enforced. The description contains a URL although Microsoft advises against URLs there; left as drafted for the owner to decide. Partner Center not touched; no product code changed (G2-G5 n/a).
