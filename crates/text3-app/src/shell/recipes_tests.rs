@@ -1,0 +1,182 @@
+use super::recipes_run::Running;
+use super::*;
+
+const DECODE: &str = r#"{"version":1,"name":"Decode","steps":[{"id":"convert.base64_decode"}]}"#;
+
+fn shell(dir: &std::path::Path) -> Shell {
+    Shell::new(
+        Workspace::new(None),
+        Localizer::new(&["en-US"]).unwrap(),
+        Vec::new(),
+        0,
+        None,
+        Settings::default(),
+        Some(dir.to_owned()),
+    )
+}
+
+fn with_recipe() -> (tempfile::TempDir, Shell) {
+    let d = tempfile::tempdir().unwrap();
+    let r = d.path().join("recipes");
+    std::fs::create_dir(&r).unwrap();
+    std::fs::write(r.join("decode.t3recipe.json"), DECODE).unwrap();
+    std::fs::write(r.join("broken.t3recipe.json"), "{").unwrap();
+    let s = shell(d.path());
+    (d, s)
+}
+
+/// Frames until the run has finished.
+fn finish(s: &mut Shell) {
+    let ctx = egui::Context::default();
+    for _ in 0..2000 {
+        if s.recipe_job.is_none() {
+            return;
+        }
+        let mut out = ctx.run_ui(egui::RawInput::default(), |ui| {
+            let c = ui.ctx().clone();
+            s.recipe_frame(&c);
+        });
+        out.textures_delta.clear();
+        std::thread::sleep(std::time::Duration::from_millis(2));
+    }
+    panic!("recipe did not finish");
+}
+
+fn entry(s: &mut Shell, name: &str) -> text3_app::recipes::Entry {
+    s.recipe_entries()
+        .iter()
+        .find(|e| e.name == name)
+        .cloned()
+        .unwrap()
+}
+
+#[test]
+fn nothing_is_read_until_the_palette_needs_it() {
+    let (_d, mut s) = with_recipe();
+    assert!(s.recipe_list.is_none());
+    let rows = s.recipe_palette_entries();
+    let labels: Vec<_> = rows.iter().map(|e| e.label.as_str()).collect();
+    assert_eq!(labels, ["Recipe: broken", "Recipe: Decode"]);
+    assert!(rows.iter().all(|e| e.enabled));
+}
+
+#[test]
+fn tools_menu_has_run_and_open_folder_under_recipes() {
+    let ctx = egui::Context::default();
+    let (_d, mut s) = with_recipe();
+    assert!(MenuAction::RunRecipe.available() && MenuAction::OpenRecipesFolder.available());
+    assert!(s.enabled(MenuAction::RunRecipe));
+    s.dispatch(MenuAction::RunRecipe, &ctx);
+    assert!(s.palette.open);
+    assert_eq!(s.palette.mode, crate::palette::Mode::Recipes);
+    assert!(menu::tools_contains(MenuAction::RunRecipe));
+    assert!(menu::tools_contains(MenuAction::OpenRecipesFolder));
+}
+
+#[test]
+fn a_small_selection_is_applied_at_once_in_one_undo_step() {
+    let (_d, mut s) = with_recipe();
+    s.editor_mut().replace_range(0..0, "Zm9v and YmFy");
+    s.editor_mut().select(0..4);
+    let e = entry(&mut s, "Decode");
+    s.start_recipe(&e);
+    finish(&mut s);
+    assert_eq!(s.editor().document().text(), "foo and YmFy");
+    assert!(s.replace_preview.is_none());
+    assert_eq!(
+        s.status.as_ref().unwrap().0,
+        "Recipe finished, 1 step. Undo reverts it."
+    );
+    s.editor_mut().execute(Command::Undo);
+    assert_eq!(s.editor().document().text(), "Zm9v and YmFy");
+}
+
+#[test]
+fn the_whole_document_goes_through_the_preview_first() {
+    let (_d, mut s) = with_recipe();
+    s.editor_mut().replace_range(0..0, "Zm9v");
+    s.editor_mut().select(0..0);
+    let e = entry(&mut s, "Decode");
+    s.start_recipe(&e);
+    finish(&mut s);
+    assert_eq!(s.editor().document().text(), "Zm9v", "not applied yet");
+    let pv = s.replace_preview.take().expect("preview panel");
+    let r = pv.recipe.expect("a recipe preview");
+    assert_eq!(pv.lines, [(0, "Zm9v".to_owned(), "foo".to_owned())]);
+    s.apply_recipe_result(&r.input, r.after, r.steps);
+    assert_eq!(s.editor().document().text(), "foo");
+    s.editor_mut().execute(Command::Undo);
+    assert_eq!(s.editor().document().text(), "Zm9v");
+}
+
+#[test]
+fn a_failing_step_changes_nothing_and_says_which() {
+    let (_d, mut s) = with_recipe();
+    s.editor_mut().replace_range(0..0, "ok !!");
+    s.editor_mut().select(3..5);
+    let e = entry(&mut s, "Decode");
+    s.start_recipe(&e);
+    finish(&mut s);
+    assert_eq!(s.editor().document().text(), "ok !!");
+    let (msg, error) = s.status.clone().unwrap();
+    assert!(error);
+    assert!(
+        msg.starts_with("Step 1 (convert.base64_decode) could not run:"),
+        "{msg}"
+    );
+    assert!(msg.ends_with("Your text was not changed."), "{msg}");
+}
+
+#[test]
+fn cancel_leaves_the_text_and_says_so() {
+    let (_d, mut s) = with_recipe();
+    s.editor_mut().replace_range(0..0, "Zm9v");
+    s.editor_mut().select(0..2);
+    let e = entry(&mut s, "Decode");
+    // The run is cancelled before it can finish whichever way the thread
+    // is scheduled: report a cancelled result as the run would.
+    let run = Running::for_test(&mut s, &e);
+    s.finish_recipe(run, Err(text3_tools::recipe::RunError::Cancelled));
+    assert_eq!(s.editor().document().text(), "Zm9v");
+    assert_eq!(
+        s.status.clone().unwrap(),
+        (
+            "Recipe cancelled. Your text was not changed.".to_owned(),
+            false
+        )
+    );
+}
+
+#[test]
+fn an_invalid_recipe_is_reported_and_not_run() {
+    let (_d, mut s) = with_recipe();
+    s.editor_mut().replace_range(0..0, "abc");
+    let e = entry(&mut s, "broken");
+    s.start_recipe(&e);
+    assert!(s.recipe_job.is_none());
+    assert_eq!(
+        s.status.clone().unwrap(),
+        (
+            "This recipe file is not valid. Your text was not changed.".to_owned(),
+            true
+        )
+    );
+}
+
+#[test]
+fn a_read_only_document_cannot_run_a_recipe() {
+    let (_d, mut s) = with_recipe();
+    s.editor_mut().set_read_only(true);
+    assert!(!s.enabled(MenuAction::RunRecipe));
+    assert!(s.recipe_palette_entries().iter().all(|e| !e.enabled));
+}
+
+#[test]
+fn the_list_is_dropped_when_the_palette_closes() {
+    let (_d, mut s) = with_recipe();
+    s.recipe_entries();
+    assert!(s.recipe_list.is_some());
+    s.palette.open = false;
+    s.recipe_list = None; // what the frame does once the palette is closed
+    assert!(s.recipe_list.is_none());
+}

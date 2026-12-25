@@ -936,3 +936,22 @@ compare-committed-unavailable = Det gick inte att starta läsningen av den commi
 change-tip-added = Tillagd rad
 change-tip-changed = Ändrad rad
 change-tip-deleted = Borttagna rader ovanför
+
+# Recipes (#956)
+menu-recipes = Recept
+tools-run-recipe = Kör recept…
+tools-open-recipes-folder = Öppna receptmappen
+recipe-palette-entry = Recept: { $name }
+recipe-pick-hint = Välj ett recept att köra
+recipe-pick-none = Inga recept ännu. Lägg .t3recipe.json-filer i receptmappen (Verktyg › Recept › Öppna receptmappen).
+recipe-error-step-failed = Steg { $n } ({ $action }) kunde inte köras: { $reason }. Din text ändrades inte.
+recipe-error-unknown-step = Det här receptet använder en åtgärd som Text³ saknar ({ $id }). Det kördes inte.
+recipe-error-invalid = Den här receptfilen är inte giltig. Din text ändrades inte.
+recipe-cancelled = Receptet avbröts. Din text ändrades inte.
+recipe-done = Receptet är klart. Steg: { $count }. Ångra återställer det.
+recipe-stale = Texten ändrades medan receptet kördes. Din text ändrades inte.
+recipe-reason-too-large = resultatet är större än 64 MB
+recipe-running = Kör { $name }…
+recipe-preview-title = Förhandsvisning: { $name }
+recipe-preview-confirm = Använd recept
+recipe-folder-failed = Receptmappen kunde inte öppnas: { $reason }

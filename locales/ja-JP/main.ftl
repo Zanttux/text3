@@ -907,3 +907,22 @@ compare-committed-unavailable = コミット済みバージョンの読み取り
 change-tip-added = 追加された行
 change-tip-changed = 変更された行
 change-tip-deleted = 上で削除された行
+
+# Recipes (#956)
+menu-recipes = レシピ
+tools-run-recipe = レシピを実行…
+tools-open-recipes-folder = レシピフォルダを開く
+recipe-palette-entry = レシピ: { $name }
+recipe-pick-hint = 実行するレシピを選択
+recipe-pick-none = レシピはまだありません。.t3recipe.json ファイルをレシピフォルダに置いてください（ツール › レシピ › レシピフォルダを開く）。
+recipe-error-step-failed = ステップ { $n }（{ $action }）を実行できませんでした: { $reason }。テキストは変更されていません。
+recipe-error-unknown-step = このレシピは Text³ にない操作（{ $id }）を使っています。実行されませんでした。
+recipe-error-invalid = このレシピファイルは無効です。テキストは変更されていません。
+recipe-cancelled = レシピをキャンセルしました。テキストは変更されていません。
+recipe-done = レシピが完了しました。ステップ数: { $count }。元に戻すで取り消せます。
+recipe-stale = レシピの実行中にテキストが変更されました。テキストは変更されていません。
+recipe-reason-too-large = 結果が 64 MB を超えています
+recipe-running = { $name } を実行中…
+recipe-preview-title = プレビュー: { $name }
+recipe-preview-confirm = レシピを適用
+recipe-folder-failed = レシピフォルダを開けませんでした: { $reason }

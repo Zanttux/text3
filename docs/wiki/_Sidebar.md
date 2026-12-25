@@ -14,6 +14,7 @@
 - [[Markdown|Markdown]]
 - [[Large files and logs|Large-files-and-logs]]
 - [[Compare, JSON and XML|Compare-JSON-and-XML]]
+- [[Recipes|Recipes]]
 - [[Spell check|Spell-check]]
 - [[Troubleshooting|Troubleshooting]]
 

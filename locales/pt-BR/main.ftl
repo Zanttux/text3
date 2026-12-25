@@ -961,3 +961,22 @@ compare-committed-unavailable = Não foi possível iniciar a leitura da versão 
 change-tip-added = Linha adicionada
 change-tip-changed = Linha alterada
 change-tip-deleted = Linhas excluídas acima
+
+# Recipes (#956)
+menu-recipes = Receitas
+tools-run-recipe = Executar receita…
+tools-open-recipes-folder = Abrir pasta de receitas
+recipe-palette-entry = Receita: { $name }
+recipe-pick-hint = Escolha uma receita para executar
+recipe-pick-none = Ainda não há receitas. Coloque arquivos .t3recipe.json na pasta de receitas (Ferramentas › Receitas › Abrir pasta de receitas).
+recipe-error-step-failed = A etapa { $n } ({ $action }) não pôde ser executada: { $reason }. Seu texto não foi alterado.
+recipe-error-unknown-step = Esta receita usa uma ação que o Text³ não tem ({ $id }). Ela não foi executada.
+recipe-error-invalid = Este arquivo de receita não é válido. Seu texto não foi alterado.
+recipe-cancelled = Receita cancelada. Seu texto não foi alterado.
+recipe-done = Receita concluída. Etapas: { $count }. Desfazer a reverte.
+recipe-stale = O texto mudou enquanto a receita era executada. Seu texto não foi alterado.
+recipe-reason-too-large = o resultado é maior que 64 MB
+recipe-running = Executando { $name }…
+recipe-preview-title = Pré-visualização: { $name }
+recipe-preview-confirm = Aplicar receita
+recipe-folder-failed = Não foi possível abrir a pasta de receitas: { $reason }

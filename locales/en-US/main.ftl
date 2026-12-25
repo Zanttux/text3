@@ -1023,3 +1023,25 @@ compare-committed-unavailable = Could not start reading the committed version.
 change-tip-added = Added line
 change-tip-changed = Changed line
 change-tip-deleted = Deleted lines above
+
+# Recipes (#956)
+menu-recipes = Recipes
+tools-run-recipe = Run Recipe…
+tools-open-recipes-folder = Open Recipes Folder
+recipe-palette-entry = Recipe: { $name }
+recipe-pick-hint = Choose a recipe to run
+recipe-pick-none = No recipes yet. Put .t3recipe.json files in the recipes folder (Tools › Recipes › Open Recipes Folder).
+recipe-error-step-failed = Step { $n } ({ $action }) could not run: { $reason }. Your text was not changed.
+recipe-error-unknown-step = This recipe uses an action Text³ does not have ({ $id }). It was not run.
+recipe-error-invalid = This recipe file is not valid. Your text was not changed.
+recipe-cancelled = Recipe cancelled. Your text was not changed.
+recipe-done = Recipe finished, { $count ->
+    [one] { $count } step
+   *[other] { $count } steps
+}. Undo reverts it.
+recipe-stale = The text changed while the recipe ran. Your text was not changed.
+recipe-reason-too-large = the result is larger than 64 MB
+recipe-running = Running { $name }…
+recipe-preview-title = Preview: { $name }
+recipe-preview-confirm = Apply Recipe
+recipe-folder-failed = The recipes folder could not be opened: { $reason }

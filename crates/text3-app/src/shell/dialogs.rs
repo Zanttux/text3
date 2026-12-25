@@ -378,10 +378,18 @@ impl Shell {
         };
         let p = theme::palette(ctx);
         let n = pv.count as i64;
-        let title = self.t("replace-preview-title", &[("count", n.into())]);
+        let (title, confirm_l) = match &pv.recipe {
+            Some(r) => (
+                self.t("recipe-preview-title", &[("name", r.name.clone().into())]),
+                self.t("recipe-preview-confirm", &[]),
+            ),
+            None => (
+                self.t("replace-preview-title", &[("count", n.into())]),
+                self.t("replace-preview-confirm", &[("count", n.into())]),
+            ),
+        };
         let more = pv.lines.len() == PREVIEW_LINES;
-        let (confirm_l, cancel_l, more_l) = (
-            self.t("replace-preview-confirm", &[("count", n.into())]),
+        let (cancel_l, more_l) = (
             self.t("button-cancel", &[]),
             self.t("replace-preview-more", &[]),
         );
@@ -469,7 +477,12 @@ impl Shell {
             self.status = Some((self.t("replace-preview-stale", &[]), true));
             return;
         }
-        self.editor_mut().apply_replacement(&pv.tx);
+        if let Some(r) = pv.recipe {
+            self.apply_recipe_result(&r.input, r.after, r.steps);
+            return;
+        }
+        let Some(tx) = &pv.tx else { return };
+        self.editor_mut().apply_replacement(tx);
         let msg = self.t("status-replaced", &[("count", (pv.count as i64).into())]);
         self.status = Some((msg, false));
         let id = self.ws.active().id;

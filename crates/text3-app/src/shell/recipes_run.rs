@@ -1,0 +1,322 @@
+//! Recipes in the shell (#956): "Recipe: Name" in the palette, Tools ›
+//! Recipes, the run off the UI thread with progress and Cancel, the
+//! preview for large results and the status notices. The file format and
+//! runner are in `text3_tools::recipe`, the folder and job in
+//! `text3_app::recipes`.
+
+use super::*;
+use text3_app::editor::RecipeInput;
+use text3_app::recipes::{self, Entry as RecipeEntry, Job};
+use text3_tools::recipe::{RecipeError, RunError, StepFailure};
+
+/// What a palette row runs: a menu command or the n-th listed recipe.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(super) enum PaletteCmd {
+    Menu(MenuAction),
+    Recipe(usize),
+}
+
+/// A recipe running: which tab and text it started on.
+pub(super) struct Running {
+    job: Job,
+    tab: TabId,
+    name: String,
+    input: RecipeInput,
+}
+
+#[cfg(test)]
+impl Running {
+    /// A run of `entry` on the active tab, for tests.
+    pub(super) fn for_test(s: &mut Shell, entry: &RecipeEntry) -> Running {
+        let input = s.editor().recipe_input().unwrap();
+        Running {
+            job: Job::start(entry.recipe.clone().unwrap(), Vec::new()),
+            tab: s.ws.active().id,
+            name: entry.name.clone(),
+            input,
+        }
+    }
+}
+
+/// A finished run waiting in the preview panel for Apply.
+pub(super) struct Pending {
+    pub input: RecipeInput,
+    pub after: Vec<String>,
+    pub name: String,
+    pub steps: usize,
+}
+
+/// Lines shown in a recipe preview.
+const PREVIEW_LINES: usize = 200;
+
+impl Shell {
+    /// Folders recipes are read from. The hook for extension data
+    /// packages (#942, not merged yet): `extra` are their read-only
+    /// `recipes/` folders.
+    fn recipe_sources(&self, extra: &[recipes::Source]) -> Vec<recipes::Source> {
+        let mut out = Vec::new();
+        if let Some(dir) = &self.settings_dir {
+            out.push(recipes::Source {
+                label: None,
+                dir: recipes::user_dir(dir),
+            });
+        }
+        out.extend_from_slice(extra);
+        out
+    }
+
+    /// The recipe list, read now if it was not read since the palette
+    /// opened.
+    pub(super) fn recipe_entries(&mut self) -> &[RecipeEntry] {
+        if self.recipe_list.is_none() {
+            let sources = self.recipe_sources(&[]);
+            self.recipe_list = Some(recipes::list(&sources));
+        }
+        self.recipe_list.as_deref().unwrap_or_default()
+    }
+
+    /// "Recipe: Name" rows for the command palette.
+    pub(super) fn recipe_palette_entries(&mut self) -> Vec<Entry<PaletteCmd>> {
+        let can_run = self.enabled(MenuAction::RunRecipe);
+        let names: Vec<String> = self
+            .recipe_entries()
+            .iter()
+            .map(|e| recipes::elide(&e.display()))
+            .collect();
+        names
+            .into_iter()
+            .enumerate()
+            .map(|(i, name)| Entry {
+                action: PaletteCmd::Recipe(i),
+                label: self.t("recipe-palette-entry", &[("name", name.into())]),
+                shortcut: String::new(),
+                enabled: can_run,
+            })
+            .collect()
+    }
+
+    /// Tools › Recipes › Run Recipe…: the same list on its own.
+    pub(super) fn recipe_picker(&mut self, ctx: &egui::Context) {
+        let names: Vec<String> = self
+            .recipe_entries()
+            .iter()
+            .map(|e| recipes::elide(&e.display()))
+            .collect();
+        let entries: Vec<Entry<usize>> = names
+            .into_iter()
+            .enumerate()
+            .map(|(i, label)| Entry {
+                action: i,
+                label,
+                shortcut: String::new(),
+                enabled: true,
+            })
+            .collect();
+        let hint = self.t(
+            if entries.is_empty() {
+                "recipe-pick-none"
+            } else {
+                "recipe-pick-hint"
+            },
+            &[],
+        );
+        if let Some(i) = self.palette.show(ctx, &entries, &hint) {
+            self.run_listed_recipe(i);
+        }
+    }
+
+    pub(super) fn run_listed_recipe(&mut self, index: usize) {
+        let Some(entry) = self.recipe_entries().get(index).cloned() else {
+            return;
+        };
+        self.start_recipe(&entry);
+    }
+
+    /// Tools › Recipes › Open Recipes Folder (made when missing).
+    pub(super) fn open_recipes_folder(&mut self) {
+        if let Some(dir) = self.settings_dir.as_deref().map(recipes::user_dir) {
+            self.open_settings_folder(&dir, "recipe-folder-failed");
+        }
+    }
+
+    /// Run `entry` on the selections, or the whole document.
+    pub(super) fn start_recipe(&mut self, entry: &RecipeEntry) {
+        if self.recipe_job.is_some() {
+            return;
+        }
+        let recipe = match &entry.recipe {
+            Ok(r) => r.clone(),
+            Err(e) => {
+                let id = e.code();
+                let args: Vec<(&str, FluentValue<'_>)> = match e {
+                    RecipeError::UnknownStep { id, .. } => vec![("id", id.clone().into())],
+                    _ => Vec::new(),
+                };
+                self.status = Some((self.t(id, &args), true));
+                return;
+            }
+        };
+        let Some(input) = self.editor().recipe_input() else {
+            return;
+        };
+        let job = Job::start(recipe, input.texts.clone());
+        self.recipe_job = Some(Running {
+            job,
+            tab: self.ws.active().id,
+            name: recipes::elide(&entry.display()),
+            input,
+        });
+        self.ctx.request_repaint();
+    }
+
+    /// Each frame while a run exists: progress after 300 ms, then the
+    /// result. Nothing runs, and nothing is drawn, when no recipe does.
+    pub(super) fn recipe_frame(&mut self, ctx: &egui::Context) {
+        let Some(run) = &self.recipe_job else { return };
+        if let Some(result) = run.job.poll() {
+            let Some(run) = self.recipe_job.take() else {
+                return;
+            };
+            self.finish_recipe(run, result);
+            self.focus_active();
+            ctx.request_repaint();
+            return;
+        }
+        ctx.request_repaint_after(std::time::Duration::from_millis(50));
+        if !run.job.show_progress() {
+            // Look again when the 300 ms are over.
+            ctx.request_repaint_after(recipes::PROGRESS_AFTER);
+            return;
+        }
+        let title = self.t("recipe-running", &[("name", run.name.clone().into())]);
+        let (cancel_l, close_l) = (self.t("button-cancel", &[]), self.t("window-close", &[]));
+        let mut open = true;
+        let mut cancel = false;
+        crate::floating::window(
+            ctx,
+            "text3-recipe-progress",
+            &title,
+            crate::floating::INSPECTOR,
+            &mut open,
+            &close_l,
+            true,
+            |ui| {
+                ui.horizontal(|ui| {
+                    ui.spinner();
+                    ui.label(&title);
+                });
+                if ui.button(cancel_l).clicked() {
+                    cancel = true;
+                }
+            },
+        );
+        if cancel || !open {
+            run.job.cancel();
+        }
+    }
+
+    pub(super) fn finish_recipe(&mut self, run: Running, result: Result<Vec<String>, RunError>) {
+        let steps = run.job.steps;
+        let after = match result {
+            Ok(a) => a,
+            Err(e) => {
+                let (id, args) = self.run_error_words(&e);
+                self.status = Some((self.t(id, &args), !matches!(e, RunError::Cancelled)));
+                return;
+            }
+        };
+        let fresh = self.ws.active().id == run.tab
+            && self.editor().document().revision() == run.input.revision;
+        if !fresh {
+            self.status = Some((self.t("recipe-stale", &[]), true));
+            return;
+        }
+        if after == run.input.texts {
+            self.status = Some((self.t("tools-no-change", &[]), false));
+            return;
+        }
+        let bytes: usize = run.input.texts.iter().map(String::len).sum();
+        if recipes::needs_preview(run.input.whole, bytes) {
+            let (before, new) = (run.input.texts.join("\n"), after.join("\n"));
+            let lines = recipes::changed_lines(&before, &new, PREVIEW_LINES);
+            self.replace_preview = Some(ReplacePreview {
+                tab: run.tab,
+                revision: run.input.revision,
+                tx: None,
+                recipe: Some(Pending {
+                    input: run.input,
+                    after,
+                    name: run.name,
+                    steps,
+                }),
+                count: lines.len(),
+                lines,
+            });
+            return;
+        }
+        self.apply_recipe_result(&run.input, after, steps);
+    }
+
+    /// Put a result in the document (one undo step) and say so.
+    pub(super) fn apply_recipe_result(
+        &mut self,
+        input: &RecipeInput,
+        after: Vec<String>,
+        steps: usize,
+    ) {
+        if self.editor_mut().apply_recipe(input, after) {
+            let id = self.ws.active().id;
+            self.active_view(id).reveal();
+            self.status = Some((
+                self.t("recipe-done", &[("count", (steps as i64).into())]),
+                false,
+            ));
+        } else {
+            self.status = Some((self.t("recipe-stale", &[]), true));
+        }
+    }
+
+    /// The notice for a failed or cancelled run: key and arguments.
+    pub(super) fn run_error_words(
+        &self,
+        e: &RunError,
+    ) -> (&'static str, Vec<(&'static str, FluentValue<'static>)>) {
+        match e {
+            RunError::Cancelled => (e.code(), Vec::new()),
+            RunError::Step { step, id, failure } => (
+                e.code(),
+                vec![
+                    ("n", (*step as i64).into()),
+                    ("action", (*id).into()),
+                    ("reason", self.failure_reason(failure).into()),
+                ],
+            ),
+            RunError::TooLarge { step, id } => (
+                e.code(),
+                vec![
+                    ("n", (*step as i64).into()),
+                    ("action", (*id).into()),
+                    ("reason", self.t("recipe-reason-too-large", &[]).into()),
+                ],
+            ),
+        }
+    }
+
+    fn failure_reason(&self, f: &StepFailure) -> String {
+        use text3_tools::convert::ConvertError as C;
+        match f {
+            StepFailure::Convert(C::Base64 { position }) => self.t(
+                "tools-base64-error",
+                &[("position", (*position as i64).into())],
+            ),
+            StepFailure::Convert(C::NotUtf8) => self.t("tools-base64-not-text", &[]),
+            StepFailure::Convert(C::Percent { position }) => self.t(
+                "tools-url-error",
+                &[("position", (*position as i64).into())],
+            ),
+            StepFailure::Convert(C::TooLarge) => self.t("recipe-reason-too-large", &[]),
+            StepFailure::Convert(C::Timestamp) => self.t("tools-timestamp-error", &[]),
+            StepFailure::Json(e) => self.t(&json_reason_id(e.message), &[]),
+        }
+    }
+}

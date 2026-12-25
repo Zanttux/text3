@@ -990,3 +990,22 @@ compare-committed-unavailable = Не удалось начать чтение з
 change-tip-added = Добавленная строка
 change-tip-changed = Изменённая строка
 change-tip-deleted = Удалённые строки выше
+
+# Recipes (#956)
+menu-recipes = Рецепты
+tools-run-recipe = Запустить рецепт…
+tools-open-recipes-folder = Открыть папку рецептов
+recipe-palette-entry = Рецепт: { $name }
+recipe-pick-hint = Выберите рецепт для запуска
+recipe-pick-none = Рецептов пока нет. Положите файлы .t3recipe.json в папку рецептов (Инструменты › Рецепты › Открыть папку рецептов).
+recipe-error-step-failed = Шаг { $n } ({ $action }) не выполнен: { $reason }. Ваш текст не изменён.
+recipe-error-unknown-step = Этот рецепт использует действие, которого нет в Text³ ({ $id }). Он не был запущен.
+recipe-error-invalid = Этот файл рецепта недействителен. Ваш текст не изменён.
+recipe-cancelled = Рецепт отменён. Ваш текст не изменён.
+recipe-done = Рецепт выполнен. Шагов: { $count }. «Отменить» вернёт текст.
+recipe-stale = Текст изменился во время выполнения рецепта. Ваш текст не изменён.
+recipe-reason-too-large = результат больше 64 МБ
+recipe-running = Выполняется { $name }…
+recipe-preview-title = Предпросмотр: { $name }
+recipe-preview-confirm = Применить рецепт
+recipe-folder-failed = Не удалось открыть папку рецептов: { $reason }

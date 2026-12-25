@@ -962,3 +962,22 @@ compare-committed-unavailable = Citirea versiunii comise nu a putut fi pornită.
 change-tip-added = Rând adăugat
 change-tip-changed = Rând modificat
 change-tip-deleted = Rânduri șterse deasupra
+
+# Recipes (#956)
+menu-recipes = Rețete
+tools-run-recipe = Rulează rețeta…
+tools-open-recipes-folder = Deschide dosarul de rețete
+recipe-palette-entry = Rețetă: { $name }
+recipe-pick-hint = Alege o rețetă de rulat
+recipe-pick-none = Nicio rețetă încă. Pune fișiere .t3recipe.json în dosarul de rețete (Instrumente › Rețete › Deschide dosarul de rețete).
+recipe-error-step-failed = Pasul { $n } ({ $action }) nu a putut rula: { $reason }. Textul tău nu a fost modificat.
+recipe-error-unknown-step = Această rețetă folosește o acțiune pe care Text³ nu o are ({ $id }). Nu a fost rulată.
+recipe-error-invalid = Acest fișier de rețetă nu este valid. Textul tău nu a fost modificat.
+recipe-cancelled = Rețetă anulată. Textul tău nu a fost modificat.
+recipe-done = Rețeta s-a terminat. Pași: { $count }. Anularea o reface.
+recipe-stale = Textul s-a schimbat în timpul rulării rețetei. Textul tău nu a fost modificat.
+recipe-reason-too-large = rezultatul depășește 64 MB
+recipe-running = Se rulează { $name }…
+recipe-preview-title = Previzualizare: { $name }
+recipe-preview-confirm = Aplică rețeta
+recipe-folder-failed = Dosarul de rețete nu a putut fi deschis: { $reason }

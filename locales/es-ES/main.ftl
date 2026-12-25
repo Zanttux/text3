@@ -937,3 +937,22 @@ compare-committed-unavailable = No se pudo iniciar la lectura de la versión con
 change-tip-added = Línea añadida
 change-tip-changed = Línea modificada
 change-tip-deleted = Líneas eliminadas arriba
+
+# Recipes (#956)
+menu-recipes = Recetas
+tools-run-recipe = Ejecutar receta…
+tools-open-recipes-folder = Abrir carpeta de recetas
+recipe-palette-entry = Receta: { $name }
+recipe-pick-hint = Elige una receta para ejecutar
+recipe-pick-none = Aún no hay recetas. Coloca archivos .t3recipe.json en la carpeta de recetas (Herramientas › Recetas › Abrir carpeta de recetas).
+recipe-error-step-failed = El paso { $n } ({ $action }) no se pudo ejecutar: { $reason }. Tu texto no se ha modificado.
+recipe-error-unknown-step = Esta receta usa una acción que Text³ no tiene ({ $id }). No se ejecutó.
+recipe-error-invalid = Este archivo de receta no es válido. Tu texto no se ha modificado.
+recipe-cancelled = Receta cancelada. Tu texto no se ha modificado.
+recipe-done = Receta terminada. Pasos: { $count }. Deshacer la revierte.
+recipe-stale = El texto cambió mientras se ejecutaba la receta. Tu texto no se ha modificado.
+recipe-reason-too-large = el resultado supera los 64 MB
+recipe-running = Ejecutando { $name }…
+recipe-preview-title = Vista previa: { $name }
+recipe-preview-confirm = Aplicar receta
+recipe-folder-failed = No se pudo abrir la carpeta de recetas: { $reason }

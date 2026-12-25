@@ -936,3 +936,22 @@ compare-committed-unavailable = A véglegesített verzió olvasását nem siker�
 change-tip-added = Hozzáadott sor
 change-tip-changed = Módosított sor
 change-tip-deleted = Fent törölt sorok
+
+# Recipes (#956)
+menu-recipes = Receptek
+tools-run-recipe = Recept futtatása…
+tools-open-recipes-folder = Receptek mappájának megnyitása
+recipe-palette-entry = Recept: { $name }
+recipe-pick-hint = Válassz egy futtatandó receptet
+recipe-pick-none = Még nincsenek receptek. Tegyél .t3recipe.json fájlokat a receptek mappájába (Eszközök › Receptek › Receptek mappájának megnyitása).
+recipe-error-step-failed = A(z) { $n }. lépés ({ $action }) nem futott le: { $reason }. A szöveg nem változott.
+recipe-error-unknown-step = Ez a recept olyan műveletet használ, amelyet a Text³ nem ismer ({ $id }). Nem futott le.
+recipe-error-invalid = Ez a receptfájl érvénytelen. A szöveg nem változott.
+recipe-cancelled = A recept megszakítva. A szöveg nem változott.
+recipe-done = A recept lefutott. Lépések: { $count }. A visszavonás visszaállítja.
+recipe-stale = A szöveg megváltozott a recept futása közben. A szöveg nem változott.
+recipe-reason-too-large = az eredmény nagyobb 64 MB-nál
+recipe-running = Futtatás: { $name }…
+recipe-preview-title = Előnézet: { $name }
+recipe-preview-confirm = Recept alkalmazása
+recipe-folder-failed = A receptek mappája nem nyitható meg: { $reason }

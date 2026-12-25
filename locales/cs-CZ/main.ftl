@@ -990,3 +990,22 @@ compare-committed-unavailable = Čtení potvrzené verze se nepodařilo spustit.
 change-tip-added = Přidaný řádek
 change-tip-changed = Změněný řádek
 change-tip-deleted = Smazané řádky výše
+
+# Recipes (#956)
+menu-recipes = Recepty
+tools-run-recipe = Spustit recept…
+tools-open-recipes-folder = Otevřít složku receptů
+recipe-palette-entry = Recept: { $name }
+recipe-pick-hint = Vyberte recept ke spuštění
+recipe-pick-none = Zatím žádné recepty. Vložte soubory .t3recipe.json do složky receptů (Nástroje › Recepty › Otevřít složku receptů).
+recipe-error-step-failed = Krok { $n } ({ $action }) se nepodařilo provést: { $reason }. Váš text nebyl změněn.
+recipe-error-unknown-step = Tento recept používá akci, kterou Text³ nezná ({ $id }). Nebyl spuštěn.
+recipe-error-invalid = Tento soubor receptu není platný. Váš text nebyl změněn.
+recipe-cancelled = Recept byl zrušen. Váš text nebyl změněn.
+recipe-done = Recept dokončen. Kroky: { $count }. Zpět jej vrátí.
+recipe-stale = Text se změnil během běhu receptu. Váš text nebyl změněn.
+recipe-reason-too-large = výsledek je větší než 64 MB
+recipe-running = Spouští se { $name }…
+recipe-preview-title = Náhled: { $name }
+recipe-preview-confirm = Použít recept
+recipe-folder-failed = Složku receptů se nepodařilo otevřít: { $reason }

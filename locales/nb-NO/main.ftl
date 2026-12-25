@@ -936,3 +936,22 @@ compare-committed-unavailable = Kunne ikke starte lesingen av den committede ver
 change-tip-added = Lagt til linje
 change-tip-changed = Endret linje
 change-tip-deleted = Slettede linjer over
+
+# Recipes (#956)
+menu-recipes = Oppskrifter
+tools-run-recipe = Kjør oppskrift…
+tools-open-recipes-folder = Åpne oppskriftsmappen
+recipe-palette-entry = Oppskrift: { $name }
+recipe-pick-hint = Velg en oppskrift å kjøre
+recipe-pick-none = Ingen oppskrifter ennå. Legg .t3recipe.json-filer i oppskriftsmappen (Verktøy › Oppskrifter › Åpne oppskriftsmappen).
+recipe-error-step-failed = Trinn { $n } ({ $action }) kunne ikke kjøres: { $reason }. Teksten din ble ikke endret.
+recipe-error-unknown-step = Denne oppskriften bruker en handling som Text³ ikke har ({ $id }). Den ble ikke kjørt.
+recipe-error-invalid = Denne oppskriftsfilen er ikke gyldig. Teksten din ble ikke endret.
+recipe-cancelled = Oppskriften ble avbrutt. Teksten din ble ikke endret.
+recipe-done = Oppskriften er ferdig. Trinn: { $count }. Angre tilbakestiller den.
+recipe-stale = Teksten ble endret mens oppskriften kjørte. Teksten din ble ikke endret.
+recipe-reason-too-large = resultatet er større enn 64 MB
+recipe-running = Kjører { $name }…
+recipe-preview-title = Forhåndsvisning: { $name }
+recipe-preview-confirm = Bruk oppskrift
+recipe-folder-failed = Oppskriftsmappen kunne ikke åpnes: { $reason }

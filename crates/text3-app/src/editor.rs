@@ -164,6 +164,16 @@ struct LineEndingCache {
     counts: Option<(text3_core::Revision, LineEndingCounts, ropey::Rope)>,
 }
 
+/// The text a recipe runs on (#956), taken by [`Editor::recipe_input`].
+#[derive(Debug, Clone)]
+pub struct RecipeInput {
+    pub ranges: Vec<std::ops::Range<usize>>,
+    pub texts: Vec<String>,
+    /// Nothing was selected: the one range is the whole document.
+    pub whole: bool,
+    pub revision: text3_core::Revision,
+}
+
 #[derive(Debug)]
 pub struct Editor {
     doc: Document,
@@ -887,12 +897,64 @@ impl Editor {
         if after == before {
             return Ok(false);
         }
+        self.apply_each(&ranges, whole, after);
+        Ok(true)
+    }
+
+    /// What a recipe runs on (#956): every selection on its own, or the
+    /// whole document when nothing is selected, the same as
+    /// [`Self::convert_each`]. `None` for a read-only document.
+    pub fn recipe_input(&self) -> Option<RecipeInput> {
+        if self.doc.is_read_only() {
+            return None;
+        }
+        let whole = self.sels.iter().all(|s| s.is_empty());
+        let ranges: Vec<std::ops::Range<usize>> = if whole {
+            std::iter::once(0..self.doc.len_chars()).collect()
+        } else {
+            self.sels.iter().map(|s| s.range()).collect()
+        };
+        let texts = ranges
+            .iter()
+            .map(|r| self.doc.rope().slice(r.clone()).into())
+            .collect();
+        Some(RecipeInput {
+            ranges,
+            texts,
+            whole,
+            revision: self.doc.revision(),
+        })
+    }
+
+    /// Put a recipe's results back as one undoable edit. Returns false and
+    /// changes nothing when the text changed since [`Self::recipe_input`]
+    /// or the result equals the input.
+    pub fn apply_recipe(&mut self, input: &RecipeInput, after: Vec<String>) -> bool {
+        if self.doc.is_read_only()
+            || self.doc.revision() != input.revision
+            || after.len() != input.ranges.len()
+            || after == input.texts
+        {
+            return false;
+        }
+        self.apply_each(&input.ranges, input.whole, after);
+        true
+    }
+
+    /// Replace each range with its text in one edit, keeping the results
+    /// selected (the whole document when nothing was selected).
+    fn apply_each(
+        &mut self,
+        ranges: &[std::ops::Range<usize>],
+        whole: bool,
+        mut after: Vec<String>,
+    ) {
         if whole {
             self.select(0..self.doc.len_chars());
             self.execute(Command::Insert(after.remove(0)));
             // The result stays selected, as when a selection is converted.
             self.select(0..self.doc.len_chars());
-            return Ok(true);
+            return;
         }
         // Selections stay selected around the results.
         let mut shift = 0isize;
@@ -910,7 +972,6 @@ impl Editor {
             .unwrap_or(0);
         self.insert_at_cursors(&after);
         self.sels = Selections::new(next, primary, self.doc.len_chars());
-        Ok(true)
     }
 
     /// Replace a char range with `text` as one undoable edit.
@@ -2257,6 +2318,47 @@ mod tests {
         assert_eq!(ed.convert_each(|t| Ok(c::url_encode(t))), Ok(true));
         assert_eq!(ed.document().text(), "Zm9v%20and%20YmFy%20and%20%21%21");
         assert_eq!(ed.selections().primary().range(), 0..32);
+    }
+
+    #[test]
+    fn recipe_result_is_one_undo_step_for_all_selections() {
+        let mut ed = Editor::new();
+        ed.execute(Command::Insert("Zm9v and YmFy".into()));
+        ed.sels = Selections::new(vec![Selection::new(0, 4), Selection::new(9, 13)], 0, 13);
+        let input = ed.recipe_input().unwrap();
+        assert!(!input.whole);
+        assert_eq!(input.texts, ["Zm9v", "YmFy"]);
+        assert!(ed.apply_recipe(&input, vec!["foo".into(), "bar".into()]));
+        assert_eq!(ed.document().text(), "foo and bar");
+        ed.execute(Command::Undo);
+        assert_eq!(ed.document().text(), "Zm9v and YmFy", "one step");
+    }
+
+    #[test]
+    fn recipe_without_selection_takes_the_whole_document() {
+        let mut ed = Editor::new();
+        ed.execute(Command::Insert("abc".into()));
+        ed.select(1..1);
+        let input = ed.recipe_input().unwrap();
+        assert!(input.whole);
+        assert_eq!(input.texts, ["abc"]);
+        assert!(ed.apply_recipe(&input, vec!["ABC".into()]));
+        assert_eq!(ed.document().text(), "ABC");
+        assert_eq!(ed.selections().primary().range(), 0..3);
+    }
+
+    #[test]
+    fn recipe_result_is_dropped_when_the_text_changed_or_is_read_only() {
+        let mut ed = Editor::new();
+        ed.execute(Command::Insert("abc".into()));
+        let input = ed.recipe_input().unwrap();
+        ed.execute(Command::Insert("d".into()));
+        assert!(!ed.apply_recipe(&input, vec!["X".into()]), "stale");
+        assert_eq!(ed.document().text(), "abcd");
+        let same = ed.recipe_input().unwrap();
+        assert!(!ed.apply_recipe(&same, same.texts.clone()), "no change");
+        ed.set_read_only(true);
+        assert!(ed.recipe_input().is_none());
     }
 
     #[test]

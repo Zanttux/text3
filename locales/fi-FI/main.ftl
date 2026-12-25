@@ -939,3 +939,22 @@ compare-committed-unavailable = Kommitoidun version lukemista ei voitu aloittaa.
 change-tip-added = Lisätty rivi
 change-tip-changed = Muutettu rivi
 change-tip-deleted = Rivejä poistettu yläpuolelta
+
+# Recipes (#956)
+menu-recipes = Reseptit
+tools-run-recipe = Suorita resepti…
+tools-open-recipes-folder = Avaa reseptikansio
+recipe-palette-entry = Resepti: { $name }
+recipe-pick-hint = Valitse suoritettava resepti
+recipe-pick-none = Ei vielä reseptejä. Lisää .t3recipe.json-tiedostot reseptikansioon (Työkalut › Reseptit › Avaa reseptikansio).
+recipe-error-step-failed = Vaihe { $n } ({ $action }) ei onnistunut: { $reason }. Tekstiäsi ei muutettu.
+recipe-error-unknown-step = Tämä resepti käyttää toimintoa, jota Text³ ei tunne ({ $id }). Sitä ei suoritettu.
+recipe-error-invalid = Tämä reseptitiedosto ei kelpaa. Tekstiäsi ei muutettu.
+recipe-cancelled = Resepti peruttu. Tekstiäsi ei muutettu.
+recipe-done = Resepti valmis. Vaiheita: { $count }. Kumoa palauttaa muutoksen.
+recipe-stale = Teksti muuttui reseptin aikana. Tekstiäsi ei muutettu.
+recipe-reason-too-large = tulos on suurempi kuin 64 Mt
+recipe-running = Suoritetaan { $name }…
+recipe-preview-title = Esikatselu: { $name }
+recipe-preview-confirm = Käytä reseptiä
+recipe-folder-failed = Reseptikansiota ei voitu avata: { $reason }

@@ -936,3 +936,22 @@ compare-committed-unavailable = Das Lesen der committeten Version konnte nicht g
 change-tip-added = Hinzugefügte Zeile
 change-tip-changed = Geänderte Zeile
 change-tip-deleted = Darüber gelöschte Zeilen
+
+# Recipes (#956)
+menu-recipes = Rezepte
+tools-run-recipe = Rezept ausführen…
+tools-open-recipes-folder = Rezeptordner öffnen
+recipe-palette-entry = Rezept: { $name }
+recipe-pick-hint = Rezept zum Ausführen wählen
+recipe-pick-none = Noch keine Rezepte. Lege .t3recipe.json-Dateien im Rezeptordner ab (Werkzeuge › Rezepte › Rezeptordner öffnen).
+recipe-error-step-failed = Schritt { $n } ({ $action }) konnte nicht ausgeführt werden: { $reason }. Dein Text wurde nicht geändert.
+recipe-error-unknown-step = Dieses Rezept nutzt eine Aktion, die Text³ nicht kennt ({ $id }). Es wurde nicht ausgeführt.
+recipe-error-invalid = Diese Rezeptdatei ist ungültig. Dein Text wurde nicht geändert.
+recipe-cancelled = Rezept abgebrochen. Dein Text wurde nicht geändert.
+recipe-done = Rezept abgeschlossen. Schritte: { $count }. Rückgängig macht es ungeschehen.
+recipe-stale = Der Text hat sich während des Rezepts geändert. Dein Text wurde nicht geändert.
+recipe-reason-too-large = das Ergebnis ist größer als 64 MB
+recipe-running = { $name } läuft…
+recipe-preview-title = Vorschau: { $name }
+recipe-preview-confirm = Rezept anwenden
+recipe-folder-failed = Der Rezeptordner konnte nicht geöffnet werden: { $reason }
