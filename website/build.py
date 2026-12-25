@@ -392,6 +392,13 @@ def shot(name, alt, r, sizes, extra=""):
             f'sizes="{sizes}" alt="{e(alt)}" width="{SHOT_W}" height="{SHOT_H}"{extra}>')
 
 
+def feature_shot(name, alt, r, sizes, extra=""):
+    """The dark capture, with the light-theme one (<name>-light) for a light
+    colour scheme (#921). Only one of the two files is fetched."""
+    return (f'<picture><source media="(prefers-color-scheme: light)" srcset="{srcset(name + "-light", r)}" '
+            f'sizes="{sizes}">{shot(name, alt, r, sizes, extra)}</picture>')
+
+
 def dl_files(tag):
     v = tag[1:]
     return {k: (a.replace("{v}", v), b.replace("{v}", v)) for k, (a, b) in DL_FILES.items()}
@@ -440,7 +447,7 @@ def page(t, tag, sb=None, direct=True):
     ids = ["speed", "features", "download", "about"]
     nav = "".join(f'<a href="#{i}">{e(n)}</a>' for i, n in zip(ids, t["nav"]))
     feats = "".join(
-        f'<figure class="feat">{shot(FEATURE_SHOTS[i][0], FEATURE_SHOTS[i][1], r, "(min-width: 64rem) 36rem, 100vw", " loading=\"lazy\" decoding=\"async\"")}'
+        f'<figure class="feat">{feature_shot(FEATURE_SHOTS[i][0], FEATURE_SHOTS[i][1], r, "(min-width: 64rem) 36rem, 100vw", " loading=\"lazy\" decoding=\"async\"")}'
         f"<figcaption><h3>{e(h)}</h3><p>{e(p)}</p></figcaption></figure>"
         if i < len(FEATURE_SHOTS) else f'<div class="feat text"><h3>{e(h)}</h3><p>{e(p)}</p></div>'
         for i, (h, p) in enumerate(t["feats"]))
@@ -484,7 +491,7 @@ def page(t, tag, sb=None, direct=True):
     <p class="lead">{e(t['hero_p'])}</p>
     <p class="actions"><a class="btn primary" href="#download">{e(cta)}</a> <a class="btn quiet" href="{REPO}">{e(t['src'])}</a></p>
   </div>
-  <figure class="hero-shot"><picture><source media="(prefers-color-scheme: dark)" srcset="{srcset('markdown', r)}" sizes="{hero_sizes}">{shot('light', t['hero_alt'], r, hero_sizes, ' fetchpriority="high"')}</picture></figure>
+  <figure class="hero-shot"><picture><source media="(prefers-color-scheme: dark)" srcset="{srcset('markdown', r)}" sizes="{hero_sizes}">{shot('markdown-light', t['hero_alt'], r, hero_sizes, ' fetchpriority="high"')}</picture></figure>
 </section>
 
 <section class="stats" aria-labelledby="stats-h">

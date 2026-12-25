@@ -152,7 +152,8 @@ class NoOtherSites(unittest.TestCase):
     def test_page_and_css_request_nothing_elsewhere(self):
         html = build.page(build.T["en"], "v1.2.3")
         urls = self.requests(html)
-        self.assertIn("screenshots/light-1600.webp", urls)
+        self.assertIn("screenshots/markdown-light-1600.webp", urls)
+        self.assertIn("screenshots/split-light-800.webp", urls)
         for url in urls:
             with self.subTest(url=url):
                 self.assertNotRegex(url, r"^(?:[a-z]+:|//)")
