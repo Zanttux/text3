@@ -924,3 +924,6 @@ extension-what-files = 檔案
 extension-error-link = 「{ $file }」是連結；不會跟隨連結
 extension-error-recipe = { $file } 不是不超過 { $max } KB 的 UTF-8 文字
 extension-error-clash = 「{ $name }」已被使用；此項未載入
+extension-error-claimed = 「{ $name }」使用內建語言已處理的檔案類型；此項未載入
+extension-error-more = 以及另外 { $count } 個問題
+extension-what-recipe-mb = MB 的配方檔案

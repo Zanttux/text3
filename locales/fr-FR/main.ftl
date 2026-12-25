@@ -978,3 +978,6 @@ extension-what-files = fichiers
 extension-error-link = « { $file } » est un lien ; les liens ne sont pas suivis
 extension-error-recipe = { $file } n’est pas du texte UTF-8 de { $max } Ko au plus
 extension-error-clash = « { $name } » est déjà utilisé ; celui-ci n’a pas été chargé
+extension-error-claimed = « { $name } » utilise des types de fichier qu’un langage intégré gère déjà ; celui-ci n’a pas été chargé
+extension-error-more = et { $count } autres problèmes
+extension-what-recipe-mb = Mo de fichiers de recettes

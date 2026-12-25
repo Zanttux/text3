@@ -953,3 +953,6 @@ extension-what-files = fájl
 extension-error-link = „{ $file }” hivatkozás; a hivatkozásokat nem követjük
 extension-error-recipe = { $file } nem legfeljebb { $max } KB méretű UTF-8 szöveg
 extension-error-clash = „{ $name }” már használatban van; ez nem lett betöltve
+extension-error-claimed = „{ $name }” olyan fájltípusokat használ, amelyeket már egy beépített nyelv kezel; ez nem lett betöltve
+extension-error-more = és még { $count } probléma
+extension-what-recipe-mb = MB recept fájl

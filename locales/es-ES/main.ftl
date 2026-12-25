@@ -954,3 +954,6 @@ extension-what-files = archivos
 extension-error-link = «{ $file }» es un enlace; los enlaces no se siguen
 extension-error-recipe = { $file } no es texto UTF-8 de como máximo { $max } KB
 extension-error-clash = «{ $name }» ya está en uso; este no se cargó
+extension-error-claimed = «{ $name }» usa tipos de archivo que un lenguaje integrado ya gestiona; este no se cargó
+extension-error-more = y { $count } problemas más
+extension-what-recipe-mb = MB de archivos de recetas

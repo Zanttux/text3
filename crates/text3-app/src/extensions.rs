@@ -21,8 +21,8 @@ use std::sync::Arc;
 use std::time::SystemTime;
 
 use text3_app::languages::{self, FileError};
-use text3_language::UserLanguage;
 use text3_language::user;
+use text3_language::{Lang, UserLanguage};
 
 use crate::themes::{self, ThemeEntry, ThemeError};
 
@@ -33,6 +33,10 @@ pub const MAX_PACKAGES: usize = 32;
 pub const MAX_FILES: usize = 64;
 pub const MAX_FILE_KB: u64 = 256;
 pub const MAX_MANIFEST_KB: u64 = 4;
+/// Recipe files read in one scan, together.
+pub const MAX_RECIPE_MB: u64 = 4;
+/// Entries looked at in one folder; more is an error, never a long read.
+const MAX_ENTRIES: usize = 512;
 const MAX_ID: usize = 32;
 const MAX_NAME: usize = 40;
 const MAX_VERSION: usize = 20;
@@ -49,6 +53,8 @@ pub fn exists(config_dir: &Path) -> bool {
 pub enum What {
     Packages,
     Files,
+    /// Megabytes of recipe files in one read.
+    RecipeMb,
 }
 
 /// Why a package, or one of its files, was skipped.
@@ -71,6 +77,10 @@ pub enum Reason {
     /// A recipe file that is not UTF-8 text of at most 256 KB.
     Recipe {
         file: String,
+    },
+    /// A language that wants file types a bundled language handles.
+    Claimed {
+        name: String,
     },
     /// A language whose name another language already has.
     Clash {
@@ -183,14 +193,23 @@ fn name_of(path: &Path) -> String {
         .unwrap_or_default()
 }
 
-/// The entries of `dir`, sorted by name; unreadable folders give none.
-fn sorted_entries(dir: &Path) -> Vec<PathBuf> {
+/// The entries of `dir`, sorted by name, and whether there were more than
+/// [`MAX_ENTRIES`] (then none are returned: a hostile folder is not read
+/// to its end). Unreadable folders give none.
+fn sorted_entries(dir: &Path) -> (Vec<PathBuf>, bool) {
     let Ok(rd) = std::fs::read_dir(dir) else {
-        return Vec::new();
+        return (Vec::new(), false);
     };
-    let mut v: Vec<PathBuf> = rd.filter_map(Result::ok).map(|e| e.path()).collect();
+    let mut v: Vec<PathBuf> = rd
+        .filter_map(Result::ok)
+        .map(|e| e.path())
+        .take(MAX_ENTRIES + 1)
+        .collect();
+    if v.len() > MAX_ENTRIES {
+        return (Vec::new(), true);
+    }
     v.sort_unstable();
-    v
+    (v, false)
 }
 
 /// List `dir` (the extensions folder): metadata only, no file is opened.
@@ -198,7 +217,17 @@ fn sorted_entries(dir: &Path) -> Vec<PathBuf> {
 /// two levels, past 32 packages and past 64 files in a package.
 pub fn scan(dir: &Path) -> Scan {
     let mut out = Scan::default();
-    for path in sorted_entries(dir) {
+    let (entries, truncated) = sorted_entries(dir);
+    if truncated {
+        out.errors.push(ExtError {
+            package: FOLDER.to_owned(),
+            reason: Reason::Limit {
+                max: MAX_ENTRIES,
+                what: What::Packages,
+            },
+        });
+    }
+    for path in entries {
         let id = name_of(&path);
         let Ok(meta) = std::fs::symlink_metadata(&path) else {
             continue;
@@ -264,7 +293,22 @@ fn scan_package(
             Ok(m) if m.is_dir() => {}
             _ => continue,
         }
-        for path in sorted_entries(&sub) {
+        let (entries, truncated) = sorted_entries(&sub);
+        if truncated {
+            over = true;
+            errors.push(ExtError {
+                package: id.to_owned(),
+                reason: Reason::Limit {
+                    max: MAX_FILES,
+                    what: What::Files,
+                },
+            });
+            continue;
+        }
+        for path in entries {
+            if over {
+                break;
+            }
             let name = name_of(&path);
             if path.extension().is_none_or(|e| e != ext) {
                 continue;
@@ -284,17 +328,16 @@ fn scan_package(
                 continue;
             }
             if files.len() >= MAX_FILES {
-                if !over {
-                    over = true;
-                    errors.push(ExtError {
-                        package: id.to_owned(),
-                        reason: Reason::Limit {
-                            max: MAX_FILES,
-                            what: What::Files,
-                        },
-                    });
-                }
-                continue;
+                // Listing stops here: the rest is not looked at.
+                over = true;
+                errors.push(ExtError {
+                    package: id.to_owned(),
+                    reason: Reason::Limit {
+                        max: MAX_FILES,
+                        what: What::Files,
+                    },
+                });
+                break;
             }
             stamp
                 .0
@@ -321,12 +364,24 @@ fn open_plain(path: &Path) -> std::io::Result<std::fs::File> {
         options.custom_flags(libc::O_NONBLOCK | libc::O_NOFOLLOW);
     }
     #[cfg(windows)]
-    if std::fs::symlink_metadata(path).is_ok_and(|m| m.file_type().is_symlink()) {
-        return Err(std::io::Error::other("a link"));
+    {
+        use std::os::windows::fs::OpenOptionsExt;
+        // FILE_FLAG_OPEN_REPARSE_POINT: a link is opened itself, not its
+        // target, and its attributes on the handle give it away.
+        options.custom_flags(0x0020_0000);
     }
     let f = options.open(path)?;
-    if !f.metadata()?.is_file() {
+    let meta = f.metadata()?;
+    if !meta.is_file() {
         return Err(std::io::Error::other("not a regular file"));
+    }
+    #[cfg(windows)]
+    {
+        use std::os::windows::fs::MetadataExt;
+        // FILE_ATTRIBUTE_REPARSE_POINT
+        if meta.file_attributes() & 0x400 != 0 {
+            return Err(std::io::Error::other("a link"));
+        }
     }
     Ok(f)
 }
@@ -341,8 +396,12 @@ fn read_bounded(path: &Path, max_kb: u64) -> std::io::Result<Vec<u8>> {
     Ok(buf)
 }
 
-/// Parse `package.toml`: `key = value` lines, `#` comments, an optional
-/// pair of double quotes around a value, exact keys only.
+/// Parse `package.toml`, a strict subset of TOML: one `key = value` per
+/// line, `#` comment lines, no tables, arrays or escapes. A value is plain
+/// text to the end of the line (no ` #` comment after it, no quotes inside)
+/// or the same inside one pair of double quotes (no backslash). Exact keys
+/// only, each once; control, bidirectional and invisible characters are
+/// refused. Anything else is an error, never read in some other way.
 pub fn parse_manifest(text: &str) -> Option<Manifest> {
     let text = text.strip_prefix('\u{feff}').unwrap_or(text);
     let (mut format, mut name, mut version, mut description, mut author) =
@@ -354,11 +413,25 @@ pub fn parse_manifest(text: &str) -> Option<Manifest> {
         }
         let (key, value) = line.split_once('=')?;
         let (key, value) = (key.trim(), value.trim());
-        let value = value
-            .strip_prefix('"')
-            .and_then(|v| v.strip_suffix('"'))
-            .unwrap_or(value);
-        if value.chars().any(char::is_control) {
+        let value = if let Some(rest) = value.strip_prefix('"') {
+            let inner = rest.strip_suffix('"')?;
+            if inner.contains(['"', '\\']) {
+                return None;
+            }
+            inner
+        } else {
+            if value.starts_with(['\'', '[', '{']) || value.contains(['"', '\\']) {
+                return None;
+            }
+            if value.contains(" #") || value.contains("\t#") {
+                return None;
+            }
+            value
+        };
+        if value
+            .chars()
+            .any(|c| c.is_control() || user::bidi_or_invisible(c))
+        {
             return None;
         }
         let (slot, max) = match key {
@@ -405,6 +478,7 @@ pub fn read(scan: Scan) -> Loaded {
         stamp: scan.stamp,
         ..Loaded::default()
     };
+    let mut recipe_bytes = 0;
     for pkg in scan.packages {
         let Some(manifest) = read_manifest(&pkg.manifest) else {
             out.errors.push(ExtError {
@@ -415,7 +489,7 @@ pub fn read(scan: Scan) -> Loaded {
         };
         let mut recipes = Vec::new();
         for f in pkg.files {
-            read_file(&pkg.id, &manifest, f, &mut recipes, &mut out);
+            read_file(&pkg.id, f, &mut recipes, &mut recipe_bytes, &mut out);
         }
         out.packages.push(Package {
             id: pkg.id,
@@ -432,11 +506,69 @@ pub fn load(dir: &Path) -> Loaded {
     read(scan(dir))
 }
 
+/// A theme entry for a package, unless its name could mislead.
+fn theme_entry(
+    package: &str,
+    stem: &str,
+    t: (String, crate::theme::Palette),
+) -> Result<ThemeEntry, ThemeError> {
+    if t.0
+        .chars()
+        .any(|c| c.is_control() || user::bidi_or_invisible(c))
+    {
+        return Err(ThemeError::Parse {
+            file: format!("{stem}.theme"),
+            error: themes::ParseError::Name,
+        });
+    }
+    Ok(themes::package_entry(package, stem, t))
+}
+
+/// Whether a bundled language already handles a file type the language
+/// asks for (an extension or an exact file name): a package must not take
+/// over files, say `rs` or `package.json`, from the built-in languages.
+fn claims_bundled(lang: &UserLanguage) -> bool {
+    lang.extensions()
+        .iter()
+        .any(|e| Lang::from_path(Path::new(&format!("x.{e}"))).is_some())
+        || lang
+            .filenames()
+            .iter()
+            .any(|f| Lang::from_path(Path::new(f)).is_some())
+}
+
+/// Read `path` as UTF-8 text in small pieces, keeping none: its length if
+/// it is valid text of at most `max_kb` KB, else `None`.
+fn utf8_len(path: &Path, max_kb: u64) -> std::io::Result<Option<u64>> {
+    use std::io::Read;
+    let mut f = open_plain(path)?.take(max_kb * 1024 + 1);
+    let mut buf = [0u8; 8192];
+    let (mut total, mut carry) = (0u64, 0usize);
+    loop {
+        let n = f.read(&mut buf[carry..])?;
+        if n == 0 {
+            return Ok((carry == 0 && total <= max_kb * 1024).then_some(total));
+        }
+        total += n as u64;
+        let filled = carry + n;
+        match std::str::from_utf8(&buf[..filled]) {
+            Ok(_) => carry = 0,
+            Err(e) if e.error_len().is_none() => {
+                // A character cut by the end of the piece: keep its start.
+                let valid = e.valid_up_to();
+                buf.copy_within(valid..filled, 0);
+                carry = filled - valid;
+            }
+            Err(_) => return Ok(None),
+        }
+    }
+}
+
 fn read_file(
     package: &str,
-    manifest: &Manifest,
     f: FileItem,
     recipes: &mut Vec<String>,
+    recipe_bytes: &mut u64,
     out: &mut Loaded,
 ) {
     let stem = f
@@ -470,9 +602,10 @@ fn read_file(
     match f.kind {
         Kind::Theme => match open_plain(&f.path) {
             Ok(file) => match themes::load_from(file, f.name.clone()) {
-                Ok(t) => out
-                    .themes
-                    .push(themes::package_entry(package, &manifest.name, &stem, t)),
+                Ok(t) => match theme_entry(package, &stem, t) {
+                    Ok(entry) => out.themes.push(entry),
+                    Err(e) => fail(Reason::Theme(e)),
+                },
                 Err(e) => fail(Reason::Theme(e)),
             },
             Err(e) => fail(Reason::Theme(ThemeError::Read {
@@ -504,6 +637,10 @@ fn read_file(
                                 fail(Reason::Clash {
                                     name: lang.name().to_owned(),
                                 });
+                            } else if claims_bundled(&lang) {
+                                fail(Reason::Claimed {
+                                    name: lang.name().to_owned(),
+                                });
                             } else {
                                 out.languages.push(PackageLanguage {
                                     package: package.to_owned(),
@@ -517,12 +654,34 @@ fn read_file(
                 },
             }
         }
-        Kind::Recipe => match read_bounded(&f.path, MAX_FILE_KB) {
-            Ok(b) if b.len() as u64 <= MAX_FILE_KB * 1024 && std::str::from_utf8(&b).is_ok() => {
-                recipes.push(f.name);
+        Kind::Recipe => {
+            if *recipe_bytes > MAX_RECIPE_MB * 1024 * 1024 {
+                // Past the total: the rest are not read.
+                if !out.errors.iter().any(|e| {
+                    e.package == package
+                        && matches!(
+                            e.reason,
+                            Reason::Limit {
+                                what: What::RecipeMb,
+                                ..
+                            }
+                        )
+                }) {
+                    fail(Reason::Limit {
+                        max: MAX_RECIPE_MB as usize,
+                        what: What::RecipeMb,
+                    });
+                }
+            } else {
+                match utf8_len(&f.path, MAX_FILE_KB) {
+                    Ok(Some(n)) => {
+                        *recipe_bytes += n;
+                        recipes.push(f.name);
+                    }
+                    _ => fail(Reason::Recipe { file: f.name }),
+                }
             }
-            _ => fail(Reason::Recipe { file: f.name }),
-        },
+        }
     }
     out.errors.append(&mut errors);
 }
@@ -534,6 +693,7 @@ pub fn chosen_theme(config_dir: Option<&Path>, id: Option<&str>) -> Option<Theme
     let (package, stem) = id?.strip_prefix("ext:")?.split_once('/')?;
     let plain = valid_id(package)
         && !stem.is_empty()
+        && !stem.contains([':', '/', '\\'])
         && !themes::is_device_name(stem)
         && Path::new(stem)
             .file_name()
@@ -541,15 +701,21 @@ pub fn chosen_theme(config_dir: Option<&Path>, id: Option<&str>) -> Option<Theme
     if !plain {
         return None;
     }
-    let dir = config_dir?.join(FOLDER).join(package);
-    if std::fs::symlink_metadata(&dir).is_ok_and(|m| m.file_type().is_symlink()) {
-        return None;
-    }
-    let manifest = read_manifest(&dir.join(MANIFEST))?;
-    let path = dir.join("themes").join(format!("{stem}.theme"));
-    let file = open_plain(&path).ok()?;
-    let theme = themes::load_from(file, name_of(&path)).ok()?;
-    Some(themes::package_entry(package, &manifest.name, stem, theme))
+    // The same listing as a full read, so the same caps and the same
+    // refusal of links hold: the package and the file must be in it.
+    // Only when a package theme is chosen; metadata only.
+    let scan = scan(&config_dir?.join(FOLDER));
+    let pkg = scan.packages.iter().find(|p| p.id == package)?;
+    let item = pkg.files.iter().find(|f| {
+        f.kind == Kind::Theme
+            && f.path
+                .file_stem()
+                .is_some_and(|s| s == std::ffi::OsStr::new(stem))
+    })?;
+    read_manifest(&pkg.manifest)?;
+    let file = open_plain(&item.path).ok()?;
+    let theme = themes::load_from(file, item.name.clone()).ok()?;
+    theme_entry(package, stem, theme).ok()
 }
 
 /// A language that clashes with one already loaded (the user's own), for
@@ -607,7 +773,7 @@ mod tests {
         assert_eq!(l.packages[0].recipes, ["r.recipe"]);
         assert_eq!(l.languages[0].language.name(), "Ay");
         assert_eq!(l.themes[0].id, "ext:demo/night");
-        assert_eq!(l.themes[0].name, "Night (Demo)");
+        assert_eq!(l.themes[0].name, "Night (demo)");
     }
 
     #[test]
@@ -854,7 +1020,7 @@ mod tests {
         let d = pkg(&cfg.join(FOLDER), "demo");
         put(&d, "themes", "night.theme", "name = Night");
         let e = chosen_theme(Some(cfg), Some("ext:demo/night")).unwrap();
-        assert_eq!(e.name, "Night (Demo)");
+        assert_eq!(e.name, "Night (demo)");
         for bad in [
             "user:x",
             "ext:demo",
@@ -867,5 +1033,161 @@ mod tests {
             assert!(chosen_theme(Some(cfg), Some(bad)).is_none(), "{bad}");
         }
         assert!(chosen_theme(None, Some("ext:demo/night")).is_none());
+    }
+
+    #[test]
+    fn labels_refuse_bidi_and_invisible_characters() {
+        for c in ['\u{202E}', '\u{200B}', '\u{2066}', '\u{FEFF}', '\u{E0041}'] {
+            for key in ["name", "version", "description", "author"] {
+                let mut m = String::from("format = 1\nname = A\nversion = 1\n");
+                if key == "name" || key == "version" {
+                    m = m.replace(&format!("{key} = "), &format!("{key} = x{c}"));
+                } else {
+                    m.push_str(&format!("{key} = a{c}b\n"));
+                }
+                assert!(parse_manifest(&m).is_none(), "{key} {c:?}");
+            }
+        }
+        // A theme whose name hides a reordering: skipped, and the label
+        // shows the package id.
+        let t = tempfile::tempdir().unwrap();
+        let d = pkg(t.path(), "demo");
+        put(&d, "themes", "evil.theme", "name = Night\u{202E}gnp\n");
+        put(&d, "themes", "zw.theme", "name = Ni\u{200B}ght\n");
+        put(&d, "themes", "ok.theme", "name = Night\n");
+        let l = load(t.path());
+        assert_eq!(l.themes.len(), 1);
+        assert_eq!(l.themes[0].name, "Night (demo)");
+        assert_eq!(l.errors.len(), 2, "{:?}", l.errors);
+    }
+
+    #[test]
+    fn package_languages_cannot_take_over_bundled_files() {
+        let t = tempfile::tempdir().unwrap();
+        let d = pkg(t.path(), "demo");
+        put(
+            &d,
+            "languages",
+            "a.language",
+            "name = Mine\nextensions = rs",
+        );
+        put(
+            &d,
+            "languages",
+            "b.language",
+            "name = Json2\nfilenames = package.json",
+        );
+        put(
+            &d,
+            "languages",
+            "c.language",
+            "name = Dock\nfilenames = Dockerfile",
+        );
+        put(
+            &d,
+            "languages",
+            "d.language",
+            "name = Fine\nextensions = zzz\nfilenames = my.conf2",
+        );
+        let l = load(t.path());
+        let names: Vec<_> = l.languages.iter().map(|p| p.language.name()).collect();
+        assert_eq!(names, ["Fine"]);
+        let claimed = l
+            .errors
+            .iter()
+            .filter(|e| matches!(e.reason, Reason::Claimed { .. }))
+            .count();
+        assert_eq!(claimed, 3, "{:?}", l.errors);
+    }
+
+    #[test]
+    fn manifest_is_a_strict_subset_of_toml() {
+        for bad in [
+            "format = 1\nname = A # note\nversion = 1",
+            "format = 1\nname = \"A\" # note\nversion = 1",
+            "format = 1\nname = \"A\\n\"\nversion = 1",
+            "format = 1\nname = 'A'\nversion = 1",
+            "format = 1\nname = A \"b\"\nversion = 1",
+            "format = 1\nname = \"A\nversion = 1",
+            "format = 1\n[table]\nname = A\nversion = 1",
+            "format = 1\nname = [A]\nversion = 1",
+            "format = 1\nname = A\nversion = 1\nauthor = \"x\"y\"",
+        ] {
+            assert!(parse_manifest(bad).is_none(), "{bad:?}");
+        }
+        let m = parse_manifest("format = 1\nname = C# tools\nversion = 1").unwrap();
+        assert_eq!(m.name, "C# tools", "a # inside a word is text");
+    }
+
+    #[test]
+    fn recipes_have_a_total_cap_and_are_checked_in_pieces() {
+        let t = tempfile::tempdir().unwrap();
+        let d = pkg(t.path(), "demo");
+        for i in 0..24 {
+            put(
+                &d,
+                "recipes",
+                &format!("r{i:02}.recipe"),
+                vec![b'x'; 256 * 1024],
+            );
+        }
+        let l = load(t.path());
+        assert!(l.packages[0].recipes.len() <= 17 && l.packages[0].recipes.len() >= 16);
+        let over = l
+            .errors
+            .iter()
+            .filter(|e| {
+                matches!(
+                    e.reason,
+                    Reason::Limit {
+                        what: What::RecipeMb,
+                        ..
+                    }
+                )
+            })
+            .count();
+        assert_eq!(over, 1);
+        // A multi-byte character cut by the read piece is still valid.
+        let t = tempfile::tempdir().unwrap();
+        let d = pkg(t.path(), "demo");
+        let mut text = "a".repeat(8191);
+        text.push_str("ääää");
+        put(&d, "recipes", "ok.recipe", &text);
+        let mut bad = text.clone().into_bytes();
+        bad.extend_from_slice(&[0xC3]);
+        put(&d, "recipes", "cut.recipe", bad);
+        let l = load(t.path());
+        assert_eq!(l.packages[0].recipes, ["ok.recipe"]);
+        assert_eq!(l.errors.len(), 1);
+    }
+
+    #[test]
+    fn a_chosen_theme_follows_the_same_caps_and_link_rules() {
+        let t = tempfile::tempdir().unwrap();
+        let cfg = t.path();
+        let d = pkg(&cfg.join(FOLDER), "demo");
+        put(&d, "themes", "night.theme", "name = Night");
+        for i in 0..MAX_FILES {
+            put(
+                &d,
+                "languages",
+                &format!("l{i:02}.language"),
+                format!("name = L{i}"),
+            );
+        }
+        // Languages are listed first, so the theme is file 65: not loaded.
+        assert!(chosen_theme(Some(cfg), Some("ext:demo/night")).is_none());
+        assert!(chosen_theme(Some(cfg), Some("ext:demo/a:b")).is_none());
+        assert!(chosen_theme(Some(cfg), Some("ext:demo/a\\b")).is_none());
+        #[cfg(unix)]
+        {
+            let t = tempfile::tempdir().unwrap();
+            let cfg = t.path();
+            let outside = tempfile::tempdir().unwrap();
+            fs::write(outside.path().join("night.theme"), "name = Night").unwrap();
+            let d = pkg(&cfg.join(FOLDER), "demo");
+            std::os::unix::fs::symlink(outside.path(), d.join("themes")).unwrap();
+            assert!(chosen_theme(Some(cfg), Some("ext:demo/night")).is_none());
+        }
     }
 }

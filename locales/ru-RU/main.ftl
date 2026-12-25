@@ -1007,3 +1007,6 @@ extension-what-files = файлов
 extension-error-link = «{ $file }» — ссылка; ссылки не открываются
 extension-error-recipe = { $file } не является текстом UTF-8 размером не более { $max } КБ
 extension-error-clash = «{ $name }» уже используется; этот не загружен
+extension-error-claimed = «{ $name }» использует типы файлов, которые уже обрабатывает встроенный язык; этот не загружен
+extension-error-more = и ещё проблем: { $count }
+extension-what-recipe-mb = МБ файлов рецептов

@@ -953,3 +953,6 @@ extension-what-files = bestanden
 extension-error-link = “{ $file }” is een koppeling; koppelingen worden niet gevolgd
 extension-error-recipe = { $file } is geen UTF-8-tekst van hoogstens { $max } KB
 extension-error-clash = “{ $name }” is al in gebruik; deze is niet geladen
+extension-error-claimed = “{ $name }” gebruikt bestandstypen die een ingebouwde taal al afhandelt; deze is niet geladen
+extension-error-more = en nog { $count } problemen
+extension-what-recipe-mb = MB aan receptbestanden

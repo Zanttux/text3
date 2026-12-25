@@ -924,3 +924,6 @@ extension-what-files = berkas
 extension-error-link = “{ $file }” adalah tautan; tautan tidak diikuti
 extension-error-recipe = { $file } bukan teks UTF-8 berukuran paling besar { $max } KB
 extension-error-clash = “{ $name }” sudah dipakai; yang ini tidak dimuat
+extension-error-claimed = “{ $name }” memakai jenis berkas yang sudah ditangani bahasa bawaan; yang ini tidak dimuat
+extension-error-more = dan { $count } masalah lagi
+extension-what-recipe-mb = MB berkas resep

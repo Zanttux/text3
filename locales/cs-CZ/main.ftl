@@ -1007,3 +1007,6 @@ extension-what-files = souborů
 extension-error-link = „{ $file }“ je odkaz; odkazy se nenásledují
 extension-error-recipe = { $file } není text UTF-8 o velikosti nejvýše { $max } KB
 extension-error-clash = „{ $name }“ se už používá; tento nebyl načten
+extension-error-claimed = „{ $name }“ používá typy souborů, které už zpracovává vestavěný jazyk; tento nebyl načten
+extension-error-more = a dalších problémů: { $count }
+extension-what-recipe-mb = MB souborů receptů

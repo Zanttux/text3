@@ -953,3 +953,6 @@ extension-what-files = filer
 extension-error-link = ”{ $file }” är en länk; länkar följs inte
 extension-error-recipe = { $file } är inte UTF-8-text på högst { $max } kB
 extension-error-clash = ”{ $name }” används redan; den här lästes inte in
+extension-error-claimed = ”{ $name }” använder filtyper som ett inbyggt språk redan hanterar; den här lästes inte in
+extension-error-more = och { $count } problem till
+extension-what-recipe-mb = MB receptfiler

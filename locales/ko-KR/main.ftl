@@ -924,3 +924,6 @@ extension-what-files = 파일
 extension-error-link = “{ $file }”은(는) 링크입니다. 링크는 따라가지 않습니다
 extension-error-recipe = { $file }은(는) { $max }KB 이하의 UTF-8 텍스트가 아닙니다
 extension-error-clash = “{ $name }”은(는) 이미 사용 중입니다. 이 항목은 불러오지 않았습니다
+extension-error-claimed = “{ $name }”은(는) 기본 제공 언어가 이미 처리하는 파일 형식을 사용합니다. 이 항목은 불러오지 않았습니다
+extension-error-more = 외 { $count }개의 문제
+extension-what-recipe-mb = MB의 레시피 파일

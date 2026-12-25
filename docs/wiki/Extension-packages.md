@@ -37,23 +37,31 @@ author = Optional, up to 60 characters
 required. Any other key is an error, so a manifest cannot name paths,
 addresses or commands.
 
+The file is a strict subset of TOML, not full TOML: one `key = value` per
+line, `#` comment lines on their own line, a value as plain text or inside
+one pair of double quotes. Tables, arrays, single quotes, backslash
+escapes, a comment after a value and invisible or direction-changing
+characters are errors, never read some other way.
+
 ## Where it shows
 
-- Themes: Settings › Appearance lists "Night (My pack)" after your own
-  themes.
+- Themes: Settings › Appearance lists "Night (my-pack)", with the folder
+  name, after your own themes.
 - Languages: they join Choose Syntax Language and the status bar menu. A
   bundled language or one of your own `.language` files with the same
   name wins; the package's is not loaded and the language menu says so.
+  A package language cannot take file types a bundled language handles
+  (`rs`, `package.json`): it is skipped and reported.
 - Recipes are checked and counted only. They cannot be run yet.
 
 ## Limits
 
 At most 32 packages, 64 files per package, 4 KB for `package.toml` and
-256 KB per file (a language or theme file may not exceed the 64 KB limit
+4 MB of recipe files in all, 256 KB per file (a language or theme file may not exceed the 64 KB limit
 of those files). Folders are read two levels deep and symbolic links are
 never followed. Anything over a limit is skipped and reported as
 "package: reason" in the language menu or under Open Themes Folder; other
-packages still load.
+packages still load. At most 32 lines are shown, then "and N more".
 
 ## Cost
 

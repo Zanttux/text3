@@ -530,16 +530,12 @@ fn file_name(path: &Path) -> String {
 
 /// A user theme entry with the id `user:<stem>`.
 /// An entry for a theme of an extension package (#942): the id names the
-/// package and the file stem, the name shows the package in brackets.
-pub(crate) fn package_entry(
-    package: &str,
-    package_name: &str,
-    stem: &str,
-    (name, p): (String, Palette),
-) -> ThemeEntry {
+/// package and the file stem, the name shows the package id (checked
+/// text, never the manifest's free text) in brackets.
+pub(crate) fn package_entry(package: &str, stem: &str, (name, p): (String, Palette)) -> ThemeEntry {
     ThemeEntry {
         id: format!("ext:{package}/{stem}"),
-        name: format!("{name} ({package_name})"),
+        name: format!("{name} ({package})"),
         palette: intern(p),
     }
 }

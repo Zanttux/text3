@@ -924,3 +924,6 @@ extension-what-files = tệp
 extension-error-link = “{ $file }” là một liên kết; liên kết không được theo
 extension-error-recipe = { $file } không phải văn bản UTF-8 tối đa { $max } KB
 extension-error-clash = “{ $name }” đã được dùng; mục này không được tải
+extension-error-claimed = “{ $name }” dùng loại tệp mà một ngôn ngữ tích hợp đã xử lý; mục này không được tải
+extension-error-more = và { $count } vấn đề nữa
+extension-what-recipe-mb = MB tệp công thức

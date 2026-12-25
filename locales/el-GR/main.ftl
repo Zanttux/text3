@@ -953,3 +953,6 @@ extension-what-files = αρχεία
 extension-error-link = το «{ $file }» είναι σύνδεσμος· οι σύνδεσμοι δεν ακολουθούνται
 extension-error-recipe = το { $file } δεν είναι κείμενο UTF-8 έως { $max } KB
 extension-error-clash = το «{ $name }» χρησιμοποιείται ήδη· αυτό δεν φορτώθηκε
+extension-error-claimed = το «{ $name }» χρησιμοποιεί τύπους αρχείων που τους χειρίζεται ήδη ενσωματωμένη γλώσσα· δεν φορτώθηκε
+extension-error-more = και { $count } ακόμη προβλήματα
+extension-what-recipe-mb = MB αρχείων συνταγών

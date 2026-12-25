@@ -1007,3 +1007,6 @@ extension-what-files = plików
 extension-error-link = „{ $file }” jest dowiązaniem; dowiązania nie są śledzone
 extension-error-recipe = { $file } nie jest tekstem UTF-8 o rozmiarze do { $max } KB
 extension-error-clash = „{ $name }” jest już używana; ta nie została wczytana
+extension-error-claimed = „{ $name }” używa typów plików, które obsługuje już język wbudowany; ten nie został wczytany
+extension-error-more = i jeszcze { $count } problemów
+extension-what-recipe-mb = MB plików przepisów

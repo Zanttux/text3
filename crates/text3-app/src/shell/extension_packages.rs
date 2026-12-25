@@ -17,6 +17,12 @@ use crate::themes::ThemeEntry;
 
 use super::Shell;
 
+/// Error lines shown at most, then "and N more".
+const MAX_LINES: usize = 32;
+
+/// The interface language and the lines made for it.
+type Lines = (String, Vec<(u8, String)>);
+
 #[derive(Default)]
 pub(super) struct Extensions {
     pub themes: Vec<ThemeEntry>,
@@ -27,6 +33,10 @@ pub(super) struct Extensions {
     /// Languages left out because the user's own already had the name.
     pub clashes: Vec<ExtError>,
     stamp: Stamp,
+    /// The localized lines, with where each belongs (0 whole package, 1
+    /// language, 2 theme), made once per read and language; the footers
+    /// draw them every frame.
+    lines: std::cell::RefCell<Option<Lines>>,
     /// The read in progress: `None` is sent when nothing changed.
     loading: Option<Receiver<Option<Loaded>>>,
     again: bool,
@@ -138,6 +148,7 @@ impl Shell {
         self.ext.packages = loaded.packages;
         self.ext.errors = loaded.errors;
         self.ext.stamp = loaded.stamp;
+        *self.ext.lines.borrow_mut() = None;
         if !self.themes.list.is_empty() {
             self.themes.list.retain(|t| !t.id.starts_with("ext:"));
             let themes = self.ext.themes.clone();
@@ -157,6 +168,7 @@ impl Shell {
     /// stays with that one, and the package's is reported.
     pub(super) fn merge_extension_languages(&mut self, loaded: &mut text3_app::languages::Loaded) {
         self.ext.clashes.clear();
+        *self.ext.lines.borrow_mut() = None;
         for p in &self.ext.languages {
             let name = p.language.name().to_lowercase();
             if loaded
@@ -174,21 +186,49 @@ impl Shell {
         }
     }
 
-    /// The localized lines for the errors of packages: `package: reason`.
-    /// `languages` and `themes` choose which file errors a surface shows;
-    /// errors about a whole package are in both.
+    /// The localized lines for the errors of packages: `package: reason`,
+    /// the first [`MAX_LINES`] and one "and N more" line. `languages` and
+    /// `themes` choose which file errors a surface shows; errors about a
+    /// whole package are in both. Made once per read and interface
+    /// language, not per frame.
     pub(super) fn extension_errors(&self, languages: bool, themes: bool) -> Vec<String> {
-        self.ext
-            .errors
+        let locale = self.l10n.locale();
+        let mut cache = self.ext.lines.borrow_mut();
+        if cache.as_ref().is_none_or(|(l, _)| *l != locale) {
+            let lines = self
+                .ext
+                .errors
+                .iter()
+                .chain(&self.ext.clashes)
+                .map(|e| {
+                    let place = match e.reason {
+                        Reason::Language(_) | Reason::Clash { .. } | Reason::Claimed { .. } => 1,
+                        Reason::Theme(_) => 2,
+                        _ => 0,
+                    };
+                    (place, self.extension_error(e))
+                })
+                .collect();
+            *cache = Some((locale, lines));
+        }
+        let Some((_, lines)) = cache.as_ref() else {
+            return Vec::new();
+        };
+        let mut shown: Vec<&(u8, String)> = lines
             .iter()
-            .chain(&self.ext.clashes)
-            .filter(|e| match e.reason {
-                Reason::Language(_) | Reason::Clash { .. } => languages,
-                Reason::Theme(_) => themes,
+            .filter(|(place, _)| match place {
+                1 => languages,
+                2 => themes,
                 _ => languages || themes,
             })
-            .map(|e| self.extension_error(e))
-            .collect()
+            .collect();
+        let more = shown.len().saturating_sub(MAX_LINES);
+        shown.truncate(MAX_LINES);
+        let mut out: Vec<String> = shown.into_iter().map(|(_, t)| t.clone()).collect();
+        if more > 0 {
+            out.push(self.t("extension-error-more", &[("count", (more as i64).into())]));
+        }
+        out
     }
 
     fn extension_error(&self, e: &ExtError) -> String {
@@ -200,6 +240,7 @@ impl Shell {
                 let what = match what {
                     What::Packages => self.t("extension-what-packages", &[]),
                     What::Files => self.t("extension-what-files", &[]),
+                    What::RecipeMb => self.t("extension-what-recipe-mb", &[]),
                 };
                 self.t(
                     "extension-error-limit",
@@ -213,6 +254,9 @@ impl Shell {
                 "extension-error-recipe",
                 &[file(f), ("max", (extensions::MAX_FILE_KB as i64).into())],
             ),
+            Reason::Claimed { name } => {
+                self.t("extension-error-claimed", &[("name", name.clone().into())])
+            }
             Reason::Clash { name } => {
                 self.t("extension-error-clash", &[("name", name.clone().into())])
             }
@@ -361,5 +405,29 @@ mod tests {
         settle(&mut s);
         assert!(!s.languages_by_name().iter().any(|l| l.name() == "Quux"));
         assert!(s.ext.themes.is_empty());
+    }
+
+    #[test]
+    fn error_lines_are_capped_and_made_once() {
+        let cfg = tempfile::tempdir().unwrap();
+        let d = cfg.path().join("extensions/demo");
+        std::fs::create_dir_all(d.join("languages")).unwrap();
+        std::fs::write(
+            d.join("package.toml"),
+            "format = 1\nname = D\nversion = 1\n",
+        )
+        .unwrap();
+        for i in 0..50 {
+            std::fs::write(d.join(format!("languages/b{i:02}.language")), "bogus = 1\n").unwrap();
+        }
+        let mut s = shell(cfg.path(), None);
+        s.start_user_languages(&egui::Context::default());
+        settle(&mut s);
+        let lines = s.extension_errors(true, false);
+        assert_eq!(lines.len(), 33);
+        assert!(lines[32].contains("18"), "{}", lines[32]);
+        assert_eq!(s.extension_errors(false, true).len(), 0);
+        assert!(s.ext.lines.borrow().is_some(), "kept for the next frame");
+        assert_eq!(s.extension_errors(true, false), lines);
     }
 }

@@ -953,3 +953,6 @@ extension-what-files = dosya
 extension-error-link = “{ $file }” bir bağlantıdır; bağlantılar izlenmez
 extension-error-recipe = { $file }, en çok { $max } KB boyutunda UTF-8 metni değil
 extension-error-clash = “{ $name }” zaten kullanılıyor; bu yüklenmedi
+extension-error-claimed = “{ $name }”, yerleşik bir dilin zaten işlediği dosya türlerini kullanıyor; bu yüklenmedi
+extension-error-more = ve { $count } sorun daha
+extension-what-recipe-mb = MB tarif dosyası

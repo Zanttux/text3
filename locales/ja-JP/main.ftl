@@ -924,3 +924,6 @@ extension-what-files = ファイル
 extension-error-link = 「{ $file }」はリンクです。リンクはたどりません
 extension-error-recipe = { $file } は { $max } KB 以下の UTF-8 テキストではありません
 extension-error-clash = 「{ $name }」はすでに使われています。これは読み込まれませんでした
+extension-error-claimed = 「{ $name }」は組み込み言語がすでに扱っているファイル種別を使っています。これは読み込まれませんでした
+extension-error-more = ほか { $count } 件の問題
+extension-what-recipe-mb = MB のレシピファイル
