@@ -671,6 +671,7 @@ pub struct Shell {
     /// The recipe files, listed when the palette or picker opens and
     /// dropped when it closes: nothing is read before that.
     recipe_list: Option<Vec<text3_app::recipes::Entry>>,
+    recipe_listing: Option<text3_app::recipes::Listing>,
     about_open: bool,
     /// The one-time support note is open (#917), its check box, and the
     /// first frame (Done takes focus).
@@ -1263,6 +1264,7 @@ impl Shell {
             replace_preview: None,
             recipe_job: None,
             recipe_list: None,
+            recipe_listing: None,
             about_open: false,
             support_open: false,
             support_off: false,
@@ -2464,6 +2466,7 @@ impl eframe::App for Shell {
         }
         if !self.palette.open {
             self.recipe_list = None;
+            self.recipe_listing = None;
         }
         self.check_system_appearance(&ctx);
         self.apply_theme(&ctx);

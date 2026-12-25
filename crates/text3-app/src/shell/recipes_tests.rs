@@ -42,7 +42,19 @@ fn finish(s: &mut Shell) {
     panic!("recipe did not finish");
 }
 
+/// The listing is read on a thread: wait until it is there.
+fn listed(s: &mut Shell) {
+    for _ in 0..2000 {
+        if !s.recipe_entries().is_empty() {
+            return;
+        }
+        std::thread::sleep(std::time::Duration::from_millis(2));
+    }
+    panic!("recipes not listed");
+}
+
 fn entry(s: &mut Shell, name: &str) -> text3_app::recipes::Entry {
+    listed(s);
     s.recipe_entries()
         .iter()
         .find(|e| e.name == name)
@@ -53,7 +65,9 @@ fn entry(s: &mut Shell, name: &str) -> text3_app::recipes::Entry {
 #[test]
 fn nothing_is_read_until_the_palette_needs_it() {
     let (_d, mut s) = with_recipe();
-    assert!(s.recipe_list.is_none());
+    assert!(s.recipe_list.is_none() && s.recipe_listing.is_none());
+    assert!(s.recipe_palette_entries().is_empty(), "still being read");
+    listed(&mut s);
     let rows = s.recipe_palette_entries();
     let labels: Vec<_> = rows.iter().map(|e| e.label.as_str()).collect();
     assert_eq!(labels, ["Recipe: broken", "Recipe: Decode"]);
@@ -136,7 +150,12 @@ fn cancel_leaves_the_text_and_says_so() {
     // The run is cancelled before it can finish whichever way the thread
     // is scheduled: report a cancelled result as the run would.
     let run = Running::for_test(&mut s, &e);
-    s.finish_recipe(run, Err(text3_tools::recipe::RunError::Cancelled));
+    s.finish_recipe(
+        run,
+        Err(text3_app::recipes::Failure::Run(
+            text3_tools::recipe::RunError::Cancelled,
+        )),
+    );
     assert_eq!(s.editor().document().text(), "Zm9v");
     assert_eq!(
         s.status.clone().unwrap(),
@@ -166,6 +185,7 @@ fn an_invalid_recipe_is_reported_and_not_run() {
 #[test]
 fn a_read_only_document_cannot_run_a_recipe() {
     let (_d, mut s) = with_recipe();
+    listed(&mut s);
     s.editor_mut().set_read_only(true);
     assert!(!s.enabled(MenuAction::RunRecipe));
     assert!(s.recipe_palette_entries().iter().all(|e| !e.enabled));
@@ -174,9 +194,64 @@ fn a_read_only_document_cannot_run_a_recipe() {
 #[test]
 fn the_list_is_dropped_when_the_palette_closes() {
     let (_d, mut s) = with_recipe();
-    s.recipe_entries();
+    listed(&mut s);
     assert!(s.recipe_list.is_some());
     s.palette.open = false;
     s.recipe_list = None; // what the frame does once the palette is closed
     assert!(s.recipe_list.is_none());
+}
+
+#[test]
+fn switching_tab_or_editing_during_a_run_applies_nothing() {
+    let ctx = egui::Context::default();
+    let (_d, mut s) = with_recipe();
+    s.editor_mut().replace_range(0..0, "Zm9v");
+    s.editor_mut().select(0..4);
+    let e = entry(&mut s, "Decode");
+    // Another tab comes to the front while the recipe runs.
+    s.start_recipe(&e);
+    s.dispatch(MenuAction::New, &ctx);
+    finish(&mut s);
+    assert_eq!(s.editor().document().text(), "", "the new tab is untouched");
+    assert_eq!(
+        s.status.clone().unwrap().0,
+        "The text changed while the recipe ran. Your text was not changed."
+    );
+    s.dispatch(MenuAction::PrevTab, &ctx);
+    assert_eq!(s.editor().document().text(), "Zm9v", "the first tab too");
+    // The same tab edited during the run.
+    s.editor_mut().select(0..4);
+    s.start_recipe(&e);
+    s.editor_mut().replace_range(4..4, "x");
+    finish(&mut s);
+    assert_eq!(s.editor().document().text(), "Zm9vx");
+    assert!(s.status.clone().unwrap().1, "reported as a failure");
+}
+
+#[test]
+fn applying_an_unchanged_result_says_nothing_to_change() {
+    let (_d, mut s) = with_recipe();
+    s.editor_mut().replace_range(0..0, "abc");
+    let input = s.editor().recipe_input().unwrap();
+    s.apply_recipe_result(&input, input.texts.clone(), 1);
+    assert_eq!(
+        s.status.clone().unwrap(),
+        ("Nothing to change".to_owned(), false)
+    );
+}
+
+#[test]
+fn a_crashed_worker_is_not_reported_as_cancelled() {
+    let (_d, mut s) = with_recipe();
+    s.editor_mut().replace_range(0..0, "Zm9v");
+    let e = entry(&mut s, "Decode");
+    let run = Running::for_test(&mut s, &e);
+    s.finish_recipe(run, Err(text3_app::recipes::Failure::Crashed));
+    assert_eq!(
+        s.status.clone().unwrap(),
+        (
+            "The recipe stopped unexpectedly. Your text was not changed.".to_owned(),
+            true
+        )
+    );
 }

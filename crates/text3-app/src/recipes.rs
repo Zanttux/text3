@@ -86,7 +86,12 @@ pub fn list(sources: &[Source]) -> Vec<Entry> {
                 .map(|n| n.trim_end_matches(SUFFIX).to_owned())
                 .unwrap_or_default();
             let recipe = read(&path);
-            let name = recipe.as_ref().map_or(stem, |r| r.name.clone());
+            let name = clean_label(&recipe.as_ref().map_or(stem, |r| r.name.clone()));
+            let name = if name.is_empty() {
+                "?".to_owned()
+            } else {
+                name
+            };
             out.push(Entry {
                 path,
                 name,
@@ -102,7 +107,18 @@ pub fn list(sources: &[Source]) -> Vec<Entry> {
 /// Read and validate one file, never more than the size limit.
 fn read(path: &Path) -> Result<Recipe, RecipeError> {
     use std::io::Read;
-    let file = std::fs::File::open(path).map_err(|_| RecipeError::Malformed)?;
+    // A FIFO or device must never be opened: that can block for ever.
+    if !std::fs::metadata(path).is_ok_and(|m| m.is_file()) {
+        return Err(RecipeError::Malformed);
+    }
+    let mut options = std::fs::OpenOptions::new();
+    options.read(true);
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::OpenOptionsExt;
+        options.custom_flags(libc::O_NONBLOCK);
+    }
+    let file = options.open(path).map_err(|_| RecipeError::Malformed)?;
     if !file.metadata().is_ok_and(|m| m.is_file()) {
         return Err(RecipeError::Malformed);
     }
@@ -115,6 +131,55 @@ fn read(path: &Path) -> Result<Recipe, RecipeError> {
     }
     let text = std::str::from_utf8(&bytes).map_err(|_| RecipeError::Malformed)?;
     recipe::parse(text.strip_prefix('\u{feff}').unwrap_or(text))
+}
+
+/// Longest label kept by [`clean_label`], in characters.
+pub const LABEL_MAX: usize = 80;
+
+/// `s` as safe status and menu text: control, bidirectional and invisible
+/// characters dropped, white space collapsed to single spaces, at most
+/// [`LABEL_MAX`] characters. A recipe name, file name or step id is user
+/// data and must not reorder or hide what the notice says.
+pub fn clean_label(s: &str) -> String {
+    let mut out = String::new();
+    let mut gap = false;
+    for c in s.chars() {
+        if c.is_whitespace() {
+            gap = !out.is_empty();
+            continue;
+        }
+        if c.is_control() || hidden(c) {
+            continue;
+        }
+        if gap {
+            out.push(' ');
+            gap = false;
+        }
+        out.push(c);
+    }
+    if out.chars().count() > LABEL_MAX {
+        out = out.chars().take(LABEL_MAX - 1).collect::<String>() + "…";
+    }
+    out
+}
+
+/// Bidirectional controls, joiners, fillers, soft hyphen, tags, BOM.
+fn hidden(c: char) -> bool {
+    matches!(
+        c,
+        '\u{00AD}'
+            | '\u{061C}'
+            | '\u{115F}'
+            | '\u{1160}'
+            | '\u{180E}'
+            | '\u{200B}'..='\u{200F}'
+            | '\u{202A}'..='\u{202E}'
+            | '\u{2060}'..='\u{2069}'
+            | '\u{3164}'
+            | '\u{FEFF}'
+            | '\u{FFA0}'
+            | '\u{E0000}'..='\u{E007F}'
+    )
 }
 
 /// `name` cut to [`NAME_SHOWN`] characters with … in the middle.
@@ -138,27 +203,55 @@ pub fn needs_preview(whole: bool, input_bytes: usize) -> bool {
     whole || input_bytes > PREVIEW_BYTES
 }
 
+/// What a finished run hands back.
+#[derive(Debug, PartialEq, Eq)]
+pub struct Done {
+    pub after: Vec<String>,
+    /// For the preview panel, made by the worker (empty without preview).
+    pub lines: Vec<(usize, String, String)>,
+}
+
+/// Why a run has no result.
+#[derive(Debug, PartialEq, Eq)]
+pub enum Failure {
+    Run(RunError),
+    /// The worker thread died or could not start.
+    Crashed,
+}
+
 /// A recipe running on its own thread.
 #[derive(Debug)]
 pub struct Job {
     started: Instant,
     cancel: Arc<AtomicBool>,
-    rx: Receiver<Result<Vec<String>, RunError>>,
+    rx: Receiver<Result<Done, Failure>>,
     pub steps: usize,
 }
 
 impl Job {
     /// Run `recipe` on each non-empty text of `inputs`; empty ones stay
-    /// empty. Nothing is shared with the document.
-    pub fn start(recipe: Recipe, inputs: Vec<String>) -> Job {
-        Self::spawn(recipe, inputs, Arc::new(AtomicBool::new(false)))
+    /// empty. With `preview_lines` the worker also works out that many
+    /// changed lines. Nothing is shared with the document.
+    pub fn start(recipe: Recipe, inputs: Vec<String>, preview_lines: Option<usize>) -> Job {
+        Self::spawn(
+            recipe,
+            inputs,
+            preview_lines,
+            Arc::new(AtomicBool::new(false)),
+        )
     }
 
-    fn spawn(recipe: Recipe, inputs: Vec<String>, cancel: Arc<AtomicBool>) -> Job {
+    fn spawn(
+        recipe: Recipe,
+        inputs: Vec<String>,
+        preview_lines: Option<usize>,
+        cancel: Arc<AtomicBool>,
+    ) -> Job {
         let flag = cancel.clone();
         let (tx, rx) = channel();
         let steps = recipe.steps.len();
-        let spawned = std::thread::Builder::new()
+        // A panic drops the sender: the receiver then reports a crash.
+        let _ = std::thread::Builder::new()
             .name("text3-recipe".into())
             .spawn(move || {
                 let stop = || flag.load(Ordering::Relaxed);
@@ -172,16 +265,17 @@ impl Job {
                         }
                     })
                     .collect();
-                let _ = tx.send(out);
+                let done = out.map_err(Failure::Run).map(|after| {
+                    let lines = match preview_lines {
+                        Some(max) if after != inputs => {
+                            changed_lines(&inputs.join("\n"), &after.join("\n"), max)
+                        }
+                        _ => Vec::new(),
+                    };
+                    Done { after, lines }
+                });
+                let _ = tx.send(done);
             });
-        // No thread: the run is reported as cancelled and nothing changes.
-        let (cancel, rx) = if spawned.is_ok() {
-            (cancel, rx)
-        } else {
-            let (tx, rx) = channel();
-            let _ = tx.send(Err(RunError::Cancelled));
-            (cancel, rx)
-        };
         Job {
             started: Instant::now(),
             cancel,
@@ -190,7 +284,7 @@ impl Job {
         }
     }
 
-    /// Ask the run to stop; its result is then [`RunError::Cancelled`].
+    /// Ask the run to stop; its result is then `Run(Cancelled)`.
     pub fn cancel(&self) {
         self.cancel.store(true, Ordering::Relaxed);
     }
@@ -201,11 +295,49 @@ impl Job {
     }
 
     /// The result, once there is one.
-    pub fn poll(&self) -> Option<Result<Vec<String>, RunError>> {
+    pub fn poll(&self) -> Option<Result<Done, Failure>> {
         match self.rx.try_recv() {
             Ok(r) => Some(r),
             Err(TryRecvError::Empty) => None,
-            Err(TryRecvError::Disconnected) => Some(Err(RunError::Cancelled)),
+            Err(TryRecvError::Disconnected) => Some(Err(if self.cancel.load(Ordering::Relaxed) {
+                Failure::Run(RunError::Cancelled)
+            } else {
+                Failure::Crashed
+            })),
+        }
+    }
+}
+
+/// The recipe files read on a background thread.
+#[derive(Debug)]
+pub struct Listing {
+    rx: Receiver<Vec<Entry>>,
+}
+
+impl Listing {
+    /// Start reading `sources`; the UI thread never touches the folder.
+    pub fn start(sources: Vec<Source>) -> Listing {
+        let (tx, rx) = channel();
+        let spawned = std::thread::Builder::new()
+            .name("text3-recipes".into())
+            .spawn({
+                let tx = tx.clone();
+                move || {
+                    let _ = tx.send(list(&sources));
+                }
+            });
+        if spawned.is_err() {
+            let _ = tx.send(Vec::new());
+        }
+        Listing { rx }
+    }
+
+    /// The list once it is read (an empty one if the reader died).
+    pub fn poll(&self) -> Option<Vec<Entry>> {
+        match self.rx.try_recv() {
+            Ok(v) => Some(v),
+            Err(TryRecvError::Empty) => None,
+            Err(TryRecvError::Disconnected) => Some(Vec::new()),
         }
     }
 }
@@ -315,7 +447,7 @@ mod tests {
         assert!(needs_preview(false, PREVIEW_BYTES + 1));
     }
 
-    fn wait(job: &Job) -> Result<Vec<String>, RunError> {
+    fn wait(job: &Job) -> Result<Done, Failure> {
         for _ in 0..2000 {
             if let Some(r) = job.poll() {
                 return r;
@@ -328,30 +460,97 @@ mod tests {
     #[test]
     fn job_runs_each_selection_and_keeps_empty_ones() {
         let r = recipe::parse(B64).unwrap();
-        let job = Job::start(r, vec!["Zm9v".into(), String::new(), "YmFy".into()]);
-        assert_eq!(wait(&job).unwrap(), ["foo", "", "bar"]);
+        let job = Job::start(
+            r,
+            vec!["Zm9v".into(), String::new(), "YmFy".into()],
+            Some(10),
+        );
+        let d = wait(&job).unwrap();
+        assert_eq!(d.after, ["foo", "", "bar"]);
+        assert_eq!(d.lines.len(), 2, "preview lines come from the worker");
     }
 
     #[test]
     fn one_failing_selection_fails_the_whole_run() {
         let r = recipe::parse(B64).unwrap();
-        let job = Job::start(r, vec!["Zm9v".into(), "!!".into()]);
-        assert!(matches!(wait(&job), Err(RunError::Step { step: 1, .. })));
+        let job = Job::start(r, vec!["Zm9v".into(), "!!".into()], None);
+        assert!(matches!(
+            wait(&job),
+            Err(Failure::Run(RunError::Step { step: 1, .. }))
+        ));
     }
 
     #[test]
     fn cancelled_run_gives_no_text() {
         let r = recipe::parse(B64).unwrap();
-        let job = Job::spawn(r, vec!["Zm9v".into(); 50], Arc::new(AtomicBool::new(true)));
-        assert_eq!(wait(&job), Err(RunError::Cancelled));
+        let job = Job::spawn(
+            r,
+            vec!["Zm9v".into(); 50],
+            None,
+            Arc::new(AtomicBool::new(true)),
+        );
+        assert_eq!(wait(&job), Err(Failure::Run(RunError::Cancelled)));
     }
 
     #[test]
-    fn cancel_after_start_is_honoured_or_finished() {
-        let r = recipe::parse(B64).unwrap();
-        let job = Job::start(r, vec!["Zm9v".into(); 50]);
+    fn a_dead_worker_is_a_crash_not_a_cancel() {
+        let (tx, rx) = channel::<Result<Done, Failure>>();
+        drop(tx);
+        let job = Job {
+            started: Instant::now(),
+            cancel: Arc::new(AtomicBool::new(false)),
+            rx,
+            steps: 1,
+        };
+        assert_eq!(job.poll(), Some(Err(Failure::Crashed)));
         job.cancel();
-        assert!(matches!(wait(&job), Err(RunError::Cancelled) | Ok(_)));
+        assert_eq!(job.poll(), Some(Err(Failure::Run(RunError::Cancelled))));
+    }
+
+    #[test]
+    fn labels_lose_bidi_controls_and_newlines() {
+        assert_eq!(clean_label("a\u{202E}b\nc\t d\u{200B}"), "ab c d");
+        assert_eq!(clean_label("\u{202E}\n"), "");
+        let long = clean_label(&"x".repeat(500));
+        assert_eq!(long.chars().count(), LABEL_MAX);
+        assert!(long.ends_with('…'));
+    }
+
+    #[test]
+    fn listed_names_are_clean() {
+        let d = dir_with(&[(
+            "x.t3recipe.json",
+            "{\"version\":1,\"name\":\"Ev\\u202Eil\\nname\",\"steps\":[{\"id\":\"text.upper_case\"}]}",
+        )]);
+        assert_eq!(list(&[source(&d, None)])[0].name, "Evil name");
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn a_fifo_is_listed_as_invalid_without_blocking() {
+        let d = tempfile::tempdir().unwrap();
+        let p = d.path().join("pipe.t3recipe.json");
+        let made = std::process::Command::new("mkfifo").arg(&p).status();
+        if !made.is_ok_and(|s| s.success()) {
+            return; // no mkfifo here
+        }
+        let l = list(&[source(&d, None)]);
+        assert_eq!(l.len(), 1);
+        assert!(l[0].recipe.is_err());
+    }
+
+    #[test]
+    fn the_listing_runs_in_the_background() {
+        let d = dir_with(&[("a.t3recipe.json", B64)]);
+        let l = Listing::start(vec![source(&d, None)]);
+        for _ in 0..2000 {
+            if let Some(v) = l.poll() {
+                assert_eq!(v.len(), 1);
+                return;
+            }
+            std::thread::sleep(Duration::from_millis(5));
+        }
+        panic!("listing did not finish");
     }
 
     #[test]

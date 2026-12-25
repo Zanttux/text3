@@ -6,7 +6,7 @@
 
 use super::*;
 use text3_app::editor::RecipeInput;
-use text3_app::recipes::{self, Entry as RecipeEntry, Job};
+use text3_app::recipes::{self, Done, Entry as RecipeEntry, Failure, Job, Listing};
 use text3_tools::recipe::{RecipeError, RunError, StepFailure};
 
 /// What a palette row runs: a menu command or the n-th listed recipe.
@@ -30,7 +30,7 @@ impl Running {
     pub(super) fn for_test(s: &mut Shell, entry: &RecipeEntry) -> Running {
         let input = s.editor().recipe_input().unwrap();
         Running {
-            job: Job::start(entry.recipe.clone().unwrap(), Vec::new()),
+            job: Job::start(entry.recipe.clone().unwrap(), Vec::new(), None),
             tab: s.ws.active().id,
             name: entry.name.clone(),
             input,
@@ -45,9 +45,6 @@ pub(super) struct Pending {
     pub name: String,
     pub steps: usize,
 }
-
-/// Lines shown in a recipe preview.
-const PREVIEW_LINES: usize = 200;
 
 impl Shell {
     /// Folders recipes are read from. The hook for extension data
@@ -67,12 +64,29 @@ impl Shell {
 
     /// The recipe list, read now if it was not read since the palette
     /// opened.
+    /// Read on a background thread; empty until it is ready (the next
+    /// frames pick it up).
     pub(super) fn recipe_entries(&mut self) -> &[RecipeEntry] {
         if self.recipe_list.is_none() {
-            let sources = self.recipe_sources(&[]);
-            self.recipe_list = Some(recipes::list(&sources));
+            if self.recipe_listing.is_none() {
+                let sources = self.recipe_sources(&[]);
+                self.recipe_listing = Some(Listing::start(sources));
+            }
+            if let Some(list) = self.recipe_listing.as_ref().and_then(Listing::poll) {
+                self.recipe_listing = None;
+                self.recipe_list = Some(list);
+                self.ctx.request_repaint();
+            } else {
+                self.ctx
+                    .request_repaint_after(std::time::Duration::from_millis(20));
+            }
         }
         self.recipe_list.as_deref().unwrap_or_default()
+    }
+
+    /// The list is still being read.
+    fn recipe_loading(&self) -> bool {
+        self.recipe_list.is_none()
     }
 
     /// "Recipe: Name" rows for the command palette.
@@ -113,7 +127,9 @@ impl Shell {
             })
             .collect();
         let hint = self.t(
-            if entries.is_empty() {
+            if self.recipe_loading() {
+                "recipe-loading"
+            } else if entries.is_empty() {
                 "recipe-pick-none"
             } else {
                 "recipe-pick-hint"
@@ -149,7 +165,9 @@ impl Shell {
             Err(e) => {
                 let id = e.code();
                 let args: Vec<(&str, FluentValue<'_>)> = match e {
-                    RecipeError::UnknownStep { id, .. } => vec![("id", id.clone().into())],
+                    RecipeError::UnknownStep { id, .. } => {
+                        vec![("id", recipes::clean_label(id).into())]
+                    }
                     _ => Vec::new(),
                 };
                 self.status = Some((self.t(id, &args), true));
@@ -159,7 +177,9 @@ impl Shell {
         let Some(input) = self.editor().recipe_input() else {
             return;
         };
-        let job = Job::start(recipe, input.texts.clone());
+        let bytes: usize = input.texts.iter().map(String::len).sum();
+        let preview = recipes::needs_preview(input.whole, bytes).then_some(PREVIEW_LINES);
+        let job = Job::start(recipe, input.texts.clone(), preview);
         self.recipe_job = Some(Running {
             job,
             tab: self.ws.active().id,
@@ -215,11 +235,15 @@ impl Shell {
         }
     }
 
-    pub(super) fn finish_recipe(&mut self, run: Running, result: Result<Vec<String>, RunError>) {
+    pub(super) fn finish_recipe(&mut self, run: Running, result: Result<Done, Failure>) {
         let steps = run.job.steps;
-        let after = match result {
-            Ok(a) => a,
-            Err(e) => {
+        let Done { after, lines } = match result {
+            Ok(d) => d,
+            Err(Failure::Crashed) => {
+                self.status = Some((self.t("recipe-error-crashed", &[]), true));
+                return;
+            }
+            Err(Failure::Run(e)) => {
                 let (id, args) = self.run_error_words(&e);
                 self.status = Some((self.t(id, &args), !matches!(e, RunError::Cancelled)));
                 return;
@@ -237,8 +261,6 @@ impl Shell {
         }
         let bytes: usize = run.input.texts.iter().map(String::len).sum();
         if recipes::needs_preview(run.input.whole, bytes) {
-            let (before, new) = (run.input.texts.join("\n"), after.join("\n"));
-            let lines = recipes::changed_lines(&before, &new, PREVIEW_LINES);
             self.replace_preview = Some(ReplacePreview {
                 tab: run.tab,
                 revision: run.input.revision,
@@ -264,7 +286,9 @@ impl Shell {
         after: Vec<String>,
         steps: usize,
     ) {
-        if self.editor_mut().apply_recipe(input, after) {
+        if self.editor().document().revision() == input.revision && after == input.texts {
+            self.status = Some((self.t("tools-no-change", &[]), false));
+        } else if self.editor_mut().apply_recipe(input, after) {
             let id = self.ws.active().id;
             self.active_view(id).reveal();
             self.status = Some((
