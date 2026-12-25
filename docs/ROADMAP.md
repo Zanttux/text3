@@ -32,7 +32,7 @@ No calendar promises. Each milestone is split into small PR-sized tasks. First v
   - Done (2026-11-29): Markdown formatting commands (Edit › Markdown: bold, italic, inline code, link, heading, lists, quote) in source view.
   - Later (M8, separate ADR): extensions API (E16) and optional local/BYOK writing tools.
 - (2026-12-03) Gaps from the top-5 competitor map (PRODUCT.md, adds VS Code and TextEdit; #357), by priority:
-  - Open: extensions ADR and threat model (#464).
+  - Proposed, awaiting owner approval: extensions ADR and threat model (#464, docs/adr/0007-extensions.md).
   - Done (2026-12-04): word and keyword completion (#465; PRs #476, #500, #517).
   - Open: Git change marks (#466).
   - Done (2026-12-03): user-defined syntax highlighting from `.language` files (#467; PR #480); Tools › Choose Syntax Language… (2026-12-04, #499).
