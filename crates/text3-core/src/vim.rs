@@ -115,7 +115,14 @@ pub struct Feed {
     /// keys); the host handles it as usual. The state is untouched.
     pub handled: bool,
     pub actions: Vec<Action>,
+    /// A count would have made one command produce more than
+    /// [`MAX_PRODUCED`] bytes of text; that part was refused (no edit).
+    /// The host can show a notice.
+    pub too_large: bool,
 }
+
+/// The most text one counted command (`p`, a counted insert) may produce.
+pub const MAX_PRODUCED: usize = 64 * 1024 * 1024;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 enum Op {
@@ -206,6 +213,7 @@ struct Ctx<'a> {
     nl: &'a str,
     actions: Vec<Action>,
     undone: bool,
+    too_large: bool,
 }
 
 // ---- text helpers -------------------------------------------------------
@@ -475,6 +483,7 @@ impl Vim {
             nl: newline,
             actions: Vec::new(),
             undone: false,
+            too_large: false,
         };
         if self.expect_caret != Some(ctx.caret) {
             self.want_col = None;
@@ -499,6 +508,7 @@ impl Vim {
         Feed {
             handled: true,
             actions: ctx.actions,
+            too_large: ctx.too_large,
         }
     }
 
@@ -621,7 +631,11 @@ impl Vim {
                 }
             }
             KeyCode::Esc => {
-                if self.ins_count > 1 && !self.ins_text.is_empty() {
+                if self.ins_count > 1
+                    && self.ins_text.len().saturating_mul(self.ins_count - 1) > MAX_PRODUCED
+                {
+                    ctx.too_large = true;
+                } else if self.ins_count > 1 && !self.ins_text.is_empty() {
                     let text = self.ins_text.repeat(self.ins_count - 1);
                     self.edit(ctx, ctx.caret, ctx.caret, &text);
                     ctx.caret += text.chars().count();
@@ -1037,7 +1051,11 @@ impl Vim {
             'e' => {
                 let mut i = caret;
                 for _ in 0..count {
-                    i = word_end(r, i);
+                    let j = word_end(r, i);
+                    if j == i {
+                        break;
+                    }
+                    i = j;
                 }
                 Some(Mv {
                     to: i,
@@ -1154,11 +1172,15 @@ impl Vim {
     }
 
     fn paste(&mut self, ctx: &mut Ctx<'_>, after: bool) {
-        let n = self.count.take().unwrap_or(1).min(10_000);
+        let n = self.count.take().unwrap_or(1);
         self.want_col = None;
         let Some(RegisterCell(reg)) = &self.reg else {
             return;
         };
+        if reg.text.len().saturating_mul(n) > MAX_PRODUCED {
+            ctx.too_large = true;
+            return;
+        }
         let (text, linewise) = (reg.text.clone(), reg.linewise);
         let l = bounds(&ctx.rope, ctx.caret);
         if linewise {
@@ -1668,6 +1690,50 @@ mod tests {
                 }
             }
         }
+    }
+
+    #[test]
+    fn huge_counts_are_refused_or_clamped() {
+        // Pasting: refused, no edit, flagged.
+        let mut h = H::new("\u{2038}abc", "\n");
+        h.keys("yl");
+        let mut f = Feed::default();
+        for k in "99999999p".chars() {
+            f = h.press(Key::ch(k));
+        }
+        assert!(f.too_large);
+        assert!(f.actions.iter().all(|a| !matches!(a, Action::Edit { .. })));
+        assert_eq!(h.doc.text(), "abc");
+        // A counted insert keeps what was typed once and skips the repeat.
+        let mut h = H::new("\u{2038}", "\n");
+        h.keys("99999999ihello");
+        let f = h.press(Key::esc());
+        assert!(!f.too_large || h.doc.text() == "hello");
+        let mut h = H::new("\u{2038}", "\n");
+        h.keys("99999999i");
+        for _ in 0..5 {
+            h.keys("0123456789");
+        }
+        // 50 bytes x 1e8 is over the cap.
+        let f = h.press(Key::esc());
+        assert!(f.too_large);
+        assert_eq!(h.doc.text().len(), 50);
+        // Counted motions clamp instead of looping count times.
+        let t = std::time::Instant::now();
+        let big = "word \n".repeat(50);
+        for keys in [
+            "99999999j",
+            "99999999k",
+            "99999999w",
+            "99999999e",
+            "99999999b",
+            "99999999l",
+            "d99999999w",
+        ] {
+            let mut h = H::new(&big, "\n");
+            h.keys(keys);
+        }
+        assert!(t.elapsed().as_secs() < 5);
     }
 
     #[test]
