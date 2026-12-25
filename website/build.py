@@ -199,7 +199,7 @@ T = {
             ("Linux", "Debian, Ubuntu and others", "x86-64", "Arm64", "Not signed."),
         ],
         "dl_check": "Each file has a SHA-256 checksum next to it. Text³ is tested by hand on macOS and Windows 11; Linux, and the Intel Mac, Windows Arm64 and Linux Arm64 builds, are built natively and tested automatically on every change but have not yet been tried by a person.",
-        "dl_support": "Support build: same features, installs and updates through the store; buying it supports development.",
+        "dl_support": "Support build: the same app with the same features, installed and updated by the store. Buying it supports development; the downloads above are always free from GitHub.",
         "dl_ms": "Microsoft Store",
         "dl_mac": "Mac App Store",
         "dl_soon": "coming soon",
@@ -210,7 +210,8 @@ T = {
         "made_h": "About the project",
         "made_p": "Text³ is written by Claude, an AI model by Anthropic, working as the developer under the direction of the project's founder, who decides what it becomes. Every change goes through automated tests on each supported operating system before it is merged, and the work is public on GitHub.",
         "support_h": "Support Text³",
-        "support_p": "Text³ is free with every feature. A star on GitHub helps other people find it; sponsoring supports development. Bug reports and translations are welcome.",
+        "support_p": "Text³ is free with every feature, and the downloads from GitHub always will be. To support development, buy the support build from a store or sponsor on GitHub; a star helps other people find Text³. Bug reports and translations are welcome.",
+        "buy_ms": "Support build: Microsoft Store", "buy_mac": "Support build: Mac App Store",
         "star": "Star on GitHub", "report": "Report a problem",
         "footer": "Text³ is free software under the Mozilla Public License 2.0.",
     }
@@ -427,6 +428,9 @@ def page(t, tag, sb=None, direct=True):
     themselves; False links the release page from every card."""
     mac = (f'<a href="{MAC_STORE}">{e(t["dl_mac"])}</a>. {e(t["dl_support"])}' if MAC_STORE
            else f'{e(t["dl_mac"])}: {e(t["dl_soon"])}.')
+    stores = f'<a class="btn" href="{MS_STORE}">{e(t["buy_ms"])}</a> '
+    if MAC_STORE:
+        stores += f'<a class="btn" href="{MAC_STORE}">{e(t["buy_mac"])}</a> '
     sb = sb if sb is not None else load_scoreboard()
     r = t["root"]
     version = tag[1:]
@@ -539,7 +543,7 @@ def page(t, tag, sb=None, direct=True):
 <section id="support" class="sec support">
   <h2>{e(t['support_h'])}</h2>
   <p>{e(t['support_p'])}</p>
-  <p class="actions"><a class="btn" href="{REPO}">{e(t['star'])}</a> <a class="btn" href="https://github.com/sponsors/Zanttux">{e(t['sponsor'])}</a> <a class="btn" href="{REPO}/issues">{e(t['report'])}</a></p>
+  <p class="actions">{stores}<a class="btn" href="{REPO}">{e(t['star'])}</a> <a class="btn" href="https://github.com/sponsors/Zanttux">{e(t['sponsor'])}</a> <a class="btn" href="{REPO}/issues">{e(t['report'])}</a></p>
 </section>
 </div>
 </main>
