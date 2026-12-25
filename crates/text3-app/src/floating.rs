@@ -179,8 +179,10 @@ mod tests {
     use super::*;
 
     fn frame(ctx: &egui::Context, screen: egui::Vec2, open: &mut bool) -> egui::Rect {
-        let mut input = egui::RawInput::default();
-        input.screen_rect = Some(egui::Rect::from_min_size(egui::Pos2::ZERO, screen));
+        let input = egui::RawInput {
+            screen_rect: Some(egui::Rect::from_min_size(egui::Pos2::ZERO, screen)),
+            ..Default::default()
+        };
         let mut rect = egui::Rect::NOTHING;
         let mut out = ctx.run_ui(input, |ui| {
             let c = ui.ctx().clone();
