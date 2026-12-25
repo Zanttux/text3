@@ -450,9 +450,12 @@ EXTENDED_ROWS = (
 )
 
 
-def extended_editors_section(e):
+def extended_editors_section(e, pending=False):
+    """The long-line, find and idle rows. With pending (the published report),
+    a result that has none of these workloads still lists every row as "not
+    measured yet" (#783): the gap is visible, never silently dropped."""
     workloads = e["workloads"]
-    if not any(wl in workloads for wl, *_ in EXTENDED_ROWS):
+    if not pending and not any(wl in workloads for wl, *_ in EXTENDED_ROWS):
         return []
     md = ["", "### Long lines, find and idle", "",
           "5 MiB minified JSON; default editor wrapping. Page Up begins at the end "
@@ -463,10 +466,13 @@ def extended_editors_section(e):
           "Unavailable metrics are not zero and receive no rank.", "",
           "| Workload | Editor | Median / p95 |", "|---|---|---|"]
     for wl, label, key, unit in EXTENDED_ROWS:
-        if wl not in workloads:
+        if wl not in workloads and not pending:
             continue
         for editor in e["editors"]:
             app = editor["app"]
+            if wl not in workloads:
+                md.append(f"| {label} | {app} | not measured yet |")
+                continue
             summary = workloads[wl].get(app, {}).get("summary", {})
             value = summary.get(key + "_median")
             reason = summary.get("unavailable", {}).get(key)
@@ -576,7 +582,7 @@ def editors_section(e, charts_dir):
             f"| {cell('type-10mb', a, 'latency_ms', p95=True)} "
             f"| {cell('pagedown-10mb', a, 'latency_ms', p95=True)} |"
         )
-    md += extended_editors_section(e)
+    md += extended_editors_section(e, pending=True)
     md += ["", "| Editor | Version | Size on disk |", "|---|---|---|"]
     for x in e["editors"]:
         md.append(f"| {x['app']} | {x['version']} | {x['size_mib']:,.1f} MiB ({x['size_note']}) |")

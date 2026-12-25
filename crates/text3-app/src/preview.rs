@@ -1087,8 +1087,9 @@ pub fn show(
     debug_assert!(drawn_n == 0 || layout.digest.hashes.len() == drawn_n);
     let had = drawn_n > 0 && layout.digest.hashes.len() == drawn_n;
     let carry = if same || had { layout.carry } else { 0.0 };
-    // Where the end was drawn.
-    let total_before = layout.tops.last().copied().unwrap_or(0.0) - carry;
+    // The content's height egui was given last frame: its scroll offsets
+    // (a wheel's, the largest one) are measured against it.
+    let total_before = layout.tops.last().copied().unwrap_or(0.0);
     // The kept block is the first that starts in view (else the last one
     // starting above it), so the block above it may grow upwards; with
     // where it was drawn. After an edit, the same block of the new model
@@ -1172,15 +1173,29 @@ pub fn show(
         }
         layout.retop(blocks, st.size, stride);
     }
-    // Where the end is drawn: where it was, or after a new height at the
-    // bottom of the view (at the top's distance when it all fits), so a
-    // shorter window does not cut it off and a taller one does not show
-    // empty room below it.
-    let end_at = if resized {
-        viewport.max.y.min(viewport.min.y + layout.tops[n])
-    } else {
-        total_before
+    // Where the end is drawn: at the bottom of the view as it is on
+    // screen (at the top's distance when it all fits), whatever the
+    // offset and the heights measured so far (#819). The scroll area
+    // draws its content from a whole pixel (`origin`), so the offset's
+    // fraction would otherwise move the end by a pixel now and then;
+    // the view's top on screen does not move. A wheel's bounce past the
+    // end (egui's rubber band) still shows.
+    let view_top = {
+        let top = ui.clip_rect().min.y - origin.y;
+        // (Unless something clips the view's top: then by the offset.)
+        if (top - viewport.min.y).abs() <= 1.0 {
+            top
+        } else {
+            viewport.min.y
+        }
     };
+    let past = viewport.min.y - (total_before - viewport.height()).max(0.0);
+    // (Not a taller view: that shows the end at its bottom.)
+    let past = if past > 1.0 && !resized { past } else { 0.0 };
+    // On the pixel grid, as the scroll area draws its content.
+    let ppp = ui.ctx().pixels_per_point();
+    let pixels = |y: f32| (y * ppp).round() / ppp;
+    let end_at = pixels(view_top + viewport.height().min(layout.tops[n]) - past);
     // The blocks between the top of the view and the kept block are
     // measured, so they are drawn upwards from it exactly.
     if free && let Some((a, top)) = kept {
@@ -1442,8 +1457,6 @@ pub fn show(
     // (Offsets for the next pass rather than scroll deltas or animations,
     // so a pass egui runs again does not lose or repeat them, and heights
     // corrected meanwhile do not send the view elsewhere.)
-    let ppp = ui.ctx().pixels_per_point();
-    let pixels = |y: f32| (y * ppp).round() / ppp;
     layout.carry = 0.0;
     if let Some(t) = target {
         // The target block at the top of the view, where its height
@@ -1454,18 +1467,32 @@ pub fn show(
     } else if !revealed && ((free && drawn.start < drawn.end) || end) {
         // Keep the first block drawn where it is if heights above it
         // changed this frame; at the end, stay at the end.
-        let moved = if end {
-            layout.tops[n] - end_at
+        let (moved, by) = if end {
+            // The offset follows the end as heights change (a resized
+            // view moves to it), keeping the view as far from the end as
+            // it was: the end is drawn at the view's bottom regardless,
+            // so the offset need not land on a pixel.
+            let to = if resized {
+                viewport.max.y
+            } else {
+                total_before
+            };
+            let by = layout.tops[n] - to;
+            let by = if by.abs() <= 1e-3 { 0.0 } else { by };
+            (layout.tops[n] - end_at, by)
         } else {
-            layout.tops[still] - still_top
+            let moved = layout.tops[still] - still_top;
+            // Half a pixel or less stays in the carry: rounding it would
+            // move the view a pixel one frame and back the next, forever.
+            let by = if (moved * ppp).abs() <= 0.5 {
+                0.0
+            } else {
+                pixels(moved)
+            };
+            (moved, by)
         };
-        // Half a pixel or less stays in the carry: rounding it would move
-        // the view a pixel one frame and back the next, forever.
-        let by = if (moved * ppp).abs() <= 0.5 {
-            0.0
-        } else {
-            pixels(moved)
-        };
+        // What was drawn this frame is drawn as far from `tops` next
+        // frame once the view moved by `by`.
         layout.carry = moved - by;
         if by != 0.0 {
             layout.move_by = Some((viewport.min.y, by, max));

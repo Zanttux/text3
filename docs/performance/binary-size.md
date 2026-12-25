@@ -99,3 +99,14 @@ What would reach #310's 20 % for the binary (proposals, not done; each trades so
 | egui's fonts stored deflated | −0.6 MB | Inflating 1.4 MB on the first frame, a few ms of start-up (G2). |
 | `panic = "abort"` | about −1.3 MB (unwind tables) | A panic in a background thread would close the editor (rejected in D39). |
 | Update check over the system's TLS instead of rustls and ring | about −0.4 MB (estimate) | New crates (G5), different certificate handling per platform. |
+
+### Git change marks (2026-12-24, #466, ADR 0006)
+
+macOS arm64 release binary (Apple M5, stripped), main `2dbb8297` against the first slice of #466 and against `gix` 0.91 (`default-features = false`, `sha1`) with a one-call probe, the option not taken:
+
+| Build | Binary | New crates |
+|---|---|---|
+| main | 42,312,048 B | — |
+| #466 first slice, own read-only reader (`text3_io::git`), worker, diff, gutter, commands, 15 strings × 26 locales | 42,427,840 B (+115,792 B, +0.27 %) | 0 |
+| main + `gix` probe only | 42,894,608 B (+582,560 B, +1.38 %) | 63 |
+

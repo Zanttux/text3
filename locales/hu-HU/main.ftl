@@ -117,6 +117,7 @@ view-zoom-out = Kicsinyítés
 view-zoom-reset = Eredeti méret
 settings-title = Beállítások
 settings-font-size = Betűméret
+settings-font-size-value = { $size } pt
 settings-tab-width = Tabulátor szélessége
 settings-insert-spaces = Szóközök beszúrása a Tab lenyomásakor
 settings-theme = Téma
@@ -881,3 +882,26 @@ toolbar-icon-small = Kicsi
 toolbar-icon-large = Nagy
 toolbar-change-icon = Ikon módosítása…
 toolbar-reset-icon = Ikon visszaállítása
+
+# Change marks against the committed version (#466)
+tools-compare-committed = Összehasonlítás a véglegesített verzióval
+compare-committed-label = Véglegesített verzió
+edit-next-change = Következő változás
+edit-prev-change = Előző változás
+settings-change-marks = Módosított sorok jelölése a margón
+change-added = { $index }. változás ({ $total } közül), { $count ->
+    [1] { $first }. sor
+   *[other] { $first }–{ $last }. sor
+    }, hozzáadva
+change-changed = { $index }. változás ({ $total } közül), { $count ->
+    [1] { $first }. sor
+   *[other] { $first }–{ $last }. sor
+    }, módosítva
+change-deleted = { $index }. változás ({ $total } közül), törölve a(z) { $line }. sor előtt
+change-deleted-end = { $index }. változás ({ $total } közül), törölve a végén
+change-none = Nincs változás az utolsó véglegesítés óta.
+change-not-committed = Ennek a fájlnak nincs véglegesített verziója.
+change-too-large = A fájl túl nagy a változásjelölésekhez.
+change-tip-added = Hozzáadott sor
+change-tip-changed = Módosított sor
+change-tip-deleted = Fent törölt sorok

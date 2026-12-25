@@ -756,6 +756,27 @@ mod tests {
         }
     }
 
+    /// Change marks (#466 G1): the accent bars and the error triangle are
+    /// graphics, 3:1 on the editor canvas in every Text³ theme (WCAG
+    /// 1.4.11).
+    #[test]
+    fn change_marks_keep_contrast() {
+        for (name, p) in [
+            ("light", &LIGHT),
+            ("dark", &DARK),
+            ("high contrast", &HIGH_CONTRAST),
+            ("high contrast light", &LIGHT_HIGH_CONTRAST),
+        ] {
+            for c in [p.accent, p.error] {
+                assert!(
+                    contrast(c, p.canvas) >= 3.0,
+                    "{name}: {c:?} {} on canvas",
+                    contrast(c, p.canvas)
+                );
+            }
+        }
+    }
+
     /// Word completion's selected row (#465 G1 finding 9): the text on the
     /// selection fill over the list's surface, 4.5:1, and 7:1 in high
     /// contrast; the list's edge (the control colour) 3:1 on the editor.

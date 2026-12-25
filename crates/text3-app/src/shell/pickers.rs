@@ -335,21 +335,24 @@ pub(super) fn grouped_picker<V: PartialEq + Clone>(
                 }
             }
         });
-    pick.open = r.inner.is_some();
+    let was_open = pick.open;
     let r = r.response;
-    if pick.open && filter.is_none() && r.has_focus() {
-        // No filter field to hold the focus: the arrows move the
-        // highlight, not the focus to the next control.
-        ui.memory_mut(|m| {
-            m.set_focus_lock_filter(
-                r.id,
-                egui::EventFilter {
-                    vertical_arrows: true,
-                    escape: true,
-                    ..Default::default()
-                },
-            );
-        });
+    // Already false on the frame a key or click closes the list.
+    pick.open = egui::ComboBox::is_open(ui.ctx(), r.id);
+    if filter.is_none() && (pick.open || was_open) && r.has_focus() {
+        // No filter field to hold the focus: while the list is open, the
+        // arrows move the highlight, not the focus to the next control.
+        // Closing it gives them back (#391).
+        let keys = if pick.open {
+            egui::EventFilter {
+                vertical_arrows: true,
+                escape: true,
+                ..Default::default()
+            }
+        } else {
+            egui::EventFilter::default()
+        };
+        ui.memory_mut(|m| m.set_focus_lock_filter(r.id, keys));
     }
     let name = name.to_owned();
     ui.ctx().accesskit_node_builder(r.id, |n| n.set_label(name));

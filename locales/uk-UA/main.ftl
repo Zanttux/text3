@@ -125,6 +125,7 @@ view-zoom-out = Зменшити
 view-zoom-reset = Фактичний розмір
 settings-title = Налаштування
 settings-font-size = Розмір шрифту
+settings-font-size-value = { $size } пт
 settings-tab-width = Ширина табуляції
 settings-insert-spaces = Вставляти пробіли при натисканні Tab
 settings-theme = Тема
@@ -935,3 +936,26 @@ toolbar-icon-small = Малий
 toolbar-icon-large = Великий
 toolbar-change-icon = Змінити піктограму…
 toolbar-reset-icon = Скинути піктограму
+
+# Change marks against the committed version (#466)
+tools-compare-committed = Порівняти із закоміченою версією
+compare-committed-label = Закомічена версія
+edit-next-change = Наступна зміна
+edit-prev-change = Попередня зміна
+settings-change-marks = Позначати змінені рядки на полях
+change-added = Зміна { $index } з { $total }, { $count ->
+    [1] рядок { $first }
+   *[other] рядки { $first }–{ $last }
+    }, додано
+change-changed = Зміна { $index } з { $total }, { $count ->
+    [1] рядок { $first }
+   *[other] рядки { $first }–{ $last }
+    }, змінено
+change-deleted = Зміна { $index } з { $total }, видалено перед рядком { $line }
+change-deleted-end = Зміна { $index } з { $total }, видалено в кінці
+change-none = Немає змін з останнього коміту.
+change-not-committed = Цей файл не має закоміченої версії.
+change-too-large = Файл завеликий для позначок змін.
+change-tip-added = Доданий рядок
+change-tip-changed = Змінений рядок
+change-tip-deleted = Видалені рядки вище

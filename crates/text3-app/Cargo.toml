@@ -102,6 +102,8 @@ libc = "0.2"
 
 [dev-dependencies]
 tempfile.workspace = true
+# Writes the Git objects of the change-mark tests' repositories (#466).
+miniz_oxide.workspace = true
 # The PDF readers that tests/print_pdf.rs checks printed pages with (#544);
 # cargo builds the feature only for tests, never into the text3 binary.
 text3-platform = { path = "../text3-platform", features = ["test-support"] }

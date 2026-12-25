@@ -124,6 +124,8 @@ view-zoom-out = Zoom Out
 view-zoom-reset = Actual Size
 settings-title = Settings
 settings-font-size = Font size
+# Number box in Settings › Appearance, beside “Font size”. $size is the size in typographic points; write the unit the way fonts are measured in your language.
+settings-font-size-value = { $size } pt
 settings-tab-width = Tab width
 settings-insert-spaces = Insert spaces when pressing Tab
 settings-theme = Theme
@@ -967,3 +969,26 @@ toolbar-icon-small = Small
 toolbar-icon-large = Large
 toolbar-change-icon = Change Icon…
 toolbar-reset-icon = Reset Icon
+
+# Change marks against the committed version (#466)
+tools-compare-committed = Compare with Committed Version
+compare-committed-label = Committed version
+edit-next-change = Next Change
+edit-prev-change = Previous Change
+settings-change-marks = Mark changed lines in the gutter
+change-added = Change { $index } of { $total }, { $count ->
+    [1] line { $first }
+   *[other] lines { $first } to { $last }
+    }, added
+change-changed = Change { $index } of { $total }, { $count ->
+    [1] line { $first }
+   *[other] lines { $first } to { $last }
+    }, changed
+change-deleted = Change { $index } of { $total }, deleted before line { $line }
+change-deleted-end = Change { $index } of { $total }, deleted at the end
+change-none = No changes since the last commit.
+change-not-committed = This file has no committed version.
+change-too-large = File too large for change marks.
+change-tip-added = Added line
+change-tip-changed = Changed line
+change-tip-deleted = Deleted lines above

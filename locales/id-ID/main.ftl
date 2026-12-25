@@ -113,6 +113,7 @@ view-zoom-out = Perkecil
 view-zoom-reset = Ukuran Sebenarnya
 settings-title = Pengaturan
 settings-font-size = Ukuran font
+settings-font-size-value = { $size } pt
 settings-tab-width = Lebar Tab
 settings-insert-spaces = Sisipkan spasi saat menekan Tab
 settings-theme = Tema
@@ -853,3 +854,26 @@ toolbar-icon-small = Kecil
 toolbar-icon-large = Besar
 toolbar-change-icon = Ubah ikon…
 toolbar-reset-icon = Atur ulang ikon
+
+# Change marks against the committed version (#466)
+tools-compare-committed = Bandingkan dengan Versi Commit
+compare-committed-label = Versi commit
+edit-next-change = Perubahan Berikutnya
+edit-prev-change = Perubahan Sebelumnya
+settings-change-marks = Tandai baris yang berubah di margin
+change-added = Perubahan { $index } dari { $total }, { $count ->
+    [1] baris { $first }
+   *[other] baris { $first } sampai { $last }
+    }, ditambahkan
+change-changed = Perubahan { $index } dari { $total }, { $count ->
+    [1] baris { $first }
+   *[other] baris { $first } sampai { $last }
+    }, diubah
+change-deleted = Perubahan { $index } dari { $total }, dihapus sebelum baris { $line }
+change-deleted-end = Perubahan { $index } dari { $total }, dihapus di akhir
+change-none = Tidak ada perubahan sejak commit terakhir.
+change-not-committed = Berkas ini tidak memiliki versi commit.
+change-too-large = Berkas terlalu besar untuk tanda perubahan.
+change-tip-added = Baris ditambahkan
+change-tip-changed = Baris diubah
+change-tip-deleted = Baris dihapus di atas

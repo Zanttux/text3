@@ -3767,6 +3767,7 @@ dependencies = [
  "fontdb",
  "image",
  "libc",
+ "miniz_oxide 0.9.1",
  "muda",
  "quick-xml 0.42.0",
  "raw-window-handle",
@@ -3816,6 +3817,7 @@ version = "0.2.6"
 dependencies = [
  "chardetng",
  "encoding_rs",
+ "miniz_oxide 0.9.1",
  "proptest",
  "tempfile",
  "text3-core",

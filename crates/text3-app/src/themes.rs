@@ -1180,6 +1180,25 @@ mod tests {
         );
     }
 
+    /// The other direction (#396): every key [`slot`] accepts is in
+    /// [`COLOUR_KEYS`]. The keys are read from the match in this file, so
+    /// a second name for an existing colour is found too.
+    #[test]
+    fn slot_accepts_only_colour_keys() {
+        let (_, rest) = include_str!("themes.rs")
+            .split_once("fn slot<'a>(")
+            .expect("slot() in this file");
+        let (arms, _) = rest
+            .split_once("_ => return None")
+            .expect("slot() ends with a catch-all arm");
+        // Every second piece between quotes is a string literal.
+        let mut accepted: Vec<&str> = arms.split('"').skip(1).step_by(2).collect();
+        let mut keys = COLOUR_KEYS.to_vec();
+        accepted.sort_unstable();
+        keys.sort_unstable();
+        assert_eq!(accepted, keys, "keys in slot() and in COLOUR_KEYS");
+    }
+
     /// The example on the wiki loads with the real parser, sets every
     /// colour itself and meets the contrast rules the page asks for.
     #[test]

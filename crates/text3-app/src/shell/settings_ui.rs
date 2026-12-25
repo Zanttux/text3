@@ -358,6 +358,13 @@ impl Shell {
                                             );
                                             ui.end_row();
                                             ui.label("");
+                                            setting_check(
+                                                ui,
+                                                &mut s.change_marks,
+                                                l("settings-change-marks"),
+                                            );
+                                            ui.end_row();
+                                            ui.label("");
                                             let r = setting_check(
                                                 ui,
                                                 &mut s.suggest_words,
@@ -550,16 +557,23 @@ impl Shell {
                                             ui.end_row();
                                             let name = l("settings-font-size");
                                             ui.label(&name);
-                                            ui.add(
-                                                egui::DragValue::new(&mut s.font_size)
-                                                    .range(
-                                                        text3_app::settings::FONT_SIZE_MIN
-                                                            ..=text3_app::settings::FONT_SIZE_MAX,
-                                                    )
-                                                    .speed(0.25)
-                                                    .suffix(" pt"),
-                                            )
-                                            .accessible_name(name);
+                                            let (before, after) = around_value(&tr(
+                                                l10n,
+                                                "settings-font-size-value",
+                                                &[("size", VALUE_MARK.into())],
+                                            ));
+                                            let mut size = egui::DragValue::new(&mut s.font_size)
+                                                .range(
+                                                    text3_app::settings::FONT_SIZE_MIN
+                                                        ..=text3_app::settings::FONT_SIZE_MAX,
+                                                )
+                                                .speed(0.25)
+                                                .suffix(after);
+                                            // An empty prefix would still take up space.
+                                            if !before.is_empty() {
+                                                size = size.prefix(before);
+                                            }
+                                            ui.add(size).accessible_name(name);
                                             ui.end_row();
                                             ui.label("");
                                             font_preview(ui, s.font_size);
@@ -923,6 +937,17 @@ impl Shell {
             self.focus_active();
         }
     }
+}
+
+/// Stands for the number when a message with a unit is formatted for a
+/// number box; no translation contains it.
+const VALUE_MARK: &str = "\0";
+
+/// The text before and after [`VALUE_MARK`] in a formatted message: a
+/// number box draws and edits the number itself, between the two.
+fn around_value(text: &str) -> (String, String) {
+    let (before, after) = text.split_once(VALUE_MARK).unwrap_or(("", text));
+    (before.to_owned(), after.to_owned())
 }
 
 /// The width of the Settings Preset row on one line (#445): the label

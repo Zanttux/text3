@@ -121,6 +121,7 @@ view-zoom-out = Micșorează
 view-zoom-reset = Dimensiune reală
 settings-title = Setări
 settings-font-size = Dimensiunea fontului
+settings-font-size-value = { $size } pt
 settings-tab-width = Lățimea tabulatorului
 settings-insert-spaces = Inserează spații la apăsarea tastei Tab
 settings-theme = Temă
@@ -907,3 +908,26 @@ toolbar-icon-small = Mică
 toolbar-icon-large = Mare
 toolbar-change-icon = Schimbă pictograma…
 toolbar-reset-icon = Restabilește pictograma
+
+# Change marks against the committed version (#466)
+tools-compare-committed = Compară cu versiunea din commit
+compare-committed-label = Versiunea din commit
+edit-next-change = Modificarea următoare
+edit-prev-change = Modificarea anterioară
+settings-change-marks = Marchează rândurile modificate în margine
+change-added = Modificarea { $index } din { $total }, { $count ->
+    [1] rândul { $first }
+   *[other] rândurile { $first }–{ $last }
+    }, adăugat
+change-changed = Modificarea { $index } din { $total }, { $count ->
+    [1] rândul { $first }
+   *[other] rândurile { $first }–{ $last }
+    }, modificat
+change-deleted = Modificarea { $index } din { $total }, șters înainte de rândul { $line }
+change-deleted-end = Modificarea { $index } din { $total }, șters la sfârșit
+change-none = Nicio modificare de la ultimul commit.
+change-not-committed = Acest fișier nu are o versiune în commit.
+change-too-large = Fișier prea mare pentru marcajele de modificări.
+change-tip-added = Rând adăugat
+change-tip-changed = Rând modificat
+change-tip-deleted = Rânduri șterse deasupra

@@ -117,6 +117,7 @@ view-zoom-out = Zoom ud
 view-zoom-reset = Faktisk størrelse
 settings-title = Indstillinger
 settings-font-size = Skriftstørrelse
+settings-font-size-value = { $size } pkt.
 settings-tab-width = Tabulatorbredde
 settings-insert-spaces = Indsæt mellemrum ved tryk på Tab
 settings-theme = Tema
@@ -881,3 +882,26 @@ toolbar-icon-small = Lille
 toolbar-icon-large = Stor
 toolbar-change-icon = Skift ikon…
 toolbar-reset-icon = Nulstil ikon
+
+# Change marks against the committed version (#466)
+tools-compare-committed = Sammenlign med committet version
+compare-committed-label = Committet version
+edit-next-change = Næste ændring
+edit-prev-change = Forrige ændring
+settings-change-marks = Markér ændrede linjer i margenen
+change-added = Ændring { $index } af { $total }, { $count ->
+    [1] linje { $first }
+   *[other] linjer { $first } til { $last }
+    }, tilføjet
+change-changed = Ændring { $index } af { $total }, { $count ->
+    [1] linje { $first }
+   *[other] linjer { $first } til { $last }
+    }, ændret
+change-deleted = Ændring { $index } af { $total }, slettet før linje { $line }
+change-deleted-end = Ændring { $index } af { $total }, slettet i slutningen
+change-none = Ingen ændringer siden sidste commit.
+change-not-committed = Denne fil har ingen committet version.
+change-too-large = Filen er for stor til ændringsmarkeringer.
+change-tip-added = Tilføjet linje
+change-tip-changed = Ændret linje
+change-tip-deleted = Slettede linjer ovenfor

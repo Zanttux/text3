@@ -125,6 +125,7 @@ view-zoom-out = Pomniejsz
 view-zoom-reset = Rzeczywisty rozmiar
 settings-title = Ustawienia
 settings-font-size = Rozmiar czcionki
+settings-font-size-value = { $size } pkt
 settings-tab-width = Szerokość tabulacji
 settings-insert-spaces = Wstawiaj spacje po naciśnięciu Tab
 settings-theme = Motyw
@@ -935,3 +936,26 @@ toolbar-icon-small = Mały
 toolbar-icon-large = Duży
 toolbar-change-icon = Zmień ikonę…
 toolbar-reset-icon = Przywróć ikonę
+
+# Change marks against the committed version (#466)
+tools-compare-committed = Porównaj z wersją z commita
+compare-committed-label = Wersja z commita
+edit-next-change = Następna zmiana
+edit-prev-change = Poprzednia zmiana
+settings-change-marks = Oznaczaj zmienione wiersze na marginesie
+change-added = Zmiana { $index } z { $total }, { $count ->
+    [1] wiersz { $first }
+   *[other] wiersze { $first }–{ $last }
+    }, dodano
+change-changed = Zmiana { $index } z { $total }, { $count ->
+    [1] wiersz { $first }
+   *[other] wiersze { $first }–{ $last }
+    }, zmieniono
+change-deleted = Zmiana { $index } z { $total }, usunięto przed wierszem { $line }
+change-deleted-end = Zmiana { $index } z { $total }, usunięto na końcu
+change-none = Brak zmian od ostatniego commita.
+change-not-committed = Ten plik nie ma wersji w commicie.
+change-too-large = Plik jest za duży na znaczniki zmian.
+change-tip-added = Dodany wiersz
+change-tip-changed = Zmieniony wiersz
+change-tip-deleted = Usunięte wiersze powyżej

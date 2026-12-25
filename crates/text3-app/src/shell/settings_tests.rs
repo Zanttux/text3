@@ -100,6 +100,31 @@ fn suggest_words_check_box_is_on_and_described() {
     assert!(b.y0 > m.y0, "after Show minimap");
 }
 
+/// Settings › Editor › "Mark changed lines in the gutter" (#466): a
+/// check box after Show minimap, on by default.
+#[test]
+fn change_marks_check_box_is_on_after_minimap() {
+    let ctx = egui::Context::default();
+    ctx.enable_accesskit();
+    let mut shell = shell();
+    shell.settings_open = true;
+    shell.settings_tab = SettingsTab::Editor;
+    frame(&ctx, &mut shell, None);
+    let update = frame(&ctx, &mut shell, None);
+    let find = |label: &str| {
+        update
+            .nodes
+            .iter()
+            .find(|(_, n)| n.label() == Some(label))
+            .map(|(_, n)| n.clone())
+    };
+    let node = find(&shell.t("settings-change-marks", &[])).expect("the check box");
+    assert_eq!(node.role(), egui::accesskit::Role::CheckBox);
+    assert_eq!(node.toggled(), Some(egui::accesskit::Toggled::True));
+    let minimap = find(&shell.t("settings-minimap", &[])).expect("Show minimap");
+    assert!(node.bounds().unwrap().y0 > minimap.bounds().unwrap().y0);
+}
+
 /// The explanation under a setting is visible and is the check box's
 /// accessible description (#190).
 #[test]
@@ -614,6 +639,21 @@ fn appearance_controls_are_named_and_keyboard_usable() {
     assert!(!egui::Popup::is_any_open(&ctx), "Escape closes the list");
     assert!(shell.settings_open, "and not Settings");
     assert_eq!(update.focus, ids[0].0, "the focus stays on Theme");
+    // Once the list is closed, the arrows move the focus again (#391),
+    // from the very next frame, whichever key closed it.
+    for close in [egui::Key::Escape, egui::Key::Enter] {
+        shell.settings_focus = true;
+        run(&mut shell, Vec::new());
+        run(&mut shell, vec![key(egui::Key::Tab)]);
+        run(&mut shell, vec![key(egui::Key::Space)]);
+        run(&mut shell, Vec::new());
+        assert!(egui::Popup::is_any_open(&ctx));
+        run(&mut shell, vec![key(close)]);
+        assert!(!egui::Popup::is_any_open(&ctx), "{close:?} closes the list");
+        run(&mut shell, vec![key(egui::Key::ArrowDown)]);
+        let update = run(&mut shell, Vec::new());
+        assert_ne!(update.focus, ids[0].0, "Down leaves Theme after {close:?}");
+    }
 }
 
 /// No translation widens or lengthens Settings (#362, #390): on every
@@ -892,6 +932,36 @@ fn theme_rows_are_grouped() {
     assert!(groups.is_sorted(), "groups follow each other: {groups:?}");
     assert_eq!(groups[4..7], [0, 1, 1]);
     assert_eq!(rows.last().unwrap().group, 2);
+}
+
+/// The Font size box shows its number with the locale's own unit (#388),
+/// as a screen reader reads it.
+#[test]
+fn font_size_unit_is_localized() {
+    for locale in text3_i18n::tags() {
+        let ctx = egui::Context::default();
+        ctx.enable_accesskit();
+        let mut shell = localized_shell(locale);
+        shell.settings_open = true;
+        shell.settings_tab = SettingsTab::Appearance;
+        shell.settings.font_size = 17.0;
+        frame(&ctx, &mut shell, None);
+        let update = frame(&ctx, &mut shell, None);
+        let name = shell.t("settings-font-size", &[]);
+        let shown = shell.t("settings-font-size-value", &[("size", "17.0".into())]);
+        assert!(
+            shown.contains("17.0") && shown != "17.0",
+            "{locale}: {shown}"
+        );
+        let (_, node) = update
+            .nodes
+            .iter()
+            .find(|(_, n)| {
+                n.label() == Some(name.as_str()) && n.role() == egui::accesskit::Role::SpinButton
+            })
+            .unwrap_or_else(|| panic!("{locale}: {name} by its name"));
+        assert_eq!(node.value(), Some(shown.as_str()), "{locale}");
+    }
 }
 
 /// The preview is cut at its frame, so 40 pt does not widen Settings

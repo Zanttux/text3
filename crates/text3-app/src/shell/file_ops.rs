@@ -50,6 +50,8 @@ impl Shell {
         match outcome {
             SaveOutcome::Saved => {
                 self.record_history();
+                // A commit may have happened since: read HEAD again.
+                self.changes.refresh();
                 let path = self.editor().file().map(|f| f.path.clone());
                 if let Some(path) = &path {
                     self.note_recent(path);
