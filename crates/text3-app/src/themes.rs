@@ -14,7 +14,7 @@
 //! theme. The wiki page docs/wiki/Make-your-own-theme.md documents the
 //! format; tests check its key table and example against this parser.
 
-use std::path::Path;
+use std::path::{Path, PathBuf};
 use std::sync::{Mutex, PoisonError};
 
 use eframe::egui::Color32;
@@ -34,6 +34,17 @@ pub struct ThemeEntry {
 
 const fn hex(v: u32) -> Color32 {
     Color32::from_rgb((v >> 16) as u8, (v >> 8) as u8, v as u8)
+}
+
+/// The palette with its find match colour set (`match`).
+const fn with_find_match(p: Palette, c: u32) -> Palette {
+    Palette {
+        ui: UiKeys {
+            find_match: Some(hex(c)),
+            ..UiKeys::NONE
+        },
+        ..p
+    }
 }
 
 #[allow(clippy::too_many_arguments)]
@@ -160,20 +171,25 @@ static GRUVBOX_DARK: Palette = theme(
         0xfb4934, 0xb8bb26, 0xfe8019, 0x928374, 0xd3869b, 0x8ec07c, 0xfabd2f, 0x83a598, 0x8ec07c,
     ],
 );
-static ONE_DARK: Palette = theme(
-    true,
-    0x282c34,
-    0x21252b,
-    0xabb2bf,
-    0x848b98,
-    0x61afef,
-    0x3e4451,
-    0x737984,
-    0xe06c75,
-    0xe5c07b,
-    [
-        0xc678dd, 0x98c379, 0x56b6c2, 0x848b98, 0xd19a66, 0x61afef, 0xe5c07b, 0xe06c75, 0xd19a66,
-    ],
+static ONE_DARK: Palette = with_find_match(
+    theme(
+        true,
+        0x282c34,
+        0x21252b,
+        0xabb2bf,
+        0x848b98,
+        0x61afef,
+        0x3e4451,
+        0x737984,
+        0xe06c75,
+        0xe5c07b,
+        [
+            0xc678dd, 0x98c379, 0x56b6c2, 0x848b98, 0xd19a66, 0x61afef, 0xe5c07b, 0xe06c75,
+            0xd19a66,
+        ],
+    ),
+    // #952: the warning tint made text 2.9:1; this keeps 4.6:1.
+    0x4a4326,
 );
 static TOMORROW_NIGHT: Palette = theme(
     true,
@@ -507,7 +523,7 @@ fn leaked_equal_to(p: &Palette) -> usize {
 /// file, with its length, checked on the open handle: nothing can swap
 /// the file between the check and the read. On Unix the open does not
 /// wait for a writer, so a FIFO (or a link to one) never blocks.
-fn open_regular(path: &Path) -> std::io::Result<Option<(std::fs::File, u64)>> {
+pub(crate) fn open_regular(path: &Path) -> std::io::Result<Option<(std::fs::File, u64)>> {
     let mut options = std::fs::OpenOptions::new();
     options.read(true);
     #[cfg(unix)]
@@ -523,9 +539,14 @@ fn open_regular(path: &Path) -> std::io::Result<Option<(std::fs::File, u64)>> {
 /// At most [`MAX_KB`] KB of `f` (one byte more tells that it is larger),
 /// however large the file has become since it was listed.
 fn read_bounded(f: std::fs::File) -> std::io::Result<Vec<u8>> {
+    read_bounded_kb(f, MAX_KB)
+}
+
+/// [`read_bounded`] for a limit of `kb` KB.
+pub(crate) fn read_bounded_kb(f: std::fs::File, kb: u64) -> std::io::Result<Vec<u8>> {
     use std::io::Read;
     let mut buf = Vec::new();
-    f.take(MAX_KB * 1024 + 1).read_to_end(&mut buf)?;
+    f.take(kb * 1024 + 1).read_to_end(&mut buf)?;
     Ok(buf)
 }
 
@@ -606,7 +627,7 @@ pub fn folder_reads() -> usize {
 /// `LPT0`–`LPT9`, also with a superscript digit), in any case, with or
 /// without an extension: opening `NUL.theme` or `com1.theme` opens the
 /// device. Rejected on every system, so the rule is tested everywhere.
-fn is_device_name(stem: &str) -> bool {
+pub(crate) fn is_device_name(stem: &str) -> bool {
     let base = stem.split('.').next().unwrap_or_default();
     let base = base.trim_end_matches([' ', '.']).to_ascii_uppercase();
     if matches!(base.as_str(), "CON" | "PRN" | "AUX" | "NUL") {
@@ -653,28 +674,40 @@ fn same_file(a: &Path, b: &Path) -> bool {
 pub fn chosen(config_dir: Option<&Path>, id: Option<&str>) -> (Vec<ThemeEntry>, Vec<ThemeError>) {
     let mut out = bundled();
     let mut errors = Vec::new();
-    let stem = id.and_then(|id| id.strip_prefix("user:"));
-    // A plain file name only: never a path out of the themes folder,
-    // nor a Windows device.
-    let stem = stem.filter(|s| {
-        !s.is_empty()
-            && !is_device_name(s)
-            && Path::new(s)
-                .file_name()
-                .is_some_and(|n| n == std::ffi::OsStr::new(s))
-    });
-    if let (Some(dir), Some(stem)) = (config_dir, stem) {
-        let path = dir.join("themes").join(format!("{stem}.theme"));
-        if let Ok(Some((f, len))) = open_regular(&path)
-            && len > 0
-        {
-            match load_from(f, file_name(&path)) {
-                Ok(theme) => out.push(user_entry(stem, theme)),
-                Err(e) => errors.push(e),
-            }
+    if let Some((path, stem)) = chosen_path(config_dir, id)
+        && let Ok(Some((f, len))) = open_regular(&path)
+        && len > 0
+    {
+        match load_from(f, file_name(&path)) {
+            Ok(theme) => out.push(user_entry(&stem, theme)),
+            Err(e) => errors.push(e),
         }
     }
     (out, errors)
+}
+
+/// The file of the chosen user theme `id` (`user:<stem>`) and its stem:
+/// a plain file name in `config_dir/themes`, never a path out of the
+/// folder, nor a Windows device. `None` for a bundled theme (#933).
+pub fn chosen_path(config_dir: Option<&Path>, id: Option<&str>) -> Option<(PathBuf, String)> {
+    let stem = id?.strip_prefix("user:")?;
+    let plain = !stem.is_empty()
+        && !is_device_name(stem)
+        && Path::new(stem)
+            .file_name()
+            .is_some_and(|n| n == std::ffi::OsStr::new(stem));
+    if !plain {
+        return None;
+    }
+    let path = config_dir?.join("themes").join(format!("{stem}.theme"));
+    Some((path, stem.to_owned()))
+}
+
+/// `saved` is the file of the chosen user theme `id` (a save in a tab,
+/// #933). Looks at the disk only for a `.theme` file.
+pub fn is_chosen_file(config_dir: Option<&Path>, id: Option<&str>, saved: &Path) -> bool {
+    saved.extension().is_some_and(|e| e == "theme")
+        && chosen_path(config_dir, id).is_some_and(|(own, _)| same_file(&own, saved))
 }
 
 /// All themes: bundled, then user themes from `config_dir/themes`, and
@@ -779,12 +812,24 @@ mod tests {
     #[test]
     fn unset_ui_keys_draw_as_before() {
         for (id, _, p) in BUNDLED {
-            assert_eq!(p.ui, UiKeys::NONE, "{id}: sets no UI key");
+            if id == "one-dark" {
+                // #952: only a readable find match tint.
+                let own = UiKeys {
+                    find_match: p.ui.find_match,
+                    ..UiKeys::NONE
+                };
+                assert_eq!(p.ui, own, "{id}: sets only `match`");
+                assert!(p.ui.find_match.is_some());
+            } else {
+                assert_eq!(p.ui, UiKeys::NONE, "{id}: sets no UI key");
+            }
             assert_eq!(p.tab_active_bg(), p.canvas, "{id}");
             assert_eq!(p.tab_inactive_bg(), p.surface, "{id}");
             assert_eq!(p.tab_accent_colour(), p.accent, "{id}");
             assert_eq!(p.line_number_active_colour(), p.text, "{id}");
-            assert_eq!(p.find_match_bg(), p.warning.gamma_multiply(0.35), "{id}");
+            if id != "one-dark" {
+                assert_eq!(p.find_match_bg(), p.warning.gamma_multiply(0.35), "{id}");
+            }
             assert_eq!(p.find_match_current_bg(), p.find_match_bg(), "{id}");
             assert_eq!(p.bracket_match_colour(), p.muted, "{id}");
             // Batch B (#935).
@@ -924,13 +969,33 @@ mod tests {
                 let floor = if k == "active tab text" { 4.5 } else { 3.0 };
                 let r = contrast(fg, bg);
                 println!("{id}: {k} {r:.2}");
-                // One Dark's find tint is 2.9:1 today; fixing it changes
-                // its pixels, so it is listed here, not hidden (#934).
-                if k == "text on find match" && id == "one-dark" {
-                    assert!(r >= 2.85, "{id}: {k} {r:.2}");
-                    continue;
-                }
+                // One Dark sets `match` to reach 4.5:1 (#952).
+                let floor = if k == "text on find match" && id == "one-dark" {
+                    4.5
+                } else {
+                    floor
+                };
                 assert!(r >= floor, "{id}: {k} {r:.2}");
+            }
+        }
+    }
+
+    /// Find matches stay findable (#952, WCAG 1.4.11): each bundled theme's
+    /// match cue (the fill, else its outline) is 3:1 on the canvas, and
+    /// only One Dark has an outline.
+    #[test]
+    fn find_match_cue_is_visible() {
+        for (id, _, p) in BUNDLED {
+            let fill = crate::theme::over(p.find_match_bg(), p.canvas);
+            let r = contrast(fill, p.canvas);
+            let cue = match p.find_match_outline() {
+                Some(o) => contrast(o, p.canvas),
+                None => r,
+            };
+            println!("{id}: fill {r:.2} cue {cue:.2}");
+            assert_eq!(p.find_match_outline().is_some(), id == "one-dark", "{id}");
+            if id == "one-dark" {
+                assert!(cue >= 3.0, "{id}: {cue:.2}");
             }
         }
     }

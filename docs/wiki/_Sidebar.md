@@ -9,6 +9,7 @@
 
 **Guides**
 - [[Make your own theme|Make-your-own-theme]]
+- [[Make your own icon pack|Make-your-own-icon-pack]]
 - [[Make your own language|Make-your-own-language]]
 - [[Languages|Languages]]
 - [[Markdown|Markdown]]
