@@ -237,8 +237,7 @@ pub const BUNDLED: [(&str, &str, &Palette); 8] = [
 
 /// Every colour key [`slot`] accepts, in the order the wiki lists them
 /// (the tests check this list against the parser and the wiki page).
-#[cfg(test)]
-const COLOUR_KEYS: [&str; 40] = [
+pub(crate) const COLOUR_KEY_ORDER: [&str; 40] = [
     "canvas",
     "surface",
     "text",
@@ -344,6 +343,52 @@ fn parse_hex(v: &str) -> Option<Color32> {
         .map(hex)
 }
 
+/// The font style bits a syntax colour key sets (#936).
+fn style_slot<'a>(s: &'a mut crate::theme::SyntaxStyles, key: &str) -> Option<&'a mut u8> {
+    Some(match key {
+        "keyword" => &mut s.keyword,
+        "string" => &mut s.string,
+        "escape" => &mut s.escape,
+        "comment" => &mut s.comment,
+        "number" => &mut s.number,
+        "function" => &mut s.function,
+        "type" => &mut s.type_,
+        "tag" => &mut s.tag,
+        "attribute" => &mut s.attribute,
+        _ => return None,
+    })
+}
+
+/// Split a colour value: an optional `#RRGGBB`, then (syntax colours
+/// only) any of `bold`, `italic`, `underline`. `Err(true)` is a bad style
+/// word, `Err(false)` a bad colour. An empty value is a bad colour.
+fn split_value(key: &str, v: &str) -> Result<(Option<Color32>, u8), bool> {
+    let mut words = v.split_whitespace().peekable();
+    let colour = match words.peek() {
+        Some(w) if w.starts_with('#') => {
+            let c = parse_hex(w).ok_or(false)?;
+            words.next();
+            Some(c)
+        }
+        Some(_) | None => None,
+    };
+    let mut bits = 0;
+    let styled = style_slot(&mut Default::default(), key).is_some();
+    for w in words {
+        bits |= match w {
+            "bold" if styled => crate::theme::font::BOLD,
+            "italic" if styled => crate::theme::font::ITALIC,
+            "underline" if styled => crate::theme::font::UNDERLINE,
+            _ if colour.is_none() && !styled => return Err(false),
+            _ => return Err(colour.is_some() || styled),
+        };
+    }
+    if colour.is_none() && bits == 0 {
+        return Err(false);
+    }
+    Ok((colour, bits))
+}
+
 /// Why a user theme did not parse. Lines count from 1. The shell words
 /// these in the user's language (`theme-error-*`).
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -354,6 +399,9 @@ pub enum ParseError {
     UnknownKey { line: usize, key: String },
     /// A colour key whose value is not `#RRGGBB`.
     Color { line: usize, key: String },
+    /// A syntax colour key followed by something other than `bold`,
+    /// `italic` or `underline` (#936).
+    Style { line: usize, key: String },
     /// No `name`, or an empty one.
     Name,
 }
@@ -406,6 +454,7 @@ pub fn parse(text: &str) -> Result<(String, Palette), ParseError> {
     let mut name = None;
     let mut dark = None;
     let mut colours: Vec<(String, Color32)> = Vec::new();
+    let mut styles: Vec<(String, u8)> = Vec::new();
     for (n, raw) in text.lines().enumerate() {
         let line = n + 1;
         // `#` starts a comment at the start of a line or after a space;
@@ -429,15 +478,27 @@ pub fn parse(text: &str) -> Result<(String, Palette), ParseError> {
                     key: k.to_owned(),
                 });
             }
-            _ => match parse_hex(v) {
-                Some(c) => colours.push((k.to_owned(), c)),
-                None => {
-                    return Err(ParseError::Color {
-                        line,
-                        key: k.to_owned(),
-                    });
+            _ => {
+                let (colour, bits) = split_value(k, v).map_err(|style| {
+                    if style {
+                        ParseError::Style {
+                            line,
+                            key: k.to_owned(),
+                        }
+                    } else {
+                        ParseError::Color {
+                            line,
+                            key: k.to_owned(),
+                        }
+                    }
+                })?;
+                if let Some(c) = colour {
+                    colours.push((k.to_owned(), c));
                 }
-            },
+                if bits != 0 {
+                    styles.push((k.to_owned(), bits));
+                }
+            }
         }
     }
     let name = name.ok_or(ParseError::Name)?;
@@ -454,6 +515,11 @@ pub fn parse(text: &str) -> Result<(String, Palette), ParseError> {
     for (k, c) in &colours {
         if let Some(slot) = slot(&mut p, k) {
             *slot = *c;
+        }
+    }
+    for (k, bits) in &styles {
+        if let Some(b) = style_slot(&mut p.ui.styles, k) {
+            *b = *bits;
         }
     }
     if derive {
@@ -1405,7 +1471,7 @@ mod tests {
 
     #[test]
     fn colour_keys_all_set_a_colour() {
-        for k in COLOUR_KEYS {
+        for k in COLOUR_KEY_ORDER {
             let mut p = DARK;
             assert!(slot(&mut p, k).is_some(), "{k}");
             let (_, p) = parse(&format!("name = X\n{k} = #123456\n")).unwrap();
@@ -1422,7 +1488,7 @@ mod tests {
     }
 
     /// The other direction (#396): every key [`slot`] accepts is in
-    /// [`COLOUR_KEYS`]. The keys are read from the match in this file, so
+    /// [`COLOUR_KEY_ORDER`]. The keys are read from the match in this file, so
     /// a second name for an existing colour is found too.
     #[test]
     fn slot_accepts_only_colour_keys() {
@@ -1434,10 +1500,10 @@ mod tests {
             .expect("slot() ends with a catch-all arm");
         // Every second piece between quotes is a string literal.
         let mut accepted: Vec<&str> = arms.split('"').skip(1).step_by(2).collect();
-        let mut keys = COLOUR_KEYS.to_vec();
+        let mut keys = COLOUR_KEY_ORDER.to_vec();
         accepted.sort_unstable();
         keys.sort_unstable();
-        assert_eq!(accepted, keys, "keys in slot() and in COLOUR_KEYS");
+        assert_eq!(accepted, keys, "keys in slot() and in COLOUR_KEY_ORDER");
     }
 
     /// The example on the wiki loads with the real parser, sets every
@@ -1452,7 +1518,7 @@ mod tests {
             .filter_map(|l| l.split_once('='))
             .map(|(k, _)| k.trim())
             .collect();
-        for k in COLOUR_KEYS {
+        for k in COLOUR_KEY_ORDER {
             assert!(set.contains(&k), "example does not set {k}");
         }
         assert!(contrast(p.text, p.canvas) >= 4.5, "text");
@@ -1488,6 +1554,59 @@ mod tests {
         );
     }
 
+    /// Font styles after a syntax colour (#936): any order, colour
+    /// optional, bad words and non-syntax keys are errors with the line.
+    #[test]
+    fn font_styles_parse_and_old_files_have_none() {
+        use crate::theme::font::{BOLD, ITALIC, UNDERLINE};
+        let (_, p) = parse(
+            "name = X\nkeyword = #569cd6 bold italic\ncomment = italic\ntag = underline bold\n",
+        )
+        .unwrap();
+        let (_, base) = parse("name = X\n").unwrap();
+        assert_eq!(p.syntax.keyword, hex(0x569cd6));
+        assert_eq!(p.ui.styles.keyword, BOLD | ITALIC);
+        assert_eq!(p.syntax.comment, base.syntax.comment, "colour kept");
+        assert_eq!(p.ui.styles.comment, ITALIC);
+        assert_eq!(p.ui.styles.tag, BOLD | UNDERLINE);
+        assert_eq!(base.ui.styles, crate::theme::SyntaxStyles::NONE);
+        // Old files and every bundled theme set no style.
+        let (_, old) = parse("name = X\nkeyword = #569cd6\n").unwrap();
+        assert_eq!(old.ui.styles, crate::theme::SyntaxStyles::NONE);
+        for (_, _, b) in BUNDLED {
+            assert_eq!(b.ui.styles, crate::theme::SyntaxStyles::NONE);
+        }
+        let style = |key: &str| ParseError::Style {
+            line: 2,
+            key: key.into(),
+        };
+        assert_eq!(
+            parse("name = X\nkeyword = #569cd6 bald\n").unwrap_err(),
+            style("keyword")
+        );
+        assert_eq!(
+            parse("name = X\nkeyword = bold 12\n").unwrap_err(),
+            style("keyword")
+        );
+        assert_eq!(
+            parse("name = X\ntext = #569cd6 bold\n").unwrap_err(),
+            style("text")
+        );
+        let color = |key: &str| ParseError::Color {
+            line: 2,
+            key: key.into(),
+        };
+        assert_eq!(
+            parse("name = X\nkeyword =\n").unwrap_err(),
+            color("keyword")
+        );
+        assert_eq!(
+            parse("name = X\nkeyword = #12\n").unwrap_err(),
+            color("keyword")
+        );
+        assert_eq!(parse("name = X\ntext = bold\n").unwrap_err(), color("text"));
+    }
+
     /// The page shows the example file unchanged, lists exactly the keys
     /// the parser knows, and every theme snippet on it parses.
     #[test]
@@ -1508,7 +1627,10 @@ mod tests {
             .map(|(k, _)| k)
             .filter(|k| *k != "name" && *k != "dark")
             .collect();
-        assert_eq!(listed, COLOUR_KEYS, "colour key table on the wiki page");
+        assert_eq!(
+            listed, COLOUR_KEY_ORDER,
+            "colour key table on the wiki page"
+        );
         let mut blocks = 0;
         let mut lines = normalized.lines();
         while let Some(l) = lines.next() {

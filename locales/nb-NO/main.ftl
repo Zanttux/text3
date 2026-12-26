@@ -124,6 +124,14 @@ settings-theme = Tema
 settings-theme-system = Følg systemet
 settings-theme-system-detail = Følger systemets innstillinger for lys, mørk og høy kontrast.
 settings-theme-open-folder = Åpne temamappen
+settings-theme-import = Importer tema…
+settings-theme-import-hint = Velg en TextMate .tmTheme eller et VS Code-fargetema (.json). Det konverteres én gang til en .theme-fil i temamappen.
+settings-theme-import-done = Importert som { $file }. Farger: { $colours }. Ubrukte innstillinger: { $dropped }.
+settings-theme-import-failed = Kunne ikke importere { $name }: { $reason }
+settings-theme-import-too-large = Filen er større enn 1 MiB.
+settings-theme-import-invalid = Filen er verken en TextMate .tmTheme eller et VS Code-fargetema.
+settings-theme-import-no-colours = Temaet har ingen farger som Text³ kan bruke.
+settings-theme-import-no-folder = Det finnes ingen innstillingsmappe.
 # Settings › Appearance check box. The arrows scroll the row of open-file tabs sideways.
 settings-tab-scroll-arrows = Vis piler for å rulle fanene
 settings-tab-scroll-arrows-detail = Pilene vises til venstre for fanene når ikke alle faner får plass.
@@ -857,6 +865,7 @@ theme-error-line = { $file }, linje { $line }: { $reason }
 theme-error-format = forventet nøkkel = verdi
 theme-error-key = ukjent nøkkel «{ $key }»
 theme-error-color = «{ $key }» er ikke en #RRGGBB-farge
+theme-error-style = «{ $key }» kan etter fargen bare følges av bold, italic eller underline
 theme-error-name = { $file }: navnet mangler
 theme-error-size = { $file } er større enn { $max } KB
 theme-error-encoding = { $file } er ikke UTF-8-tekst

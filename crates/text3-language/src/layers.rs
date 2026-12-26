@@ -444,7 +444,7 @@ pub(crate) struct Layer {
     /// Whether a tree of this layer had a syntax error since the layer
     /// was last parsed from scratch. After the error is fixed, Tree-sitter
     /// can keep what its error recovery built where a fresh parse differs
-    /// (#626: PowerShell, Diff and Tsx node bounds and comment placement),
+    /// (#626: Diff and Tsx node bounds and comment placement),
     /// so such a tree is not trusted until it is parsed from scratch.
     errored: bool,
     /// Whether the tree was updated from an older one (an incremental
@@ -2301,7 +2301,7 @@ pub(crate) fn highlight_injected(
 /// 0.27.3 no longer reproduces either (#851; the release stress test finds
 /// no JavaScript tree unlike a fresh parse), so the tests no longer
 /// tolerate them; trusting JavaScript is left for a separate change. The
-/// quirks of PowerShell and Diff (and Tsx before 0.27.3) follow a syntax
+/// quirks of Diff (and Tsx before 0.27.3) follow a syntax
 /// error and are covered by [`after_error_quirk`] (#626). The stress test
 /// fails on any other difference.
 fn untrusted(grammar: Grammar) -> bool {
@@ -2315,10 +2315,7 @@ fn untrusted(grammar: Grammar) -> bool {
 /// stress test finds no difference after a fix), so a typo fixed in Rust
 /// costs no settling.
 fn after_error_quirk(grammar: Grammar) -> bool {
-    matches!(
-        grammar,
-        Grammar::Lang(Lang::PowerShell | Lang::Diff | Lang::Tsx)
-    )
+    matches!(grammar, Grammar::Lang(Lang::Diff | Lang::Tsx))
 }
 
 /// Whether `layer` has an error now, or had one since its last parse from

@@ -367,16 +367,16 @@ mod tests {
     /// A model's code blocks' grammars, and those their injections name
     /// (HTML: JavaScript and CSS), are compiled on the grammar thread once
     /// the model is sent, without a highlighter asking (#573). Checked
-    /// through `compiled` only; another test in this binary compiling Zig
+    /// through `compiled` only; another test in this binary compiling Go
     /// or HTML first would let it pass without the worker, never fail it.
     #[test]
     fn model_code_grammars_are_compiled_after_the_model() {
         let p = MdParser::start(|| {}).unwrap();
-        let md = "# Code\n\n> - ```zig\n>   const x: u8 = 1;\n>   ```\n\n```html\n<p>x</p>\n```\n";
+        let md = "# Code\n\n> - ```go\n>   var x uint8 = 1\n>   ```\n\n```html\n<p>x</p>\n```\n";
         assert!(p.submit(1, Revision(1), md.into(), false));
         wait(&p);
         let start = Instant::now();
-        while !(text3_language::compiled(text3_language::Lang::Zig)
+        while !(text3_language::compiled(text3_language::Lang::Go)
             && text3_language::compiled(text3_language::Lang::Html))
         {
             assert!(start.elapsed() < Duration::from_secs(30), "not compiled");

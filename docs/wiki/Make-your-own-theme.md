@@ -108,6 +108,25 @@ see-through selection or match tints should still keep text readable:
 
 Any other key makes the file invalid.
 
+## Font styles
+
+The nine syntax keys (`keyword` to `attribute`) may add `bold`, `italic`
+and `underline` after the colour, in any order. The colour is optional:
+`comment = italic` keeps the colour the theme already has.
+
+```ini
+name = Styles
+keyword = #569cd6 bold italic
+comment = italic
+tag = #569cd6 underline
+```
+
+Italic is drawn slanted and underline as a thin line in the token's
+colour. Text³'s editor fonts have a regular face only, so `bold` is read
+and kept but draws as regular text for now; the colour still applies. Fonts
+themselves are not part of a theme: family and size stay in Settings ›
+Appearance. Any other word after a colour is an error naming the line.
+
 ## Readable colours
 
 Text³ does not stop you from choosing colours that are hard to read, so
@@ -220,6 +239,25 @@ The reason names the first line with a problem (in English):
 
 Also check that the file name ends in `.theme` (not `.theme.txt`; some
 systems hide the last part of a file name).
+
+## Import a TextMate or VS Code theme
+
+Already have a theme in another editor? In **Settings › Appearance** click
+**Import theme…** and choose a TextMate `.tmTheme` or a VS Code colour
+theme `.json` (comments and trailing commas are fine). Text³ converts it
+once into a normal `.theme` file in the themes folder, which then shows in
+the Theme list. An existing file is never overwritten: if the name is
+taken, `-2`, `-3` and so on are used.
+
+The line under the button tells how many colours were written and how
+many settings were not used: fonts and styles, semantic tokens, icon
+themes, `include`, token scopes Text³ has no key for, and the many other
+VS Code interface colours. Colours with a transparency are blended onto the
+editor background. If the theme has no side-bar, line-number or border
+colour, Text³ picks one that fits the background. Check the result with
+the contrast advice above, and open the file to adjust it. A file over
+1 MiB, or one that is not a theme, is refused with a message. Check the
+licence of the theme you import and credit its author.
 
 ## Share a theme
 

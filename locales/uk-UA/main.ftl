@@ -132,6 +132,14 @@ settings-theme = Тема
 settings-theme-system = Як у системі
 settings-theme-system-detail = Відповідає системним налаштуванням світлої, темної теми та високої контрастності.
 settings-theme-open-folder = Відкрити теку тем
+settings-theme-import = Імпорт теми…
+settings-theme-import-hint = Виберіть .tmTheme із TextMate або кольорову тему VS Code (.json). Її один раз перетворять на файл .theme у теці тем.
+settings-theme-import-done = Імпортовано як { $file }. Кольорів: { $colours }. Невикористаних налаштувань: { $dropped }.
+settings-theme-import-failed = Не вдалося імпортувати { $name }: { $reason }
+settings-theme-import-too-large = Файл більший за 1 МіБ.
+settings-theme-import-invalid = Файл не є ні .tmTheme із TextMate, ні кольоровою темою VS Code.
+settings-theme-import-no-colours = У темі немає кольорів, які може використати Text³.
+settings-theme-import-no-folder = Теки налаштувань немає.
 # Settings › Appearance check box. The arrows scroll the row of open-file tabs sideways.
 settings-tab-scroll-arrows = Показувати стрілки для прокручування вкладок
 settings-tab-scroll-arrows-detail = Стрілки з’являються ліворуч від вкладок, коли не всі вкладки вміщуються.
@@ -919,6 +927,7 @@ theme-error-line = { $file }, рядок { $line }: { $reason }
 theme-error-format = очікується ключ = значення
 theme-error-key = невідомий ключ «{ $key }»
 theme-error-color = «{ $key }» — не колір у форматі #RRGGBB
+theme-error-style = «{ $key }» після кольору допускає лише bold, italic або underline
 theme-error-name = { $file }: назва відсутня
 theme-error-size = { $file } більший за { $max } КБ
 theme-error-encoding = { $file } — не текст у UTF-8

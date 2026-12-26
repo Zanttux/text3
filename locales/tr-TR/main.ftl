@@ -124,6 +124,14 @@ settings-theme = Tema
 settings-theme-system = Sistemle aynı
 settings-theme-system-detail = Sistemin açık, koyu ve yüksek karşıtlık ayarlarını izler.
 settings-theme-open-folder = Tema Klasörünü Aç
+settings-theme-import = Tema içe aktar…
+settings-theme-import-hint = Bir TextMate .tmTheme dosyası veya VS Code renk teması (.json) seçin. Tema klasöründe bir kez .theme dosyasına dönüştürülür.
+settings-theme-import-done = { $file } olarak içe aktarıldı. Renkler: { $colours }. Kullanılmayan ayarlar: { $dropped }.
+settings-theme-import-failed = { $name } içe aktarılamadı: { $reason }
+settings-theme-import-too-large = Dosya 1 MiB'den büyük.
+settings-theme-import-invalid = Dosya ne TextMate .tmTheme ne de VS Code renk teması.
+settings-theme-import-no-colours = Temada Text³'ün kullanabileceği renk yok.
+settings-theme-import-no-folder = Ayarlar klasörü yok.
 # Settings › Appearance check box. The arrows scroll the row of open-file tabs sideways.
 settings-tab-scroll-arrows = Sekmeleri kaydırmak için okları göster
 settings-tab-scroll-arrows-detail = Tüm sekmeler sığmadığında oklar sekmelerin solunda görünür.
@@ -865,6 +873,7 @@ theme-error-line = { $file }, satır { $line }: { $reason }
 theme-error-format = anahtar = değer bekleniyordu
 theme-error-key = bilinmeyen anahtar “{ $key }”
 theme-error-color = “{ $key }” bir #RRGGBB rengi değil
+theme-error-style = “{ $key }” renkten sonra yalnızca bold, italic veya underline alabilir
 theme-error-name = { $file }: ad eksik
 theme-error-size = { $file } { $max } KB sınırını aşıyor
 theme-error-encoding = { $file } UTF-8 metni değil

@@ -120,6 +120,14 @@ settings-theme = Chủ đề
 settings-theme-system = Theo hệ thống
 settings-theme-system-detail = Theo cài đặt sáng, tối và độ tương phản cao của hệ thống.
 settings-theme-open-folder = Mở thư mục chủ đề
+settings-theme-import = Nhập giao diện…
+settings-theme-import-hint = Chọn tệp .tmTheme của TextMate hoặc giao diện màu VS Code (.json). Nó được chuyển đổi một lần thành tệp .theme trong thư mục giao diện.
+settings-theme-import-done = Đã nhập thành { $file }. Màu: { $colours }. Cài đặt không dùng: { $dropped }.
+settings-theme-import-failed = Không thể nhập { $name }: { $reason }
+settings-theme-import-too-large = Tệp lớn hơn 1 MiB.
+settings-theme-import-invalid = Tệp không phải .tmTheme của TextMate hay giao diện màu VS Code.
+settings-theme-import-no-colours = Giao diện không có màu nào Text³ dùng được.
+settings-theme-import-no-folder = Không có thư mục cài đặt.
 # Settings › Appearance check box. The arrows scroll the row of open-file tabs sideways.
 settings-tab-scroll-arrows = Hiện mũi tên để cuộn các thẻ
 settings-tab-scroll-arrows-detail = Mũi tên xuất hiện bên trái các thẻ khi không đủ chỗ cho tất cả các thẻ.
@@ -828,6 +836,7 @@ theme-error-line = { $file }, dòng { $line }: { $reason }
 theme-error-format = cần dạng khóa = giá trị
 theme-error-key = khóa không xác định “{ $key }”
 theme-error-color = “{ $key }” không phải màu #RRGGBB
+theme-error-style = “{ $key }” sau màu chỉ có thể là bold, italic hoặc underline
 theme-error-name = { $file }: thiếu tên
 theme-error-size = { $file } lớn hơn { $max } KB
 theme-error-encoding = { $file } không phải văn bản UTF-8

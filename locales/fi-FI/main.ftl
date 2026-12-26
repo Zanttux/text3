@@ -124,6 +124,14 @@ settings-theme = Teema
 settings-theme-system = Järjestelmän mukaan
 settings-theme-system-detail = Seuraa järjestelmän vaaleaa, tummaa ja suuren kontrastin asetusta.
 settings-theme-open-folder = Avaa teemakansio
+settings-theme-import = Tuo teema…
+settings-theme-import-hint = Valitse TextMate-.tmTheme tai VS Coden väriteema (.json). Se muunnetaan kerran .theme-tiedostoksi teemakansioon.
+settings-theme-import-done = Tuotu nimellä { $file }. Värejä: { $colours }. Käyttämättömiä asetuksia: { $dropped }.
+settings-theme-import-failed = Tiedostoa { $name } ei voitu tuoda: { $reason }
+settings-theme-import-too-large = Tiedosto on suurempi kuin 1 MiB.
+settings-theme-import-invalid = Tiedosto ei ole TextMate-.tmTheme eikä VS Coden väriteema.
+settings-theme-import-no-colours = Teemassa ei ole värejä, joita Text³ voi käyttää.
+settings-theme-import-no-folder = Asetuskansiota ei ole.
 # Settings › Appearance check box. The arrows scroll the row of open-file tabs sideways.
 settings-tab-scroll-arrows = Näytä nuolet välilehtien vierittämiseen
 settings-tab-scroll-arrows-detail = Nuolet näkyvät välilehtien vasemmalla puolella, kun kaikki välilehdet eivät mahdu näkyviin.
@@ -868,6 +876,7 @@ theme-error-line = { $file }, rivi { $line }: { $reason }
 theme-error-format = odotettiin muotoa avain = arvo
 theme-error-key = tuntematon avain ”{ $key }”
 theme-error-color = ”{ $key }” ei ole #RRGGBB-väri
+theme-error-style = ”{ $key }” voi värin jälkeen saada vain määreet bold, italic tai underline
 theme-error-name = { $file }: nimi puuttuu
 theme-error-size = { $file } on suurempi kuin { $max } kt
 theme-error-encoding = { $file } ei ole UTF-8-tekstiä
