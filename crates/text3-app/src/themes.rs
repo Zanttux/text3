@@ -222,7 +222,7 @@ pub const BUNDLED: [(&str, &str, &Palette); 8] = [
 /// Every colour key [`slot`] accepts, in the order the wiki lists them
 /// (the tests check this list against the parser and the wiki page).
 #[cfg(test)]
-const COLOUR_KEYS: [&str; 29] = [
+const COLOUR_KEYS: [&str; 40] = [
     "canvas",
     "surface",
     "text",
@@ -252,6 +252,17 @@ const COLOUR_KEYS: [&str; 29] = [
     "match",
     "match-current",
     "bracket-match",
+    "sidebar",
+    "toolbar",
+    "statusbar",
+    "minimap",
+    "minimap-view",
+    "diff-add",
+    "diff-remove",
+    "git-new",
+    "git-modified",
+    "git-deleted",
+    "focus",
 ];
 
 /// The palette colour a key sets.
@@ -287,6 +298,18 @@ fn slot<'a>(p: &'a mut Palette, key: &str) -> Option<&'a mut Color32> {
         "match" => p.ui.find_match.insert(Color32::BLACK),
         "match-current" => p.ui.find_match_current.insert(Color32::BLACK),
         "bracket-match" => p.ui.bracket_match.insert(Color32::BLACK),
+        // Batch B (#935).
+        "sidebar" => p.ui.sidebar.insert(Color32::BLACK),
+        "toolbar" => p.ui.toolbar.insert(Color32::BLACK),
+        "statusbar" => p.ui.statusbar.insert(Color32::BLACK),
+        "minimap" => p.ui.minimap.insert(Color32::BLACK),
+        "minimap-view" => p.ui.minimap_view.insert(Color32::BLACK),
+        "diff-add" => p.ui.diff_add.insert(Color32::BLACK),
+        "diff-remove" => p.ui.diff_remove.insert(Color32::BLACK),
+        "git-new" => p.ui.git_new.insert(Color32::BLACK),
+        "git-modified" => p.ui.git_modified.insert(Color32::BLACK),
+        "git-deleted" => p.ui.git_deleted.insert(Color32::BLACK),
+        "focus" => p.ui.focus.insert(Color32::BLACK),
         _ => return None,
     })
 }
@@ -484,7 +507,7 @@ fn leaked_equal_to(p: &Palette) -> usize {
 /// file, with its length, checked on the open handle: nothing can swap
 /// the file between the check and the read. On Unix the open does not
 /// wait for a writer, so a FIFO (or a link to one) never blocks.
-fn open_regular(path: &Path) -> std::io::Result<Option<(std::fs::File, u64)>> {
+pub(crate) fn open_regular(path: &Path) -> std::io::Result<Option<(std::fs::File, u64)>> {
     let mut options = std::fs::OpenOptions::new();
     options.read(true);
     #[cfg(unix)]
@@ -500,9 +523,14 @@ fn open_regular(path: &Path) -> std::io::Result<Option<(std::fs::File, u64)>> {
 /// At most [`MAX_KB`] KB of `f` (one byte more tells that it is larger),
 /// however large the file has become since it was listed.
 fn read_bounded(f: std::fs::File) -> std::io::Result<Vec<u8>> {
+    read_bounded_kb(f, MAX_KB)
+}
+
+/// [`read_bounded`] for a limit of `kb` KB.
+pub(crate) fn read_bounded_kb(f: std::fs::File, kb: u64) -> std::io::Result<Vec<u8>> {
     use std::io::Read;
     let mut buf = Vec::new();
-    f.take(MAX_KB * 1024 + 1).read_to_end(&mut buf)?;
+    f.take(kb * 1024 + 1).read_to_end(&mut buf)?;
     Ok(buf)
 }
 
@@ -583,7 +611,7 @@ pub fn folder_reads() -> usize {
 /// `LPT0`–`LPT9`, also with a superscript digit), in any case, with or
 /// without an extension: opening `NUL.theme` or `com1.theme` opens the
 /// device. Rejected on every system, so the rule is tested everywhere.
-fn is_device_name(stem: &str) -> bool {
+pub(crate) fn is_device_name(stem: &str) -> bool {
     let base = stem.split('.').next().unwrap_or_default();
     let base = base.trim_end_matches([' ', '.']).to_ascii_uppercase();
     if matches!(base.as_str(), "CON" | "PRN" | "AUX" | "NUL") {
@@ -764,6 +792,19 @@ mod tests {
             assert_eq!(p.find_match_bg(), p.warning.gamma_multiply(0.35), "{id}");
             assert_eq!(p.find_match_current_bg(), p.find_match_bg(), "{id}");
             assert_eq!(p.bracket_match_colour(), p.muted, "{id}");
+            // Batch B (#935).
+            assert_eq!(p.sidebar_bg(), p.surface, "{id}");
+            assert_eq!(p.statusbar_bg(), p.surface, "{id}");
+            assert_eq!(p.minimap_bg(), p.surface, "{id}");
+            assert_eq!(p.diff_add_colour(), p.accent, "{id}");
+            assert_eq!(p.diff_remove_colour(), p.error, "{id}");
+            assert_eq!(p.change_added_colour(), p.accent, "{id}");
+            assert_eq!(p.change_modified_colour(), p.accent, "{id}");
+            assert_eq!(p.change_deleted_colour(), p.error, "{id}");
+            assert!(
+                p.ui.toolbar.is_none() && p.ui.minimap_view.is_none(),
+                "{id}"
+            );
             let old_selection = if p.high_contrast && !p.dark {
                 hex(0xD6DFBF)
             } else {
@@ -798,6 +839,31 @@ mod tests {
         assert_eq!(p.find_match_bg(), hex(0x191A1B));
         assert_eq!(p.find_match_current_bg(), hex(0x1C1D1E));
         assert_eq!(p.bracket_match_colour(), hex(0x1F2021));
+        let (_, b) = parse(
+            "name = B\nsidebar = #010101\ntoolbar = #020202\nstatusbar = #030303\n\
+             minimap = #040404\nminimap-view = #050505\ndiff-add = #060606\n\
+             diff-remove = #070707\ngit-new = #080808\ngit-modified = #090909\n\
+             git-deleted = #0A0A0A\nfocus = #FFFFFF\n",
+        )
+        .unwrap();
+        assert_eq!(b.sidebar_bg(), hex(0x010101));
+        assert_eq!(b.ui.toolbar, Some(hex(0x020202)));
+        assert_eq!(b.statusbar_bg(), hex(0x030303));
+        assert_eq!(b.minimap_bg(), hex(0x040404));
+        assert_eq!(b.ui.minimap_view, Some(hex(0x050505)));
+        assert_eq!(b.diff_add_colour(), hex(0x060606));
+        assert_eq!(b.diff_remove_colour(), hex(0x070707));
+        assert_eq!(b.change_added_colour(), hex(0x080808));
+        assert_eq!(b.change_modified_colour(), hex(0x090909));
+        assert_eq!(b.change_deleted_colour(), hex(0x0A0A0A));
+        // A focus colour that meets 3:1 everywhere is the ring; one that
+        // does not leaves the accent's ring.
+        assert_eq!(b.focus_ring().color, hex(0xFFFFFF));
+        let (_, weak) = parse("name = W\nfocus = #1E1E1E\n").unwrap();
+        assert_eq!(
+            weak.focus_ring(),
+            parse("name = W\n").unwrap().1.focus_ring()
+        );
         // The base colours stay those of the dark base.
         assert_eq!((p.canvas, p.accent), (DARK.canvas, DARK.accent));
         // Without match-current the current match looks like the others.
@@ -847,6 +913,10 @@ mod tests {
                     p.canvas,
                 ),
                 ("bracket match", p.bracket_match_colour(), p.canvas),
+                ("text on sidebar", p.text, p.sidebar_bg()),
+                ("muted on sidebar", p.muted, p.sidebar_bg()),
+                ("text on status bar", p.text, p.statusbar_bg()),
+                ("muted on status bar", p.muted, p.statusbar_bg()),
                 (
                     "text on find match",
                     p.text,
