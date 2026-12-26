@@ -122,7 +122,7 @@ def fresh_profile(path, editor_font=None):
     (path / "data").mkdir(parents=True)
     # Settings format: crates/text3-app/src/settings.rs. A plain start: the
     # first-start questions are answered, so no Set Up window is measured.
-    settings = "text3-settings 1\ndefault_apps_asked=true\nupdates_asked=true\n"
+    settings = "text3-settings 1\ndefault_apps_asked=true\nupdates_asked=true\nsupport_note_off=true\n"
     if editor_font:
         settings += f"editor_font={editor_font}\n"
     if USER_THEMES:
