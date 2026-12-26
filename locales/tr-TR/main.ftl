@@ -837,6 +837,7 @@ theme-error-line = { $file }, satır { $line }: { $reason }
 theme-error-format = anahtar = değer bekleniyordu
 theme-error-key = bilinmeyen anahtar “{ $key }”
 theme-error-color = “{ $key }” bir #RRGGBB rengi değil
+theme-error-style = “{ $key }” renkten sonra yalnızca bold, italic veya underline alabilir
 theme-error-name = { $file }: ad eksik
 theme-error-size = { $file } { $max } KB sınırını aşıyor
 theme-error-encoding = { $file } UTF-8 metni değil

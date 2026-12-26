@@ -808,6 +808,7 @@ theme-error-line = { $file }, dòng { $line }: { $reason }
 theme-error-format = cần dạng khóa = giá trị
 theme-error-key = khóa không xác định “{ $key }”
 theme-error-color = “{ $key }” không phải màu #RRGGBB
+theme-error-style = “{ $key }” sau màu chỉ có thể là bold, italic hoặc underline
 theme-error-name = { $file }: thiếu tên
 theme-error-size = { $file } lớn hơn { $max } KB
 theme-error-encoding = { $file } không phải văn bản UTF-8

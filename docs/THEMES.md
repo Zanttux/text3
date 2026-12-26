@@ -71,6 +71,14 @@ in Text³ draws them. The VS Code/`.tmTheme` import (#964) can map its
 `sideBar`, `statusBar`, `minimap`, gutter and `focusBorder` colours to
 these keys.
 
+Font styles (#936): the nine syntax keys may add `bold`, `italic` and
+`underline` after the colour (`keyword = #569cd6 bold italic`, or just
+`comment = italic`). Italic is the font's synthetic slant, underline a
+1 px line in the token colour; the editor fonts have a regular face only,
+so `bold` is parsed but draws as regular until a bold face is loaded.
+Unset, nothing changes: the layout format is the same as before, so
+galley caches and the typing path cost the same. Bundled themes set none.
+
 `name` is required; missing colours come from the Text³ dark theme (or
 the light one with `dark = false`). Files over 64 KB or not UTF-8,
 unknown keys and colours that are not `#RRGGBB` are reported in Settings,
