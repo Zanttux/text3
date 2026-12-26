@@ -808,6 +808,7 @@ theme-error-line = { $file }，第 { $line } 行：{ $reason }
 theme-error-format = 應為「鍵 = 值」
 theme-error-key = 未知的鍵「{ $key }」
 theme-error-color = 「{ $key }」不是 #RRGGBB 色彩
+theme-error-style = 「{ $key }」的色彩之後只能是 bold、italic 或 underline
 theme-error-name = { $file }：缺少名稱
 theme-error-size = { $file } 大於 { $max } KB
 theme-error-encoding = { $file } 不是 UTF-8 文字
