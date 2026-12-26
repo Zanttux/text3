@@ -2038,6 +2038,7 @@ impl EditorView {
             self.long_parts.clear();
             // The rows' lines, read top to bottom (#311).
             let mut lines = LineWalker::new(rope);
+            let match_outline = palette.find_match_outline();
             for row in first..last {
                 let seg = rows.at(row);
                 let line = seg.line;
@@ -2095,7 +2096,6 @@ impl EditorView {
                         c,
                     );
                 }
-                let match_outline = palette.find_match_outline();
                 let first_hit = highlights.partition_point(|h| h.end <= start);
                 for (i, h) in highlights[first_hit..]
                     .iter()
