@@ -705,6 +705,39 @@ fn scroll_up_from_the_end_measuring(dy: f32, ppp: f32) {
     // All of it, but for a pixel of the grid.
     let (down, all) = (last - start, f64::from(20.0 * dy));
     assert!(down >= all - 2.0, "{ppp}x: scrolled {down} pt up of {all}");
+
+    // Returning to the very end clears the leave-end state. The end
+    // must stay at the same screen position as the remaining blocks
+    // above it acquire their real heights.
+    preview_frame(
+        &mut shell,
+        &ctx,
+        &mut time,
+        wheel(-1.0e7, egui::MouseWheelSource::Wheel),
+    );
+    for _ in 0..200 {
+        if !ctx.input(|i| i.is_scrolling()) {
+            break;
+        }
+        preview_frame(&mut shell, &ctx, &mut time, Vec::new());
+    }
+    assert!(
+        !ctx.input(|i| i.is_scrolling()),
+        "{ppp}x: wheel never stopped"
+    );
+    let returned = lowest_text(&preview_frame(&mut shell, &ctx, &mut time, Vec::new()));
+    assert_eq!(returned, start, "{ppp}x: did not return to the end");
+    assert!(
+        !shell.md_layout[&(id, 0)].measured(),
+        "{ppp}x: measured too soon"
+    );
+    while !shell.md_layout[&(id, 0)].measured() {
+        let now = lowest_text(&preview_frame(&mut shell, &ctx, &mut time, Vec::new()));
+        assert!(
+            (now - returned).abs() <= f64::from(1.0 / ppp),
+            "{ppp}x: end moved from {returned} to {now} while measuring"
+        );
+    }
     preview::tests::MEASURE_PER_FRAME.with(|m| m.set(None));
 }
 

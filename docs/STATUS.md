@@ -1,6 +1,6 @@
 # Status
 
-Updated 2026-12-25. Version 0.2.6 (pre-alpha; tagged v0.2.6). `nightly`
+Updated 2026-12-26. Version 0.2.6 (pre-alpha; tagged v0.2.6). `nightly`
 pre-release published automatically from main (D23); its macOS build is
 signed and notarized, Windows and Linux builds are not signed.
 M0 complete except trademark search. M1 and M2 done. M3–M5 features
@@ -50,6 +50,7 @@ verification and the public launch.
   available to the account); the loop falls back to Claude.
 
 ## Done
+- #910 review follow-up (2026-12-26): regression test now scrolls away from and back to the Markdown preview end at 1.0, 1.5 and 2.0 px per pt, then checks end pinning during incremental layout. A reset-removal probe made the test fail. G1 designer review and G2 headless release measurement against main are in `changelog.d/910-preview-end-scroll.md`. `scripts/check.sh` and locked workspace tests passed locally after rerunning the macOS service checks outside the sandbox.
 - #849 (Codex): winit 0.30.13 is a separately vendored dependency with
   only its private macOS blur calls removed (D53). MAS packaging rejects
   the known private symbols in imports or strings before distribution
