@@ -73,5 +73,6 @@ named after the opening ` ``` `).
   where there is one, and the indentation otherwise.
 - Symbols for **Edit › Go To › Go to Anything…** (`@name`) come from the syntax
   tree. Dart, Dockerfile, Elixir, Haskell, Kotlin, Objective-C, Perl,
-  Scala, SQL and Swift use a lighter highlighter that has no syntax
-  tree, so they have no symbols and no languages inside them.
+  PowerShell, R, Scala, SQL, Swift and Zig use a lighter highlighter that
+  has no syntax tree, so they have no symbols and no languages inside
+  them. Their folding follows braces.
