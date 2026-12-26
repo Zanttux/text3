@@ -46,7 +46,7 @@ pub struct Palette {
 /// Optional UI colours of a theme (#934): a theme file sets them, the
 /// bundled themes leave them all unset. Each unset key falls back to what
 /// the colour was before the key existed, so an old theme looks the same.
-/// 11 keys of 5 bytes: 55 bytes on a palette, read when drawing, never
+/// 22 keys of 5 bytes: 110 bytes on a palette, read when drawing, never
 /// computed per frame.
 #[derive(Debug, Clone, Copy, PartialEq, Default)]
 pub struct UiKeys {
@@ -61,6 +61,18 @@ pub struct UiKeys {
     pub find_match: Option<Color32>,
     pub find_match_current: Option<Color32>,
     pub bracket_match: Option<Color32>,
+    // Batch B (#935).
+    pub sidebar: Option<Color32>,
+    pub toolbar: Option<Color32>,
+    pub statusbar: Option<Color32>,
+    pub minimap: Option<Color32>,
+    pub minimap_view: Option<Color32>,
+    pub diff_add: Option<Color32>,
+    pub diff_remove: Option<Color32>,
+    pub git_new: Option<Color32>,
+    pub git_modified: Option<Color32>,
+    pub git_deleted: Option<Color32>,
+    pub focus: Option<Color32>,
 }
 
 impl UiKeys {
@@ -77,6 +89,17 @@ impl UiKeys {
         find_match: None,
         find_match_current: None,
         bracket_match: None,
+        sidebar: None,
+        toolbar: None,
+        statusbar: None,
+        minimap: None,
+        minimap_view: None,
+        diff_add: None,
+        diff_remove: None,
+        git_new: None,
+        git_modified: None,
+        git_deleted: None,
+        focus: None,
     };
 }
 
@@ -108,6 +131,23 @@ impl Palette {
             .unwrap_or_else(|| self.warning.gamma_multiply(0.35))
     }
 
+    /// A 1 px outline for find matches, for a theme whose own `match`
+    /// fill is under 3:1 on the canvas (#952, WCAG 1.4.11): the warning
+    /// colour, or the text colour when that is under 3:1 too. None for
+    /// the default fill, which keeps its look. Drawn once per paint.
+    pub fn find_match_outline(&self) -> Option<Color32> {
+        use crate::dialogbuttons::contrast;
+        let fill = self.ui.find_match?;
+        if contrast(over(fill, self.canvas), self.canvas) >= 3.0 {
+            return None;
+        }
+        Some(if contrast(self.warning, self.canvas) >= 3.0 {
+            self.warning
+        } else {
+            self.text
+        })
+    }
+
     /// The match the find bar is on: `match-current`, else the same as
     /// the other matches.
     pub fn find_match_current_bg(&self) -> Color32 {
@@ -119,6 +159,46 @@ impl Palette {
     /// The outline of a bracket pair: `bracket-match`, else muted.
     pub fn bracket_match_colour(&self) -> Color32 {
         self.ui.bracket_match.unwrap_or(self.muted)
+    }
+
+    /// The folder sidebar and outline: `sidebar`, else the surface.
+    pub fn sidebar_bg(&self) -> Color32 {
+        self.ui.sidebar.unwrap_or(self.surface)
+    }
+
+    /// The status bar: `statusbar`, else the surface.
+    pub fn statusbar_bg(&self) -> Color32 {
+        self.ui.statusbar.unwrap_or(self.surface)
+    }
+
+    /// The minimap strip: `minimap`, else the surface.
+    pub fn minimap_bg(&self) -> Color32 {
+        self.ui.minimap.unwrap_or(self.surface)
+    }
+
+    /// The diff view's added-line colour: `diff-add`, else the accent.
+    pub fn diff_add_colour(&self) -> Color32 {
+        self.ui.diff_add.unwrap_or(self.accent)
+    }
+
+    /// The diff view's removed-line colour: `diff-remove`, else error.
+    pub fn diff_remove_colour(&self) -> Color32 {
+        self.ui.diff_remove.unwrap_or(self.error)
+    }
+
+    /// The gutter bar of an added line: `git-new`, else the accent.
+    pub fn change_added_colour(&self) -> Color32 {
+        self.ui.git_new.unwrap_or(self.accent)
+    }
+
+    /// The gutter stripe of a changed line: `git-modified`, else the accent.
+    pub fn change_modified_colour(&self) -> Color32 {
+        self.ui.git_modified.unwrap_or(self.accent)
+    }
+
+    /// The gutter mark of deleted lines: `git-deleted`, else error.
+    pub fn change_deleted_colour(&self) -> Color32 {
+        self.ui.git_deleted.unwrap_or(self.error)
     }
 
     /// The selection fill behind text: `selection` when the theme sets
@@ -485,7 +565,7 @@ impl Palette {
         }
     }
 
-    /// The keyboard focus ring (#438): 2 px in the accent. A theme whose
+    /// The keyboard focus ring (#438): 2 px in `focus` or the accent. A theme whose
     /// accent is below 3:1 on its canvas, its surface or a selected row
     /// there rings in its text colour instead, or, should that fall short
     /// too (Solarized Light on a selected row), in black or white.
@@ -505,7 +585,7 @@ impl Palette {
         } else {
             Color32::WHITE
         };
-        let color = [self.accent, self.text]
+        let color = [self.ui.focus.unwrap_or(self.accent), self.accent, self.text]
             .into_iter()
             .find(|&c| under.iter().all(|&bg| contrast(c, bg) >= 3.0))
             .unwrap_or(extreme);

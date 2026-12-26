@@ -108,6 +108,7 @@ mod frame_bench;
 mod goto_anything;
 mod goto_palette;
 mod history_ui;
+mod icon_packs;
 mod language_pick;
 #[cfg(test)]
 mod locale_memory_tests;
@@ -842,6 +843,8 @@ pub struct Shell {
     /// Bundled and user colour themes, and user theme files that failed
     /// (#501: the folder is read in the background).
     themes: user_themes::UserThemes,
+    /// The icon pack list and the chosen pack's state (#937).
+    icon_packs: icon_packs::IconPacks,
     /// Set once the session was recorded for the current quit attempt.
     quit_recorded: bool,
     /// A quit that keeps drawing while writes finish (#604).
@@ -1333,6 +1336,7 @@ impl Shell {
             os_high_contrast: text3_platform::high_contrast(),
             seen_system: (true, None),
             themes: Default::default(),
+            icon_packs: Default::default(),
             quit_recorded: false,
             quit_wait: None,
             quit_history_done: false,
@@ -1615,14 +1619,15 @@ impl Shell {
         }
     }
 
+    /// The chosen colour theme, if it is in the list.
+    fn chosen_entry(&self) -> Option<&crate::themes::ThemeEntry> {
+        let id = self.settings.color_theme.as_ref()?;
+        self.themes.list.iter().find(|t| &t.id == id)
+    }
+
     /// The palette of the chosen colour theme, if it is in the list.
     fn chosen_palette(&self) -> Option<&'static theme::Palette> {
-        let id = self.settings.color_theme.as_ref()?;
-        self.themes
-            .list
-            .iter()
-            .find(|t| &t.id == id)
-            .map(|t| t.palette)
+        self.chosen_entry().map(|t| t.palette)
     }
 
     /// Run a text tool on the selection (or whole document) as one edit.
@@ -2109,6 +2114,8 @@ impl eframe::App for Shell {
         self.poll_fonts(&ctx);
         self.poll_user_languages();
         self.poll_themes();
+        self.apply_icon_pack();
+        self.poll_icon_packs();
         if self.print_needs_poll() {
             self.poll_print(&ctx);
         }

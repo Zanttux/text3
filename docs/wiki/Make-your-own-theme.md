@@ -17,9 +17,11 @@ one in any text editor, Text³ included, and pick it in
    the themes folder again each time its window becomes active. Your
    theme appears at the end of the **Settings › Appearance › Theme**
    list, under its `name`.
-5. Choose it. Then change colours in the file and save it; to see the
-   new colours, choose another theme and then yours again, or restart
-   Text³.
+5. Choose it. Then change colours in the file and save it: the new
+   colours show at once when you save the file in Text³, or when you
+   return to the Text³ window after saving it in another editor. If the
+   file has an error, the current look stays and the status bar and
+   Settings show the file and line; fix it and save again.
 
 ## Where the themes folder is
 
@@ -87,6 +89,17 @@ that folder.
 | `match` | Find matches in the text. Without it: a faint `warning`. |
 | `match-current` | The find match the caret is on. Without it: the same as `match`. |
 | `bracket-match` | The outline of a bracket pair. Without it: `muted`. |
+| `sidebar` | The folder sidebar and the outline. Without it: `surface`. |
+| `toolbar` | The toolbar row. Without it: the window background (`surface`). |
+| `statusbar` | The status bar. Without it: `surface`. |
+| `minimap` | The minimap strip. Without it: `surface`. |
+| `minimap-view` | The box around the rows on screen in the minimap: outlined, with a faint fill. Without it: `text`, faint. |
+| `diff-add` | Added lines in a comparison, as a tint. Without it: `accent`. |
+| `diff-remove` | Removed lines in a comparison, as a tint. Without it: `error`. |
+| `git-new` | The gutter bar of an added line. Without it: `accent`. |
+| `git-modified` | The gutter stripe of a changed line. Without it: `accent`. |
+| `git-deleted` | The gutter mark where lines were deleted. Without it: `error`. |
+| `focus` | The keyboard focus ring. Without it: `accent`. A colour under 3:1 on the canvas, the surface or a selected row is not used; the ring stays as before. |
 
 The keys from `tab-active` on are optional extras: a theme that leaves
 them out looks exactly as it did before they existed. Colours with
@@ -159,6 +172,19 @@ selection = #2d4a6a       # selected text (default: accent, tinted)
 match = #5a4a1e           # find matches (default: warning, tinted)
 match-current = #8a6d1f   # the match find is on (default: match)
 bracket-match = #8b9bb0   # outline of a bracket pair (default: muted)
+
+# Sidebar, bars, minimap, marks and focus (all optional)
+sidebar = #1a222e         # folder sidebar and outline (default: surface)
+toolbar = #1a222e         # toolbar row (default: the window background)
+statusbar = #1a222e       # status bar (default: surface)
+minimap = #1a222e         # minimap strip (default: surface)
+minimap-view = #6cb6ff    # rows on screen in the minimap (default: text, faint)
+diff-add = #6cb6ff        # added lines in a comparison (default: accent)
+diff-remove = #ff7b72     # removed lines in a comparison (default: error)
+git-new = #6cb6ff         # gutter bar of an added line (default: accent)
+git-modified = #6cb6ff    # gutter stripe of a changed line (default: accent)
+git-deleted = #ff7b72     # gutter mark of deleted lines (default: error)
+focus = #ffffff           # keyboard focus ring (default: accent)
 ```
 
 ## A short theme

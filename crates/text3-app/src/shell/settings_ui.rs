@@ -2,7 +2,9 @@ use super::*;
 
 impl Shell {
     pub(super) fn settings_window(&mut self, ctx: &egui::Context) {
-        self.appearance_shown(self.settings_open && self.settings_tab == SettingsTab::Appearance);
+        let appearance = self.settings_open && self.settings_tab == SettingsTab::Appearance;
+        self.appearance_shown(appearance);
+        self.icon_packs_shown(appearance);
         if !self.settings_open {
             return;
         }
@@ -22,6 +24,9 @@ impl Shell {
             .map(|e| self.theme_error(e))
             .collect();
         let themes_dir = self.settings_dir.as_ref().map(|d| d.join("themes"));
+        let icons_dir = self.settings_dir.as_ref().map(|d| d.join("icons"));
+        let pack_list = self.icon_packs.list.clone();
+        let pack_note = self.icon_pack_note();
         let mut open_themes = false;
         let mut import_theme = false;
         let mut open = true;
@@ -531,6 +536,44 @@ impl Shell {
                                                 }
                                             });
                                             ui.end_row();
+                                            let name = l("settings-icons");
+                                            ui.label(&name);
+                                            let default_l = l("settings-icons-default");
+                                            let selected = s
+                                                .icon_pack
+                                                .clone()
+                                                .unwrap_or_else(|| default_l.clone());
+                                            let mut r =
+                                                egui::ComboBox::from_id_salt("settings-icons")
+                                                    .selected_text(selected)
+                                                    .show_ui(ui, |ui| {
+                                                        ui.selectable_value(
+                                                            &mut s.icon_pack,
+                                                            None,
+                                                            default_l,
+                                                        );
+                                                        for pack in &pack_list {
+                                                            ui.selectable_value(
+                                                                &mut s.icon_pack,
+                                                                Some(pack.clone()),
+                                                                pack,
+                                                            );
+                                                        }
+                                                    })
+                                                    .response;
+                                            if let Some(d) = &icons_dir {
+                                                r = r.on_hover_text(d.display().to_string());
+                                            }
+                                            ui.ctx().accesskit_node_builder(r.id, |n| {
+                                                n.set_label(name)
+                                            });
+                                            ui.end_row();
+                                            if let Some(note) = &pack_note {
+                                                ui.label("");
+                                                let warning = theme::palette(ui.ctx()).warning;
+                                                detail_text_at(ui, note, warning, 0.0);
+                                                ui.end_row();
+                                            }
                                             ui.label("");
                                             let r = setting_check(
                                                 ui,
