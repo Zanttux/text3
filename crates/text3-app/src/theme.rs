@@ -173,7 +173,7 @@ impl Palette {
     /// A 1 px outline for find matches whose fill (the theme's `match`, or
     /// the default) is under 3:1 on the canvas (#952, #965, WCAG 1.4.11):
     /// the warning colour, or the text colour when that is under 3:1 too.
-    /// None when the fill already reaches 3:1. Drawn once per paint.
+    /// None when the fill already reaches 3:1. Computed once per paint.
     pub fn find_match_outline(&self) -> Option<Color32> {
         use crate::dialogbuttons::contrast;
         let fill = self.find_match_bg();
