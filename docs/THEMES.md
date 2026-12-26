@@ -56,7 +56,8 @@ the key existed, so older files and the bundled themes look the same:
 `tab-accent` (accent), `gutter` (none), `line-number-active` (text),
 `current-line` (none), `selection` (accent, tinted), `match` (warning,
 tinted), `match-current` (match), `bracket-match` (muted). The palette grows by 11 optional colours (55 bytes), read
-only where they are drawn. Bundled themes set none; their contrast
+only where they are drawn. Bundled themes set none, except One Dark's `match` (#4A4326: text on
+it is 4.6:1, the default tint gave 2.9:1, #952); their contrast
 pairs for tabs, line numbers and brackets are in the AA test.
 
 Batch B (#935): `sidebar`, `statusbar`, `minimap` (all surface),
@@ -80,6 +81,14 @@ costs the first frame nothing however many files it holds (#501). The
 folder is read in the background each time Settings › Appearance is
 shown, and again when the window becomes active while it is shown; the
 full list and the errors appear a moment later.
+
+Edits show without choosing the theme again (#933): saving the chosen
+theme's file in Text³, or returning to the window after another editor
+changed it, reads that file again in the background. A file with an error
+keeps the current look and the error (file and line) appears in the status
+bar and in Settings; fixing and saving it applies the colours. No watcher
+runs and nothing is read for a bundled theme: the cost is one `stat` of the
+chosen file when the window regains focus.
 
 The user guide, with what every key colours, contrast advice, the error
 messages and a complete example that a test loads: the wiki page

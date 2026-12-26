@@ -17,9 +17,11 @@ one in any text editor, Text³ included, and pick it in
    the themes folder again each time its window becomes active. Your
    theme appears at the end of the **Settings › Appearance › Theme**
    list, under its `name`.
-5. Choose it. Then change colours in the file and save it; to see the
-   new colours, choose another theme and then yours again, or restart
-   Text³.
+5. Choose it. Then change colours in the file and save it: the new
+   colours show at once when you save the file in Text³, or when you
+   return to the Text³ window after saving it in another editor. If the
+   file has an error, the current look stays and the status bar and
+   Settings show the file and line; fix it and save again.
 
 ## Where the themes folder is
 
