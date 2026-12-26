@@ -98,6 +98,25 @@ bar and in Settings; fixing and saving it applies the colours. No watcher
 runs and nothing is read for a bundled theme: the cost is one `stat` of the
 chosen file when the window regains focus.
 
+## Import a TextMate or VS Code theme
+
+Settings › Appearance › Import theme… converts a TextMate `.tmTheme` or a
+VS Code colour theme `.json` once into a normal `.theme` file in the
+themes folder (#938). Nothing is read again at run time and the file is
+yours to edit. A name that is taken is never overwritten: `-2`, `-3` and
+so on are used. The result line says how many colours were written and
+how many source settings were not used (fonts and styles, semantic
+tokens, icon themes, `include`, scopes with no key, other UI colours).
+The tab, gutter, line-highlight, selection, find-match and bracket-match
+colours map to the optional keys above. Colours with alpha are blended
+over the canvas, not dropped. The imported file is written in the format
+the user-theme parser reads (a test loads it back); Text³ does not check
+imported colours for contrast, see the contrast advice on the wiki page. Input is limited to
+1 MiB, 32 levels of nesting, no DTD subset or entities; VS Code's
+comments and trailing commas are accepted. The code runs only on the
+click. It is written from the public format descriptions (clean room,
+G10).
+
 The user guide, with what every key colours, contrast advice, the error
 messages and a complete example that a test loads: the wiki page
 [Make your own theme](wiki/Make-your-own-theme.md).

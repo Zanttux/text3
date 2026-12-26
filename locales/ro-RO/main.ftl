@@ -128,6 +128,14 @@ settings-theme = Temă
 settings-theme-system = Ca sistemul
 settings-theme-system-detail = Urmează setările de sistem pentru luminos, întunecat și contrast ridicat.
 settings-theme-open-folder = Deschide dosarul de teme
+settings-theme-import = Importă temă…
+settings-theme-import-hint = Alegeți un .tmTheme TextMate sau o temă de culori VS Code (.json). Este convertită o singură dată într-un fișier .theme în dosarul de teme.
+settings-theme-import-done = Importat ca { $file }. Culori: { $colours }. Setări neutilizate: { $dropped }.
+settings-theme-import-failed = Nu s-a putut importa { $name }: { $reason }
+settings-theme-import-too-large = Fișierul este mai mare de 1 MiB.
+settings-theme-import-invalid = Fișierul nu este un .tmTheme TextMate și nici o temă de culori VS Code.
+settings-theme-import-no-colours = Tema nu are culori pe care Text³ le poate folosi.
+settings-theme-import-no-folder = Nu există dosar de setări.
 # Settings › Appearance check box. The arrows scroll the row of open-file tabs sideways.
 settings-tab-scroll-arrows = Afișează săgeți pentru derularea filelor
 settings-tab-scroll-arrows-detail = Săgețile apar în stânga filelor când nu încap toate filele.

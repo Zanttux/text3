@@ -124,6 +124,14 @@ settings-theme = Thema
 settings-theme-system = Volg systeem
 settings-theme-system-detail = Volgt de systeeminstellingen voor licht, donker en hoog contrast.
 settings-theme-open-folder = Themamap openen
+settings-theme-import = Thema importeren…
+settings-theme-import-hint = Kies een TextMate-.tmTheme of een VS Code-kleurthema (.json). Het wordt eenmalig omgezet naar een .theme-bestand in de themamap.
+settings-theme-import-done = Geïmporteerd als { $file }. Kleuren: { $colours }. Ongebruikte instellingen: { $dropped }.
+settings-theme-import-failed = { $name } kon niet worden geïmporteerd: { $reason }
+settings-theme-import-too-large = Het bestand is groter dan 1 MiB.
+settings-theme-import-invalid = Het bestand is geen TextMate-.tmTheme of VS Code-kleurthema.
+settings-theme-import-no-colours = Het thema heeft geen kleuren die Text³ kan gebruiken.
+settings-theme-import-no-folder = Er is geen instellingenmap.
 # Settings › Appearance check box. The arrows scroll the row of open-file tabs sideways.
 settings-tab-scroll-arrows = Pijlen tonen om door de tabbladen te scrollen
 settings-tab-scroll-arrows-detail = De pijlen verschijnen links van de tabbladen als niet alle tabbladen passen.
