@@ -46,6 +46,9 @@ verification and the public launch.
 - Next: daily five `ready` + `priority` (#396, #577, #889, #893, #898);
   draft PRs #895 and #901 wait for PM review (#901 review: FAIL);
   owner's Windows PC benchmarks 2026-12-28 (#306, #327, #663).
+- Print (#468): the owner verified printing on macOS and Windows
+  (2026-12-25); done. Linux printing is unverified on a real desktop.
+- Research: competitor study of more editors added to docs/PRODUCT.md; findings became issues #926 (Smart Actions), #927 (pipelines), #928 (folder sidebar file operations), #929 (Git hunk stage/discard), #930 (optional Vim mode) (D57).
 - Automation: Codex runs fail since 2026-12-25 (configured model not
   available to the account); the loop falls back to Claude.
 

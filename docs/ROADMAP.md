@@ -32,12 +32,19 @@ No calendar promises. Each milestone is split into small PR-sized tasks. First v
   - Done (2026-11-29): Markdown formatting commands (Edit › Markdown: bold, italic, inline code, link, heading, lists, quote) in source view.
   - Extensions (E16): ADR 0007 accepted 2026-12-25 (D58); engine spike started ahead of M8. Optional local/BYOK writing tools stay M8.
 - (2026-12-03) Gaps from the top-5 competitor map (PRODUCT.md, adds VS Code and TextEdit; #357), by priority:
-  - Proposed, awaiting owner approval: extensions ADR and threat model (#464, docs/adr/0007-extensions.md).
+  - Done (2026-12-25): extensions ADR and threat model accepted (#464, docs/adr/0007-extensions.md, D58); follow-ups #941–#945.
   - Done (2026-12-04): word and keyword completion (#465; PRs #476, #500, #517).
-  - Open: Git change marks (#466).
+  - Done (2026-12-24): Git change marks, Next/Previous Change and Compare with Committed Version (#466, #896; D55).
   - Done (2026-12-03): user-defined syntax highlighting from `.language` files (#467; PR #480); Tools › Choose Syntax Language… (2026-12-04, #499).
-  - In progress: print (#468): ADR 0005 and D46 (#534, merged), macOS print panel (#540, merged), Windows print dialog (#536, PR #607), PDF export on macOS and Windows (#537), Linux (#538).
-- (2026-12-04) Toolbar (#548), status bar visual refresh with Sublime Text as reference (#549), optional arrows at the left of the tab strip (#550); each needs a G1 design first.
+  - Done (2026-12-25): print (#468): ADR 0005 and D46 (#534), macOS print panel (#540), Windows print dialog (#536, PR #607), PDF export on macOS and Windows (#537), Linux GTK printing (#538). The owner verified printing on macOS and Windows on 2026-12-25; Linux printing is not yet verified on a real desktop.
+- Done (2026-12-04 onward): toolbar (#548), status bar visual refresh with Sublime Text as reference (#549), optional arrows at the left of the tab strip (#550); each had a G1 design first.
+- Done: macro recording and playback (Tools › Macros; saved macros, run many times). E15's search across directories is Find in Folder.
+- (2026-12-25) Gaps from the competitor research (PRODUCT.md "Competitor research 2026-12-25"), by priority:
+  - Extensions: ADR accepted (#464, D58); engine spike #941, data packages #942, install #943, WASM commands #944, settings #945. Language servers later as a separate opt-in host feature.
+  - Open: folder sidebar file operations (#928).
+  - Open: Git hunk stage and discard from the gutter (#929).
+  - Open: optional Vim key mode, off by default (#930).
+  - Done (2026-12-25): Smart Actions Base64, URL, UUID and timestamp (#926, PR #940). Open: reusable pipelines (#927).
 
 ## Cross-cutting gates
 M0: name clearance/competition review, brand approval, i18n spike, repository governance approval. M1 onward: localized UI keys and regression tests on every slice. M6: launch locale review, GitHub ruleset verification, security and release dry run. M7: owner-approved name, license, actual funding accounts and verified release artifacts.
