@@ -78,6 +78,33 @@ that folder.
 | `type` | Type and class names. |
 | `tag` | Tags in HTML and XML. |
 | `attribute` | Attributes in HTML and XML, and properties. |
+| `tab-active` | The active tab's background. Without it: `canvas`. |
+| `tab-inactive` | The other tabs' background. Without it: `surface`. |
+| `tab-hover` | A tab under the pointer. Without it: no change. |
+| `tab-accent` | The line on top of the active tab. Without it: `accent`. |
+| `gutter` | The background of the line-number column. Without it: none, the canvas shows. |
+| `line-number-active` | The line numbers of lines that hold the caret. Without it: `text`. |
+| `current-line` | The background of lines that hold the caret. Without it: none. |
+| `selection` | Selected text and highlighted list rows, as one solid colour. Without it: a see-through tint of `accent`. |
+| `match` | Find matches in the text. Without it: a faint `warning`. |
+| `match-current` | The find match the caret is on. Without it: the same as `match`. |
+| `bracket-match` | The outline of a bracket pair. Without it: `muted`. |
+| `sidebar` | The folder sidebar and the outline. Without it: `surface`. |
+| `toolbar` | The toolbar row. Without it: the window background (`surface`). |
+| `statusbar` | The status bar. Without it: `surface`. |
+| `minimap` | The minimap strip. Without it: `surface`. |
+| `minimap-view` | The box around the rows on screen in the minimap: outlined, with a faint fill. Without it: `text`, faint. |
+| `diff-add` | Added lines in a comparison, as a tint. Without it: `accent`. |
+| `diff-remove` | Removed lines in a comparison, as a tint. Without it: `error`. |
+| `git-new` | The gutter bar of an added line. Without it: `accent`. |
+| `git-modified` | The gutter stripe of a changed line. Without it: `accent`. |
+| `git-deleted` | The gutter mark where lines were deleted. Without it: `error`. |
+| `focus` | The keyboard focus ring. Without it: `accent`. A colour under 3:1 on the canvas, the surface or a selected row is not used; the ring stays as before. |
+
+The keys from `tab-active` on are optional extras: a theme that leaves
+them out looks exactly as it did before they existed. Colours with
+see-through selection or match tints should still keep text readable:
+`text` on `selection` and on `match` at least 4.5:1.
 
 Any other key makes the file invalid.
 
@@ -132,6 +159,32 @@ function = #82aaff
 type = #ffd479
 tag = #ff9e9e
 attribute = #9fd8e8
+
+# Tabs and editor details (all optional)
+tab-active = #1b2430      # active tab background (default: canvas)
+tab-inactive = #1a222e    # other tabs (default: surface)
+tab-hover = #263344       # tab under the pointer (default: none)
+tab-accent = #6cb6ff      # line on the active tab (default: accent)
+gutter = #1e2833          # line-number column (default: none)
+line-number-active = #dce3ea  # numbers of caret lines (default: text)
+current-line = #202c3a    # line with the caret (default: none)
+selection = #2d4a6a       # selected text (default: accent, tinted)
+match = #5a4a1e           # find matches (default: warning, tinted)
+match-current = #8a6d1f   # the match find is on (default: match)
+bracket-match = #8b9bb0   # outline of a bracket pair (default: muted)
+
+# Sidebar, bars, minimap, marks and focus (all optional)
+sidebar = #1a222e         # folder sidebar and outline (default: surface)
+toolbar = #1a222e         # toolbar row (default: the window background)
+statusbar = #1a222e       # status bar (default: surface)
+minimap = #1a222e         # minimap strip (default: surface)
+minimap-view = #6cb6ff    # rows on screen in the minimap (default: text, faint)
+diff-add = #6cb6ff        # added lines in a comparison (default: accent)
+diff-remove = #ff7b72     # removed lines in a comparison (default: error)
+git-new = #6cb6ff         # gutter bar of an added line (default: accent)
+git-modified = #6cb6ff    # gutter stripe of a changed line (default: accent)
+git-deleted = #ff7b72     # gutter mark of deleted lines (default: error)
+focus = #ffffff           # keyboard focus ring (default: accent)
 ```
 
 ## A short theme

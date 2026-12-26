@@ -50,6 +50,27 @@ tag = #569cd6
 attribute = #9cdcfe
 ```
 
+Optional extras (#934), each falling back to what the colour was before
+the key existed, so older files and the bundled themes look the same:
+`tab-active` (canvas), `tab-inactive` (surface), `tab-hover` (none),
+`tab-accent` (accent), `gutter` (none), `line-number-active` (text),
+`current-line` (none), `selection` (accent, tinted), `match` (warning,
+tinted), `match-current` (match), `bracket-match` (muted). The palette grows by 11 optional colours (55 bytes), read
+only where they are drawn. Bundled themes set none, except One Dark's `match` (#4A4326: text on
+it is 4.6:1, the default tint gave 2.9:1, #952); their contrast
+pairs for tabs, line numbers and brackets are in the AA test.
+
+Batch B (#935): `sidebar`, `statusbar`, `minimap` (all surface),
+`toolbar` (the window background), `minimap-view` (text, faint),
+`diff-add` / `git-new` / `git-modified` (accent), `diff-remove` /
+`git-deleted` (error) and `focus` (accent; only used when it keeps 3:1 on
+canvas, surface and selected rows). 11 more optional colours: 55 bytes,
+22 keys and 110 bytes in all, read only where drawn, nothing computed
+per frame. No `git-conflict`, `diff-change` or `scrollbar` key: nothing
+in Text³ draws them. The VS Code/`.tmTheme` import (#964) can map its
+`sideBar`, `statusBar`, `minimap`, gutter and `focusBorder` colours to
+these keys.
+
 `name` is required; missing colours come from the Text³ dark theme (or
 the light one with `dark = false`). Files over 64 KB or not UTF-8,
 unknown keys and colours that are not `#RRGGBB` are reported in Settings,
@@ -72,6 +93,28 @@ chosen file when the window regains focus.
 The user guide, with what every key colours, contrast advice, the error
 messages and a complete example that a test loads: the wiki page
 [Make your own theme](wiki/Make-your-own-theme.md).
+
+## Icon packs (#937)
+
+Settings › Appearance › Icons: the built-in icons (default) or a pack
+from the `icons` folder next to `themes`. A pack is `icons/<pack>/pack.icons`,
+one text file of the stroke primitives the built-in icons use (lines,
+closed polygons, cubic Béziers and circles on the 16 px grid; no SVG or
+image renderer). It follows the palette: strokes use the theme's text
+colour and the code's width (1.5 px, 2 px in high contrast). Limits: 64 KB,
+200 icons, 64 strokes per icon, 32 points per line, coordinates -2 to 18.
+An icon with an error is skipped and drawn by the built-in one; Settings
+shows the count and the first problem's line. A file that is too large,
+not UTF-8 or unreadable gives a note and the built-in set. The ids are
+the commands' ids (`MenuAction::command_id`) and `tab.new`, `tab.pin`,
+`tab.read-only` and `toolbar.more`; the T³ mark is not an id (D49). The
+sidebar has no file-type icons, so packs have none. At start only the
+chosen pack's file is read (nothing when none is chosen); the folder is
+listed on a background thread when Appearance is shown. A pack owns its
+icons, so choosing another pack frees the old one (a test checks it).
+Guide with the id list and an example that a test loads: the wiki page
+[Make your own icon pack](wiki/Make-your-own-icon-pack.md). Reloading
+when the file is saved follows the live-reload work for themes (#947).
 
 Syntax colours apply to your own languages too: `.language` files in
 the `languages` folder next to `themes` (#467). Their format, limits and
