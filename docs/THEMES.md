@@ -50,6 +50,37 @@ tag = #569cd6
 attribute = #9cdcfe
 ```
 
+Optional extras (#934), each falling back to what the colour was before
+the key existed, so older files and the bundled themes look the same:
+`tab-active` (canvas), `tab-inactive` (surface), `tab-hover` (none),
+`tab-accent` (accent), `gutter` (none), `line-number-active` (text),
+`current-line` (none), `selection` (accent, tinted), `match` (warning,
+tinted), `match-current` (match), `bracket-match` (muted). The palette grows by 11 optional colours (55 bytes), read
+only where they are drawn. Bundled themes set none, except the `match` of One Dark, Solarized
+Light and Dark, Nord and Tomorrow Night: the default tint put body text
+under 4.5:1 on a match (#952, #965). A match whose fill is under 3:1 on
+the canvas also gets a 1 px outline in `warning` (or `text`). The
+bundled themes' contrast pairs are in the AA test.
+
+Batch B (#935): `sidebar`, `statusbar`, `minimap` (all surface),
+`toolbar` (the window background), `minimap-view` (text, faint),
+`diff-add` / `git-new` / `git-modified` (accent), `diff-remove` /
+`git-deleted` (error) and `focus` (accent; only used when it keeps 3:1 on
+canvas, surface and selected rows). 11 more optional colours: 55 bytes,
+22 keys and 110 bytes in all, read only where drawn, nothing computed
+per frame. No `git-conflict`, `diff-change` or `scrollbar` key: nothing
+in Text³ draws them. The VS Code/`.tmTheme` import (#964) can map its
+`sideBar`, `statusBar`, `minimap`, gutter and `focusBorder` colours to
+these keys.
+
+Font styles (#936): the nine syntax keys may add `bold`, `italic` and
+`underline` after the colour (`keyword = #569cd6 bold italic`, or just
+`comment = italic`). Italic is the font's synthetic slant, underline a
+1 px line in the token colour; the editor fonts have a regular face only,
+so `bold` is parsed but draws as regular until a bold face is loaded.
+Unset, nothing changes: the layout format is the same as before, so
+galley caches and the typing path cost the same. Bundled themes set none.
+
 `name` is required; missing colours come from the Text³ dark theme (or
 the light one with `dark = false`). Files over 64 KB or not UTF-8,
 unknown keys and colours that are not `#RRGGBB` are reported in Settings,
@@ -61,9 +92,58 @@ folder is read in the background each time Settings › Appearance is
 shown, and again when the window becomes active while it is shown; the
 full list and the errors appear a moment later.
 
+Edits show without choosing the theme again (#933): saving the chosen
+theme's file in Text³, or returning to the window after another editor
+changed it, reads that file again in the background. A file with an error
+keeps the current look and the error (file and line) appears in the status
+bar and in Settings; fixing and saving it applies the colours. No watcher
+runs and nothing is read for a bundled theme: the cost is one `stat` of the
+chosen file when the window regains focus.
+
+## Import a TextMate or VS Code theme
+
+Settings › Appearance › Import theme… converts a TextMate `.tmTheme` or a
+VS Code colour theme `.json` once into a normal `.theme` file in the
+themes folder (#938). Nothing is read again at run time and the file is
+yours to edit. A name that is taken is never overwritten: `-2`, `-3` and
+so on are used. The result line says how many colours were written and
+how many source settings were not used (fonts and styles, semantic
+tokens, icon themes, `include`, scopes with no key, other UI colours).
+The tab, gutter, line-highlight, selection, find-match and bracket-match
+colours map to the optional keys above. Colours with alpha are blended
+over the canvas, not dropped. The imported file is written in the format
+the user-theme parser reads (a test loads it back); Text³ does not check
+imported colours for contrast, see the contrast advice on the wiki page. Input is limited to
+1 MiB, 32 levels of nesting, no DTD subset or entities; VS Code's
+comments and trailing commas are accepted. The code runs only on the
+click. It is written from the public format descriptions (clean room,
+G10).
+
 The user guide, with what every key colours, contrast advice, the error
 messages and a complete example that a test loads: the wiki page
 [Make your own theme](wiki/Make-your-own-theme.md).
+
+## Icon packs (#937)
+
+Settings › Appearance › Icons: the built-in icons (default) or a pack
+from the `icons` folder next to `themes`. A pack is `icons/<pack>/pack.icons`,
+one text file of the stroke primitives the built-in icons use (lines,
+closed polygons, cubic Béziers and circles on the 16 px grid; no SVG or
+image renderer). It follows the palette: strokes use the theme's text
+colour and the code's width (1.5 px, 2 px in high contrast). Limits: 64 KB,
+200 icons, 64 strokes per icon, 32 points per line, coordinates -2 to 18.
+An icon with an error is skipped and drawn by the built-in one; Settings
+shows the count and the first problem's line. A file that is too large,
+not UTF-8 or unreadable gives a note and the built-in set. The ids are
+the commands' ids (`MenuAction::command_id`) and `tab.new`, `tab.pin`,
+`tab.read-only` and `toolbar.more`; the T³ mark is not an id (D49). The
+sidebar has no file-type icons, so packs have none. At start only the
+chosen pack's file is read (nothing when none is chosen); the folder is
+listed on a background thread when Appearance is shown. A pack owns its
+icons, so choosing another pack frees the old one (a test checks it).
+Guide with the id list and an example that a test loads: the wiki page
+[Make your own icon pack](wiki/Make-your-own-icon-pack.md). Reloading
+when the file is saved follows the live-reload work for themes (#947).
 
 Syntax colours apply to your own languages too: `.language` files in
 the `languages` folder next to `themes` (#467). Their format, limits and

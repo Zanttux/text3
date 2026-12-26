@@ -927,11 +927,21 @@ impl Editor {
     }
 
     /// Put a recipe's results back as one undoable edit. Returns false and
-    /// changes nothing when the text changed since [`Self::recipe_input`]
-    /// or the result equals the input.
+    /// changes nothing when the text or selection changed since
+    /// [`Self::recipe_input`], or the result equals the input.
     pub fn apply_recipe(&mut self, input: &RecipeInput, after: Vec<String>) -> bool {
+        let selection_changed = if input.whole {
+            self.sels.iter().any(|s| !s.is_empty())
+        } else {
+            !self
+                .sels
+                .iter()
+                .map(|s| s.range())
+                .eq(input.ranges.iter().cloned())
+        };
         if self.doc.is_read_only()
             || self.doc.revision() != input.revision
+            || selection_changed
             || after.len() != input.ranges.len()
             || after == input.texts
         {
@@ -2359,6 +2369,24 @@ mod tests {
         assert!(!ed.apply_recipe(&same, same.texts.clone()), "no change");
         ed.set_read_only(true);
         assert!(ed.recipe_input().is_none());
+    }
+
+    #[test]
+    fn recipe_result_is_dropped_when_the_selection_moved() {
+        let mut ed = Editor::new();
+        ed.execute(Command::Insert("one two three".into()));
+        ed.select(0..3);
+        let input = ed.recipe_input().unwrap();
+        ed.select(4..7);
+        assert!(!ed.apply_recipe(&input, vec!["ONE".into()]));
+        assert_eq!(ed.document().text(), "one two three");
+        assert_eq!(ed.selections().primary().range(), 4..7);
+
+        ed.select(0..0);
+        let whole = ed.recipe_input().unwrap();
+        ed.select(8..13);
+        assert!(!ed.apply_recipe(&whole, vec!["changed".into()]));
+        assert_eq!(ed.document().text(), "one two three");
     }
 
     #[test]

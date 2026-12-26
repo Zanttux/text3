@@ -128,6 +128,14 @@ settings-theme = Thème
 settings-theme-system = Selon le système
 settings-theme-system-detail = Suit les réglages clair, sombre et contraste élevé du système.
 settings-theme-open-folder = Ouvrir le dossier des thèmes
+settings-theme-import = Importer un thème…
+settings-theme-import-hint = Choisissez un .tmTheme TextMate ou un thème de couleurs VS Code (.json). Il est converti une fois en fichier .theme dans le dossier des thèmes.
+settings-theme-import-done = Importé sous { $file }. Couleurs : { $colours }. Réglages non utilisés : { $dropped }.
+settings-theme-import-failed = Impossible d’importer { $name } : { $reason }
+settings-theme-import-too-large = Le fichier dépasse 1 Mio.
+settings-theme-import-invalid = Le fichier n’est ni un .tmTheme TextMate ni un thème de couleurs VS Code.
+settings-theme-import-no-colours = Le thème n’a aucune couleur que Text³ puisse utiliser.
+settings-theme-import-no-folder = Il n’y a pas de dossier de réglages.
 # Settings › Appearance check box. The arrows scroll the row of open-file tabs sideways.
 settings-tab-scroll-arrows = Afficher des flèches pour faire défiler les onglets
 settings-tab-scroll-arrows-detail = Les flèches apparaissent à gauche des onglets quand ils ne tiennent pas tous.
@@ -862,11 +870,14 @@ theme-error-line = { $file }, ligne { $line } : { $reason }
 theme-error-format = clé = valeur attendu
 theme-error-key = clé inconnue « { $key } »
 theme-error-color = « { $key } » n’est pas une couleur #RRGGBB
+theme-error-style = « { $key } » ne peut être suivi, après la couleur, que de bold, italic ou underline
 theme-error-name = { $file } : le nom manque
 theme-error-size = { $file } dépasse { $max } Ko
 theme-error-encoding = { $file } n’est pas du texte UTF-8
 theme-error-read = Impossible de lire { $file } : { $reason }
 theme-error-too-many = { $file } n’a pas été lu : seuls les { $max } premiers fichiers de thème sont lus
+theme-error-kept = { $error }. Le thème garde son apparence actuelle ; corrigez le fichier et enregistrez-le à nouveau.
+theme-file-missing = Le fichier du thème est absent ou vide. Le thème garde son apparence actuelle ; restaurez le fichier et enregistrez-le.
 
 file-print = Imprimer…
 file-export-pdf = Exporter en PDF…
@@ -943,6 +954,18 @@ tools-compare-committed = Comparer avec la version validée
 compare-committed-label = Version validée
 edit-next-change = Modification suivante
 edit-prev-change = Modification précédente
+edit-stage-change = Indexer la modification
+edit-discard-change = Annuler la modification
+change-staged = Modification { $index } sur { $total } indexée.
+change-staged-unsaved = Modification { $index } sur { $total } indexée depuis le texte de l’éditeur (pas encore enregistré).
+change-discarded = Modification { $index } sur { $total } annulée.
+change-already-staged = La modification { $index } est déjà indexée.
+change-none-here = Il n’y a aucune modification au niveau du curseur.
+change-err-no-git = Git est introuvable. Rien n’a été modifié.
+change-err-locked = Git est occupé par une autre opération (index.lock). Réessayez dans un instant.
+change-err-conflict = Ce fichier contient des conflits de fusion. Résolvez-les d’abord.
+change-err-failed = Impossible d’indexer la modification : { $reason }. Votre texte est inchangé.
+change-err-encoding = Seuls les fichiers UTF-8 peuvent être indexés. Rien n’a été modifié.
 settings-change-marks = Marquer les lignes modifiées dans la marge
 change-added = Modification { $index } sur { $total }, { $count ->
     [1] ligne { $first }
@@ -961,6 +984,17 @@ compare-committed-unavailable = Impossible de démarrer la lecture de la version
 change-tip-added = Ligne ajoutée
 change-tip-changed = Ligne modifiée
 change-tip-deleted = Lignes supprimées au-dessus
+settings-icons = Icônes
+settings-icons-default = Text³ (par défaut)
+icon-pack-error-size = Le jeu d’icônes « { $name } » dépasse { $max } Ko ; les icônes intégrées sont utilisées
+icon-pack-error-encoding = Le jeu d’icônes « { $name } » n’est pas du texte UTF-8 ; les icônes intégrées sont utilisées
+icon-pack-error-read = Le jeu d’icônes « { $name } » n’a pas pu être lu : { $reason }
+icon-pack-skipped = Jeu d’icônes « { $name } » : { $count } non utilisées, les icônes intégrées sont dessinées à la place. Premier problème à la ligne { $line } : { $reason }
+icon-pack-why-syntax = non compris
+icon-pack-why-range = un nombre est hors de -2 à 18 (rayon de cercle 0,1 à 10)
+icon-pack-why-size = trop de segments ou de points
+icon-pack-why-duplicate = l’icône est définie deux fois
+icon-pack-why-many = seules les 200 premières icônes sont lues
 
 # Recipes (#956)
 menu-recipes = Recettes

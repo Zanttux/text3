@@ -9,6 +9,7 @@
 
 **Guides**
 - [[Make your own theme|Make-your-own-theme]]
+- [[Make your own icon pack|Make-your-own-icon-pack]]
 - [[Make your own language|Make-your-own-language]]
 - [[Languages|Languages]]
 - [[Markdown|Markdown]]
@@ -16,6 +17,7 @@
 - [[Compare, JSON and XML|Compare-JSON-and-XML]]
 - [[Recipes|Recipes]]
 - [[Spell check|Spell-check]]
+- [[Change marks, stage and discard|Change-marks]]
 - [[Troubleshooting|Troubleshooting]]
 
 **Project**

@@ -43,34 +43,13 @@ fn foldable(lang: Lang, kind: &str) -> bool {
     if lang == Lang::Yaml && matches!(kind, "block_node" | "block_mapping" | "block_sequence") {
         return false;
     }
-    // PowerShell wraps bodies in nodes that start after the header line
-    // (`statement_list`, `script_block_body`, `hash_literal_body`); only
-    // the constructs that start on their own line fold.
-    if lang == Lang::PowerShell {
-        return matches!(
-            kind,
-            "function_statement"
-                | "class_statement"
-                | "class_method_definition"
-                | "enum_statement"
-                | "statement_block"
-                | "script_block_expression"
-                | "hash_literal_expression"
-                | "array_expression"
-                | "param_block"
-                | "named_block"
-                | "switch_body"
-                | "comment"
-        );
-    }
     // Kinds the shared list misses: INI sections, diff hunks, Makefile
-    // rules and conditionals, CMake loops and conditions, R braces.
+    // rules and conditionals, CMake loops and conditions.
     let own: &[&str] = match lang {
         Lang::Ini => &["section"],
         Lang::Diff => &["hunk"],
         Lang::Makefile => &["rule", "conditional", "define_directive"],
         Lang::CMake => &["if_condition", "foreach_loop", "while_loop", "macro_def"],
-        Lang::R => &["braced_expression"],
         _ => &[],
     };
     if own.contains(&kind) {
@@ -552,27 +531,6 @@ function f(x)
 end
 ";
         assert_eq!(folds(Lang::Lua, src), vec![0..2, 3..8, 4..6]);
-    }
-
-    #[test]
-    fn powershell_function_folds_on_its_name_line() {
-        let src = "\
-function Get-X {
-  param($a)
-  $h = @{
-    k = 1
-    j = 2
-  }
-  if ($a) {
-    $h = @{
-      k = 1
-    }
-  }
-}
-";
-        // Not on `$h = @{`'s next line (the hash body) nor on the first
-        // statement of the function body.
-        assert_eq!(folds(Lang::PowerShell, src), vec![0..11, 2..5, 6..10, 7..9]);
     }
 
     #[test]

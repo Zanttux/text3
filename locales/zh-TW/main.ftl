@@ -120,6 +120,14 @@ settings-theme = 主題
 settings-theme-system = 跟隨系統
 settings-theme-system-detail = 跟隨系統的淺色、深色與高對比設定。
 settings-theme-open-folder = 開啟主題資料夾
+settings-theme-import = 匯入佈景主題…
+settings-theme-import-hint = 選擇 TextMate 的 .tmTheme 或 VS Code 色彩主題 (.json)。它會一次性轉換為佈景主題資料夾中的 .theme 檔案。
+settings-theme-import-done = 已匯入為 { $file }。顏色：{ $colours }。未使用的設定：{ $dropped }。
+settings-theme-import-failed = 無法匯入 { $name }：{ $reason }
+settings-theme-import-too-large = 檔案大於 1 MiB。
+settings-theme-import-invalid = 此檔案不是 TextMate .tmTheme，也不是 VS Code 色彩主題。
+settings-theme-import-no-colours = 主題中沒有 Text³ 可用的顏色。
+settings-theme-import-no-folder = 沒有設定資料夾。
 # Settings › Appearance check box. The arrows scroll the row of open-file tabs sideways.
 settings-tab-scroll-arrows = 顯示捲動標籤頁的箭頭
 settings-tab-scroll-arrows-detail = 標籤頁放不下時，箭頭會顯示在標籤頁左側。
@@ -808,11 +816,14 @@ theme-error-line = { $file }，第 { $line } 行：{ $reason }
 theme-error-format = 應為「鍵 = 值」
 theme-error-key = 未知的鍵「{ $key }」
 theme-error-color = 「{ $key }」不是 #RRGGBB 色彩
+theme-error-style = 「{ $key }」的色彩之後只能是 bold、italic 或 underline
 theme-error-name = { $file }：缺少名稱
 theme-error-size = { $file } 大於 { $max } KB
 theme-error-encoding = { $file } 不是 UTF-8 文字
 theme-error-read = 無法讀取 { $file }：{ $reason }
 theme-error-too-many = 未讀取 { $file }：只讀取前 { $max } 個佈景主題檔案
+theme-error-kept = { $error }。主題維持目前外觀；請修正檔案後重新儲存。
+theme-file-missing = 主題檔案遺失或為空。主題維持目前外觀；請還原檔案並儲存。
 
 file-print = 列印…
 file-export-pdf = 匯出為 PDF…
@@ -889,6 +900,18 @@ tools-compare-committed = 與已提交版本比較
 compare-committed-label = 已提交版本
 edit-next-change = 下一處變更
 edit-prev-change = 上一處變更
+edit-stage-change = 暫存變更
+edit-discard-change = 捨棄變更
+change-staged = 已暫存第 { $index } 處變更（共 { $total } 處）。
+change-staged-unsaved = 已從編輯器中的文字暫存第 { $index } 處變更（共 { $total } 處，尚未儲存）。
+change-discarded = 已捨棄第 { $index } 處變更（共 { $total } 處）。
+change-already-staged = 第 { $index } 處變更已暫存。
+change-none-here = 游標處沒有變更。
+change-err-no-git = 找不到 Git。未做任何變更。
+change-err-locked = Git 正忙於其他作業（index.lock）。請稍後再試。
+change-err-conflict = 此檔案有合併衝突。請先解決。
+change-err-failed = 無法暫存該變更：{ $reason }。您的文字未改變。
+change-err-encoding = 只能暫存 UTF-8 檔案。未做任何變更。
 settings-change-marks = 在邊欄標示已變更的行
 change-added = 第 { $index }/{ $total } 處變更，{ $count ->
     [1] 第 { $first } 行
@@ -907,6 +930,17 @@ compare-committed-unavailable = 無法開始讀取已提交的版本。
 change-tip-added = 已新增的行
 change-tip-changed = 已修改的行
 change-tip-deleted = 上方有已刪除的行
+settings-icons = 圖示
+settings-icons-default = Text³（預設）
+icon-pack-error-size = 圖示包「{ $name }」超過 { $max } KB，將使用內建圖示
+icon-pack-error-encoding = 圖示包「{ $name }」不是 UTF-8 文字，將使用內建圖示
+icon-pack-error-read = 無法讀取圖示包「{ $name }」：{ $reason }
+icon-pack-skipped = 圖示包「{ $name }」：{ $count } 個未使用，改為繪製內建圖示。第一個問題在第 { $line } 行：{ $reason }
+icon-pack-why-syntax = 無法理解
+icon-pack-why-range = 數字超出 -2 到 18 的範圍（圓半徑 0.1 到 10）
+icon-pack-why-size = 線段或點太多
+icon-pack-why-duplicate = 圖示定義了兩次
+icon-pack-why-many = 只讀取前 200 個圖示
 
 # Recipes (#956)
 menu-recipes = 配方

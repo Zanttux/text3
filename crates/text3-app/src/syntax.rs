@@ -581,15 +581,15 @@ fn run(w: Worker, wake: &dyn Fn(), analyze: Analyze) {
             .map(|k| &mut k.syntax)
             .filter(|p| !p.trees_dropped());
         // In the buffer of the analysis replaced last, if any and not far
-        // larger than the text: the result keeps it (#821).
+        // larger than the text: the result keeps it. A new buffer has room
+        // for typing too: one of the exact size would move to a new 2 MiB
+        // block at the next key, and macOS keeps the old one's pages (#821).
         let len = req.rope.len_bytes();
-        let text = match spare.take().filter(|b| b.capacity() <= len + len / 32) {
-            Some(mut buf) => {
-                text3_core::rope_text_into(&req.rope, &mut buf);
-                buf
-            }
-            None => text3_core::rope_text(&req.rope),
-        };
+        let mut text = spare
+            .take()
+            .filter(|b| b.capacity() <= len + len / 32)
+            .unwrap_or_default();
+        text3_core::rope_text_into(&req.rope, &mut text);
         let analysed = analyze(&mut highlighter, req.lang.clone(), text, prev, &cancel);
         fresh.store(0, Ordering::Release);
         match analysed {
@@ -1222,18 +1222,12 @@ mod tests {
     fn settling_after_a_fixed_error_keeps_the_fresh_trees() {
         let mut hl = Highlighter::new();
         let (out, _rx) = channel();
-        let text = "function F { Write-Output 'a' }\n".repeat(20);
-        let first = hl
-            .analyze(Lang::PowerShell, text.clone(), None, None)
-            .unwrap();
-        let broken = text.replacen("'a' }", "'a'", 1);
-        let broken = hl
-            .analyze(Lang::PowerShell, broken, Some(&first), None)
-            .unwrap();
+        let text = "function F() { g('a'); }\n".repeat(20);
+        let first = hl.analyze(Lang::Tsx, text.clone(), None, None).unwrap();
+        let broken = text.replacen("'a'); }", "'a')", 1);
+        let broken = hl.analyze(Lang::Tsx, broken, Some(&first), None).unwrap();
         let fixed = text.replacen("'a'", "'b'", 1);
-        let syntax = hl
-            .analyze(Lang::PowerShell, fixed, Some(&broken), None)
-            .unwrap();
+        let syntax = hl.analyze(Lang::Tsx, fixed, Some(&broken), None).unwrap();
         assert!(syntax.may_differ_from_fresh());
         let mut kept = HashMap::from([(
             1,
@@ -1403,6 +1397,34 @@ mod tests {
             None
         );
         assert_eq!(woken.load(Ordering::SeqCst), 1);
+    }
+
+    /// Typing in a document grows no text buffer: the first texts have
+    /// room for the keys after them, so the worker goes on with the two it
+    /// made first. Exact ones grew at the next key; in a large document
+    /// they moved to a new block, and macOS kept the old one's pages
+    /// (#821).
+    #[test]
+    fn typing_grows_no_text_buffer() {
+        static ROOM: std::sync::Mutex<Vec<usize>> = std::sync::Mutex::new(Vec::new());
+        let mut w = SyntaxWorker::start_with(
+            || {},
+            |highlighter, lang, text, prev, cancel| {
+                ROOM.lock().unwrap().push(text.capacity());
+                analyze(highlighter, lang, text, prev, cancel)
+            },
+        );
+        let mut text = "{\n\"a\": 1\n}\n".repeat(1000);
+        for r in 1..=8 {
+            w.submit(1, Revision(r), Lang::Json, text.as_str().into());
+            assert_eq!(wait(&mut w).revision, Revision(r));
+            text.push(' ');
+        }
+        let room = ROOM.lock().unwrap().clone();
+        assert_eq!(room.len(), 8);
+        for (i, room_now) in room.iter().enumerate() {
+            assert_eq!(*room_now, room[i % 2], "text {i} grew its buffer");
+        }
     }
 
     /// Large files settle after longer pauses: ordinary typing pauses no

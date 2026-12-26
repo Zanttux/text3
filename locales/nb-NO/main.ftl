@@ -124,6 +124,14 @@ settings-theme = Tema
 settings-theme-system = Følg systemet
 settings-theme-system-detail = Følger systemets innstillinger for lys, mørk og høy kontrast.
 settings-theme-open-folder = Åpne temamappen
+settings-theme-import = Importer tema…
+settings-theme-import-hint = Velg en TextMate .tmTheme eller et VS Code-fargetema (.json). Det konverteres én gang til en .theme-fil i temamappen.
+settings-theme-import-done = Importert som { $file }. Farger: { $colours }. Ubrukte innstillinger: { $dropped }.
+settings-theme-import-failed = Kunne ikke importere { $name }: { $reason }
+settings-theme-import-too-large = Filen er større enn 1 MiB.
+settings-theme-import-invalid = Filen er verken en TextMate .tmTheme eller et VS Code-fargetema.
+settings-theme-import-no-colours = Temaet har ingen farger som Text³ kan bruke.
+settings-theme-import-no-folder = Det finnes ingen innstillingsmappe.
 # Settings › Appearance check box. The arrows scroll the row of open-file tabs sideways.
 settings-tab-scroll-arrows = Vis piler for å rulle fanene
 settings-tab-scroll-arrows-detail = Pilene vises til venstre for fanene når ikke alle faner får plass.
@@ -837,11 +845,14 @@ theme-error-line = { $file }, linje { $line }: { $reason }
 theme-error-format = forventet nøkkel = verdi
 theme-error-key = ukjent nøkkel «{ $key }»
 theme-error-color = «{ $key }» er ikke en #RRGGBB-farge
+theme-error-style = «{ $key }» kan etter fargen bare følges av bold, italic eller underline
 theme-error-name = { $file }: navnet mangler
 theme-error-size = { $file } er større enn { $max } KB
 theme-error-encoding = { $file } er ikke UTF-8-tekst
 theme-error-read = { $file } kunne ikke leses: { $reason }
 theme-error-too-many = { $file } ble ikke lest: bare de første { $max } temafilene leses
+theme-error-kept = { $error }. Temaet beholder det nåværende utseendet; rett filen og lagre på nytt.
+theme-file-missing = Temafilen mangler eller er tom. Temaet beholder det nåværende utseendet; gjenopprett filen og lagre den.
 
 file-print = Skriv ut…
 file-export-pdf = Eksporter som PDF…
@@ -918,6 +929,18 @@ tools-compare-committed = Sammenlign med innsjekket versjon
 compare-committed-label = Innsjekket versjon
 edit-next-change = Neste endring
 edit-prev-change = Forrige endring
+edit-stage-change = Stage endring
+edit-discard-change = Forkast endring
+change-staged = Endring { $index } av { $total } er stagetet.
+change-staged-unsaved = Endring { $index } av { $total } er stagetet fra teksten i editoren (ikke lagret ennå).
+change-discarded = Endring { $index } av { $total } er forkastet.
+change-already-staged = Endring { $index } er allerede stagetet.
+change-none-here = Det er ingen endring ved tekstmarkøren.
+change-err-no-git = Fant ikke Git. Ingenting ble endret.
+change-err-locked = Git er opptatt med en annen operasjon (index.lock). Prøv igjen om litt.
+change-err-conflict = Filen har flettekonflikter. Løs dem først.
+change-err-failed = Kunne ikke stage endringen: { $reason }. Teksten er uendret.
+change-err-encoding = Bare UTF-8-filer kan stages. Ingenting ble endret.
 settings-change-marks = Merk endrede linjer i margen
 change-added = Endring { $index } av { $total }, { $count ->
     [1] linje { $first }
@@ -936,6 +959,17 @@ compare-committed-unavailable = Kunne ikke starte lesingen av den committede ver
 change-tip-added = Lagt til linje
 change-tip-changed = Endret linje
 change-tip-deleted = Slettede linjer over
+settings-icons = Ikoner
+settings-icons-default = Text³ (standard)
+icon-pack-error-size = Ikonpakken «{ $name }» er større enn { $max } KB; de innebygde ikonene brukes
+icon-pack-error-encoding = Ikonpakken «{ $name }» er ikke UTF-8-tekst; de innebygde ikonene brukes
+icon-pack-error-read = Ikonpakken «{ $name }» kunne ikke leses: { $reason }
+icon-pack-skipped = Ikonpakken «{ $name }»: { $count } brukes ikke, de innebygde ikonene tegnes i stedet. Første problem på linje { $line }: { $reason }
+icon-pack-why-syntax = ble ikke forstått
+icon-pack-why-range = et tall er utenfor -2 til 18 (sirkelradius 0,1 til 10)
+icon-pack-why-size = for mange segmenter eller punkter
+icon-pack-why-duplicate = ikonet er definert to ganger
+icon-pack-why-many = bare de første 200 ikonene leses
 
 # Recipes (#956)
 menu-recipes = Oppskrifter

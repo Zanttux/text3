@@ -128,6 +128,14 @@ settings-theme = Temă
 settings-theme-system = Ca sistemul
 settings-theme-system-detail = Urmează setările de sistem pentru luminos, întunecat și contrast ridicat.
 settings-theme-open-folder = Deschide dosarul de teme
+settings-theme-import = Importă temă…
+settings-theme-import-hint = Alegeți un .tmTheme TextMate sau o temă de culori VS Code (.json). Este convertită o singură dată într-un fișier .theme în dosarul de teme.
+settings-theme-import-done = Importat ca { $file }. Culori: { $colours }. Setări neutilizate: { $dropped }.
+settings-theme-import-failed = Nu s-a putut importa { $name }: { $reason }
+settings-theme-import-too-large = Fișierul este mai mare de 1 MiB.
+settings-theme-import-invalid = Fișierul nu este un .tmTheme TextMate și nici o temă de culori VS Code.
+settings-theme-import-no-colours = Tema nu are culori pe care Text³ le poate folosi.
+settings-theme-import-no-folder = Nu există dosar de setări.
 # Settings › Appearance check box. The arrows scroll the row of open-file tabs sideways.
 settings-tab-scroll-arrows = Afișează săgeți pentru derularea filelor
 settings-tab-scroll-arrows-detail = Săgețile apar în stânga filelor când nu încap toate filele.
@@ -863,11 +871,14 @@ theme-error-line = { $file }, linia { $line }: { $reason }
 theme-error-format = se aștepta cheie = valoare
 theme-error-key = cheie necunoscută „{ $key }”
 theme-error-color = „{ $key }” nu este o culoare #RRGGBB
+theme-error-style = „{ $key }” poate avea după culoare doar bold, italic sau underline
 theme-error-name = { $file }: numele lipsește
 theme-error-size = { $file } depășește { $max } KB
 theme-error-encoding = { $file } nu este text UTF-8
 theme-error-read = { $file } nu a putut fi citit: { $reason }
 theme-error-too-many = { $file } nu a fost citit: se citesc doar primele { $max } fișiere de temă
+theme-error-kept = { $error }. Tema își păstrează aspectul curent; corectează fișierul și salvează din nou.
+theme-file-missing = Fișierul temei lipsește sau este gol. Tema își păstrează aspectul curent; restaurează fișierul și salvează-l.
 
 file-print = Tipărește…
 file-export-pdf = Exportă ca PDF…
@@ -944,6 +955,18 @@ tools-compare-committed = Compară cu versiunea din commit
 compare-committed-label = Versiunea din commit
 edit-next-change = Modificarea următoare
 edit-prev-change = Modificarea anterioară
+edit-stage-change = Pregătește modificarea
+edit-discard-change = Renunță la modificare
+change-staged = Modificarea { $index } din { $total } a fost pregătită.
+change-staged-unsaved = Modificarea { $index } din { $total } a fost pregătită din textul din editor (încă nesalvat).
+change-discarded = Modificarea { $index } din { $total } a fost anulată.
+change-already-staged = Modificarea { $index } este deja pregătită.
+change-none-here = Nu există nicio modificare la cursor.
+change-err-no-git = Git nu a fost găsit. Nu s-a modificat nimic.
+change-err-locked = Git este ocupat cu altă operație (index.lock). Încercați din nou peste puțin timp.
+change-err-conflict = Acest fișier are conflicte de îmbinare. Rezolvați-le mai întâi.
+change-err-failed = Modificarea nu a putut fi pregătită: { $reason }. Textul dvs. este neschimbat.
+change-err-encoding = Doar fișierele UTF-8 pot fi pregătite. Nu s-a modificat nimic.
 settings-change-marks = Marchează rândurile modificate în margine
 change-added = Modificarea { $index } din { $total }, { $count ->
     [1] rândul { $first }
@@ -962,6 +985,17 @@ compare-committed-unavailable = Citirea versiunii comise nu a putut fi pornită.
 change-tip-added = Rând adăugat
 change-tip-changed = Rând modificat
 change-tip-deleted = Rânduri șterse deasupra
+settings-icons = Pictograme
+settings-icons-default = Text³ (implicit)
+icon-pack-error-size = Pachetul de pictograme „{ $name }” depășește { $max } KB; se folosesc pictogramele încorporate
+icon-pack-error-encoding = Pachetul de pictograme „{ $name }” nu este text UTF-8; se folosesc pictogramele încorporate
+icon-pack-error-read = Pachetul de pictograme „{ $name }” nu a putut fi citit: { $reason }
+icon-pack-skipped = Pachetul de pictograme „{ $name }”: { $count } nefolosite, se desenează pictogramele încorporate. Prima problemă la linia { $line }: { $reason }
+icon-pack-why-syntax = neînțeles
+icon-pack-why-range = un număr este în afara intervalului -2 – 18 (raza cercului 0,1 – 10)
+icon-pack-why-size = prea multe segmente sau puncte
+icon-pack-why-duplicate = pictograma este definită de două ori
+icon-pack-why-many = se citesc doar primele 200 de pictograme
 
 # Recipes (#956)
 menu-recipes = Rețete

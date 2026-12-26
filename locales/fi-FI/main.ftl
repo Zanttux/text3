@@ -124,6 +124,14 @@ settings-theme = Teema
 settings-theme-system = Järjestelmän mukaan
 settings-theme-system-detail = Seuraa järjestelmän vaaleaa, tummaa ja suuren kontrastin asetusta.
 settings-theme-open-folder = Avaa teemakansio
+settings-theme-import = Tuo teema…
+settings-theme-import-hint = Valitse TextMate-.tmTheme tai VS Coden väriteema (.json). Se muunnetaan kerran .theme-tiedostoksi teemakansioon.
+settings-theme-import-done = Tuotu nimellä { $file }. Värejä: { $colours }. Käyttämättömiä asetuksia: { $dropped }.
+settings-theme-import-failed = Tiedostoa { $name } ei voitu tuoda: { $reason }
+settings-theme-import-too-large = Tiedosto on suurempi kuin 1 MiB.
+settings-theme-import-invalid = Tiedosto ei ole TextMate-.tmTheme eikä VS Coden väriteema.
+settings-theme-import-no-colours = Teemassa ei ole värejä, joita Text³ voi käyttää.
+settings-theme-import-no-folder = Asetuskansiota ei ole.
 # Settings › Appearance check box. The arrows scroll the row of open-file tabs sideways.
 settings-tab-scroll-arrows = Näytä nuolet välilehtien vierittämiseen
 settings-tab-scroll-arrows-detail = Nuolet näkyvät välilehtien vasemmalla puolella, kun kaikki välilehdet eivät mahdu näkyviin.
@@ -840,11 +848,14 @@ theme-error-line = { $file }, rivi { $line }: { $reason }
 theme-error-format = odotettiin muotoa avain = arvo
 theme-error-key = tuntematon avain ”{ $key }”
 theme-error-color = ”{ $key }” ei ole #RRGGBB-väri
+theme-error-style = ”{ $key }” voi värin jälkeen saada vain määreet bold, italic tai underline
 theme-error-name = { $file }: nimi puuttuu
 theme-error-size = { $file } on suurempi kuin { $max } kt
 theme-error-encoding = { $file } ei ole UTF-8-tekstiä
 theme-error-read = Tiedostoa { $file } ei voitu lukea: { $reason }
 theme-error-too-many = Tiedostoa { $file } ei luettu: vain { $max } ensimmäistä teematiedostoa luetaan
+theme-error-kept = { $error }. Teema säilyttää nykyisen ulkoasunsa; korjaa tiedosto ja tallenna uudelleen.
+theme-file-missing = Teematiedosto puuttuu tai on tyhjä. Teema säilyttää nykyisen ulkoasunsa; palauta tiedosto ja tallenna se.
 
 file-print = Tulosta…
 file-export-pdf = Vie PDF-tiedostoksi…
@@ -921,6 +932,18 @@ tools-compare-committed = Vertaa kommitoituun versioon
 compare-committed-label = Kommitoitu versio
 edit-next-change = Seuraava muutos
 edit-prev-change = Edellinen muutos
+edit-stage-change = Vie muutos valmisteluun
+edit-discard-change = Hylkää muutos
+change-staged = Muutos { $index } / { $total } viety valmisteluun.
+change-staged-unsaved = Muutos { $index } / { $total } viety valmisteluun editorin tekstistä (ei vielä tallennettu).
+change-discarded = Muutos { $index } / { $total } hylätty.
+change-already-staged = Muutos { $index } on jo valmisteltu.
+change-none-here = Kohdistimen kohdalla ei ole muutosta.
+change-err-no-git = Gitiä ei löytynyt. Mitään ei muutettu.
+change-err-locked = Git on kiireinen toisen toiminnon takia (index.lock). Yritä hetken kuluttua uudelleen.
+change-err-conflict = Tiedostossa on yhdistämisristiriitoja. Ratkaise ne ensin.
+change-err-failed = Muutosta ei voitu viedä valmisteluun: { $reason }. Tekstisi on ennallaan.
+change-err-encoding = Vain UTF-8-tiedostoja voi viedä valmisteluun. Mitään ei muutettu.
 settings-change-marks = Merkitse muuttuneet rivit reunukseen
 change-added = Muutos { $index }/{ $total }, { $count ->
     [1] rivi { $first }
@@ -939,6 +962,17 @@ compare-committed-unavailable = Kommitoidun version lukemista ei voitu aloittaa.
 change-tip-added = Lisätty rivi
 change-tip-changed = Muutettu rivi
 change-tip-deleted = Rivejä poistettu yläpuolelta
+settings-icons = Kuvakkeet
+settings-icons-default = Text³ (oletus)
+icon-pack-error-size = Kuvakepaketti ”{ $name }” on suurempi kuin { $max } kt; käytetään sisäänrakennettuja kuvakkeita
+icon-pack-error-encoding = Kuvakepaketti ”{ $name }” ei ole UTF-8-tekstiä; käytetään sisäänrakennettuja kuvakkeita
+icon-pack-error-read = Kuvakepakettia ”{ $name }” ei voitu lukea: { $reason }
+icon-pack-skipped = Kuvakepaketti ”{ $name }”: { $count } ei käytössä, tilalla ovat sisäänrakennetut kuvakkeet. Ensimmäinen ongelma rivillä { $line }: { $reason }
+icon-pack-why-syntax = ei ymmärretty
+icon-pack-why-range = luku on välin -2…18 ulkopuolella (ympyrän säde 0,1…10)
+icon-pack-why-size = liian monta osaa tai pistettä
+icon-pack-why-duplicate = kuvake on määritelty kahdesti
+icon-pack-why-many = vain 200 ensimmäistä kuvaketta luetaan
 
 # Recipes (#956)
 menu-recipes = Reseptit

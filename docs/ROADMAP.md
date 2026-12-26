@@ -11,7 +11,7 @@
 | M7 | Stable v1 | All P0 gates and human release approval |
 | M8 | Logs, history, macros, optional AI/plugins | Separate ADR and threat model per feature |
 
-No calendar promises. Each milestone is split into small PR-sized tasks. First vertical slice: open UTF-8 file, edit, undo, save atomically, reopen and verify bytes. Do not build all crates upfront; add boundaries as needed. Track requirement IDs and evidence in STATUS.md.
+What the beta (M6) still needs is in [BETA.md](BETA.md). No calendar promises. Each milestone is split into small PR-sized tasks. First vertical slice: open UTF-8 file, edit, undo, save atomically, reopen and verify bytes. Do not build all crates upfront; add boundaries as needed. Track requirement IDs and evidence in STATUS.md.
 
 ## Requested by the owner (2026-11-26)
 - Done (2026-11-26, #78; default apps #164): shell integration — "Open with Text³" and the Explorer context menu from the Windows installer (optional task, per user, ProgID `Text3.Document`), Finder Open With and default app (Info.plist document types, Launch Services), Linux `.desktop` entry with MIME types. Reversible, no elevation by default.
@@ -28,7 +28,7 @@ No calendar promises. Each milestone is split into small PR-sized tasks. First v
   - Done (2026-11-29): line bookmarks (toggle, next/previous, list, clear; follow edits; kept in the session).
   - Done (2026-11-29): minimap (View › Minimap: the document's shape in syntax colours, click or drag to move; off by default).
   - Done (2026-11-29): distraction-free mode (View › Distraction-Free Mode: full screen, chrome hidden, centred column; Esc leaves last).
-  - Done (2026-11-30): more highlighted languages, 22 → 39 (Notepad++ ships about 90): Tree-sitter for Batch, CMake, Diff, INI, Makefile, R and Zig; a small lexer for SQL, Kotlin, Swift, Dart, Scala, Haskell, Elixir, Perl, Objective-C and Dockerfile, whose grammars would add 3–13 MB each.
+  - Done (2026-11-30): more highlighted languages, 22 → 39 (Notepad++ ships about 90): Tree-sitter for Batch, CMake, Diff, INI and Makefile; a small lexer for SQL, Kotlin, Swift, Dart, Scala, Haskell, Elixir, Perl, Objective-C and Dockerfile, whose grammars would add 3–13 MB each (R, Zig and PowerShell moved from Tree-sitter to the lexer later, #975: no symbols for them any more).
   - Done (2026-11-29): Markdown formatting commands (Edit › Markdown: bold, italic, inline code, link, heading, lists, quote) in source view.
   - Extensions (E16): ADR 0007 accepted 2026-12-25 (D58); engine spike started ahead of M8. Optional local/BYOK writing tools stay M8.
 - (2026-12-03) Gaps from the top-5 competitor map (PRODUCT.md, adds VS Code and TextEdit; #357), by priority:

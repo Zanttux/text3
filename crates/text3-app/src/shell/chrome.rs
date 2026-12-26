@@ -17,6 +17,9 @@ impl Shell {
         if regained || theme_changed {
             self.os_high_contrast = text3_platform::high_contrast();
             self.themes_maybe_edited();
+            if regained {
+                self.own_theme_maybe_edited();
+            }
         }
     }
 
