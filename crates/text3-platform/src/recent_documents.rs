@@ -139,7 +139,7 @@ fn send(job: Job) -> bool {
 /// `canonicalize` adds on Windows (`\\?\C:\a` is `C:\a`, `\\?\UNC\s\x`
 /// is `\\s\x`), which would otherwise end up in the Jump List.
 #[cfg_attr(not(windows), allow(dead_code))]
-fn shell_path(path: &str) -> std::borrow::Cow<'_, str> {
+pub(crate) fn shell_path(path: &str) -> std::borrow::Cow<'_, str> {
     if let Some(rest) = path.strip_prefix(r"\\?\UNC\") {
         format!(r"\\{rest}").into()
     } else if let Some(rest) = path

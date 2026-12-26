@@ -27,6 +27,104 @@ pub enum SidebarEvent {
     Close,
     /// Escape: back to the editor, the sidebar stays.
     Leave,
+    /// Enter in the name field of a rename or move (`input` is a name, or a
+    /// path from the project folder). The shell answers with
+    /// [`Sidebar::finish`] or [`Sidebar::fail`].
+    Rename {
+        from: PathBuf,
+        input: String,
+    },
+    /// Enter in the name field of a new file or folder in `dir`.
+    Create {
+        dir: PathBuf,
+        folder: bool,
+        input: String,
+    },
+    /// Move to the system trash (the Delete key or the menu); the shell
+    /// asks first for a folder.
+    Trash {
+        path: PathBuf,
+        dir: bool,
+    },
+}
+
+/// What the name field is for.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum EditKind {
+    /// Rename or move this item.
+    Rename(PathBuf),
+    /// A new file or folder in `dir`, its row after the row of `after`
+    /// (`deeper`: one level in, for a folder; none: at the top).
+    New {
+        dir: PathBuf,
+        folder: bool,
+        after: Option<PathBuf>,
+        deeper: bool,
+    },
+}
+
+/// The inline name field (#928): one at a time.
+#[derive(Debug)]
+pub struct NameEdit {
+    pub kind: EditKind,
+    pub text: String,
+    /// Shown under the field, in the error colour, until the text changes.
+    pub error: Option<String>,
+    /// Characters to select when the field appears (a file's name without
+    /// its extension).
+    select: usize,
+    fresh: bool,
+    focus: bool,
+}
+
+/// A name field asked for by a menu entry, opened once the rows are drawn.
+enum Begin {
+    New(Option<(PathBuf, bool)>, bool),
+    Rename(PathBuf, bool),
+}
+
+/// `text` as one line of at most `avail` points: when it is wider, the
+/// middle is left out ("long na…name.txt"), keeping the start and the
+/// extension. A leading folder mark stays whole.
+fn fit_middle(
+    ui: &egui::Ui,
+    text: &str,
+    color: egui::Color32,
+    avail: f32,
+) -> std::sync::Arc<egui::Galley> {
+    let font = egui::TextStyle::Body.resolve(ui.style());
+    let lay = |t: String| ui.painter().layout_no_wrap(t, font.clone(), color);
+    let whole = lay(text.to_owned());
+    if whole.size().x <= avail {
+        return whole;
+    }
+    let mark_len = text.len() - text.trim_start_matches(['▾', '▸', ' ']).len();
+    let (mark, name) = text.split_at(mark_len);
+    let chars: Vec<char> = name.chars().collect();
+    let build = |keep: usize| -> String {
+        let (head, tail) = (keep - keep / 2, keep / 2);
+        let mut t = String::from(mark);
+        t.extend(&chars[..head]);
+        t.push('…');
+        t.extend(&chars[chars.len() - tail..]);
+        t
+    };
+    let (mut lo, mut hi) = (1usize, chars.len().saturating_sub(1));
+    while lo < hi {
+        let mid = (lo + hi).div_ceil(2);
+        if lay(build(mid)).size().x <= avail {
+            lo = mid;
+        } else {
+            hi = mid - 1;
+        }
+    }
+    lay(build(lo.min(chars.len())))
+}
+
+/// What the field did this frame.
+enum FieldOut {
+    Commit,
+    Cancel,
 }
 
 /// Localized strings for one frame.
@@ -44,6 +142,12 @@ pub struct Labels<'a> {
     pub open_other_pane: String,
     pub copy_path: String,
     pub reveal: String,
+    pub new_file: String,
+    pub new_folder: String,
+    pub rename: String,
+    pub trash: String,
+    /// The name field's accessible name.
+    pub name_field: String,
     /// Shown instead of the tree when the folder may not be read (store
     /// build without access).
     pub no_access: Option<String>,
@@ -62,9 +166,86 @@ pub struct Sidebar {
     pub scroll: bool,
     /// Give the tree keyboard focus on the next frame.
     pub focus: bool,
+    /// The name field of a rename or a new item, while one is open.
+    pub edit: Option<NameEdit>,
 }
 
 impl Sidebar {
+    /// Turn the row of `path` into a name field (F2, Rename): the name
+    /// without its extension is selected.
+    pub fn begin_rename(&mut self, path: &Path, dir: bool) {
+        let name = path
+            .file_name()
+            .map(|n| n.to_string_lossy().into_owned())
+            .unwrap_or_default();
+        let stem = if dir {
+            name.chars().count()
+        } else {
+            match name.rfind('.') {
+                Some(i) if i > 0 => name[..i].chars().count(),
+                _ => name.chars().count(),
+            }
+        };
+        self.edit = Some(NameEdit {
+            kind: EditKind::Rename(path.to_owned()),
+            text: name,
+            error: None,
+            select: stem,
+            fresh: true,
+            focus: true,
+        });
+    }
+
+    /// An empty name field for a new file or folder: inside `at` when it
+    /// is a folder, beside it when it is a file, at the top of the project
+    /// folder for none.
+    pub fn begin_new(&mut self, at: Option<(&Path, bool)>, folder: bool) {
+        let Some(root) = self.tree.root.clone() else {
+            return;
+        };
+        let (dir, after, deeper) = match at {
+            Some((p, true)) => {
+                self.tree.expanded.insert(p.to_owned());
+                (p.to_owned(), Some(p.to_owned()), true)
+            }
+            Some((p, false)) => (
+                p.parent().map_or(root, Path::to_path_buf),
+                Some(p.to_owned()),
+                false,
+            ),
+            None => (root, None, false),
+        };
+        self.edit = Some(NameEdit {
+            kind: EditKind::New {
+                dir,
+                folder,
+                after,
+                deeper,
+            },
+            text: String::new(),
+            error: None,
+            select: 0,
+            fresh: true,
+            focus: true,
+        });
+        self.scroll = true;
+    }
+
+    /// The operation behind the field failed: keep the field, say why.
+    pub fn fail(&mut self, message: String) {
+        if let Some(e) = &mut self.edit {
+            e.error = Some(message);
+            e.focus = true;
+        }
+    }
+
+    /// The operation succeeded (or was cancelled): close the field and
+    /// give the focus back to the tree.
+    pub fn finish(&mut self) {
+        self.edit = None;
+        self.focus = true;
+    }
+
     /// List what the visible rows need and collect finished listings.
     fn update_listings(&mut self, ctx: &egui::Context) {
         if self.tree.poll() {
@@ -195,11 +376,20 @@ impl Sidebar {
         }
         let selected_now = self.tree.selected.clone();
         let mut selected_node = None;
+        let mut field_out = None;
+        // Opened by a menu entry or key this frame, applied after the rows.
+        let mut begin: Option<Begin> = None;
         ui.scope_builder(egui::UiBuilder::new().accessibility_parent(id), |ui| {
             egui::ScrollArea::vertical()
                 .auto_shrink(false)
                 .show(ui, |ui| {
                     ui.spacing_mut().item_spacing.y = 0.0;
+                    if matches!(
+                        self.edit.as_ref().map(|e| &e.kind),
+                        Some(EditKind::New { after: None, .. })
+                    ) {
+                        field_out = self.new_row(ui, labels, 1).or(field_out.take());
+                    }
                     for (k, row) in rows.iter().enumerate() {
                         let indent = 4.0 + 14.0 * (row.level - 1) as f32;
                         let row_id = id.with(("row", k));
@@ -225,6 +415,17 @@ impl Sidebar {
                             egui::vec2(ui.available_width(), h),
                             egui::Sense::hover(),
                         );
+                        if let Some(e) = entry
+                            && matches!(
+                                self.edit.as_ref().map(|e| &e.kind),
+                                Some(EditKind::Rename(p)) if *p == e.path
+                            )
+                        {
+                            let o = self.field_in(ui, rect, indent, labels);
+                            field_out = o.or(field_out.take());
+                            self.error_row(ui, indent);
+                            continue;
+                        }
                         let is_sel = entry.is_some_and(|e| selected_now.as_ref() == Some(&e.path));
                         let is_active = entry.is_some_and(|e| Some(e.path.as_path()) == active);
                         if is_sel || is_active {
@@ -234,11 +435,8 @@ impl Sidebar {
                         if is_sel {
                             crate::theme::own_focus_ring(ui, id, rect);
                         }
-                        let galley = ui.painter().layout_no_wrap(
-                            text.clone(),
-                            egui::TextStyle::Body.resolve(ui.style()),
-                            color,
-                        );
+                        let galley =
+                            fit_middle(ui, &text, color, rect.right() - rect.left() - indent - 4.0);
                         ui.painter().galley(
                             egui::pos2(
                                 rect.left() + indent,
@@ -321,10 +519,90 @@ impl Sidebar {
                                 event = Some(SidebarEvent::Reveal(path.clone()));
                                 ui.close();
                             }
+                            ui.separator();
+                            if crate::structured::menu_entry(ui, &labels.new_file, first) {
+                                begin = Some(Begin::New(Some((path.clone(), is_dir)), false));
+                                ui.close();
+                            }
+                            if crate::structured::menu_entry(ui, &labels.new_folder, first) {
+                                begin = Some(Begin::New(Some((path.clone(), is_dir)), true));
+                                ui.close();
+                            }
+                            if crate::structured::menu_entry(ui, &labels.rename, first) {
+                                begin = Some(Begin::Rename(path.clone(), is_dir));
+                                ui.close();
+                            }
+                            if crate::structured::menu_entry(ui, &labels.trash, first) {
+                                event = Some(SidebarEvent::Trash {
+                                    path: path.clone(),
+                                    dir: is_dir,
+                                });
+                                ui.close();
+                            }
+                        });
+                        if let Some(EditKind::New {
+                            after: Some(a),
+                            deeper,
+                            ..
+                        }) = self.edit.as_ref().map(|e| &e.kind)
+                            && *a == e.path
+                        {
+                            let level = row.level + usize::from(*deeper);
+                            field_out = self.new_row(ui, labels, level).or(field_out.take());
+                        }
+                    }
+                    // The empty space under the rows: New File and New
+                    // Folder at the top of the project folder.
+                    let rest = ui.available_rect_before_wrap();
+                    if rest.height() > 4.0 {
+                        let resp = ui.interact(rest, id.with("empty"), egui::Sense::click());
+                        crate::structured::item_menu(&resp, false, id, |ui, first| {
+                            if crate::structured::menu_entry(ui, &labels.new_file, first) {
+                                begin = Some(Begin::New(None, false));
+                                ui.close();
+                            }
+                            if crate::structured::menu_entry(ui, &labels.new_folder, first) {
+                                begin = Some(Begin::New(None, true));
+                                ui.close();
+                            }
                         });
                     }
                 });
         });
+        match begin {
+            Some(Begin::New(at, folder)) => {
+                self.begin_new(at.as_ref().map(|(p, d)| (p.as_path(), *d)), folder);
+            }
+            Some(Begin::Rename(path, dir)) => self.begin_rename(&path, dir),
+            None => {}
+        }
+        match field_out {
+            Some(FieldOut::Cancel) => self.finish(),
+            Some(FieldOut::Commit) => {
+                if let Some(e) = &mut self.edit {
+                    e.error = None;
+                    let input = e.text.clone();
+                    match &e.kind {
+                        // An empty new name is a cancel.
+                        EditKind::New { .. } if input.trim().is_empty() => self.finish(),
+                        EditKind::New { dir, folder, .. } => {
+                            event = Some(SidebarEvent::Create {
+                                dir: dir.clone(),
+                                folder: *folder,
+                                input,
+                            });
+                        }
+                        EditKind::Rename(from) => {
+                            event = Some(SidebarEvent::Rename {
+                                from: from.clone(),
+                                input,
+                            });
+                        }
+                    }
+                }
+            }
+            None => {}
+        }
         if let Some(node) = selected_node
             && ui.ctx().has_accesskit_node(node)
         {
@@ -332,6 +610,91 @@ impl Sidebar {
                 .accesskit_node_builder(id, |n| n.set_active_descendant(node.accesskit_id()));
         }
         event
+    }
+
+    /// The row of a new item's name field, at `level`.
+    fn new_row(
+        &mut self,
+        ui: &mut egui::Ui,
+        labels: &Labels<'_>,
+        level: usize,
+    ) -> Option<FieldOut> {
+        let indent = 4.0 + 14.0 * (level - 1) as f32;
+        let h = ui.spacing().interact_size.y;
+        let (rect, _) =
+            ui.allocate_exact_size(egui::vec2(ui.available_width(), h), egui::Sense::hover());
+        let out = self.field_in(ui, rect, indent, labels);
+        self.error_row(ui, indent);
+        out
+    }
+
+    /// The name field in `rect`, indented. Enter commits; Escape, Tab or a
+    /// click elsewhere cancel (nothing is applied by leaving the field).
+    fn field_in(
+        &mut self,
+        ui: &mut egui::Ui,
+        rect: egui::Rect,
+        indent: f32,
+        labels: &Labels<'_>,
+    ) -> Option<FieldOut> {
+        let edit = self.edit.as_mut()?;
+        let field_id = tree_id().with("name-field");
+        if std::mem::take(&mut edit.fresh) {
+            let mut state = egui::text_edit::TextEditState::default();
+            state
+                .cursor
+                .set_char_range(Some(egui::text::CCursorRange::two(
+                    egui::text::CCursor::new(0),
+                    egui::text::CCursor::new(edit.select),
+                )));
+            state.store(ui.ctx(), field_id);
+        }
+        let area = egui::Rect::from_min_max(
+            egui::pos2(rect.left() + indent, rect.top()),
+            egui::pos2(rect.right() - 2.0, rect.bottom()),
+        );
+        let resp = ui
+            .put(
+                area,
+                egui::TextEdit::singleline(&mut edit.text)
+                    .id(field_id)
+                    .desired_width(area.width())
+                    .margin(egui::Margin::symmetric(3, 0)),
+            )
+            .accessible_name(labels.name_field.clone());
+        crate::theme::focus_ring_at(ui.ctx(), resp.id, crate::theme::RingAt::Inside);
+        if resp.changed() {
+            edit.error = None;
+        }
+        if std::mem::take(&mut edit.focus) {
+            resp.request_focus();
+            return None;
+        }
+        if resp.lost_focus() {
+            let enter = ui.input(|i| i.key_pressed(egui::Key::Enter));
+            return Some(if enter {
+                FieldOut::Commit
+            } else {
+                FieldOut::Cancel
+            });
+        }
+        None
+    }
+
+    /// Why the field's text was refused, under the field: text and a
+    /// mark, in the error colour, read out when it appears.
+    fn error_row(&self, ui: &mut egui::Ui, indent: f32) {
+        let Some(msg) = self.edit.as_ref().and_then(|e| e.error.as_ref()) else {
+            return;
+        };
+        let p = theme::palette(ui.ctx());
+        ui.horizontal_wrapped(|ui| {
+            ui.add_space(indent);
+            let r = ui.add(
+                egui::Label::new(egui::RichText::new(format!("⚠ {msg}")).color(p.error)).wrap(),
+            );
+            crate::structured::announce(ui, r.id);
+        });
     }
 
     fn toggle(&mut self, dir: &Path) {
@@ -392,6 +755,15 @@ impl Sidebar {
             } else if let Some(j) = (0..at).rev().find(|&j| entries[j].1 < level) {
                 goto(self, j);
             }
+        } else if pressed(Key::F2) {
+            self.begin_rename(&entry.path, entry.dir);
+        } else if pressed(Key::Delete)
+            || ui.input_mut(|i| i.consume_key(M::COMMAND, Key::Backspace))
+        {
+            return Some(SidebarEvent::Trash {
+                path: entry.path,
+                dir: entry.dir,
+            });
         } else if pressed(Key::Enter) {
             if entry.dir {
                 self.toggle(&entry.path);

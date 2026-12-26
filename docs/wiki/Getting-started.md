@@ -34,7 +34,17 @@ unchanged.
   with `:` for a line (`:120`), `@` for a symbol such as a function,
   or `#` for text in the current file.
 - **File › Open Folder…** shows a folder in the sidebar
-  (**View › Show › Folder Sidebar**, Ctrl+Shift+B).
+  (**View › Show › Folder Sidebar**, Ctrl+Shift+B). Right-click a row (or
+  press the Menu key) for **New File**, **New Folder**, **Rename** and
+  **Move to Trash**; in the sidebar, F2 renames and Delete (Cmd+Backspace
+  on macOS) moves to the Trash. The name turns into a field in the row:
+  type a name, or a path from the project folder such as `docs/notes.md`
+  to move the item there (the folder must exist). Enter applies, Esc
+  cancels. Nothing is ever replaced or deleted for good: a name that is
+  taken is refused, and **Move to Trash** uses the system's Trash or
+  Recycle Bin (a folder asks first). Open tabs follow a rename with their
+  unsaved changes. **Rename File** in the command palette does the same
+  for the file you are editing.
 - From a terminal: `text3 FILE…`. `text3 --help` lists all options.
 
 Text³ opens UTF-8 and UTF-16 files directly. For other encodings, such

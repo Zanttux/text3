@@ -358,6 +358,64 @@ impl Workspace {
             .position(|t| t.editor.file().is_some_and(|f| same(&f.path)))
     }
 
+    /// The tabs whose file is `old` or under it, each with its path
+    /// relative to `old` (empty for the file itself), found before `old`
+    /// is renamed, moved or trashed: a tab may name the file through a link
+    /// or another spelling, so its real path counts too.
+    pub fn tabs_under(&self, old: &Path) -> Vec<(TabId, PathBuf)> {
+        let real = old.canonicalize().ok();
+        self.tabs
+            .iter()
+            .filter(|t| !t.viewer)
+            .filter_map(|t| {
+                let p = &t.editor.file()?.path;
+                let rel = p
+                    .strip_prefix(old)
+                    .ok()
+                    .map(Path::to_path_buf)
+                    .or_else(|| {
+                        let pr = p.canonicalize().ok()?;
+                        pr.strip_prefix(real.as_ref()?).ok().map(Path::to_path_buf)
+                    })?;
+                Some((t.id, rel))
+            })
+            .collect()
+    }
+
+    /// `old` became `new` (a rename or move): point the tabs found by
+    /// [`Self::tabs_under`] at their new paths, keeping their text, undo
+    /// history and unsaved changes, and write their recovery snapshots
+    /// again. Closed tabs that were under `old` follow too, so Reopen
+    /// Closed Tab finds them. Returns how many tabs moved.
+    pub fn retarget_tabs(&mut self, hit: &[(TabId, PathBuf)], old: &Path, new: &Path) -> usize {
+        let mut moved = 0;
+        for (id, rel) in hit {
+            if let Some(tab) = self.tabs.iter_mut().find(|t| t.id == *id) {
+                tab.editor.retarget(crate::fileops::join_rel(new, rel));
+                if let Some(r) = &mut tab.recovery {
+                    r.path_changed(&tab.editor);
+                }
+                moved += 1;
+            }
+        }
+        for p in &mut self.closed {
+            if let Some(n) = crate::fileops::retarget(p, old, new) {
+                *p = n;
+            }
+        }
+        moved
+    }
+
+    /// The files of `hit` went to the trash: their tabs stay open with
+    /// their text, and saving creates the file again.
+    pub fn mark_tabs_missing(&mut self, hit: &[(TabId, PathBuf)]) {
+        for (id, _) in hit {
+            if let Some(tab) = self.tabs.iter_mut().find(|t| t.id == *id) {
+                tab.editor.mark_missing();
+            }
+        }
+    }
+
     /// Close tab `i` without asking: the caller has already resolved
     /// unsaved changes. Its checkpoint is removed. The window always keeps
     /// at least one tab.
@@ -1658,5 +1716,92 @@ mod tests {
                 (true, "two, later".into()),
             ]
         );
+    }
+
+    /// A rename keeps a tab's unsaved edits and undo, rewrites its recovery
+    /// snapshot under the new path, and saving writes the new file only
+    /// (#928).
+    #[test]
+    fn renamed_folder_retargets_clean_and_dirty_tabs_and_snapshots() {
+        let dir = tempfile::tempdir().unwrap();
+        let store = RecoveryStore::open(dir.path().join("r")).unwrap();
+        let old = dir.path().join("kansio ä");
+        fs::create_dir_all(old.join("sub")).unwrap();
+        let (clean, dirty) = (old.join("clean.txt"), old.join("sub/dirty ö.txt"));
+        let other = dir.path().join("other.txt");
+        fs::write(&clean, "c\r\n").unwrap();
+        fs::write(&dirty, "d\n").unwrap();
+        fs::write(&other, "o").unwrap();
+        let mut ws = Workspace::new(Some(store.clone()));
+        ws.open(&clean).unwrap();
+        ws.open(&dirty).unwrap();
+        ws.open(&other).unwrap();
+        ws.activate(1);
+        ws.active_mut()
+            .editor
+            .execute(Command::Insert("typed ".into()));
+        ws.close(0);
+        let hit = ws.tabs_under(&old);
+        assert_eq!(
+            hit.len(),
+            1,
+            "the closed tab and the other file are not hit"
+        );
+        let new = dir.path().join("uusi nimi");
+        fs::rename(&old, &new).unwrap();
+        assert_eq!(ws.retarget_tabs(&hit, &old, &new), 1);
+        let ed = &ws.tabs()[0].editor;
+        assert_eq!(ed.file().unwrap().path, new.join("sub/dirty ö.txt"));
+        assert!(ed.document().is_dirty(), "unsaved edits stay");
+        assert_eq!(ws.tabs()[1].editor.file().unwrap().path, other);
+        ws.flush();
+        let snaps = snapshots(&store);
+        assert_eq!(snaps.len(), 1);
+        assert_eq!(snaps[0].snapshot.path, Some(new.join("sub/dirty ö.txt")));
+        assert_eq!(snaps[0].snapshot.text, "typed d\n");
+        ws.activate(0);
+        assert!(matches!(
+            ws.active_mut().editor.save(),
+            crate::SaveOutcome::Saved
+        ));
+        assert_eq!(fs::read(new.join("sub/dirty ö.txt")).unwrap(), b"typed d\n");
+        assert!(!dirty.exists(), "nothing written at the old path");
+        // The closed tab follows, so Reopen Closed Tab finds the file.
+        let reopened = ws.reopen_closed().unwrap().unwrap();
+        assert_eq!(
+            ws.tabs()[reopened].editor.file().unwrap().path,
+            new.join("clean.txt")
+        );
+    }
+
+    /// A file moved to the trash leaves its tab open with the text; saving
+    /// creates it again but never replaces a file that appeared (#928).
+    #[test]
+    fn trashed_file_keeps_its_tab_and_save_recreates_it() {
+        let dir = tempfile::tempdir().unwrap();
+        let f = dir.path().join("gone ä.txt");
+        fs::write(&f, "text\n").unwrap();
+        let mut ws = Workspace::new(None);
+        ws.open(&f).unwrap();
+        ws.active_mut()
+            .editor
+            .execute(Command::Insert("more ".into()));
+        let hit = ws.tabs_under(&f);
+        assert_eq!(hit, vec![(ws.active().id, PathBuf::new())]);
+        fs::remove_file(&f).unwrap();
+        ws.mark_tabs_missing(&hit);
+        assert!(ws.active().editor.is_missing());
+        fs::write(&f, "someone else").unwrap();
+        assert!(matches!(
+            ws.active_mut().editor.save(),
+            crate::SaveOutcome::Conflict
+        ));
+        assert_eq!(fs::read(&f).unwrap(), b"someone else");
+        fs::remove_file(&f).unwrap();
+        assert!(matches!(
+            ws.active_mut().editor.save(),
+            crate::SaveOutcome::Saved
+        ));
+        assert_eq!(fs::read(&f).unwrap(), b"more text\n");
     }
 }

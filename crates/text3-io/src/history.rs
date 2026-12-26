@@ -541,6 +541,67 @@ impl HistoryStore {
         Ok(out)
     }
 
+    /// Keep local history across a rename or move (#928): the versions of
+    /// every file at or under `old` (its canonical path before the
+    /// change; a file or a folder) are copied to the history of the same
+    /// file under `new` (canonical, after the change). Copies only: the
+    /// old folders stay as they were, and a version `new` already holds
+    /// under the same name is not replaced. Returns how many versions
+    /// were copied.
+    ///
+    /// # Errors
+    ///
+    /// Fails when a folder cannot be listed, read or written; versions
+    /// copied before the error stay.
+    pub fn carry(&self, old: &Path, new: &Path) -> io::Result<usize> {
+        let _guard = self.lock();
+        let entries = match fs::read_dir(&self.root) {
+            Ok(e) => e,
+            Err(e) if e.kind() == io::ErrorKind::NotFound => return Ok(0),
+            Err(e) => return Err(e),
+        };
+        let mut copied = 0;
+        for entry in entries {
+            let entry = entry?;
+            if !entry.file_type()?.is_dir() || entry.file_name() == CLEARING {
+                continue;
+            }
+            let from = entry.path();
+            let Ok(named) = fs::read(from.join("path")) else {
+                continue;
+            };
+            let named = PathBuf::from(String::from_utf8_lossy(&named).into_owned());
+            let Ok(rel) = named.strip_prefix(old) else {
+                continue;
+            };
+            let target = new.join(rel);
+            let to = self.dir_for(&target);
+            if to == from {
+                continue;
+            }
+            fs::create_dir_all(&to)?;
+            private_dir(&to)?;
+            for v in fs::read_dir(&from)? {
+                let v = v?;
+                let name = v.file_name();
+                if !name.to_string_lossy().ends_with(".v") || to.join(&name).exists() {
+                    continue;
+                }
+                write_new(&to, &fs::read(v.path())?, private_file(), [to.join(&name)])?;
+                copied += 1;
+            }
+            let path_file = to.join("path");
+            if !path_file.exists() {
+                write_atomic(
+                    &path_file,
+                    target.to_string_lossy().as_bytes(),
+                    private_file(),
+                )?;
+            }
+        }
+        Ok(copied)
+    }
+
     /// Remove versions beyond the retention limits.
     ///
     /// # Errors
@@ -629,6 +690,36 @@ mod tests {
         fn mark_for_test(&self) {
             Self::write_marker(&self.marker(self.cutoff(self.generation()))).unwrap();
         }
+    }
+
+    /// Renaming or moving a file or folder keeps its versions under the new
+    /// path and leaves the old ones in place (#928).
+    #[test]
+    fn carry_copies_history_to_the_new_path_and_keeps_the_old() {
+        let d = tempfile::tempdir().unwrap();
+        let store = HistoryStore::open(d.path().join("h")).unwrap();
+        let dir = d.path().join("proj ä");
+        fs::create_dir_all(dir.join("sub")).unwrap();
+        let (a, b) = (dir.join("a.txt"), dir.join("sub/b.txt"));
+        fs::write(&a, "1").unwrap();
+        fs::write(&b, "1").unwrap();
+        let r = Retention::default();
+        store.record(&a, b"a one", r).unwrap();
+        store.record(&b, b"b one", r).unwrap();
+        let old = dir.canonicalize().unwrap();
+        let moved = d.path().join("renamed");
+        fs::rename(&dir, &moved).unwrap();
+        let new = moved.canonicalize().unwrap();
+        assert_eq!(store.carry(&old, &new).unwrap(), 2);
+        let list = |p: &Path| store.list(p).unwrap();
+        assert_eq!(list(&moved.join("a.txt")).len(), 1);
+        assert_eq!(list(&moved.join("a.txt"))[0].read().unwrap(), b"a one");
+        assert_eq!(list(&moved.join("sub/b.txt"))[0].read().unwrap(), b"b one");
+        // The old folders are still there; a second carry adds nothing.
+        assert_eq!(fs::read_dir(store.root()).unwrap().count(), 4);
+        assert_eq!(store.carry(&old, &new).unwrap(), 0);
+        // Files outside the renamed path are not touched.
+        assert_eq!(store.carry(&d.path().join("nowhere"), &new).unwrap(), 0);
     }
 
     /// A version named ahead of the clock (saved while it was fast) is

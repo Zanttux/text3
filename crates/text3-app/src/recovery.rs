@@ -194,6 +194,15 @@ impl Recovery {
         true
     }
 
+    /// The editor's file moved (renamed in the folder sidebar, #928): write
+    /// the snapshot again now, so a crash before the next checkpoint
+    /// restores the text under the new path, not the old one.
+    pub fn path_changed(&mut self, editor: &Editor) {
+        if editor.document().is_dirty() {
+            self.queue(editor);
+        }
+    }
+
     fn queue(&mut self, editor: &Editor) {
         let snapshot = PendingSnapshot::of(editor);
         let _ = self.jobs.send(Job::Write(self.id.clone(), snapshot));
