@@ -1389,6 +1389,12 @@ impl Shell {
             copy: self.t("edit-copy", &[]),
             paste: self.t("edit-paste", &[]),
             select_all: self.t("edit-select-all", &[]),
+            stage_change: if text3_app::MAC_STORE {
+                String::new()
+            } else {
+                self.t("edit-stage-change", &[])
+            },
+            discard_change: self.t("edit-discard-change", &[]),
         }
     }
 
@@ -1980,12 +1986,16 @@ impl Shell {
             }
         }
         let spell_action = view.spell_action.take();
+        let change_action = view.change_action.take();
         if touched {
             self.status = None;
         }
         self.after_words(id, pane);
         if let Some(a) = spell_action {
             self.spell_action(id, a);
+        }
+        if let Some(stage) = change_action {
+            self.change_command(stage);
         }
         touched
     }
