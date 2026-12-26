@@ -16,6 +16,7 @@ pub mod search;
 pub mod selection;
 pub mod stats;
 mod transaction;
+pub mod vim;
 pub mod words;
 pub mod wrap;
 
