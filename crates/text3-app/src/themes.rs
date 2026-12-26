@@ -523,7 +523,7 @@ fn leaked_equal_to(p: &Palette) -> usize {
 /// file, with its length, checked on the open handle: nothing can swap
 /// the file between the check and the read. On Unix the open does not
 /// wait for a writer, so a FIFO (or a link to one) never blocks.
-fn open_regular(path: &Path) -> std::io::Result<Option<(std::fs::File, u64)>> {
+pub(crate) fn open_regular(path: &Path) -> std::io::Result<Option<(std::fs::File, u64)>> {
     let mut options = std::fs::OpenOptions::new();
     options.read(true);
     #[cfg(unix)]
@@ -539,9 +539,14 @@ fn open_regular(path: &Path) -> std::io::Result<Option<(std::fs::File, u64)>> {
 /// At most [`MAX_KB`] KB of `f` (one byte more tells that it is larger),
 /// however large the file has become since it was listed.
 fn read_bounded(f: std::fs::File) -> std::io::Result<Vec<u8>> {
+    read_bounded_kb(f, MAX_KB)
+}
+
+/// [`read_bounded`] for a limit of `kb` KB.
+pub(crate) fn read_bounded_kb(f: std::fs::File, kb: u64) -> std::io::Result<Vec<u8>> {
     use std::io::Read;
     let mut buf = Vec::new();
-    f.take(MAX_KB * 1024 + 1).read_to_end(&mut buf)?;
+    f.take(kb * 1024 + 1).read_to_end(&mut buf)?;
     Ok(buf)
 }
 
@@ -622,7 +627,7 @@ pub fn folder_reads() -> usize {
 /// `LPT0`–`LPT9`, also with a superscript digit), in any case, with or
 /// without an extension: opening `NUL.theme` or `com1.theme` opens the
 /// device. Rejected on every system, so the rule is tested everywhere.
-fn is_device_name(stem: &str) -> bool {
+pub(crate) fn is_device_name(stem: &str) -> bool {
     let base = stem.split('.').next().unwrap_or_default();
     let base = base.trim_end_matches([' ', '.']).to_ascii_uppercase();
     if matches!(base.as_str(), "CON" | "PRN" | "AUX" | "NUL") {

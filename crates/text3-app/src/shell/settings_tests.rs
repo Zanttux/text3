@@ -578,6 +578,7 @@ fn appearance_controls_are_named_and_keyboard_usable() {
     let names = [
         theme_l.clone(),
         shell.t("settings-theme-open-folder", &[]),
+        shell.t("settings-icons", &[]),
         shell.t("settings-tab-scroll-arrows", &[]),
         shell.t("settings-font", &[]),
         shell.t("settings-font-size", &[]),
@@ -587,18 +588,19 @@ fn appearance_controls_are_named_and_keyboard_usable() {
         .map(|n| find(&update, n).unwrap_or_else(|| panic!("{n} by its name")))
         .collect();
     assert_eq!(ids[0].1.role(), egui::accesskit::Role::ComboBox);
-    assert_eq!(ids[2].1.role(), egui::accesskit::Role::CheckBox);
+    assert_eq!(ids[2].1.role(), egui::accesskit::Role::ComboBox);
+    assert_eq!(ids[3].1.role(), egui::accesskit::Role::CheckBox);
     assert_eq!(
-        ids[2].1.description(),
+        ids[3].1.description(),
         Some(shell.t("settings-tab-scroll-arrows-detail", &[]).as_str())
     );
-    assert_eq!(ids[3].1.role(), egui::accesskit::Role::ComboBox);
+    assert_eq!(ids[4].1.role(), egui::accesskit::Role::ComboBox);
     assert_eq!(
         ids[0].1.description(),
         Some(shell.t("settings-theme-system-detail", &[]).as_str())
     );
     // Tab order: the selected section tab, Theme, Open Themes Folder,
-    // Show arrows to scroll the tabs, Font, Font size.
+    // Icons, Show arrows to scroll the tabs, Font, Font size.
     shell.settings_focus = true;
     run(&mut shell, Vec::new());
     for (n, (id, _)) in names.iter().zip(&ids) {
