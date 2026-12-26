@@ -57,6 +57,14 @@ pub(crate) const MAX: usize = 4 * TARGET;
 /// a KiB, whatever was parsed before. The rest is settled later.
 const PARAGRAPH_PART: usize = 4;
 
+/// A document with a syntax error its chunks cannot keep is parsed from
+/// this many chunks before the error, not from its start (#577), and only
+/// when the error leaves them alone. Tree-sitter may take blocks before an
+/// error into it; it weighs that by the text taken in, so an error that
+/// stops short of these does not reach further back in the whole document.
+/// (Compared on random documents: with 2 chunks and more, no difference.)
+const BEFORE_ERROR: usize = 3;
+
 /// A chunk holding a fenced block too large for a chunk (#716): the
 /// block grammar parses the chunk without the block's content, and the
 /// content is parsed by its own language, as in the whole document. Its
@@ -151,6 +159,10 @@ pub(crate) struct Chunked {
     /// worker analyses it again from scratch (it settles results that
     /// [`crate::Syntax::may_differ_from_fresh`]).
     approximate: bool,
+    /// With [`Self::has_error`]: the chunks before this one's start are as
+    /// in a document without the error, each analysed alone and
+    /// found whole; settling goes on from here (#577). 0 when none are.
+    clean: usize,
     /// The chunks holding a large fenced block, by start.
     fences: Vec<Fence>,
     /// The chunks holding another block too large for a chunk, by start.
@@ -221,9 +233,39 @@ impl Chunked {
             quotes,
             has_error: self.has_error,
             approximate: self.approximate,
+            clean: self.clean,
             fences: self.fences.clone(),
             bigs: self.bigs.clone(),
         }
+    }
+
+    /// Nothing analysed yet.
+    fn empty() -> Self {
+        Self {
+            starts: Vec::new(),
+            other: Vec::new(),
+            headings: Vec::new(),
+            quotes: Vec::new(),
+            has_error: false,
+            approximate: false,
+            clean: 0,
+            fences: Vec::new(),
+            bigs: Vec::new(),
+        }
+    }
+
+    /// Only the chunks before the one starting at `at`, on line `row`, as
+    /// a document without a syntax error so far.
+    fn truncate(&mut self, at: usize, row: usize) {
+        self.starts.retain(|&s| s < at);
+        self.other.retain(|f| f.start < row);
+        self.headings.retain(|h| h.row < row);
+        self.quotes.retain(|q| q.row < row);
+        self.fences.retain(|f| f.start < at);
+        self.bigs.retain(|g| g.start < at);
+        self.has_error = false;
+        self.approximate = false;
+        self.clean = 0;
     }
 
     /// Whether an analysis from scratch could give other colours or folds:
@@ -1532,19 +1574,9 @@ impl Highlighter {
             if skipped {
                 return Ok(None);
             }
-            let config = self
-                .config(layers::Grammar::Lang(Lang::Markdown))
-                .ok_or_else(|| HighlightError::Failed("Markdown query did not compile".into()))?;
             let far = (start + 2 * (probe.upto.max(start) - start)).min(text.len());
             let upto = ahead.max(line_end(text, far));
-            probe.tree = crate::incremental::parse(
-                &mut self.parser,
-                &config.hc.language,
-                &text[start..upto],
-                &[],
-                None,
-                cancel,
-            )?;
+            probe.tree = self.parse_blocks(&text[start..upto], &[], cancel)?;
             probe.upto = upto;
         }
         let Some(root) = probe.tree.as_ref().map(tree_sitter::Tree::root_node) else {
@@ -1585,24 +1617,36 @@ impl Highlighter {
         text: &str,
         cancel: Option<&AtomicUsize>,
     ) -> Result<Option<Analysis>, HighlightError> {
+        let done = self.chunks_from(Chunked::empty(), Vec::new(), 0, text, cancel)?;
+        Ok(done.map(|(analysis, _)| analysis))
+    }
+
+    /// The rest of `text` from `at` analysed in chunks from scratch, after
+    /// the chunks before it: `kept` and their `spans`. Also from where on
+    /// the text was analysed: before `at` when a syntax error is found
+    /// there. `None` as [`Self::chunked_fresh`].
+    fn chunks_from(
+        &mut self,
+        mut kept: Chunked,
+        mut spans: Vec<Span>,
+        mut at: usize,
+        text: &str,
+        cancel: Option<&AtomicUsize>,
+    ) -> Result<Option<(Analysis, usize)>, HighlightError> {
         let b = text.as_bytes();
-        let mut kept = Chunked {
-            starts: Vec::new(),
-            other: Vec::new(),
-            headings: Vec::new(),
-            quotes: Vec::new(),
-            has_error: false,
-            approximate: false,
-            fences: Vec::new(),
-            bigs: Vec::new(),
-        };
-        let mut spans: Vec<Span> = Vec::new();
-        let (mut at, mut line) = (0, 0);
-        loop {
+        let from = at;
+        let mut line = lines(&b[..at]);
+        // At least one chunk, also of an empty text.
+        while at < b.len() || kept.starts.is_empty() {
             let p = match self.chunk(b, at, line, None, false, None, cancel)? {
                 Step::Piece(p) => p,
                 Step::TooBig => return Ok(None),
-                Step::Broken => return self.whole(text, cancel),
+                Step::Broken => {
+                    if let Some((done, start)) = self.tail(&mut kept, &mut spans, b, at, cancel)? {
+                        return Ok(Some((done, start.min(from))));
+                    }
+                    return Ok(self.whole(text, cancel)?.map(|a| (a, 0)));
+                }
             };
             kept.starts.push(at);
             append(&mut spans, p.spans);
@@ -1613,12 +1657,9 @@ impl Highlighter {
             kept.bigs.extend(p.big);
             line += lines(&b[at..p.end]);
             at = p.end;
-            if at >= b.len() {
-                break;
-            }
         }
         let folds = kept.folds(b);
-        Ok(Some((kept, spans, folds)))
+        Ok(Some(((kept, spans, folds), from)))
     }
 
     /// `prev` (of the text before `edit`) updated for `text`: the chunks
@@ -1657,7 +1698,10 @@ impl Highlighter {
         let start_line = lines(&b[..start]);
         // With such an error in the document, the chunks the edit reaches
         // are analysed all the same (#680), and the result is approximate.
-        let mut lenient = prev.has_error;
+        // In the chunks before the error, strictly at first: those stay
+        // as in a document without it (#577).
+        let mut lenient = prev.has_error && start >= prev.clean;
+        let mut clean = prev.clean;
         let mut kept = Chunked {
             starts: starts[..first].to_vec(),
             other: Vec::new(),
@@ -1665,6 +1709,7 @@ impl Highlighter {
             quotes: Vec::new(),
             has_error: false,
             approximate: false,
+            clean: 0,
             fences: prev
                 .fences
                 .iter()
@@ -1699,10 +1744,11 @@ impl Highlighter {
                 cancel,
             )? {
                 Step::Piece(p) => p,
-                Step::TooBig => return Ok(None),
+                Step::TooBig if lenient || !prev.has_error => return Ok(None),
                 // A new such error: this chunk and the rest leniently.
-                Step::Broken => {
+                Step::Broken | Step::TooBig => {
                     lenient = true;
+                    clean = at;
                     continue;
                 }
             };
@@ -1809,8 +1855,17 @@ impl Highlighter {
                         }),
                 ),
         );
-        kept.has_error = lenient;
-        kept.approximate = lenient;
+        if prev.has_error && !lenient {
+            // No error up to `at`; the one the document has is after it.
+            clean = if prev.clean > edit.old_end_byte {
+                shift(prev.clean).max(at)
+            } else {
+                at
+            };
+        }
+        kept.has_error = lenient || prev.has_error;
+        kept.approximate = kept.has_error;
+        kept.clean = clean;
         let region = start..at;
         self.spliced = Some(crate::incremental::splice_in_place(
             prev_spans, fresh, &region, edit,
@@ -1831,9 +1886,12 @@ impl Highlighter {
     /// first, so two sets are not held at once; `prev` then still counts
     /// as differing, and an edit in such a block analyses it again from
     /// scratch. Without, `prev` is left as it was (a cancelled settling
-    /// loses nothing). Also the region analysed again. `None` when only an
-    /// analysis of the whole text settles it: an approximate result
-    /// (#680), or one that is still approximate after this.
+    /// loses nothing). With a syntax error in the document its chunks
+    /// cannot keep (#680), everything from the first chunk on that is not
+    /// clean ([`Chunked::clean`]) or may differ is analysed again. Also the
+    /// region analysed again. `None` when only an analysis of the whole
+    /// text settles it: there is no such chunk before it, or the result is
+    /// still approximate after this.
     pub(crate) fn chunked_settle(
         &mut self,
         prev: &mut Chunked,
@@ -1842,9 +1900,6 @@ impl Highlighter {
         free_first: bool,
         cancel: Option<&AtomicUsize>,
     ) -> Result<Option<(Analysis, Range<usize>)>, HighlightError> {
-        if prev.approximate || prev.has_error {
-            return Ok(None);
-        }
         let mut differing: Vec<usize> = Vec::new();
         for f in &mut prev.fences {
             if f.may_differ() {
@@ -1867,6 +1922,28 @@ impl Highlighter {
             }
         }
         differing.sort_unstable();
+        if prev.approximate || prev.has_error {
+            let from = differing.first().map_or(prev.clean, |&d| d.min(prev.clean));
+            if from == 0 {
+                return Ok(None);
+            }
+            let mut kept = prev.clone();
+            // All of the text (its last line may have no line break) when
+            // nothing is left to analyse.
+            let row = if from < text.len() {
+                lines(&text.as_bytes()[..from])
+            } else {
+                usize::MAX
+            };
+            kept.truncate(from, row);
+            let mut spans = prev_spans.to_vec();
+            clip_spans(&mut spans, from);
+            let done = self.chunks_from(kept, spans, from, text, cancel)?;
+            return Ok(done.map(|((kept, mut spans, folds), start)| {
+                spans.shrink_to_fit();
+                ((kept, spans, folds), start..text.len())
+            }));
+        }
         let mut cur = prev.clone();
         // Nothing of theirs to reuse: analysed from scratch.
         for f in &mut cur.fences {
@@ -2021,6 +2098,11 @@ impl Highlighter {
         if cut {
             kept.fences[k].capped = true;
         }
+        // How far an error elsewhere reaches may change with any text.
+        kept.approximate |= kept.has_error;
+        if kept.clean > edit.start_byte {
+            kept.clean = delta(kept.clean);
+        }
         self.spliced = Some(crate::incremental::splice_in_place(
             prev_spans, fresh, &region, edit,
         ));
@@ -2162,15 +2244,48 @@ impl Highlighter {
         cancel: Option<&AtomicUsize>,
     ) -> Result<Option<Analysis>, HighlightError> {
         let b = text.as_bytes();
-        let (top, mut spans) = self.analyze_fresh(Lang::Markdown, b, cancel)?;
-        let Some(tree) = top.tree.as_ref() else {
+        let Some(tree) = self.parse_blocks(b, &[], cancel)? else {
             return Ok(None);
         };
         let root = tree.root_node();
         let mut folds = folds::collect(Lang::Markdown, root, b);
-        let (_, target, max) = self.md_chunks;
         let mut starts = vec![0];
-        let mut at = 0;
+        self.cut_after(root, b, &mut starts);
+        let kept = Chunked {
+            starts,
+            other: folds::collect_with(Lang::Markdown, root, b, true, &[]),
+            headings: folds::markdown_headings(root, b.len()),
+            has_error: true,
+            ..Chunked::empty()
+        };
+        let full = vec![layers::FULL];
+        let mut spans = layers::highlight_tree(self, b, cancel, full, tree, 0..b.len())?;
+        spans.shrink_to_fit();
+        folds.shrink_to_fit();
+        Ok(Some((kept, spans, folds)))
+    }
+
+    /// The block grammar's parse of `ranges` of `text` (all of it when
+    /// empty), without what is injected.
+    fn parse_blocks(
+        &mut self,
+        text: &[u8],
+        ranges: &[TsRange],
+        cancel: Option<&AtomicUsize>,
+    ) -> Result<Option<tree_sitter::Tree>, HighlightError> {
+        let config = self
+            .config(layers::Grammar::Lang(Lang::Markdown))
+            .ok_or_else(|| HighlightError::Failed("Markdown query did not compile".into()))?;
+        let language = &config.hc.language;
+        crate::incremental::parse(&mut self.parser, language, text, ranges, None, cancel)
+    }
+
+    /// Cut `b` into chunks after the last of `starts`, where `root` (its
+    /// tree, with a syntax error the chunks cannot keep) has a block at
+    /// the top level, else at the next place one may start.
+    fn cut_after(&self, root: Node<'_>, b: &[u8], starts: &mut Vec<usize>) {
+        let (_, target, max) = self.md_chunks;
+        let mut at = starts.last().copied().unwrap_or(0);
         while let Some(first) = next_boundary(b, at + target.max(1)) {
             // The first place the whole tree confirms within `max`, else
             // the first candidate.
@@ -2187,19 +2302,137 @@ impl Highlighter {
             starts.push(end);
             at = end;
         }
-        let kept = Chunked {
-            starts,
-            other: folds::collect_with(Lang::Markdown, root, b, true, &[]),
-            headings: folds::markdown_headings(root, b.len()),
-            quotes: Vec::new(),
-            has_error: true,
-            approximate: false,
-            fences: Vec::new(),
-            bigs: Vec::new(),
+    }
+
+    /// A document whose chunk at `broken` has a syntax error the chunks
+    /// cannot keep, after the chunks `kept` (with `spans`) without one:
+    /// analysed whole as by [`Self::whole`], but parsed only from a heading
+    /// at least [`BEFORE_ERROR`] chunks before the error, under the
+    /// headings it is in, and highlighted only from the error's chunk on
+    /// (#577). The text before parses as it did in chunks, unless the error
+    /// takes some of it in: that shows in the chunks parsed before it, and
+    /// then `None`, as when there is no such heading. `kept` and `spans` are
+    /// taken into the result, else of no more use. Also where the text
+    /// highlighted starts.
+    fn tail(
+        &mut self,
+        kept: &mut Chunked,
+        spans: &mut Vec<Span>,
+        b: &[u8],
+        broken: usize,
+        cancel: Option<&AtomicUsize>,
+    ) -> Result<Option<(Analysis, usize)>, HighlightError> {
+        // Where chunks start up to the error's.
+        kept.starts.push(broken);
+        let Some(first) = kept
+            .starts
+            .len()
+            .checked_sub(BEFORE_ERROR + 1)
+            .and_then(|last| (1..=last).rev().find(|&i| heading_line(b, kept.starts[i])))
+        else {
+            return Ok(None);
         };
+        let start = kept.starts[first];
+        let row = lines(&b[..start]);
+        // The headings whose sections `start` is in: of a higher level than
+        // its own, with no heading in between that ends them.
+        let level = b[start..].iter().take_while(|&&c| c == b'#').count();
+        let mut open: Vec<folds::Heading> = Vec::new();
+        let mut above = level;
+        for h in kept.headings.iter().rev().filter(|h| h.row < row) {
+            if usize::from(h.level) < above {
+                above = usize::from(h.level);
+                open.push(*h);
+            }
+        }
+        open.reverse();
+        let mut ranges = Vec::with_capacity(open.len() + 1);
+        let (mut at, mut at_row) = (0, 0);
+        for h in &open {
+            while at_row < h.row {
+                at = line_end(b, at);
+                at_row += 1;
+            }
+            ranges.push(ts_range(b, at, at_row, at..line_end(b, at)));
+        }
+        ranges.push(ts_range(b, start, row, start..b.len()));
+        let Some(tree) = self.parse_blocks(b, &ranges, cancel)? else {
+            return Ok(None);
+        };
+        let root = tree.root_node();
+        // The last chunk that starts before the error, where a block does
+        // in this tree too.
+        let error = first_error(root).unwrap_or(b.len());
+        let Some(k) = (first + BEFORE_ERROR..kept.starts.len()).rev().find(|&i| {
+            let s = kept.starts[i];
+            s <= error && !quote_line(b, s) && block_start_at(root, s, false)
+        }) else {
+            return Ok(None);
+        };
+        let headings = folds::markdown_headings(root, b.len());
+        let place = |h: &folds::Heading| (h.row, h.level);
+        let found = headings.iter().filter(|h| h.row < row).map(place);
+        if !open.iter().map(place).eq(found) {
+            return Ok(None);
+        }
+        // Chunks as they were before `clean`, and this tree from there on.
+        let clean = kept.starts[k];
+        let clean_row = lines(&b[..clean]);
+        let mut kept = std::mem::replace(kept, Chunked::empty());
+        let mut spans = std::mem::take(spans);
+        kept.truncate(clean, clean_row);
+        clip_spans(&mut spans, clean);
+        kept.starts.push(clean);
+        self.cut_after(root, b, &mut kept.starts);
+        kept.has_error = true;
+        kept.clean = clean;
+        kept.other.extend(
+            folds::collect_with(Lang::Markdown, root, b, true, &[])
+                .into_iter()
+                .filter(|f| f.start >= clean_row),
+        );
+        // Sections before `clean` that the error ends: folded so here, but
+        // not kept so, for when it is gone.
+        let before = kept.headings.clone();
+        for h in &mut kept.headings {
+            if let Ok(i) = headings.binary_search_by_key(&h.row, |t| t.row) {
+                h.last = headings[i].last;
+            }
+        }
+        let after = headings.iter().filter(|h| h.row >= clean_row);
+        kept.headings.extend(after.clone().copied());
+        let folds = kept.folds(b);
+        kept.headings = before;
+        kept.headings.extend(after.copied());
+        let rest = layers::highlight_tree(self, b, cancel, ranges, tree, clean..b.len())?;
+        append(&mut spans, rest);
         spans.shrink_to_fit();
-        folds.shrink_to_fit();
-        Ok(Some((kept, spans, folds)))
+        #[cfg(test)]
+        {
+            self.tails += 1;
+        }
+        Ok(Some(((kept, spans, folds), clean)))
+    }
+}
+
+/// Where the first syntax error of a tree starts.
+fn first_error(root: Node<'_>) -> Option<usize> {
+    let mut node = root;
+    loop {
+        if node.is_error() || node.is_missing() {
+            return Some(node.start_byte());
+        }
+        let mut c = node.walk();
+        let next = node.children(&mut c).find(Node::has_error)?;
+        node = next;
+    }
+}
+
+/// Only the spans of the text before `end`.
+fn clip_spans(spans: &mut Vec<Span>, end: usize) {
+    spans.truncate(spans.partition_point(|s| s.range.start < end));
+    if let Some(l) = spans.last_mut() {
+        l.range.end = l.range.end.min(end);
     }
 }
 
@@ -4130,6 +4363,133 @@ mod tests {
         }
     }
 
+    /// A syntax error the chunks cannot keep (#680) is settled from near
+    /// it on, not by analysing the whole document again (#577), as is the
+    /// same text once the error is gone, with the folds of the sections the
+    /// error had ended; a further edit before the error keeps that.
+    #[test]
+    fn a_syntax_error_is_settled_from_near_it() {
+        let part = |i: usize| format!("## Part {i}\n\nSome *text* and `code`.\n\n- item\n\n");
+        let doc: String = std::iter::once("# Title\n\nintro\n\n".to_owned())
+            .chain((0..200).map(part))
+            .collect();
+        let at = doc.find("## Part 150").unwrap();
+        let mut h = Highlighter::new();
+        h.set_markdown_chunks(0, 64, 1024);
+        let mut syn = h.analyze(Lang::Markdown, doc.clone(), None, None).unwrap();
+        let error = "| `y |\n|--\n**b\n\n";
+        let broken = format!("{}{error}{}", &doc[..at], &doc[at..]);
+        let early = broken.replacen("Part 20\n", "Part *20*\n", 1);
+        let fixed = early.replacen(error, "", 1);
+        for (name, text, tails) in [
+            ("broken", &broken, 1),
+            ("edited before the error", &early, 2),
+            ("fixed", &fixed, 2),
+        ] {
+            syn = h
+                .analyze(Lang::Markdown, text.clone(), Some(&syn), None)
+                .unwrap();
+            assert!(syn.may_differ_from_fresh(), "{name}");
+            let settled = h
+                .settle_parts(&mut syn, true, None)
+                .unwrap()
+                .expect("in parts");
+            let fresh = Highlighter::new()
+                .analyze(Lang::Markdown, text.clone(), None, None)
+                .unwrap();
+            assert_eq!(settled.spans(), fresh.spans(), "{name}");
+            assert_eq!(settled.folds(), fresh.folds(), "{name}");
+            assert!(!settled.may_differ_from_fresh(), "{name}");
+            assert_eq!(h.tails, tails, "{name}");
+            let region = settled.rehighlighted();
+            assert!(
+                region.start > at - 1024,
+                "{name}: {region:?}, error at {at}"
+            );
+            syn = settled;
+        }
+        // The error gone: nothing is left to settle after the next key.
+        let next = format!("x{fixed}");
+        let syn = h.analyze(Lang::Markdown, next, Some(&syn), None).unwrap();
+        assert!(!syn.may_differ_from_fresh());
+    }
+
+    /// Large enough random documents that a syntax error is parsed from
+    /// near it on (#577), and random edits from results settled so: equal
+    /// to the whole document's analysis. As [`long_edit_fuzz`] for the
+    /// seed and rounds.
+    #[test]
+    fn errors_parsed_from_near_them_equal_the_whole_document() {
+        let var = |k: &str| std::env::var(k).ok()?.parse::<u64>().ok();
+        let mut rng = Rng(var("TEXT3_FUZZ_SEED").unwrap_or(0x5bd1_e995));
+        let rounds = var("TEXT3_FUZZ_ROUNDS").unwrap_or(60);
+        let pieces: Vec<&str> = ADVERSARIAL
+            .iter()
+            .flat_map(|t| t.split_inclusive("\n\n"))
+            .collect();
+        let clean = ["text *a*\n\n", "- b\n\n", "> c\n\n", "`d` e\n\n"];
+        let errors = ["| `y |\n|--\n**b\n\n", "- | a |\n  |--\n\n"];
+        let mut h = Highlighter::new();
+        let mut whole = Highlighter::new();
+        for round in 0..rounds {
+            let max = if round % 2 == 1 { 160 } else { usize::MAX };
+            h.set_markdown_chunks(0, [1, 16, 64][round as usize % 3], max);
+            let mut text = String::new();
+            for i in 0..30 {
+                text.push_str(match rng.below(4) {
+                    0 => ["# A\n\n", "## B\n\n", "### C\n", " ## D\n\n"][rng.below(4)],
+                    1 if i > 15 => pieces[rng.below(pieces.len())],
+                    _ => clean[rng.below(clean.len())],
+                });
+            }
+            let mut prev: Option<crate::Syntax> = None;
+            for step in 0..12 {
+                let mut i = rng.below(text.len() + 1);
+                while !text.is_char_boundary(i) {
+                    i -= 1;
+                }
+                let line = text[..i].rfind('\n').map_or(0, |i| i + 1);
+                match rng.below(6) {
+                    0 => text.insert_str(line, errors[rng.below(errors.len())]),
+                    1 => text.insert_str(line, pieces[rng.below(pieces.len())]),
+                    2 => {
+                        for e in errors {
+                            text = text.replacen(e, "", 1);
+                        }
+                    }
+                    3 => {
+                        let end = text[i..]
+                            .char_indices()
+                            .nth(12)
+                            .map_or(text.len(), |c| i + c.0);
+                        text.replace_range(i..end, "");
+                    }
+                    _ => text.insert_str(i, ["x", "\n", "# ", "`", "\n\n"][rng.below(5)]),
+                }
+                let syn = h
+                    .analyze(Lang::Markdown, text.clone(), prev.as_ref(), None)
+                    .unwrap();
+                let fresh = whole
+                    .analyze(Lang::Markdown, text.clone(), None, None)
+                    .unwrap();
+                let settled = match syn.may_differ_from_fresh() {
+                    true => settle(&mut h, &syn),
+                    false => syn.clone(),
+                };
+                let at = format!("round {round} step {step}: {text:?}");
+                assert_eq!(settled.spans(), fresh.spans(), "{at}");
+                assert_eq!(settled.folds(), fresh.folds(), "{at}");
+                prev = Some(if step % 3 == 0 { syn } else { settled }).filter(|s| s.is_chunked());
+            }
+        }
+        println!("{} parsed from near the error", h.tails);
+        assert!(
+            h.tails as u64 > rounds,
+            "{} parsed from near the error",
+            h.tails
+        );
+    }
+
     /// A block that cannot be cut, with many places where a block could
     /// start but none at the top level (a loose numbered list), is found
     /// with the block grammar alone (#805): the full analysis runs once
@@ -4164,8 +4524,9 @@ mod tests {
     /// (#577), typing where the result can differ from a fresh one: an
     /// error in a 512 KiB fenced Rust block, an open comment in it
     /// (highlighted only around the edit), JavaScript in a fenced block,
-    /// an error in a 256 KiB list, and a broken table outside them (an
-    /// error the chunks cannot keep). For each: whether the worker settles
+    /// a broken table after a 256 KiB list, in the middle of the document,
+    /// and one at its start (errors the chunks cannot keep, #680: settled
+    /// from near them on). For each: whether the worker settles
     /// it, the time an analysis from scratch takes, and the time settling
     /// in parts takes (`Highlighter::settle_parts`) and what it analyses;
     /// then the next key from the result with its trees and with them
