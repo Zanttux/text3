@@ -36,6 +36,17 @@ const fn hex(v: u32) -> Color32 {
     Color32::from_rgb((v >> 16) as u8, (v >> 8) as u8, v as u8)
 }
 
+/// The palette with its find match colour set (`match`).
+const fn with_find_match(p: Palette, c: u32) -> Palette {
+    Palette {
+        ui: UiKeys {
+            find_match: Some(hex(c)),
+            ..UiKeys::NONE
+        },
+        ..p
+    }
+}
+
 #[allow(clippy::too_many_arguments)]
 const fn theme(
     dark: bool,
@@ -160,20 +171,25 @@ static GRUVBOX_DARK: Palette = theme(
         0xfb4934, 0xb8bb26, 0xfe8019, 0x928374, 0xd3869b, 0x8ec07c, 0xfabd2f, 0x83a598, 0x8ec07c,
     ],
 );
-static ONE_DARK: Palette = theme(
-    true,
-    0x282c34,
-    0x21252b,
-    0xabb2bf,
-    0x848b98,
-    0x61afef,
-    0x3e4451,
-    0x737984,
-    0xe06c75,
-    0xe5c07b,
-    [
-        0xc678dd, 0x98c379, 0x56b6c2, 0x848b98, 0xd19a66, 0x61afef, 0xe5c07b, 0xe06c75, 0xd19a66,
-    ],
+static ONE_DARK: Palette = with_find_match(
+    theme(
+        true,
+        0x282c34,
+        0x21252b,
+        0xabb2bf,
+        0x848b98,
+        0x61afef,
+        0x3e4451,
+        0x737984,
+        0xe06c75,
+        0xe5c07b,
+        [
+            0xc678dd, 0x98c379, 0x56b6c2, 0x848b98, 0xd19a66, 0x61afef, 0xe5c07b, 0xe06c75,
+            0xd19a66,
+        ],
+    ),
+    // #952: the warning tint made text 2.9:1; this keeps 4.6:1.
+    0x4a4326,
 );
 static TOMORROW_NIGHT: Palette = theme(
     true,
@@ -784,12 +800,24 @@ mod tests {
     #[test]
     fn unset_ui_keys_draw_as_before() {
         for (id, _, p) in BUNDLED {
-            assert_eq!(p.ui, UiKeys::NONE, "{id}: sets no UI key");
+            if id == "one-dark" {
+                // #952: only a readable find match tint.
+                let own = UiKeys {
+                    find_match: p.ui.find_match,
+                    ..UiKeys::NONE
+                };
+                assert_eq!(p.ui, own, "{id}: sets only `match`");
+                assert!(p.ui.find_match.is_some());
+            } else {
+                assert_eq!(p.ui, UiKeys::NONE, "{id}: sets no UI key");
+            }
             assert_eq!(p.tab_active_bg(), p.canvas, "{id}");
             assert_eq!(p.tab_inactive_bg(), p.surface, "{id}");
             assert_eq!(p.tab_accent_colour(), p.accent, "{id}");
             assert_eq!(p.line_number_active_colour(), p.text, "{id}");
-            assert_eq!(p.find_match_bg(), p.warning.gamma_multiply(0.35), "{id}");
+            if id != "one-dark" {
+                assert_eq!(p.find_match_bg(), p.warning.gamma_multiply(0.35), "{id}");
+            }
             assert_eq!(p.find_match_current_bg(), p.find_match_bg(), "{id}");
             assert_eq!(p.bracket_match_colour(), p.muted, "{id}");
             // Batch B (#935).
@@ -929,13 +957,33 @@ mod tests {
                 let floor = if k == "active tab text" { 4.5 } else { 3.0 };
                 let r = contrast(fg, bg);
                 println!("{id}: {k} {r:.2}");
-                // One Dark's find tint is 2.9:1 today; fixing it changes
-                // its pixels, so it is listed here, not hidden (#934).
-                if k == "text on find match" && id == "one-dark" {
-                    assert!(r >= 2.85, "{id}: {k} {r:.2}");
-                    continue;
-                }
+                // One Dark sets `match` to reach 4.5:1 (#952).
+                let floor = if k == "text on find match" && id == "one-dark" {
+                    4.5
+                } else {
+                    floor
+                };
                 assert!(r >= floor, "{id}: {k} {r:.2}");
+            }
+        }
+    }
+
+    /// Find matches stay findable (#952, WCAG 1.4.11): each bundled theme's
+    /// match cue (the fill, else its outline) is 3:1 on the canvas, and
+    /// only One Dark has an outline.
+    #[test]
+    fn find_match_cue_is_visible() {
+        for (id, _, p) in BUNDLED {
+            let fill = crate::theme::over(p.find_match_bg(), p.canvas);
+            let r = contrast(fill, p.canvas);
+            let cue = match p.find_match_outline() {
+                Some(o) => contrast(o, p.canvas),
+                None => r,
+            };
+            println!("{id}: fill {r:.2} cue {cue:.2}");
+            assert_eq!(p.find_match_outline().is_some(), id == "one-dark", "{id}");
+            if id == "one-dark" {
+                assert!(cue >= 3.0, "{id}: {cue:.2}");
             }
         }
     }
