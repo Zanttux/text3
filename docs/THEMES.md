@@ -59,8 +59,8 @@ tinted), `match-current` (match), `bracket-match` (muted). The palette grows by 
 only where they are drawn. Bundled themes set none, except the `match` of One Dark, Solarized
 Light and Dark, Nord and Tomorrow Night: the default tint put body text
 under 4.5:1 on a match (#952, #965). A match whose fill is under 3:1 on
-the canvas also gets a 1 px outline in `warning` (or `text`). Their
-contrast pairs are in the AA test.
+the canvas also gets a 1 px outline in `warning` (or `text`). The
+bundled themes' contrast pairs are in the AA test.
 
 Batch B (#935): `sidebar`, `statusbar`, `minimap` (all surface),
 `toolbar` (the window background), `minimap-view` (text, faint),
