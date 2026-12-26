@@ -119,12 +119,6 @@ fn kind_of(lang: Lang, node: Node<'_>) -> Option<SymbolKind> {
         },
         Lang::Lua => (k == "function_declaration").then_some(Function),
         Lang::Bash => (k == "function_definition").then_some(Function),
-        Lang::PowerShell => match k {
-            "function_statement" | "class_method_definition" => Some(Function),
-            "class_statement" => Some(Type),
-            _ => None,
-        },
-        Lang::Zig => (k == "function_declaration").then_some(Function),
         Lang::CMake => matches!(k, "function_def" | "macro_def").then_some(Function),
         // Lexed languages have no tree (never reach here); Batch, Make and
         // R define functions in ways the grammars don't name.
@@ -137,10 +131,12 @@ fn kind_of(lang: Lang, node: Node<'_>) -> Option<SymbolKind> {
         | Lang::Makefile
         | Lang::ObjectiveC
         | Lang::Perl
+        | Lang::PowerShell
         | Lang::R
         | Lang::Scala
         | Lang::Sql
-        | Lang::Swift => None,
+        | Lang::Swift
+        | Lang::Zig => None,
         // Data and markup: no symbols (Markdown headings come from the
         // Markdown outline).
         Lang::Css
@@ -191,7 +187,7 @@ fn name_of(lang: Lang, node: Node<'_>, source: &[u8]) -> Option<String> {
     if let Some(n) = node.child_by_field_name("name") {
         return Some(tidy(text(n, source))).filter(|n| !n.is_empty());
     }
-    // PowerShell names have no field: the first name-like child.
+    // Some grammars' names have no field: the first name-like child.
     let mut cursor = node.walk();
     let name = node.named_children(&mut cursor).find(|c| {
         matches!(
@@ -378,7 +374,7 @@ fn main() {}
     }
 
     #[test]
-    fn ruby_php_lua_bash_powershell() {
+    fn ruby_php_lua_bash() {
         let rb = "module M\n  class C\n    def run; end\n  end\nend\n";
         assert_eq!(
             names(Lang::Ruby, rb),
@@ -395,12 +391,6 @@ fn main() {}
         assert_eq!(
             names(Lang::Bash, sh),
             vec![n("build", 0, 0), n("test", 3, 0)]
-        );
-        let ps =
-            "function Get-Thing {\n  param($a)\n}\nclass Box {\n  [int] Size() { return 1 }\n}\n";
-        assert_eq!(
-            names(Lang::PowerShell, ps),
-            vec![n("Get-Thing", 0, 0), n("Box", 3, 0), n("Size", 4, 1)]
         );
     }
 
