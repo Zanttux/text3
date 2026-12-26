@@ -889,6 +889,8 @@ theme-error-size = { $file } is larger than { $max } KB
 theme-error-encoding = { $file } is not UTF-8 text
 theme-error-read = { $file } could not be read: { $reason }
 theme-error-too-many = { $file } was not read: only the first { $max } theme files are read
+theme-error-kept = { $error }. The theme keeps its current look; fix the file and save again.
+theme-file-missing = The theme file is missing or empty. The theme keeps its current look; restore the file and save it.
 
 # Printing (#468).
 # File menu item and command palette entry. Opens the system print dialog, so it ends in “…”.

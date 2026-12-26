@@ -82,6 +82,14 @@ folder is read in the background each time Settings › Appearance is
 shown, and again when the window becomes active while it is shown; the
 full list and the errors appear a moment later.
 
+Edits show without choosing the theme again (#933): saving the chosen
+theme's file in Text³, or returning to the window after another editor
+changed it, reads that file again in the background. A file with an error
+keeps the current look and the error (file and line) appears in the status
+bar and in Settings; fixing and saving it applies the colours. No watcher
+runs and nothing is read for a bundled theme: the cost is one `stat` of the
+chosen file when the window regains focus.
+
 The user guide, with what every key colours, contrast advice, the error
 messages and a complete example that a test loads: the wiki page
 [Make your own theme](wiki/Make-your-own-theme.md).

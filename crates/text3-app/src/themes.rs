@@ -14,7 +14,7 @@
 //! theme. The wiki page docs/wiki/Make-your-own-theme.md documents the
 //! format; tests check its key table and example against this parser.
 
-use std::path::Path;
+use std::path::{Path, PathBuf};
 use std::sync::{Mutex, PoisonError};
 
 use eframe::egui::Color32;
@@ -674,28 +674,40 @@ fn same_file(a: &Path, b: &Path) -> bool {
 pub fn chosen(config_dir: Option<&Path>, id: Option<&str>) -> (Vec<ThemeEntry>, Vec<ThemeError>) {
     let mut out = bundled();
     let mut errors = Vec::new();
-    let stem = id.and_then(|id| id.strip_prefix("user:"));
-    // A plain file name only: never a path out of the themes folder,
-    // nor a Windows device.
-    let stem = stem.filter(|s| {
-        !s.is_empty()
-            && !is_device_name(s)
-            && Path::new(s)
-                .file_name()
-                .is_some_and(|n| n == std::ffi::OsStr::new(s))
-    });
-    if let (Some(dir), Some(stem)) = (config_dir, stem) {
-        let path = dir.join("themes").join(format!("{stem}.theme"));
-        if let Ok(Some((f, len))) = open_regular(&path)
-            && len > 0
-        {
-            match load_from(f, file_name(&path)) {
-                Ok(theme) => out.push(user_entry(stem, theme)),
-                Err(e) => errors.push(e),
-            }
+    if let Some((path, stem)) = chosen_path(config_dir, id)
+        && let Ok(Some((f, len))) = open_regular(&path)
+        && len > 0
+    {
+        match load_from(f, file_name(&path)) {
+            Ok(theme) => out.push(user_entry(&stem, theme)),
+            Err(e) => errors.push(e),
         }
     }
     (out, errors)
+}
+
+/// The file of the chosen user theme `id` (`user:<stem>`) and its stem:
+/// a plain file name in `config_dir/themes`, never a path out of the
+/// folder, nor a Windows device. `None` for a bundled theme (#933).
+pub fn chosen_path(config_dir: Option<&Path>, id: Option<&str>) -> Option<(PathBuf, String)> {
+    let stem = id?.strip_prefix("user:")?;
+    let plain = !stem.is_empty()
+        && !is_device_name(stem)
+        && Path::new(stem)
+            .file_name()
+            .is_some_and(|n| n == std::ffi::OsStr::new(stem));
+    if !plain {
+        return None;
+    }
+    let path = config_dir?.join("themes").join(format!("{stem}.theme"));
+    Some((path, stem.to_owned()))
+}
+
+/// `saved` is the file of the chosen user theme `id` (a save in a tab,
+/// #933). Looks at the disk only for a `.theme` file.
+pub fn is_chosen_file(config_dir: Option<&Path>, id: Option<&str>, saved: &Path) -> bool {
+    saved.extension().is_some_and(|e| e == "theme")
+        && chosen_path(config_dir, id).is_some_and(|(own, _)| same_file(&own, saved))
 }
 
 /// All themes: bundled, then user themes from `config_dir/themes`, and

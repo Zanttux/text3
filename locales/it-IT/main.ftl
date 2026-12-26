@@ -863,6 +863,8 @@ theme-error-size = { $file } supera { $max } KB
 theme-error-encoding = { $file } non è testo UTF-8
 theme-error-read = Impossibile leggere { $file }: { $reason }
 theme-error-too-many = { $file } non è stato letto: vengono letti solo i primi { $max } file di tema
+theme-error-kept = { $error }. Il tema mantiene l’aspetto attuale; correggi il file e salva di nuovo.
+theme-file-missing = Il file del tema manca o è vuoto. Il tema mantiene l’aspetto attuale; ripristina il file e salvalo.
 
 file-print = Stampa…
 file-export-pdf = Esporta come PDF…

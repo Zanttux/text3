@@ -833,6 +833,8 @@ theme-error-size = { $file } 大于 { $max } KB
 theme-error-encoding = { $file } 不是 UTF-8 文本
 theme-error-read = 无法读取 { $file }：{ $reason }
 theme-error-too-many = 未读取 { $file }：只读取前 { $max } 个主题文件
+theme-error-kept = { $error }。主题保持当前外观；请修正文件后重新保存。
+theme-file-missing = 主题文件缺失或为空。主题保持当前外观；请恢复文件并保存。
 
 file-print = 打印…
 file-export-pdf = 导出为 PDF…

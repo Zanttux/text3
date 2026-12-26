@@ -1624,14 +1624,15 @@ impl Shell {
         }
     }
 
+    /// The chosen colour theme, if it is in the list.
+    fn chosen_entry(&self) -> Option<&crate::themes::ThemeEntry> {
+        let id = self.settings.color_theme.as_ref()?;
+        self.themes.list.iter().find(|t| &t.id == id)
+    }
+
     /// The palette of the chosen colour theme, if it is in the list.
     fn chosen_palette(&self) -> Option<&'static theme::Palette> {
-        let id = self.settings.color_theme.as_ref()?;
-        self.themes
-            .list
-            .iter()
-            .find(|t| &t.id == id)
-            .map(|t| t.palette)
+        self.chosen_entry().map(|t| t.palette)
     }
 
     /// Run a text tool on the selection (or whole document) as one edit.
