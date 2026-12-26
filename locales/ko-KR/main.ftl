@@ -120,6 +120,14 @@ settings-theme = 테마
 settings-theme-system = 시스템 설정 따르기
 settings-theme-system-detail = 시스템의 밝게, 어둡게, 고대비 설정을 따릅니다.
 settings-theme-open-folder = 테마 폴더 열기
+settings-theme-import = 테마 가져오기…
+settings-theme-import-hint = TextMate .tmTheme 또는 VS Code 색 테마(.json)를 선택하세요. 테마 폴더에 .theme 파일로 한 번 변환됩니다.
+settings-theme-import-done = { $file }(으)로 가져왔습니다. 색: { $colours }. 사용하지 않은 설정: { $dropped }.
+settings-theme-import-failed = { $name }을(를) 가져올 수 없습니다: { $reason }
+settings-theme-import-too-large = 파일이 1 MiB보다 큽니다.
+settings-theme-import-invalid = TextMate .tmTheme도 VS Code 색 테마도 아닙니다.
+settings-theme-import-no-colours = Text³에서 쓸 수 있는 색이 테마에 없습니다.
+settings-theme-import-no-folder = 설정 폴더가 없습니다.
 # Settings › Appearance check box. The arrows scroll the row of open-file tabs sideways.
 settings-tab-scroll-arrows = 탭을 스크롤하는 화살표 표시
 settings-tab-scroll-arrows-detail = 모든 탭이 들어가지 않으면 탭 왼쪽에 화살표가 나타납니다.
@@ -808,6 +816,7 @@ theme-error-line = { $file }, { $line }행: { $reason }
 theme-error-format = 키 = 값 형식이 필요합니다
 theme-error-key = 알 수 없는 키 “{ $key }”
 theme-error-color = “{ $key }”은(는) #RRGGBB 색이 아닙니다
+theme-error-style = “{ $key }”에는 색 뒤에 bold, italic, underline만 쓸 수 있습니다
 theme-error-name = { $file }: 이름이 없습니다
 theme-error-size = { $file }의 크기가 { $max }KB를 넘습니다
 theme-error-encoding = { $file }은(는) UTF-8 텍스트가 아닙니다

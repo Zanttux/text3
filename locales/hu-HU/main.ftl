@@ -124,6 +124,14 @@ settings-theme = Téma
 settings-theme-system = Rendszerbeállítás szerint
 settings-theme-system-detail = A rendszer világos, sötét és nagy kontrasztú beállítását követi.
 settings-theme-open-folder = Témák mappájának megnyitása
+settings-theme-import = Téma importálása…
+settings-theme-import-hint = Válasszon egy TextMate .tmTheme fájlt vagy egy VS Code színtémát (.json). Egyszer .theme fájllá alakul a témák mappájában.
+settings-theme-import-done = Importálva ezen a néven: { $file }. Színek: { $colours }. Fel nem használt beállítások: { $dropped }.
+settings-theme-import-failed = Nem sikerült importálni: { $name }: { $reason }
+settings-theme-import-too-large = A fájl nagyobb 1 MiB-nál.
+settings-theme-import-invalid = A fájl nem TextMate .tmTheme és nem VS Code színtéma.
+settings-theme-import-no-colours = A témában nincs olyan szín, amelyet a Text³ használni tud.
+settings-theme-import-no-folder = Nincs beállítások mappa.
 # Settings › Appearance check box. The arrows scroll the row of open-file tabs sideways.
 settings-tab-scroll-arrows = Nyilak megjelenítése a lapok görgetéséhez
 settings-tab-scroll-arrows-detail = A nyilak a lapoktól balra jelennek meg, ha nem fér el minden lap.
@@ -837,6 +845,7 @@ theme-error-line = { $file }, { $line }. sor: { $reason }
 theme-error-format = kulcs = érték formátum várható
 theme-error-key = ismeretlen kulcs: „{ $key }”
 theme-error-color = a(z) „{ $key }” nem #RRGGBB szín
+theme-error-style = a(z) „{ $key }” a szín után csak bold, italic vagy underline értéket kaphat
 theme-error-name = { $file }: a név hiányzik
 theme-error-size = a(z) { $file } nagyobb, mint { $max } KB
 theme-error-encoding = a(z) { $file } nem UTF-8 szöveg

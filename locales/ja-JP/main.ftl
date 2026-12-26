@@ -120,6 +120,14 @@ settings-theme = テーマ
 settings-theme-system = システムに合わせる
 settings-theme-system-detail = システムのライト、ダーク、ハイコントラストの設定に従います。
 settings-theme-open-folder = テーマフォルダを開く
+settings-theme-import = テーマをインポート…
+settings-theme-import-hint = TextMate の .tmTheme または VS Code のカラーテーマ (.json) を選択します。テーマフォルダーに .theme ファイルとして一度だけ変換されます。
+settings-theme-import-done = { $file } としてインポートしました。色: { $colours }。未使用の設定: { $dropped }。
+settings-theme-import-failed = { $name } をインポートできませんでした: { $reason }
+settings-theme-import-too-large = ファイルが 1 MiB を超えています。
+settings-theme-import-invalid = TextMate の .tmTheme でも VS Code のカラーテーマでもありません。
+settings-theme-import-no-colours = Text³ で使える色がテーマにありません。
+settings-theme-import-no-folder = 設定フォルダーがありません。
 # Settings › Appearance check box. The arrows scroll the row of open-file tabs sideways.
 settings-tab-scroll-arrows = タブをスクロールする矢印を表示
 settings-tab-scroll-arrows-detail = すべてのタブが収まらないとき、タブの左側に矢印が表示されます。
@@ -808,6 +816,7 @@ theme-error-line = { $file }、{ $line } 行目: { $reason }
 theme-error-format = 「キー = 値」の形式が必要です
 theme-error-key = 不明なキー「{ $key }」
 theme-error-color = 「{ $key }」は #RRGGBB 形式の色ではありません
+theme-error-style = 「{ $key }」の色の後ろに書けるのは bold、italic、underline のみです
 theme-error-name = { $file }: 名前がありません
 theme-error-size = { $file } が { $max } KB を超えています
 theme-error-encoding = { $file } は UTF-8 テキストではありません

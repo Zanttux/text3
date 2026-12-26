@@ -120,6 +120,14 @@ settings-theme = 主题
 settings-theme-system = 跟随系统
 settings-theme-system-detail = 跟随系统的浅色、深色和高对比度设置。
 settings-theme-open-folder = 打开主题文件夹
+settings-theme-import = 导入主题…
+settings-theme-import-hint = 选择 TextMate 的 .tmTheme 或 VS Code 颜色主题 (.json)。它会一次性转换为主题文件夹中的 .theme 文件。
+settings-theme-import-done = 已导入为 { $file }。颜色：{ $colours }。未使用的设置：{ $dropped }。
+settings-theme-import-failed = 无法导入 { $name }：{ $reason }
+settings-theme-import-too-large = 文件大于 1 MiB。
+settings-theme-import-invalid = 该文件不是 TextMate .tmTheme，也不是 VS Code 颜色主题。
+settings-theme-import-no-colours = 主题中没有 Text³ 可用的颜色。
+settings-theme-import-no-folder = 没有设置文件夹。
 # Settings › Appearance check box. The arrows scroll the row of open-file tabs sideways.
 settings-tab-scroll-arrows = 显示用于滚动标签页的箭头
 settings-tab-scroll-arrows-detail = 标签页放不下时，箭头显示在标签页左侧。
@@ -808,6 +816,7 @@ theme-error-line = { $file }，第 { $line } 行：{ $reason }
 theme-error-format = 应为“键 = 值”
 theme-error-key = 未知的键“{ $key }”
 theme-error-color = “{ $key }”不是 #RRGGBB 颜色
+theme-error-style = “{ $key }”的颜色之后只能是 bold、italic 或 underline
 theme-error-name = { $file }：缺少名称
 theme-error-size = { $file } 大于 { $max } KB
 theme-error-encoding = { $file } 不是 UTF-8 文本

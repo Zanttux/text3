@@ -124,6 +124,14 @@ settings-theme = Tema
 settings-theme-system = Come il sistema
 settings-theme-system-detail = Segue le impostazioni chiaro, scuro e contrasto elevato del sistema.
 settings-theme-open-folder = Apri cartella temi
+settings-theme-import = Importa tema…
+settings-theme-import-hint = Scegli un .tmTheme di TextMate o un tema colore di VS Code (.json). Viene convertito una volta in un file .theme nella cartella dei temi.
+settings-theme-import-done = Importato come { $file }. Colori: { $colours }. Impostazioni non usate: { $dropped }.
+settings-theme-import-failed = Impossibile importare { $name }: { $reason }
+settings-theme-import-too-large = Il file supera 1 MiB.
+settings-theme-import-invalid = Il file non è un .tmTheme di TextMate né un tema colore di VS Code.
+settings-theme-import-no-colours = Il tema non ha colori utilizzabili da Text³.
+settings-theme-import-no-folder = La cartella delle impostazioni non esiste.
 # Settings › Appearance check box. The arrows scroll the row of open-file tabs sideways.
 settings-tab-scroll-arrows = Mostra frecce per scorrere le schede
 settings-tab-scroll-arrows-detail = Le frecce compaiono a sinistra delle schede quando non ci stanno tutte.
@@ -838,6 +846,7 @@ theme-error-line = { $file }, riga { $line }: { $reason }
 theme-error-format = previsto chiave = valore
 theme-error-key = chiave sconosciuta «{ $key }»
 theme-error-color = «{ $key }» non è un colore #RRGGBB
+theme-error-style = «{ $key }» ammette solo bold, italic o underline dopo il colore
 theme-error-name = { $file }: il nome manca
 theme-error-size = { $file } supera { $max } KB
 theme-error-encoding = { $file } non è testo UTF-8
