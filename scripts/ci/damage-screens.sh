@@ -31,7 +31,7 @@ session() { # NAME ENV...
   dir="$OUT/$name"; mkdir -p "$dir"
   home=$(mktemp -d)
   mkdir -p "$home/c"
-  printf 'text3-settings 1\ncheck_updates=false\ndefault_apps_asked=true\nupdates_asked=true\n' > "$home/c/settings"
+  printf 'text3-settings 1\ncheck_updates=false\ndefault_apps_asked=true\nupdates_asked=true\nsupport_note_off=true\n' > "$home/c/settings"
   cp "$DOC" "$home/sample.txt"
   rc=0
   xvfb-run -a -s "-screen 0 1280x900x24" sh -s "$dir" "$home" "$BIN" "$STEPS" "$@" <<'INNER' || rc=$?
