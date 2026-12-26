@@ -2062,6 +2062,7 @@ impl EditorView {
                         c,
                     );
                 }
+                let match_outline = palette.find_match_outline();
                 let first_hit = highlights.partition_point(|h| h.end <= start);
                 for (i, h) in highlights[first_hit..]
                     .iter()
@@ -2080,6 +2081,14 @@ impl EditorView {
                             palette.find_match_bg()
                         },
                     );
+                    if let Some(c) = match_outline {
+                        painter.rect_stroke(
+                            Rect::from_min_max(pos2(x0, y), pos2(x1, y + row_h)),
+                            2.0,
+                            egui::Stroke::new(1.0, c),
+                            egui::StrokeKind::Inside,
+                        );
+                    }
                 }
 
                 for s in &sels {

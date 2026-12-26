@@ -56,7 +56,8 @@ the key existed, so older files and the bundled themes look the same:
 `tab-accent` (accent), `gutter` (none), `line-number-active` (text),
 `current-line` (none), `selection` (accent, tinted), `match` (warning,
 tinted), `match-current` (match), `bracket-match` (muted). The palette grows by 11 optional colours (55 bytes), read
-only where they are drawn. Bundled themes set none; their contrast
+only where they are drawn. Bundled themes set none, except One Dark's `match` (#4A4326: text on
+it is 4.6:1, the default tint gave 2.9:1, #952); their contrast
 pairs for tabs, line numbers and brackets are in the AA test.
 
 Batch B (#935): `sidebar`, `statusbar`, `minimap` (all surface),
