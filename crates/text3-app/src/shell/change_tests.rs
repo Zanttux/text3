@@ -361,7 +361,9 @@ fn real_repo(dir: &Path, bytes: &[u8]) -> Option<PathBuf> {
 
 const TEN: &str = "l1\nl2\nl3\nl4\nl5\nl6\nl7\nl8\nl9\nl10\n";
 
+/// Not in the Mac App Store build, which has no Stage Change.
 #[test]
+#[cfg(not(all(feature = "store", target_os = "macos")))]
 fn stage_one_of_two_changes() {
     let mut h = H::new(true);
     let Some(path) = real_repo(h.dir.path(), TEN.as_bytes()) else {
@@ -401,7 +403,36 @@ fn stage_one_of_two_changes() {
     });
 }
 
+/// The Mac App Store build cannot run `git`: Stage Change stays off and
+/// the index is untouched, even when the command is sent.
 #[test]
+#[cfg(all(feature = "store", target_os = "macos"))]
+fn stage_is_off_in_the_mac_store_build() {
+    let mut h = H::new(true);
+    let Some(path) = real_repo(h.dir.path(), TEN.as_bytes()) else {
+        return;
+    };
+    std::fs::write(&path, TEN.replace("l2\n", "L2\n")).unwrap();
+    h.shell.open(&path);
+    h.frame();
+    h.until("the marks", |h| h.marks().len() == 1);
+    h.shell.editor_mut().go_to(1, 0);
+    assert!(!h.shell.enabled(MenuAction::StageChange));
+    assert!(h.shell.enabled(MenuAction::DiscardChange));
+    let ctx = h.ctx.clone();
+    h.shell.dispatch(MenuAction::StageChange, &ctx);
+    let end = Instant::now() + Duration::from_millis(300);
+    while Instant::now() < end {
+        std::thread::sleep(Duration::from_millis(20));
+        h.frame();
+    }
+    assert_eq!(h.status(), "", "nothing was staged or refused");
+    assert_eq!(git(h.dir.path(), &["show", ":a.txt"]), TEN);
+}
+
+/// Not in the Mac App Store build, which has no Stage Change.
+#[test]
+#[cfg(not(all(feature = "store", target_os = "macos")))]
 fn stage_keeps_crlf() {
     let mut h = H::new(true);
     let crlf = TEN.replace('\n', "\r\n");
