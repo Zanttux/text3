@@ -191,6 +191,34 @@ file halts it. It updates one behind branch per run (so CI is not restarted on
 every PR after each merge); a Codex usage limit leaves the issue for the next
 loop run instead of skipping it.
 
+**Marking and outside contributions (owner 2026-12-26, D61).** The loop sets
+`in-progress` and assigns the owner on the issue it works on, and keeps the
+mark while its own PR is open. It skips issues assigned to someone else and
+issues that an open PR from a fork already fixes; it checks again before it
+pushes, and then keeps its own branch local. The watcher leaves forks to
+`~/.claude/scripts/text3-external.sh`, which for each new commit of a
+non-draft fork PR:
+
+1. thanks the contributor, notifies the owner and runs the gate: only Rust
+   sources and tests, locales, wiki pages, `docs/THEMES.md`, `README.md` and
+   changelog fragments, at most 800 lines. Held for a person: `text3-io`
+   (reading and saving files), Cargo and build files, workflows, scripts, the
+   documents that instruct agents, binaries, links, and added code that
+   reaches files, processes, the network, the environment or lints;
+2. checks that the PR fixes an open issue filed by the project that needs no
+   design or owner decision (`ux`, `security`, `blocked`, `owner/manual`,
+   `needs-triage`). Translation-only changes need no issue;
+3. has the diff reviewed twice in separate contexts (Codex read-only, and
+   Claude without tools). Both must pass. Findings of the reviewer without
+   tools are posted for the contributor;
+4. approves the waiting CI run, updates the branch from main when needed (the
+   review carries over only for an exact clean merge), and squash-merges the
+   reviewed commit when everything is green. At most 3 merges a day.
+
+The code is never checked out or run on the owner's computer. The label
+`hold`, a draft or a "changes requested" review stops a merge; the STOP file
+stops everything. The PM session handles held PRs and disagreements.
+
 ## Routing work (owner 2026-12-22, D54)
 The PM session decides who does each task; the owner is not asked. Aim: spread
 token use across Claude and Codex, keep Claude for judgement.

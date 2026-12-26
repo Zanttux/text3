@@ -97,6 +97,8 @@ Issues labelled **good first issue** are small and can be done in a few
 hours. They are a mix of documentation, translations and small bugs.
 **help wanted** marks larger work where help is welcome. Comment on the
 issue before you start, so two people do not do the same work.
+The label **in-progress** means the project's own automation or an agent
+is already working on the issue; please pick another one.
 
 ### 5. Make the change
 
@@ -203,5 +205,9 @@ Decision D41 in [docs/DECISIONS.md](docs/DECISIONS.md):
 - The aim is a first response within 24 hours.
 - The project's owner can veto any merge.
 
-There are no automatic merges. Critique code, not people; see the
+Each new commit is first reviewed automatically; CI for a first
+contribution starts after that. A small change that fixes an agreed issue,
+and a translation, is merged automatically when the reviews and CI pass.
+Other changes, such as new dependencies, build files, file saving or design,
+wait for a maintainer. Critique code, not people; see the
 [code of conduct](CODE_OF_CONDUCT.md).
