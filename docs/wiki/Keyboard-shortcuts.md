@@ -133,8 +133,10 @@ Choose **Settings › Keyboard shortcuts › Preset** and then Notepad++.
 The preset changes only these commands; all others keep the shortcuts
 above. "—" means the command has no shortcut in the preset (Ctrl+D
 duplicates the line, as in Notepad++). On macOS, Cmd+H is the system's
-Hide, so Replace keeps `Cmd+Option+F` and Fold and Unfold move to
-`Cmd+Option+[` and `Cmd+Option+]`.
+Hide, so Replace keeps `Cmd+Option+F`, and Fold and Unfold use
+`Cmd+Option+Shift+F` and `Cmd+Option+Shift+U`. These are letters, so they
+work on every layout (`[` and `]` need Option on Finnish and German
+keyboards).
 
 | Command | Windows and Linux | macOS |
 |---|---|---|
@@ -149,8 +151,8 @@ Hide, so Replace keeps `Cmd+Option+F` and Fold and Unfold move to
 | Upper Case | `Ctrl+Shift+U` | `Cmd+Shift+U` |
 | Lower Case | `Ctrl+U` | `Cmd+U` |
 | Unfold All | `Alt+Shift+0` | `Option+Shift+0` |
-| Fold | `Ctrl+Alt+F` | `Cmd+Option+[` |
-| Unfold | `Ctrl+Alt+Shift+F` | `Cmd+Option+]` |
+| Fold | `Ctrl+Alt+F` | `Cmd+Option+Shift+F` |
+| Unfold | `Ctrl+Alt+Shift+F` | `Cmd+Option+Shift+U` |
 | Complete Word | `Ctrl+Enter` | `Cmd+Enter` |
 
 ### Import your Notepad++ shortcuts

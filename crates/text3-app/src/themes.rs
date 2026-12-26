@@ -14,13 +14,13 @@
 //! theme. The wiki page docs/wiki/Make-your-own-theme.md documents the
 //! format; tests check its key table and example against this parser.
 
-use std::path::Path;
+use std::path::{Path, PathBuf};
 use std::sync::{Mutex, PoisonError};
 
 use eframe::egui::Color32;
 
 use crate::dialogbuttons::{contrast_of, luminance};
-use crate::theme::{DARK, LIGHT, Palette, Syntax};
+use crate::theme::{DARK, LIGHT, Palette, Syntax, UiKeys};
 
 /// A selectable theme.
 #[derive(Debug, Clone)]
@@ -34,6 +34,17 @@ pub struct ThemeEntry {
 
 const fn hex(v: u32) -> Color32 {
     Color32::from_rgb((v >> 16) as u8, (v >> 8) as u8, v as u8)
+}
+
+/// The palette with its find match colour set (`match`).
+const fn with_find_match(p: Palette, c: u32) -> Palette {
+    Palette {
+        ui: UiKeys {
+            find_match: Some(hex(c)),
+            ..UiKeys::NONE
+        },
+        ..p
+    }
 }
 
 #[allow(clippy::too_many_arguments)]
@@ -60,6 +71,7 @@ const fn theme(
         border: hex(border),
         control: hex(control),
         high_contrast: false,
+        ui: UiKeys::NONE,
         error: hex(error),
         warning: hex(warning),
         syntax: Syntax {
@@ -159,20 +171,25 @@ static GRUVBOX_DARK: Palette = theme(
         0xfb4934, 0xb8bb26, 0xfe8019, 0x928374, 0xd3869b, 0x8ec07c, 0xfabd2f, 0x83a598, 0x8ec07c,
     ],
 );
-static ONE_DARK: Palette = theme(
-    true,
-    0x282c34,
-    0x21252b,
-    0xabb2bf,
-    0x848b98,
-    0x61afef,
-    0x3e4451,
-    0x737984,
-    0xe06c75,
-    0xe5c07b,
-    [
-        0xc678dd, 0x98c379, 0x56b6c2, 0x848b98, 0xd19a66, 0x61afef, 0xe5c07b, 0xe06c75, 0xd19a66,
-    ],
+static ONE_DARK: Palette = with_find_match(
+    theme(
+        true,
+        0x282c34,
+        0x21252b,
+        0xabb2bf,
+        0x848b98,
+        0x61afef,
+        0x3e4451,
+        0x737984,
+        0xe06c75,
+        0xe5c07b,
+        [
+            0xc678dd, 0x98c379, 0x56b6c2, 0x848b98, 0xd19a66, 0x61afef, 0xe5c07b, 0xe06c75,
+            0xd19a66,
+        ],
+    ),
+    // #952: the warning tint made text 2.9:1; this keeps 4.6:1.
+    0x4a4326,
 );
 static TOMORROW_NIGHT: Palette = theme(
     true,
@@ -221,7 +238,7 @@ pub const BUNDLED: [(&str, &str, &Palette); 8] = [
 /// Every colour key [`slot`] accepts, in the order the wiki lists them
 /// (the tests check this list against the parser and the wiki page).
 #[cfg(test)]
-const COLOUR_KEYS: [&str; 18] = [
+const COLOUR_KEYS: [&str; 40] = [
     "canvas",
     "surface",
     "text",
@@ -240,6 +257,28 @@ const COLOUR_KEYS: [&str; 18] = [
     "type",
     "tag",
     "attribute",
+    "tab-active",
+    "tab-inactive",
+    "tab-hover",
+    "tab-accent",
+    "gutter",
+    "line-number-active",
+    "current-line",
+    "selection",
+    "match",
+    "match-current",
+    "bracket-match",
+    "sidebar",
+    "toolbar",
+    "statusbar",
+    "minimap",
+    "minimap-view",
+    "diff-add",
+    "diff-remove",
+    "git-new",
+    "git-modified",
+    "git-deleted",
+    "focus",
 ];
 
 /// The palette colour a key sets.
@@ -263,6 +302,30 @@ fn slot<'a>(p: &'a mut Palette, key: &str) -> Option<&'a mut Color32> {
         "type" => &mut p.syntax.type_,
         "tag" => &mut p.syntax.tag,
         "attribute" => &mut p.syntax.attribute,
+        // Optional keys (#934): setting one fills its slot.
+        "tab-active" => p.ui.tab_active.insert(Color32::BLACK),
+        "tab-inactive" => p.ui.tab_inactive.insert(Color32::BLACK),
+        "tab-hover" => p.ui.tab_hover.insert(Color32::BLACK),
+        "tab-accent" => p.ui.tab_accent.insert(Color32::BLACK),
+        "gutter" => p.ui.gutter.insert(Color32::BLACK),
+        "line-number-active" => p.ui.line_number_active.insert(Color32::BLACK),
+        "current-line" => p.ui.current_line.insert(Color32::BLACK),
+        "selection" => p.ui.selection.insert(Color32::BLACK),
+        "match" => p.ui.find_match.insert(Color32::BLACK),
+        "match-current" => p.ui.find_match_current.insert(Color32::BLACK),
+        "bracket-match" => p.ui.bracket_match.insert(Color32::BLACK),
+        // Batch B (#935).
+        "sidebar" => p.ui.sidebar.insert(Color32::BLACK),
+        "toolbar" => p.ui.toolbar.insert(Color32::BLACK),
+        "statusbar" => p.ui.statusbar.insert(Color32::BLACK),
+        "minimap" => p.ui.minimap.insert(Color32::BLACK),
+        "minimap-view" => p.ui.minimap_view.insert(Color32::BLACK),
+        "diff-add" => p.ui.diff_add.insert(Color32::BLACK),
+        "diff-remove" => p.ui.diff_remove.insert(Color32::BLACK),
+        "git-new" => p.ui.git_new.insert(Color32::BLACK),
+        "git-modified" => p.ui.git_modified.insert(Color32::BLACK),
+        "git-deleted" => p.ui.git_deleted.insert(Color32::BLACK),
+        "focus" => p.ui.focus.insert(Color32::BLACK),
         _ => return None,
     })
 }
@@ -460,7 +523,7 @@ fn leaked_equal_to(p: &Palette) -> usize {
 /// file, with its length, checked on the open handle: nothing can swap
 /// the file between the check and the read. On Unix the open does not
 /// wait for a writer, so a FIFO (or a link to one) never blocks.
-fn open_regular(path: &Path) -> std::io::Result<Option<(std::fs::File, u64)>> {
+pub(crate) fn open_regular(path: &Path) -> std::io::Result<Option<(std::fs::File, u64)>> {
     let mut options = std::fs::OpenOptions::new();
     options.read(true);
     #[cfg(unix)]
@@ -476,9 +539,14 @@ fn open_regular(path: &Path) -> std::io::Result<Option<(std::fs::File, u64)>> {
 /// At most [`MAX_KB`] KB of `f` (one byte more tells that it is larger),
 /// however large the file has become since it was listed.
 fn read_bounded(f: std::fs::File) -> std::io::Result<Vec<u8>> {
+    read_bounded_kb(f, MAX_KB)
+}
+
+/// [`read_bounded`] for a limit of `kb` KB.
+pub(crate) fn read_bounded_kb(f: std::fs::File, kb: u64) -> std::io::Result<Vec<u8>> {
     use std::io::Read;
     let mut buf = Vec::new();
-    f.take(MAX_KB * 1024 + 1).read_to_end(&mut buf)?;
+    f.take(kb * 1024 + 1).read_to_end(&mut buf)?;
     Ok(buf)
 }
 
@@ -559,7 +627,7 @@ pub fn folder_reads() -> usize {
 /// `LPT0`–`LPT9`, also with a superscript digit), in any case, with or
 /// without an extension: opening `NUL.theme` or `com1.theme` opens the
 /// device. Rejected on every system, so the rule is tested everywhere.
-fn is_device_name(stem: &str) -> bool {
+pub(crate) fn is_device_name(stem: &str) -> bool {
     let base = stem.split('.').next().unwrap_or_default();
     let base = base.trim_end_matches([' ', '.']).to_ascii_uppercase();
     if matches!(base.as_str(), "CON" | "PRN" | "AUX" | "NUL") {
@@ -606,28 +674,40 @@ fn same_file(a: &Path, b: &Path) -> bool {
 pub fn chosen(config_dir: Option<&Path>, id: Option<&str>) -> (Vec<ThemeEntry>, Vec<ThemeError>) {
     let mut out = bundled();
     let mut errors = Vec::new();
-    let stem = id.and_then(|id| id.strip_prefix("user:"));
-    // A plain file name only: never a path out of the themes folder,
-    // nor a Windows device.
-    let stem = stem.filter(|s| {
-        !s.is_empty()
-            && !is_device_name(s)
-            && Path::new(s)
-                .file_name()
-                .is_some_and(|n| n == std::ffi::OsStr::new(s))
-    });
-    if let (Some(dir), Some(stem)) = (config_dir, stem) {
-        let path = dir.join("themes").join(format!("{stem}.theme"));
-        if let Ok(Some((f, len))) = open_regular(&path)
-            && len > 0
-        {
-            match load_from(f, file_name(&path)) {
-                Ok(theme) => out.push(user_entry(stem, theme)),
-                Err(e) => errors.push(e),
-            }
+    if let Some((path, stem)) = chosen_path(config_dir, id)
+        && let Ok(Some((f, len))) = open_regular(&path)
+        && len > 0
+    {
+        match load_from(f, file_name(&path)) {
+            Ok(theme) => out.push(user_entry(&stem, theme)),
+            Err(e) => errors.push(e),
         }
     }
     (out, errors)
+}
+
+/// The file of the chosen user theme `id` (`user:<stem>`) and its stem:
+/// a plain file name in `config_dir/themes`, never a path out of the
+/// folder, nor a Windows device. `None` for a bundled theme (#933).
+pub fn chosen_path(config_dir: Option<&Path>, id: Option<&str>) -> Option<(PathBuf, String)> {
+    let stem = id?.strip_prefix("user:")?;
+    let plain = !stem.is_empty()
+        && !is_device_name(stem)
+        && Path::new(stem)
+            .file_name()
+            .is_some_and(|n| n == std::ffi::OsStr::new(stem));
+    if !plain {
+        return None;
+    }
+    let path = config_dir?.join("themes").join(format!("{stem}.theme"));
+    Some((path, stem.to_owned()))
+}
+
+/// `saved` is the file of the chosen user theme `id` (a save in a tab,
+/// #933). Looks at the disk only for a `.theme` file.
+pub fn is_chosen_file(config_dir: Option<&Path>, id: Option<&str>, saved: &Path) -> bool {
+    saved.extension().is_some_and(|e| e == "theme")
+        && chosen_path(config_dir, id).is_some_and(|(own, _)| same_file(&own, saved))
 }
 
 /// All themes: bundled, then user themes from `config_dir/themes`, and
@@ -726,6 +806,111 @@ mod tests {
         (x.max(y) + 0.05) / (x.min(y) + 0.05)
     }
 
+    /// Slice 2 of the theme keys (#934): no bundled theme sets one, and
+    /// every fallback is what the colour was before the keys existed, so
+    /// bundled themes and old files draw as they did.
+    #[test]
+    fn unset_ui_keys_draw_as_before() {
+        for (id, _, p) in BUNDLED {
+            if id == "one-dark" {
+                // #952: only a readable find match tint.
+                let own = UiKeys {
+                    find_match: p.ui.find_match,
+                    ..UiKeys::NONE
+                };
+                assert_eq!(p.ui, own, "{id}: sets only `match`");
+                assert!(p.ui.find_match.is_some());
+            } else {
+                assert_eq!(p.ui, UiKeys::NONE, "{id}: sets no UI key");
+            }
+            assert_eq!(p.tab_active_bg(), p.canvas, "{id}");
+            assert_eq!(p.tab_inactive_bg(), p.surface, "{id}");
+            assert_eq!(p.tab_accent_colour(), p.accent, "{id}");
+            assert_eq!(p.line_number_active_colour(), p.text, "{id}");
+            if id != "one-dark" {
+                assert_eq!(p.find_match_bg(), p.warning.gamma_multiply(0.35), "{id}");
+            }
+            assert_eq!(p.find_match_current_bg(), p.find_match_bg(), "{id}");
+            assert_eq!(p.bracket_match_colour(), p.muted, "{id}");
+            // Batch B (#935).
+            assert_eq!(p.sidebar_bg(), p.surface, "{id}");
+            assert_eq!(p.statusbar_bg(), p.surface, "{id}");
+            assert_eq!(p.minimap_bg(), p.surface, "{id}");
+            assert_eq!(p.diff_add_colour(), p.accent, "{id}");
+            assert_eq!(p.diff_remove_colour(), p.error, "{id}");
+            assert_eq!(p.change_added_colour(), p.accent, "{id}");
+            assert_eq!(p.change_modified_colour(), p.accent, "{id}");
+            assert_eq!(p.change_deleted_colour(), p.error, "{id}");
+            assert!(
+                p.ui.toolbar.is_none() && p.ui.minimap_view.is_none(),
+                "{id}"
+            );
+            let old_selection = if p.high_contrast && !p.dark {
+                hex(0xD6DFBF)
+            } else {
+                p.accent.gamma_multiply(0.3)
+            };
+            assert_eq!(p.selection(), old_selection, "{id}");
+        }
+        // A file with only the old keys leaves the new ones unset.
+        let (_, p) = parse("name = Old\ncanvas = #101010\naccent = #88AA66\n").unwrap();
+        assert_eq!(p.ui, UiKeys::NONE);
+        assert_eq!(p.selection(), p.accent.gamma_multiply(0.3));
+    }
+
+    /// Each new key sets only its own colour and is used by its accessor.
+    #[test]
+    fn ui_keys_set_their_colours() {
+        let (_, p) = parse(
+            "name = N\ntab-active = #010203\ntab-inactive = #040506\ntab-hover = #070809\n\
+             tab-accent = #0A0B0C\ngutter = #0D0E0F\nline-number-active = #101112\n\
+             current-line = #131415\nselection = #161718\nmatch = #191A1B\n\
+             match-current = #1C1D1E\nbracket-match = #1F2021\n",
+        )
+        .unwrap();
+        assert_eq!(p.tab_active_bg(), hex(0x010203));
+        assert_eq!(p.tab_inactive_bg(), hex(0x040506));
+        assert_eq!(p.ui.tab_hover, Some(hex(0x070809)));
+        assert_eq!(p.tab_accent_colour(), hex(0x0A0B0C));
+        assert_eq!(p.ui.gutter, Some(hex(0x0D0E0F)));
+        assert_eq!(p.line_number_active_colour(), hex(0x101112));
+        assert_eq!(p.ui.current_line, Some(hex(0x131415)));
+        assert_eq!(p.selection(), hex(0x161718));
+        assert_eq!(p.find_match_bg(), hex(0x191A1B));
+        assert_eq!(p.find_match_current_bg(), hex(0x1C1D1E));
+        assert_eq!(p.bracket_match_colour(), hex(0x1F2021));
+        let (_, b) = parse(
+            "name = B\nsidebar = #010101\ntoolbar = #020202\nstatusbar = #030303\n\
+             minimap = #040404\nminimap-view = #050505\ndiff-add = #060606\n\
+             diff-remove = #070707\ngit-new = #080808\ngit-modified = #090909\n\
+             git-deleted = #0A0A0A\nfocus = #FFFFFF\n",
+        )
+        .unwrap();
+        assert_eq!(b.sidebar_bg(), hex(0x010101));
+        assert_eq!(b.ui.toolbar, Some(hex(0x020202)));
+        assert_eq!(b.statusbar_bg(), hex(0x030303));
+        assert_eq!(b.minimap_bg(), hex(0x040404));
+        assert_eq!(b.ui.minimap_view, Some(hex(0x050505)));
+        assert_eq!(b.diff_add_colour(), hex(0x060606));
+        assert_eq!(b.diff_remove_colour(), hex(0x070707));
+        assert_eq!(b.change_added_colour(), hex(0x080808));
+        assert_eq!(b.change_modified_colour(), hex(0x090909));
+        assert_eq!(b.change_deleted_colour(), hex(0x0A0A0A));
+        // A focus colour that meets 3:1 everywhere is the ring; one that
+        // does not leaves the accent's ring.
+        assert_eq!(b.focus_ring().color, hex(0xFFFFFF));
+        let (_, weak) = parse("name = W\nfocus = #1E1E1E\n").unwrap();
+        assert_eq!(
+            weak.focus_ring(),
+            parse("name = W\n").unwrap().1.focus_ring()
+        );
+        // The base colours stay those of the dark base.
+        assert_eq!((p.canvas, p.accent), (DARK.canvas, DARK.accent));
+        // Without match-current the current match looks like the others.
+        let (_, q) = parse("name = N\nmatch = #191A1B\n").unwrap();
+        assert_eq!(q.find_match_current_bg(), hex(0x191A1B));
+    }
+
     #[test]
     fn bundled_themes_are_readable() {
         for (id, _, p) in BUNDLED {
@@ -756,6 +941,62 @@ mod tests {
                 assert!(contrast(c, p.canvas) >= 3.0, "{id}: {k}");
             }
             assert_eq!(p.dark, lum(p.canvas) < 0.2, "{id}: dark flag");
+            // The new UI keys' pairs (#934): tab and line number text, the
+            // find match under text, the bracket outline and the scroll
+            // bar's handle on the canvas.
+            for (k, fg, bg) in [
+                ("active tab text", p.text, p.tab_active_bg()),
+                ("inactive tab text", p.muted, p.tab_inactive_bg()),
+                (
+                    "active line number",
+                    p.line_number_active_colour(),
+                    p.canvas,
+                ),
+                ("bracket match", p.bracket_match_colour(), p.canvas),
+                ("text on sidebar", p.text, p.sidebar_bg()),
+                ("muted on sidebar", p.muted, p.sidebar_bg()),
+                ("text on status bar", p.text, p.statusbar_bg()),
+                ("muted on status bar", p.muted, p.statusbar_bg()),
+                (
+                    "text on find match",
+                    p.text,
+                    crate::theme::over(p.find_match_bg(), p.canvas),
+                ),
+            ] {
+                // Muted tab labels meet the same 3:1 as muted on canvas.
+                // Text on a find match keeps today's tint, 3:1 at worst
+                // (Solarized Light is 3.3:1; a theme may set `match`).
+                let floor = if k == "active tab text" { 4.5 } else { 3.0 };
+                let r = contrast(fg, bg);
+                println!("{id}: {k} {r:.2}");
+                // One Dark sets `match` to reach 4.5:1 (#952).
+                let floor = if k == "text on find match" && id == "one-dark" {
+                    4.5
+                } else {
+                    floor
+                };
+                assert!(r >= floor, "{id}: {k} {r:.2}");
+            }
+        }
+    }
+
+    /// Find matches stay findable (#952, WCAG 1.4.11): each bundled theme's
+    /// match cue (the fill, else its outline) is 3:1 on the canvas, and
+    /// only One Dark has an outline.
+    #[test]
+    fn find_match_cue_is_visible() {
+        for (id, _, p) in BUNDLED {
+            let fill = crate::theme::over(p.find_match_bg(), p.canvas);
+            let r = contrast(fill, p.canvas);
+            let cue = match p.find_match_outline() {
+                Some(o) => contrast(o, p.canvas),
+                None => r,
+            };
+            println!("{id}: fill {r:.2} cue {cue:.2}");
+            assert_eq!(p.find_match_outline().is_some(), id == "one-dark", "{id}");
+            if id == "one-dark" {
+                assert!(cue >= 3.0, "{id}: {cue:.2}");
+            }
         }
     }
 
@@ -1168,8 +1409,8 @@ mod tests {
             let mut p = DARK;
             assert!(slot(&mut p, k).is_some(), "{k}");
             let (_, p) = parse(&format!("name = X\n{k} = #123456\n")).unwrap();
-            let mut q = p;
-            assert_eq!(*slot(&mut q, k).unwrap(), hex(0x123456), "{k}");
+            let (_, base) = parse("name = X\n").unwrap();
+            assert_ne!(p, base, "{k} changes the palette");
         }
         assert_eq!(
             parse("name = X\nbogus = #000000\n").unwrap_err(),

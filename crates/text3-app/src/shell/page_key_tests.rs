@@ -528,7 +528,35 @@ fn stays_at_the_end_measuring(counts: std::ops::RangeInclusive<usize>) {
     for per_frame in counts {
         preview::tests::MEASURE_PER_FRAME.with(|m| m.set(Some(per_frame)));
         for wheels in [1, 3] {
-            view_stays_at_the_end(per_frame, wheels, || {});
+            view_stays_at_the_end(per_frame, wheels, 1.0, || {});
+        }
+    }
+    preview::tests::MEASURE_PER_FRAME.with(|m| m.set(None));
+}
+
+/// The same at the scale factors of real screens: the sums of heights
+/// the end is rounded from fall on a coarser or finer pixel grid there
+/// (#893). A few counts and both wheel styles, not all 25 as at 1.0.
+#[test]
+fn view_stays_at_the_end_at_1_25_px_per_pt() {
+    stays_at_the_end_at(1.25);
+}
+
+#[test]
+fn view_stays_at_the_end_at_1_5_px_per_pt() {
+    stays_at_the_end_at(1.5);
+}
+
+#[test]
+fn view_stays_at_the_end_at_2_px_per_pt() {
+    stays_at_the_end_at(2.0);
+}
+
+fn stays_at_the_end_at(ppp: f32) {
+    for per_frame in [3, 8] {
+        preview::tests::MEASURE_PER_FRAME.with(|m| m.set(Some(per_frame)));
+        for wheels in [1, 3] {
+            view_stays_at_the_end(per_frame, wheels, ppp, || {});
         }
     }
     preview::tests::MEASURE_PER_FRAME.with(|m| m.set(None));
@@ -545,7 +573,7 @@ fn stays_at_the_end_measuring(counts: std::ops::RangeInclusive<usize>) {
 fn fonts_of_another_context_do_not_move_the_preview() {
     preview::tests::MEASURE_PER_FRAME.with(|m| m.set(Some(8)));
     let frames = std::cell::Cell::new(0);
-    view_stays_at_the_end(8, 3, || {
+    view_stays_at_the_end(8, 3, 1.0, || {
         frames.set(frames.get() + 1);
         if frames.get() == 12 {
             let ctx = egui::Context::default();
@@ -557,9 +585,10 @@ fn fonts_of_another_context_do_not_move_the_preview() {
 
 /// Wheeled to the end in `wheels` frames, `per_frame` blocks measured a
 /// frame; `between` runs before each frame after the first model is in.
-fn view_stays_at_the_end(per_frame: usize, wheels: usize, between: impl Fn()) {
+fn view_stays_at_the_end(per_frame: usize, wheels: usize, ppp: f32, between: impl Fn()) {
     let mut shell = shell_with(&uneven_markdown());
     let ctx = egui::Context::default();
+    ctx.set_pixels_per_point(ppp);
     ctx.enable_accesskit();
     let mut time = 0.0;
     let id = shell.ws.active().id;
@@ -576,7 +605,7 @@ fn view_stays_at_the_end(per_frame: usize, wheels: usize, between: impl Fn()) {
             },
         ]
     };
-    let case = format!("{per_frame} a frame, wheeled in {wheels}");
+    let case = format!("{per_frame} a frame, wheeled in {wheels}, {ppp} px per pt");
     assert!(!shell.md_layout[&(id, 0)].measured(), "measured too soon");
     // Wheeled far down: the view lands on the estimated end, and the
     // wheel glides on for some frames, egui pushing the view to the
@@ -607,12 +636,21 @@ fn view_stays_at_the_end(per_frame: usize, wheels: usize, between: impl Fn()) {
         !shell.md_layout[&(id, 0)].measured(),
         "{case}: measured while the wheel glided"
     );
-    let early = lowest_text(&update);
+    // On the pixel grid the text is drawn on: the end is rounded to it
+    // while measuring, and not once everything is measured, so at a
+    // fractional scale factor they differ by under half a pixel in the
+    // accessibility tree and not on the screen (#893).
+    let px = |y: f64| (y * ppp as f64).round();
+    let early = px(lowest_text(&update));
     assert!(heading_y(&update, 299).is_some(), "the last heading");
     while !shell.md_layout[&(id, 0)].measured() {
         between();
         update = preview_frame(&mut shell, &ctx, &mut time, Vec::new());
-        assert_eq!(early, lowest_text(&update), "moved while measuring, {case}");
+        assert_eq!(
+            early,
+            px(lowest_text(&update)),
+            "moved while measuring, {case}"
+        );
     }
     between();
     preview_frame(&mut shell, &ctx, &mut time, wheel());
@@ -621,11 +659,12 @@ fn view_stays_at_the_end(per_frame: usize, wheels: usize, between: impl Fn()) {
         update = preview_frame(&mut shell, &ctx, &mut time, Vec::new());
     }
     // The real end is where the view showed it while measuring.
-    let late = lowest_text(&update);
+    let late = px(lowest_text(&update));
     assert_eq!(early, late, "stopped short of the end, {case}");
     for (frame, y) in shown.iter().enumerate() {
         assert_eq!(
-            *y, late,
+            px(*y),
+            late,
             "moved while the wheel glided, {case}, frame {frame}"
         );
     }
@@ -654,8 +693,8 @@ fn scroll_up_from_the_end_measuring(dy: f32, ppp: f32) {
     preview::tests::MEASURE_PER_FRAME.with(|m| m.set(Some(3)));
     let mut shell = shell_with(&uneven_markdown());
     let ctx = egui::Context::default();
-    ctx.enable_accesskit();
     ctx.set_pixels_per_point(ppp);
+    ctx.enable_accesskit();
     let mut time = 0.0;
     let id = shell.ws.active().id;
     until_current(&mut shell, &ctx, &mut time);

@@ -45,6 +45,7 @@ pub mod settings;
 pub mod shellreg;
 pub mod spell;
 pub mod startprobe;
+pub mod support;
 pub mod syntax;
 pub mod toolbar;
 pub mod update;

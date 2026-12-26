@@ -56,6 +56,7 @@ listed here updates this table (check a name with `grep -n "fn name" file`).
 | Revision, line endings | `text3-core/src/document.rs` | `Revision`, `LineEnding::detect`, `LineEndingScan` |
 | Wrap, rows, folding | `text3-core/src/wrap.rs`, `folding.rs` | `RowMap::build`, `RowMap::update`, `wrap_line`, `FoldMap` |
 | Find / replace | `text3-core/src/search.rs`, `A/find.rs`, `A/filesearch.rs` | `Query`, `Matcher`, `Matcher::replace_all`, `find_all_cancellable` |
+| Vim key mode (#930, slice 1, not wired) | `text3-core/src/vim.rs` | `Vim::feed`, `Key`, `Action`, `Mode` |
 | Counts, status numbers | `text3-core/src/stats.rs`, `A/counts.rs` | `stats::document`, `stats::update`, `Count` |
 | Load, save, encodings | `text3-io/src/file.rs`, `encoding.rs` | `load`, `load_as`, `save`, `save_replacing`, `write_atomic`, `decode`, `encode`, `TextEncoding` |
 | Save flow in the app | `A/editor.rs` | `Editor::open`, `open_as`, `save`, `save_as`, `save_overwrite`, `SaveOutcome` |
@@ -85,6 +86,7 @@ listed here updates this table (check a name with `grep -n "fn name" file`).
 | Shell: files, quit, history | `A/shell/file_ops.rs`, `session.rs`, `history_ui.rs`, `updates.rs`, `macros.rs` | `save`, `open`, `request_quit`, `record_history` |
 | Shell: dialogs, sidebar, look | `A/shell/dialogs.rs`, `sidebar.rs`, `chrome.rs`, `fonts.rs`, `fonts_glue.rs`, `pickers.rs` | `dialogs`, `sidebar_panel`, `apply_theme`, `UiFonts` |
 | CSV / JSON / XML / YAML | `text3-tools/src/*.rs`, `A/structured.rs` | `GridState`, `GridAction`, `csv` |
+| Smart Actions (Base64, URL, timestamp, UUID) | `text3-tools/src/convert.rs`, `A/shell.rs` `run_convert` | `convert_each` |
 | Diff | `text3-tools/src/diff.rs`, `A/diffview.rs` | |
 | Localization | `text3-i18n/src/lib.rs`, `locales/*/main.ftl` | `Localizer::new`, `get`, `format`, `build_bundle` |
 | Platform shims (unsafe, audited) | `text3-platform/src/lib.rs`, `title_bar.rs`, `keyfast.rs`, `unmap.rs`, `drawables.rs`, `recent_documents.rs`, `signals.rs` | `warm_opengl`, `warm_keyboard_layout`, `repaint_caption`; ADR 0003 |

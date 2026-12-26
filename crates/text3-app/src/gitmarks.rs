@@ -116,9 +116,19 @@ impl Worker {
         Self { tx, rx }
     }
 
-    /// Queue a document; a newer one for the same tab replaces it.
-    pub fn submit(&self, job: Job) {
-        let _ = self.tx.send(job);
+    /// A worker whose thread never started: every job is refused (what
+    /// [`Worker::start`] gives when the system cannot make a thread).
+    pub fn unavailable() -> Self {
+        let (tx, _) = channel::<Job>();
+        let (_, rx) = channel();
+        Self { tx, rx }
+    }
+
+    /// Queue a document; a newer one for the same tab replaces it. False
+    /// when there is no thread to read it (it could not start or has
+    /// ended).
+    pub fn submit(&self, job: Job) -> bool {
+        self.tx.send(job).is_ok()
     }
 
     pub fn poll(&self) -> Vec<Done> {
