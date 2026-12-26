@@ -81,6 +81,12 @@ const fn change_bar_width(wide: bool) -> f32 {
     if wide { 4.0 } else { 3.0 }
 }
 
+/// The room left of the line numbers: 1.5 columns, or what a change bar
+/// and a bookmark dot need where the font is small (#899).
+fn number_margin(char_w: f32, wide: bool) -> f32 {
+    (1.5 * char_w).max(change_bar_width(wide) + 4.0)
+}
+
 /// The bookmark dot's centre and radius, from the gutter's left edge:
 /// at `x`, or further right to stay clear of a change bar (#899). Where
 /// the line numbers, which start at `numbers`, leave little room (small
@@ -1228,7 +1234,7 @@ impl EditorView {
         let digits = line_count0.to_string().len().max(3) as f32;
         // Line numbers, then a fold marker column.
         let gutter_w = if opts.gutter {
-            (digits + 3.5) * char_w
+            number_margin(char_w, palette.high_contrast) + (digits + 2.0) * char_w
         } else {
             char_w
         };
@@ -2131,8 +2137,7 @@ impl EditorView {
 
                 let caret_line = caret_lines.contains(&line);
                 // Bookmark: a small accent dot in the margin left of the
-                // number, first row of the line only; the gutter keeps its
-                // width.
+                // number, first row of the line only.
                 if seg.start == 0 && opts.gutter && opts.marks.binary_search(&line).is_ok() {
                     let digits_w = (line_count0.to_string().len().max(3)) as f32 * char_w;
                     let numbers = text_x - 2.0 * char_w - digits_w - origin.x;
@@ -2940,15 +2945,17 @@ mod tests {
     use super::*;
 
     /// The bookmark dot touches neither the change bar nor the line
-    /// number (#899), down to the room a 9 pt font leaves (8 pt).
+    /// number (#899), also in the narrowest font at the smallest size
+    /// (4 pt columns).
     #[test]
     fn bookmark_dot_is_clear_of_the_change_bar_and_the_number() {
         for wide in [false, true] {
-            for numbers in [8.0, 9.0, 10.8, 14.0, 40.0] {
-                let (x, r) = bookmark_dot(numbers - 4.0, numbers, wide);
+            for char_w in [4.0, 4.8, 5.4, 7.2, 12.0, 30.0] {
+                let numbers = number_margin(char_w, wide);
+                let (x, r) = bookmark_dot(numbers - 0.6 * char_w, numbers, wide);
                 let bar = change_bar_width(wide);
-                assert!(x - r >= bar + 0.5, "{numbers} {wide}: bar");
-                assert!(x + r <= numbers - 0.49, "{numbers} {wide}: number");
+                assert!(x - r >= bar + 0.5, "{char_w} {wide}: bar");
+                assert!(x + r <= numbers - 0.49, "{char_w} {wide}: number");
             }
             assert_eq!(bookmark_dot(36.0, 40.0, wide), (36.0, 2.5));
         }
