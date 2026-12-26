@@ -76,6 +76,31 @@ In the **Tools** menu:
 - **Tools › Sort & Clean Lines**: sort lines (ascending or
   descending), remove duplicate lines, trim trailing whitespace.
 - **Tools › Convert Case**: upper case, lower case.
+- **Tools › Convert**: Base64 Encode and Decode, URL Encode and Decode,
+  Convert Timestamp (UTC) and (Local), and Insert UUID. Each works on
+  every selection on its own, or on the whole document when nothing is
+  selected; Insert UUID puts a new random version 4 UUID at every caret or
+  in place of every selection. It is one undo step, and if any selection
+  cannot be converted nothing changes and the status bar says why. At most
+  10 MB are converted at once.
+  - Base64 uses the standard alphabet with padding; decoding accepts
+    missing padding and line breaks inside the text, and keeps the white
+    space around it. Text that decodes to something other than UTF-8 is
+    refused. URL Encode escapes everything except letters, digits and
+    `-` `.` `_` `~`; URL Decode only reads `%XX` escapes, so `+` stays `+`.
+  - Convert Timestamp tells the direction from the text. Only digits (and
+    an optional `-`) are a Unix time: up to 10 digits are seconds, 11 or
+    more are milliseconds, so a millisecond time before 1970-04-26 or a
+    seconds value from after the year 2286 reads the other way; years
+    outside 0000 to 9999 are refused. The result is ISO 8601 with its
+    zone written out (`Z` for UTC, `+02:00` for local time). Anything else
+    is read as an ISO 8601 date and becomes Unix seconds, or milliseconds
+    if it has a fraction; a date without an offset is read in the zone of
+    the command you chose, and the status bar names that zone.
+  - Local time uses the computer's own zone rules for the date converted.
+    Windows applies the zone's current daylight saving rules to old dates
+    too, so a past date there can be an hour off; if the system cannot
+    give the offset, UTC is used.
 - **Tools › Line Endings**: LF (Unix/macOS) or CRLF (Windows).
 - **Tools › Indentation**: spaces or tabs, the tab width, and
   converting existing indentation.

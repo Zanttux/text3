@@ -477,6 +477,16 @@ impl Shell {
                 }
                 None
             }
+            MenuAction::Base64Encode
+            | MenuAction::Base64Decode
+            | MenuAction::UrlEncode
+            | MenuAction::UrlDecode
+            | MenuAction::TimestampUtc
+            | MenuAction::TimestampLocal
+            | MenuAction::InsertUuid => {
+                self.run_convert(action);
+                None
+            }
             MenuAction::Settings => {
                 self.settings_open = true;
                 self.settings_focus = true;

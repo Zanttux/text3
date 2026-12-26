@@ -25,7 +25,9 @@ Release steps:
    `## [Unreleased]` to `## [x.y.z] — date` there and put a new, empty
    `## [Unreleased]` above it (the collate script and its tests need it).
 2. Cargo.toml version and the CHANGELOG.md `## [x.y.z]` section match the
-   tag.
+   tag, and the version with its date is the first `<release>` in
+   `packaging/linux/io.github.zanttux.text3.metainfo.xml`
+   (`scripts/test_metainfo.py` checks both).
 3. Push the `vX.Y.Z` tag; the Package workflow publishes the pre-release.
 4. Update the README status line: the version and its release link.
 5. The Website workflow rebuilds the site by itself after the tag's
@@ -259,7 +261,7 @@ Old screenshots are deleted after Apple has processed the new ones, except
 those removed first to stay within ten per set. It does not submit for
 review. After a stopped run, run the dry run and then the upload again.
 
-**Microsoft Store.** Reads `store/msstore/<language>/screenshots/*.png`
+**Microsoft Store.** The listing texts are `store/msstore/<language>/*.txt` (en-US today; `features.txt` and `search_terms.txt` hold one entry per line); `scripts/store/check_metadata.py` checks them against the Partner Center limits in CI. Reads `store/msstore/<language>/screenshots/*.png`
 (today en-US) and needs the `TEXT3_MS_*` variables above. The language
 listing must already exist. It creates a submission, replaces only the
 `Screenshot` images (packages, texts and other images are kept) and

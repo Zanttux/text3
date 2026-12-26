@@ -108,6 +108,7 @@ mod frame_bench;
 mod goto_anything;
 mod goto_palette;
 mod history_ui;
+mod icon_packs;
 mod language_pick;
 #[cfg(test)]
 mod locale_memory_tests;
@@ -124,6 +125,7 @@ mod session;
 mod sidebar;
 mod spelling;
 mod structured_view;
+mod support_note;
 mod syntax_jobs;
 #[cfg(test)]
 mod syntax_tests;
@@ -300,6 +302,7 @@ enum Floating {
     About,
     ReplacePreview,
     DefaultApps,
+    Support,
 }
 
 /// How a Markdown tab is shown.
@@ -659,6 +662,10 @@ pub struct Shell {
     saved_macros: MacroStore,
     replace_preview: Option<ReplacePreview>,
     about_open: bool,
+    /// The one-time support note is open (#917), its check box, and the
+    /// first frame (Done takes focus).
+    support_open: bool,
+    support_off: bool,
     /// The Text³ lockups shown in About, light and dark (each decoded the
     /// first time About shows it).
     about_logo: [Option<egui::TextureHandle>; 2],
@@ -834,6 +841,8 @@ pub struct Shell {
     /// Bundled and user colour themes, and user theme files that failed
     /// (#501: the folder is read in the background).
     themes: user_themes::UserThemes,
+    /// The icon pack list and the chosen pack's state (#937).
+    icon_packs: icon_packs::IconPacks,
     /// Set once the session was recorded for the current quit attempt.
     quit_recorded: bool,
     /// A quit that keeps drawing while writes finish (#604).
@@ -1245,6 +1254,8 @@ impl Shell {
             saved_macros,
             replace_preview: None,
             about_open: false,
+            support_open: false,
+            support_off: false,
             about_logo: [None, None],
             headings: None,
             goto: Default::default(),
@@ -1322,6 +1333,7 @@ impl Shell {
             os_high_contrast: text3_platform::high_contrast(),
             seen_system: (true, None),
             themes: Default::default(),
+            icon_packs: Default::default(),
             quit_recorded: false,
             quit_wait: None,
             quit_history_done: false,
@@ -1604,14 +1616,15 @@ impl Shell {
         }
     }
 
+    /// The chosen colour theme, if it is in the list.
+    fn chosen_entry(&self) -> Option<&crate::themes::ThemeEntry> {
+        let id = self.settings.color_theme.as_ref()?;
+        self.themes.list.iter().find(|t| &t.id == id)
+    }
+
     /// The palette of the chosen colour theme, if it is in the list.
     fn chosen_palette(&self) -> Option<&'static theme::Palette> {
-        let id = self.settings.color_theme.as_ref()?;
-        self.themes
-            .list
-            .iter()
-            .find(|t| &t.id == id)
-            .map(|t| t.palette)
+        self.chosen_entry().map(|t| t.palette)
     }
 
     /// Run a text tool on the selection (or whole document) as one edit.
@@ -1691,6 +1704,82 @@ impl Shell {
                 self.status = Some((msg, true));
             }
         }
+    }
+
+    /// Smart Actions (#926): Base64, URL, timestamp and UUID conversions
+    /// of every selection, or of the whole document when nothing is
+    /// selected. All or nothing, one undo step.
+    fn run_convert(&mut self, action: MenuAction) {
+        use text3_tools::convert as c;
+        let now = std::time::SystemTime::now()
+            .duration_since(std::time::UNIX_EPOCH)
+            .map_or(0, |d| d.as_secs() as i64);
+        let local = |t: i64| text3_platform::local_utc_offset(t);
+        let result = match action {
+            MenuAction::InsertUuid if self.editor().document().is_read_only() => Ok(false),
+            MenuAction::InsertUuid => {
+                let n = self.editor().selections().len();
+                let ids: Vec<String> = (0..n).map(|_| c::random_uuid()).collect();
+                self.editor_mut().insert_at_cursors(&ids);
+                Ok(true)
+            }
+            MenuAction::Base64Encode => self.editor_mut().convert_each(|t| Ok(c::base64_encode(t))),
+            MenuAction::Base64Decode => self.editor_mut().convert_each(c::base64_decode),
+            MenuAction::UrlEncode => self.editor_mut().convert_each(|t| Ok(c::url_encode(t))),
+            MenuAction::UrlDecode => self.editor_mut().convert_each(c::url_decode),
+            MenuAction::TimestampUtc => self
+                .editor_mut()
+                .convert_each(|t| c::convert_timestamp(t, true, &|_| 0)),
+            _ => self
+                .editor_mut()
+                .convert_each(|t| c::convert_timestamp(t, false, &local)),
+        };
+        let multi = self.editor().selections().len() > 1;
+        let (msg, error) = match result {
+            Ok(false) => (self.t("tools-no-change", &[]), false),
+            Ok(true)
+                if matches!(
+                    action,
+                    MenuAction::TimestampUtc | MenuAction::TimestampLocal
+                ) =>
+            {
+                let zone = if action == MenuAction::TimestampUtc {
+                    "UTC".to_owned()
+                } else {
+                    let offset = c::format_offset(local(now));
+                    self.t("tools-zone-local", &[("offset", offset.into())])
+                };
+                (
+                    self.t("tools-timestamp-done", &[("zone", zone.into())]),
+                    false,
+                )
+            }
+            Ok(true) => (self.t("tools-done", &[]), false),
+            Err((c::ConvertError::TooLarge, _)) => (self.t("tools-too-large", &[]), true),
+            Err((_, failed)) if multi => (
+                self.t(
+                    "tools-convert-partial",
+                    &[("count", (failed as i64).into())],
+                ),
+                true,
+            ),
+            Err((e, _)) => {
+                let (id, args) = match e {
+                    c::ConvertError::Base64 { position } => (
+                        "tools-base64-error",
+                        vec![("position", (position as i64).into())],
+                    ),
+                    c::ConvertError::NotUtf8 => ("tools-base64-not-text", vec![]),
+                    c::ConvertError::Percent { position } => (
+                        "tools-url-error",
+                        vec![("position", (position as i64).into())],
+                    ),
+                    _ => ("tools-timestamp-error", vec![]),
+                };
+                (self.t(id, &args), true)
+            }
+        };
+        self.status = Some((msg, error));
     }
 
     /// Put the caret at the start of bookmarked `line` (a caret moved into
@@ -1850,6 +1939,13 @@ impl Shell {
             marks,
             changes,
             gutter: self.focus_mode.is_none(),
+            current_match: (self.find.open && active)
+                .then(|| {
+                    self.find
+                        .matches
+                        .index_of(&editor.selections().primary().range())
+                })
+                .flatten(),
             spelling,
             spell_menu,
             minimap: self.settings.minimap && self.focus_mode.is_none(),
@@ -2015,6 +2111,8 @@ impl eframe::App for Shell {
         self.poll_fonts(&ctx);
         self.poll_user_languages();
         self.poll_themes();
+        self.apply_icon_pack();
+        self.poll_icon_packs();
         if self.print_needs_poll() {
             self.poll_print(&ctx);
         }
@@ -2313,6 +2411,7 @@ impl eframe::App for Shell {
         self.history_window(&ctx);
         self.replace_preview_window(&ctx);
         self.about_window(&ctx);
+        self.support_window(&ctx);
         self.encoding_window(&ctx);
         // After a command run from the palette: keyboard focus goes back
         // to the document unless the command moved it somewhere (a dialog,
@@ -2701,6 +2800,8 @@ mod count_tests;
 
 #[cfg(test)]
 mod about_tests;
+#[cfg(test)]
+mod support_tests;
 
 #[cfg(test)]
 mod page_key_tests;

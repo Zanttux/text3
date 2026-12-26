@@ -282,7 +282,19 @@ impl Shell {
             self.t("about-source", &[]),
             self.t("about-privacy", &[]),
         );
-        let sponsor_l = self.t("about-sponsor", &[]);
+        let (sponsor_l, star_l, support_t, link_hint) = (
+            self.t("about-sponsor", &[]),
+            self.t("about-star", &[]),
+            self.t(
+                if text3_app::STORE {
+                    "about-support-store"
+                } else {
+                    "about-support"
+                },
+                &[],
+            ),
+            self.t("support-link-hint", &[]),
+        );
         let mut open = true;
         let mut link: Option<&'static str> = None;
         let about_title = self.t("app-about", &[]).trim_end_matches('…').to_owned();
@@ -323,14 +335,27 @@ impl Shell {
                     if ui.link(privacy_l).clicked() {
                         link = Some(PRIVACY_POLICY_URL);
                     }
-                    // Donations (#88). Not in store builds: App Review
+                    // Donations (#88, #917). Not in store builds: App Review
                     // 3.1.1/3.2.1 allow donation links only for approved
-                    // nonprofits.
+                    // nonprofits; they keep the star link.
+                    ui.add_space(14.0);
+                    ui.add(egui::Label::new(egui::RichText::new(support_t).color(p.muted)).wrap());
                     if !text3_app::STORE {
                         ui.add_space(4.0);
-                        if ui.link(sponsor_l).clicked() {
+                        let r = ui.link(sponsor_l);
+                        let d = link_hint.clone();
+                        ui.ctx()
+                            .accesskit_node_builder(r.id, |n| n.set_description(d));
+                        if r.clicked() {
                             link = Some(SPONSORS);
                         }
+                    }
+                    ui.add_space(4.0);
+                    let r = ui.link(star_l);
+                    ui.ctx()
+                        .accesskit_node_builder(r.id, |n| n.set_description(link_hint));
+                    if r.clicked() {
+                        link = Some(REPO);
                     }
                     ui.add_space(8.0);
                 });

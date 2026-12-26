@@ -166,7 +166,8 @@ so take them again on another machine or after a visible UI change.
 - **Copyright:** © 2026 Text³ contributors.
 - **URLs** (all answered 200 on 2026-11-28):
   - Support: https://github.com/Zanttux/text3/issues
-  - Marketing: https://zanttux.github.io/text3/
+  - Marketing: https://text3.app/ (own domain since #913; before that
+    https://zanttux.github.io/text3/, which redirects)
   - Privacy policy: https://github.com/Zanttux/text3/blob/main/PRIVACY.md
 - **Notes for Review:** no account or sign-in is needed. Open any text
   file with File › Open; View › Markdown Source and Preview and View ›

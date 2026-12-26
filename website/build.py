@@ -1,7 +1,9 @@
 #!/usr/bin/env python3
 """Generate website/index.html (English only, owner decision #105).
-Brand: docs/BRAND.md (neutral white/gray surfaces, ink text, green accent
-only outside the unchanged lockup, system fonts, no slogans).
+Brand: docs/BRAND.md (neutral white/gray surfaces, ink text, ochre only for
+the mark, the one download button and rank-1 discs, green only in links,
+system fonts, no slogans). Design: #918. No JavaScript and no request to
+any other site (PRIVACY.md); scripts/test_website_build.py checks both.
 Run: python3 website/build.py"""
 import html
 import json
@@ -15,7 +17,7 @@ import urllib.request
 HERE = os.path.dirname(os.path.abspath(__file__))
 REPO = "https://github.com/Zanttux/text3"
 API_RELEASES = "https://api.github.com/repos/Zanttux/text3/releases?per_page=30"
-SITE = "https://zanttux.github.io/text3/"
+SITE = "https://text3.app/"
 NIGHTLY = REPO + "/releases/tag/nightly"
 MS_STORE = "https://apps.microsoft.com/detail/9PN9HLX007P7"
 # Mac App Store: set to "https://apps.apple.com/app/id6840298000" once the
@@ -27,6 +29,9 @@ TAG_RE = re.compile(r"v(\d+)\.(\d+)\.(\d+)", re.ASCII)
 USER_AGENT = "text3-website-build"
 # The editor comparison, written by scripts/bench/report.py (#739).
 SCOREBOARD = os.path.join(HERE, "..", "docs", "performance", "scoreboard.json")
+# File names of each release, filled from the releases API when it answers;
+# main() checks the direct download links against them.
+RELEASE_FILES = {}
 
 
 def release_key(tag):
@@ -88,7 +93,10 @@ def latest_release(errors):
     local clone's, each tag checked for a published release with files,
     because some tags (v0.1.0 to v0.2.1) have no release."""
     try:
-        tags = newest_first(tags_from_api(json.loads(fetch(API_RELEASES))))
+        releases = json.loads(fetch(API_RELEASES))
+        for r in releases:
+            RELEASE_FILES[r.get("tag_name", "")] = [a.get("name", "") for a in r.get("assets") or []]
+        tags = newest_first(tags_from_api(releases))
         if tags:
             return tags[0], "api"
         errors.append(("api", "no published vX.Y.Z release with files"))
@@ -132,33 +140,36 @@ T = {
         "lang": "en", "root": "",
         "title": "Text³ — open-source text editor",
         "desc": "Text³ is a free, open-source text editor for text, code, Markdown and data. It runs natively and works offline.",
-        "nav": ["Philosophy", "Features", "Download", "Privacy", "About"],
-        "hero_h": "A native, open-source editor for text, code, Markdown and data.",
+        "nav": ["Speed", "Features", "Download", "About"],
         "product": "Text³",
-        "platforms": ["Download for Windows", "Download for macOS", "Download for Linux"],
         "skip": "Skip to content",
         "navigation": "Main navigation",
         "github": "GitHub", "privacy_file": "PRIVACY.md", "sponsor": "Sponsor",
         "featured": "Featured on ProductsBoost",
+        "eyebrow": "Free and open source · Windows, macOS, Linux · {version} pre-alpha",
+        "hero_h": "A native editor for text, code, Markdown and data.",
+        "hero_p": "Works offline. No account, no telemetry, every feature free.",
         "cta": "Download Text³ {version}", "src": "Source on GitHub",
-        "cta_note": "Pre-alpha. Free for everyone, every feature included.",
-        "phil_h": "Philosophy",
-        "phil": [
-            "Text³ is a file editor, not a project tool. You open a file and edit it. The Markdown preview and the views for structured data sit beside the text, and you can close them at any time.",
-            "The window holds tabs, the editor, a menu and a status bar. Other panels appear only when you open them, and the editor has no built-in AI features.",
-            "Large changes are shown before they happen: Replace All has a preview, and Replace in Files keeps the previous version of each file in local history.",
-            "Your work stays on your computer. Text³ works offline and needs no account; the Privacy section below has the details.",
-            "Every feature is free for everyone. The code is open source under the Mozilla Public License 2.0 and developed in public on GitHub, where the plans and decisions behind it can be read.",
-        ],
-        "feat_h": "What it does",
+        "hero_alt": "The Text³ window with a file open in the editor",
         "stats_h": "Measured, not claimed",
-        "stats_label": "Rank {rank} of {of} · {os} · {test}",
+        "stats_where": "{os} · {nth} of {of}",
+        "stats_other": {"next": "Next best: {value} {other}", "best": "Best: {value} {other}"},
+        "ordinal": {1: "1st", 2: "2nd", 3: "3rd"}, "ordinal_n": "{n}th",
         "stats_more": "Lower is better. Every test, every system and every editor below.",
         "stats": [("macOS", "Open a 100 MB file"), ("Windows", "Memory, 100 MB file"),
                   ("Linux", "Start-up"), ("Windows", "Open a 10 MB file")],
-        "type_label": "Markdown typed in Text³",
+        "perf_h": "Fast and light",
+        "perf_p": "Text³’s rank in every test from the latest editor comparisons. Large-file checks also run on Linux, Windows and macOS with every change.",
+        "perf_lower": "Lower is better. The dark bar is Text³; the gray bar is the best other editor, or the next one where Text³ is first.",
         "perf_all": "All numbers",
-        "perf_lower": "Lower is better. The green bar is Text³; the gray bar is the best other editor, or the next one where Text³ is first.",
+        "perf_caption": "Latest runs: {runs} · Text³ {version}",
+        "perf_editors": "{n} editors",
+        "perf_rank": "Rank {rank} of {of}:",
+        "perf_of": "of {of}",
+        "perf_reason": "Reason {n}",
+        "perf_why": "Where Text³ is third or lower, and why",
+        "perf_more": "Method, machine, versions and all numbers",
+        "feat_h": "What it does",
         "feats": [
             ("Editing", "Tabs, split views, multiple cursors, macros and folding. Configurable shortcuts with a Notepad++ preset."),
             ("Find and replace", "Search with regular expressions in one file or across a folder, with a preview before Replace All."),
@@ -167,51 +178,67 @@ T = {
             ("Languages", "Syntax highlighting for 39 languages, including embedded code. Interface translations in 26 languages."),
             ("Comfort", "Light, dark, high-contrast and terminal themes, your own font, session restore and portable mode."),
         ],
-        "perf_h": "Fast and light",
-        "perf_p": "Text³’s rank in every test from the latest editor comparisons. Large-file checks also run on Linux, Windows and macOS with every change.",
-        "perf_caption": "Latest runs: {runs} · Text³ {version}",
-        "perf_editors": "{n} editors",
-        "perf_rank": "Rank {rank} of {of}:",
-        "perf_of": "of {of}",
-        "perf_reason": "Reason {n}",
-        "perf_why": "Where Text³ is third or lower, and why",
-        "perf_more": "Method, machine, versions and all numbers",
-        "shots_h": "Screenshots",
-        "shots": [("markdown.png", "Markdown source and preview with a Mermaid diagram"), ("editor.png", "Editor with tabs and syntax highlighting"), ("split.png", "Split editor"), ("log.png", "Log viewer with a filter")],
+        "phil_h": "Philosophy",
+        "phil": [
+            "Text³ is a file editor, not a project tool. You open a file and edit it. The Markdown preview and the views for structured data sit beside the text, and you can close them at any time.",
+            "The window holds tabs, the editor, a menu and a status bar. Other panels appear only when you open them, and the editor has no built-in AI features.",
+            "Large changes are shown before they happen: Replace All has a preview, and Replace in Files keeps the previous version of each file in local history.",
+            "Your work stays on your computer. Text³ works offline and needs no account; the Privacy section below has the details.",
+            "Every feature is free for everyone. The code is open source under the Mozilla Public License 2.0 and developed in public on GitHub, where the plans and decisions behind it can be read.",
+        ],
         "dl_h": "Download",
-        "dl_release": ("The latest release is", "Text³ {version}", ". Its page lists the changes and has the files below."),
-        "dl_nightly": ("The", "nightly build", "is made automatically from every change. It has the newest work and has been tested less."),
-        "dl_head": ["System", "Installer", "Portable"],
-        "dl_rows": [
-            ("Windows 10/11 (x64)", "text3-…-windows-x86_64-setup.exe", "text3-…-windows-x86_64-portable.zip"),
-            ("Windows 11 (Arm64)", "text3-…-windows-aarch64-setup.exe", "text3-…-windows-aarch64-portable.zip"),
-            ("macOS 11+ (Apple Silicon)", "text3-…-macos-aarch64.dmg", "text3-…-macos-aarch64-portable.zip"),
-            ("macOS 11+ (Intel)", "text3-…-macos-x86_64.dmg", "text3-…-macos-x86_64-portable.zip"),
-            ("Linux (x86-64)", "text3_…_amd64.deb", "text3-…-linux-x86_64-portable.tar.xz"),
-            ("Linux (Arm64)", "text3_…_arm64.deb", "text3-…-linux-aarch64-portable.tar.xz"),
+        "dl_release": ("The latest release is", "Text³ {version}", ". Its page lists the changes and every file."),
+        "dl_installer": "Installer", "dl_portable": "Portable",
+        "dl_other": "{arch}: in the",
+        "dl_nightly_word": "nightly build",
+        "dl_cards": [
+            ("Windows", "Windows 10 and 11", "x64", "Arm64",
+             "Not code-signed yet. SmartScreen may warn on the first start: choose More info, then Run anyway."),
+            ("macOS", "macOS 11 or later", "Apple silicon", "Intel",
+             "Signed with an Apple Developer ID and notarized by Apple, so it opens normally."),
+            ("Linux", "Debian, Ubuntu and others", "x86-64", "Arm64", "Not signed."),
         ],
-        "dl_sign": [
-            ("macOS", "signed with an Apple Developer ID and notarized by Apple, so it opens normally."),
-            ("Windows", "not code-signed yet. SmartScreen may warn on the first start: choose More info, then Run anyway."),
-            ("Linux", "not signed."),
-        ],
-        "dl_support_p": "The free download above is always on GitHub, with every feature.",
-        "dl_support": "Support build: same features, installs and updates through the store; buying it supports development.",
+        "dl_check": "Each file has a SHA-256 checksum next to it. Text³ is tested by hand on macOS and Windows 11; Linux, and the Intel Mac, Windows Arm64 and Linux Arm64 builds, are built natively and tested automatically on every change but have not yet been tried by a person.",
+        "dl_support": "Support build: the same app with the same features, installed and updated by the store. Buying it supports development; the downloads above are always free from GitHub.",
         "dl_ms": "Microsoft Store",
         "dl_mac": "Mac App Store",
         "dl_soon": "coming soon",
-        "dl_check": "Each file has a SHA-256 checksum next to it. Text³ is tested by hand on macOS and Windows 11; Linux, and the Intel Mac, Windows Arm64 and Linux Arm64 builds, are built natively and tested automatically on every change but have not yet been tried by a person.",
+        "dl_nightly": ("The", "nightly build", "is made automatically from every change. It has the newest work and has been tested less."),
         "priv_h": "Privacy",
         "priv_p": "Text³ works offline by default and collects no telemetry. There are no accounts or ads. File contents never leave your computer. The only network use is an update check you can turn on, which asks GitHub whether a newer version exists; the store versions have none.",
+        "priv_more": "Read the privacy policy",
         "made_h": "About the project",
         "made_p": "Text³ is written by Claude, an AI model by Anthropic, working as the developer under the direction of the project's founder, who decides what it becomes. Every change goes through automated tests on each supported operating system before it is merged, and the work is public on GitHub.",
-        "support_h": "Support",
-        "support_p": "Text³ is free, and stays free with every feature for everyone. Bug reports and translations are welcome on GitHub.",
-        "issues": "Report a problem or suggest an idea",
+        "support_h": "Support Text³",
+        "support_p": "Text³ is free with every feature, and the downloads from GitHub always will be. To support development, buy the support build from a store or sponsor on GitHub; a star helps other people find Text³. Bug reports and translations are welcome.",
+        "buy_ms": "Support build: Microsoft Store", "buy_mac": "Support build: Mac App Store",
+        "star": "Star on GitHub", "report": "Report a problem",
         "footer": "Text³ is free software under the Mozilla Public License 2.0.",
     }
 
 }
+
+# Release files linked directly from the Download cards, per system:
+# (installer, portable). The names are fixed by scripts/package.py and were
+# checked against the v0.2.5 and v0.2.6 releases; main() checks them again
+# against the release's file list and links the release page if one is
+# missing. Other architectures are only in the nightly build so far.
+DL_FILES = {
+    "Windows": ("text3-{v}-windows-x86_64-setup.exe", "text3-{v}-windows-x86_64-portable.zip"),
+    "macOS": ("text3-{v}-macos-aarch64.dmg", "text3-{v}-macos-aarch64-portable.zip"),
+    "Linux": ("text3_{v}_amd64.deb", "text3-{v}-linux-x86_64-portable.tar.xz"),
+}
+
+# Screenshots: docs/screenshots/<name>-800.webp and -1600.webp (made with
+# cwebp from the PNGs, which stay for the README and the stores).
+SHOT_W, SHOT_H = 1600, 1200
+FEATURE_SHOTS = (
+    ("split", "Split editor with two files side by side"),
+    ("find", "Find and replace with a preview of the changes"),
+    ("markdown", "Markdown source with a live preview"),
+    ("csv", "A CSV file shown as a grid"),
+)
+
 
 def e(s):
     return html.escape(s, quote=True)
@@ -238,6 +265,17 @@ def nb(value):
     return e(value).replace(" ", "&nbsp;")
 
 
+def reason_mark(t, c):
+    if not c.get("reason"):
+        return ""
+    k = c["reason"]
+    return f'<sup><a href="#why-{k}" aria-label="{e(t["perf_reason"].format(n=k))}">{k}</a></sup>'
+
+
+def rank_class(rank):
+    return "r1" if rank == 1 else "r2" if rank == 2 else "rn"
+
+
 def score_cell(t, c):
     """One result: the rank (disc for 1st, ring for 2nd, grey ring below)
     with the rank also in text for screen readers, the value, and the
@@ -245,121 +283,71 @@ def score_cell(t, c):
     if not c:
         return "<span class=\"other\">–</span>"
     rank = c["rank"]
-    cls = "r1" if rank == 1 else "r2" if rank == 2 else "rn"
-    mark = ""
-    if c.get("reason"):
-        k = c["reason"]
-        mark = (f'<sup><a href="#why-{k}" aria-label="{e(t["perf_reason"].format(n=k))}">'
-                f"{k}</a></sup>")
-    return (f'<span class="rank {cls}" aria-hidden="true">{rank}</span>'
+    return (f'<span class="rank {rank_class(rank)}" aria-hidden="true">{rank}</span>'
             f'<span class="val"><span class="vh">{e(t["perf_rank"].format(rank=rank, of=c["of"]))} </span>'
-            f'<strong>{nb(c["value"])}</strong>{mark} '
-            f'<span class="of" aria-hidden="true">{e(t["perf_of"].format(of=c["of"]))}</span>'
+            f'<strong>{nb(c["value"])}</strong>{reason_mark(t, c)} '
             f'<span class="other">{e(c["other_word"])}: {e(c["other"])} {nb(c["other_value"])}</span>'
             "</span>")
 
 
-def speed_section(t, sb):
-    """The editor comparison as a table (cards on narrow screens) and the
-    reasons under it, from scoreboard.json; no number is written here."""
+def speed_table(t, sb):
+    """The editor comparison as one table (it scrolls sideways on phones),
+    from scoreboard.json; no number is written here."""
     systems = sb["systems"]
     runs = ", ".join(f"{s['name']} {s['date']}" for s in systems)
     versions = " / ".join(dict.fromkeys(s["version"] for s in systems if s.get("version")))
     caption = t["perf_caption"].format(runs=runs, version=versions)
-
-    def sub(s):
-        return f"{e(t['perf_editors'].format(n=s['editors']))} · {e(s['machine'])}"
-
-    head = "".join(f'<th scope="col">{e(s["name"])}<span class="sub">{sub(s)}</span></th>'
-                   for s in systems)
+    head = "".join(
+        f'<th scope="col">{e(s["name"])}<span class="sub">'
+        f'{e(t["perf_editors"].format(n=s["editors"]))} · {e(s["machine"])}</span></th>'
+        for s in systems)
     body = "".join(
         f'<tr><th scope="row">{e(row)}</th>'
         + "".join(f"<td>{score_cell(t, s['cells'].get(row))}</td>" for s in systems)
         + "</tr>"
         for row in sb["rows"])
-    cards = "".join(
-        f'<section class="os"><h3>{e(s["name"])}</h3><p class="sub">{sub(s)} · {e(s["date"])}</p><dl>'
-        + "".join(f"<div><dt>{e(row)}</dt><dd>{score_cell(t, s['cells'].get(row))}</dd></div>"
-                  for row in sb["rows"])
-        + "</dl></section>"
-        for s in systems)
+    return (f'<div class="scroll" tabindex="0" role="region" aria-label="{e(t["perf_all"])}">'
+            f'<table class="score"><caption>{e(caption)}</caption>'
+            f'<thead><tr><td></td>{head}</tr></thead><tbody>{body}</tbody></table></div>')
+
+
+def reasons(t, sb):
     why = "".join(f'<li id="why-{i}"><strong>{e(r["system"])} · {e(r["row"])}:</strong> '
                   f"{issue_links(r['text'])}</li>"
                   for i, r in enumerate(sb["reasons"], 1))
-    out = (f'<table class="score"><caption>{e(caption)}</caption>'
-           f'<thead><tr><td></td>{head}</tr></thead><tbody>{body}</tbody></table>'
-           f'<p class="score-cap">{e(caption)}</p><div class="score-cards">{cards}</div>')
-    if why:
-        out += f'<h3 class="why-h">{e(t["perf_why"])}</h3><ol class="why">{why}</ol>'
-    return out
-
-FEATURE_SHOTS = (
-    ("split.png", "Split editor with two files side by side", "left top"),
-    ("find.png", "Find and replace with a preview of the changes", "center top"),
-    ("markdown.png", "Markdown source with a live preview", "right top"),
-    ("csv.png", "A CSV file shown as a grid", "left top"),
-    None,
-    None,
-)
-
-# Drawn here, no text: coloured code tokens for Languages (width in ch, colour
-# class) and one swatch per theme for Comfort (page, text, accent).
-TOKEN_LINES = (
-    ((4, "k"), (7, "f"), (3, "p")),
-    ((0, ""), (3, "k"), (5, "v"), (2, "p"), (6, "s")),
-    ((0, ""), (3, "k"), (9, "c")),
-    ((0, ""), (8, "f"), (2, "p"), (4, "n"), (2, "p")),
-    ((4, "k"), (6, "v"), (2, "p"), (7, "s")),
-)
-THEME_SWATCHES = (("#ffffff", "#25251f", "#788b53"), ("#1a1a1a", "#f4f4f4", "#a3b77a"),
-                  ("#000000", "#ffffff", "#ffff00"), ("#0c0c0c", "#33ff66", "#33ff66"))
+    return f'<h3 class="why-h">{e(t["perf_why"])}</h3><ol class="why">{why}</ol>' if why else ""
 
 
-def feature_visual(i, r):
-    if i == 4:
-        lines = "".join("<p>" + "".join(
-            f'<i class="t-{c or "x"}" style="width:{w}ch"></i>' for w, c in line) + "</p>"
-            for line in TOKEN_LINES)
-        return f'<div class="visual art code" aria-hidden="true">{lines}</div>'
-    if i == 5:
-        sw = "".join(
-            f'<span style="background:{bg};color:{fg}"><b style="background:{ac}"></b>'
-            f'<i style="background:{fg}"></i><i style="background:{fg}"></i></span>'
-            for bg, fg, ac in THEME_SWATCHES)
-        return f'<div class="visual art themes" aria-hidden="true">{sw}</div>'
-    return (f'<figure class="visual"><img src="{r}screenshots/{FEATURE_SHOTS[i][0]}" '
-            f'alt="{e(FEATURE_SHOTS[i][1])}" width="1600" height="1200" loading="lazy" '
-            f'style="object-position:{FEATURE_SHOTS[i][2]}"></figure>')
+# Scale of each unit the scoreboard writes, so "1.1 s" and "750 ms" share a bar scale.
+UNITS = {"µs": 0.001, "ms": 1, "s": 1000, "KiB": 1 / 1024, "MiB": 1, "GiB": 1024}
 
 
 def num(value):
-    """The number in a scoreboard value such as '321 ms' or '9.4 ms'."""
-    return float(value.split()[0].replace(",", ""))
+    """A scoreboard value such as '321 ms', '1.1 s' or '88 MiB' in the base
+    unit of its kind (ms or MiB)."""
+    figure, _, unit = value.partition(" ")
+    if unit not in UNITS:
+        raise SystemExit(f"website/build.py: unknown unit in scoreboard value {value!r}")
+    return float(figure.replace(",", "")) * UNITS[unit]
 
 
 def bar_cell(t, sys_name, c):
-    """One system's result as two bars on a shared scale: Text³ (green) and
-    the best or next editor (gray). Widths come from the two values."""
+    """One system's result as two bars on a shared scale: Text³ (ink) and
+    the best or next editor (gray). Widths come from the two values; the
+    values are in the text beside them."""
     if not c:
         return ""
     mine, other = num(c["value"]), num(c["other_value"])
     top = max(mine, other) or 1
-    cls = "r1" if c["rank"] == 1 else "r2" if c["rank"] == 2 else "rn"
-    mark = ""
-    if c.get("reason"):
-        k = c["reason"]
-        mark = (f'<sup><a href="#why-{k}" aria-label="{e(t["perf_reason"].format(n=k))}">'
-                f"{k}</a></sup>")
-    return (f'<div class="bars"><p class="bars-h"><span class="rank {cls}" aria-hidden="true">{c["rank"]}</span>'
-            f'<span class="os-name">{e(sys_name)}</span>'
-            f'<span class="vh"> {e(t["perf_rank"].format(rank=c["rank"], of=c["of"]))}</span>'
-            f'<span class="of" aria-hidden="true">{e(t["perf_of"].format(of=c["of"]))}</span>{mark}</p>'
-            f'<div class="bar-row"><span class="who">Text³</span>'
+    return (f'<div class="bars"><p class="bh"><span class="rank {rank_class(c["rank"])}" aria-hidden="true">{c["rank"]}</span>'
+            f'{e(sys_name)}<span class="vh"> {e(t["perf_rank"].format(rank=c["rank"], of=c["of"]))}</span>'
+            f'<span class="of" aria-hidden="true">{e(t["perf_of"].format(of=c["of"]))}</span>{reason_mark(t, c)}</p>'
+            f'<p class="br"><span class="who">Text³</span>'
             f'<span class="bar" aria-hidden="true"><i class="me" style="width:{mine / top * 100:.1f}%"></i></span>'
-            f'<strong class="v">{nb(c["value"])}</strong></div>'
-            f'<div class="bar-row"><span class="who">{e(c["other"])}</span>'
+            f'<strong>{nb(c["value"])}</strong></p>'
+            f'<p class="br"><span class="who">{e(c["other"])}</span>'
             f'<span class="bar" aria-hidden="true"><i style="width:{other / top * 100:.1f}%"></i></span>'
-            f'<span class="v">{nb(c["other_value"])}</span></div></div>')
+            f'<span>{nb(c["other_value"])}</span></p></div>')
 
 
 def bars_section(t, sb):
@@ -367,7 +355,7 @@ def bars_section(t, sb):
     out = []
     for row in sb["rows"]:
         cells = "".join(bar_cell(t, s["name"], s["cells"].get(row)) for s in sb["systems"])
-        out.append(f'<div class="test"><h3>{e(row)}</h3><div class="bars-set">{cells}</div></div>')
+        out.append(f'<div class="test"><h3>{e(row)}</h3>{cells}</div>')
     return f'<div class="tests">{"".join(out)}</div>'
 
 
@@ -379,46 +367,94 @@ def stats_strip(t, sb):
         c = by.get(os_name, {}).get("cells", {}).get(row)
         if not c:
             continue
-        label = t["stats_label"].format(rank=c["rank"], of=c["of"], os=os_name, test=row)
-        items.append(f'<li><strong>{nb(c["value"])}</strong><span>{e(label)}</span></li>')
+        figure, _, unit = c["value"].partition(" ")
+        rank = c["rank"]
+        nth = t["ordinal"].get(rank) or t["ordinal_n"].format(n=rank)
+        where = t["stats_where"].format(os=os_name, nth=nth, of=c["of"])
+        other = t["stats_other"][c["other_word"]].format(value=c["other_value"], other=c["other"])
+        mine, theirs = num(c["value"]), num(c["other_value"])
+        top = max(mine, theirs) or 1
+        items.append(f'<li><p class="num">{e(figure)}<span>&nbsp;{e(unit)}</span></p>'
+                     f'<p class="what">{e(row)}</p>'
+                     f'<p class="where"><span class="rank {rank_class(rank)}" aria-hidden="true">{rank}</span>{e(where)}</p>'
+                     f'<p class="mini" aria-hidden="true"><span class="bar"><i class="me" style="width:{mine / top * 100:.1f}%"></i></span>'
+                     f'<span class="bar"><i style="width:{theirs / top * 100:.1f}%"></i></span></p>'
+                     f'<p class="runner">{e(other)}</p></li>')
     return "".join(items)
 
 
-# Original Text³ feature drawings by Codex, MPL-2.0. Simple geometric
-# paths authored here from each feature's meaning; no icon library.
-FEATURE_ICONS = (
-    '<path d="M4 5h16v14H4zM4 9h16M12 9v10M7 7h1"/>',
-    '<circle cx="10" cy="10" r="6"/><path d="m15 15 5 5M7 10h6M10 7v6"/>',
-    '<path d="M4 4h16v16H4zM7 15V9l3 3 3-3v6M17 9v6m-2-2 2 2 2-2"/>',
-    '<path d="M7 4H4v16h3M17 4h3v16h-3M9 8h6M9 12h6M9 16h3"/>',
-    '<path d="m8 6-5 6 5 6m8-12 5 6-5 6M14 4l-4 16"/>',
-    '<circle cx="12" cy="12" r="8"/><path d="M12 4v16M12 8h6M12 12h8M12 16h6"/>',
-)
+def srcset(name, r):
+    return f"{r}screenshots/{name}-800.webp 800w, {r}screenshots/{name}-1600.webp 1600w"
 
 
-def feature_icon(index):
-    return ('<svg class="feature-icon" viewBox="0 0 24 24" width="28" height="28" '
-            'aria-hidden="true" focusable="false">' + FEATURE_ICONS[index] + '</svg>')
+def shot(name, alt, r, sizes, extra=""):
+    return (f'<img src="{r}screenshots/{name}-1600.webp" srcset="{srcset(name, r)}" '
+            f'sizes="{sizes}" alt="{e(alt)}" width="{SHOT_W}" height="{SHOT_H}"{extra}>')
 
-def page(t, tag, sb=None):
+
+def feature_shot(name, alt, r, sizes, extra=""):
+    """The dark capture, with the light-theme one (<name>-light) for a light
+    colour scheme (#921). Only one of the two files is fetched."""
+    return (f'<picture><source media="(prefers-color-scheme: light)" srcset="{srcset(name + "-light", r)}" '
+            f'sizes="{sizes}">{shot(name, alt, r, sizes, extra)}</picture>')
+
+
+def dl_files(tag):
+    v = tag[1:]
+    return {k: (a.replace("{v}", v), b.replace("{v}", v)) for k, (a, b) in DL_FILES.items()}
+
+
+def ext(name):
+    """The file type shown on a download button: .exe, .zip, .tar.xz."""
+    return ".tar.xz" if name.endswith(".tar.xz") else "." + name.rsplit(".", 1)[1]
+
+
+def download_cards(t, tag, direct):
+    release = REPO + "/releases/tag/" + tag
+    files = dl_files(tag)
+    cards = []
+    for os_name, system, arch, other, sign in t["dl_cards"]:
+        inst, port = files[os_name]
+        links = "".join(
+            f'<a class="btn" href="{REPO}/releases/download/{tag}/{f}">{e(label)} '
+            f'<span class="ext">{e(ext(f))}</span></a>' if direct
+            else f'<a class="btn" href="{release}">{e(label)}</a>'
+            for label, f in ((t["dl_installer"], inst), (t["dl_portable"], port)))
+        cards.append(
+            f'<article class="card"><h3>{e(os_name)}</h3>'
+            f'<p class="sys">{e(system)} · {e(arch)}</p>'
+            f'<p class="get">{links}</p>'
+            f'<p class="other-arch">{e(t["dl_other"].format(arch=other))} '
+            f'<a href="{NIGHTLY}">{e(t["dl_nightly_word"])}</a></p>'
+            f'<p class="sign">{e(sign)}</p></article>')
+    return f'<div class="cards">{"".join(cards)}</div>'
+
+
+def page(t, tag, sb=None, direct=True):
+    """The page for release `tag`. `direct`: link the files of DL_FILES
+    themselves; False links the release page from every card."""
     mac = (f'<a href="{MAC_STORE}">{e(t["dl_mac"])}</a>. {e(t["dl_support"])}' if MAC_STORE
-           else f'{e(t["dl_mac"])}: {e(t["dl_soon"])}')
+           else f'{e(t["dl_mac"])}: {e(t["dl_soon"])}.')
+    stores = f'<a class="btn" href="{MS_STORE}">{e(t["buy_ms"])}</a> '
+    if MAC_STORE:
+        stores += f'<a class="btn" href="{MAC_STORE}">{e(t["buy_mac"])}</a> '
     sb = sb if sb is not None else load_scoreboard()
     r = t["root"]
+    version = tag[1:]
     release = REPO + "/releases/tag/" + tag
-    cta = t["cta"].replace("{version}", tag[1:])
-    dl_release = (t["dl_release"][0], t["dl_release"][1].replace("{version}", tag[1:]), t["dl_release"][2])
-    ids = ["philosophy", "features", "download", "privacy", "made"]
+    cta = t["cta"].replace("{version}", version)
+    dl_release = (t["dl_release"][0], t["dl_release"][1].replace("{version}", version), t["dl_release"][2])
+    ids = ["speed", "features", "download", "about"]
     nav = "".join(f'<a href="#{i}">{e(n)}</a>' for i, n in zip(ids, t["nav"]))
     feats = "".join(
-        f'<article class="card">{feature_visual(i, r)}<div class="card-text">{feature_icon(i)}'
-        f"<h3>{e(h)}</h3><p>{e(p)}</p></div></article>"
+        f'<figure class="feat">{feature_shot(FEATURE_SHOTS[i][0], FEATURE_SHOTS[i][1], r, "(min-width: 64rem) 36rem, 100vw", " loading=\"lazy\" decoding=\"async\"")}'
+        f"<figcaption><h3>{e(h)}</h3><p>{e(p)}</p></figcaption></figure>"
+        if i < len(FEATURE_SHOTS) else f'<div class="feat text"><h3>{e(h)}</h3><p>{e(p)}</p></div>'
         for i, (h, p) in enumerate(t["feats"]))
-    platforms = "".join(f'<a class="btn" href="{REPO}/releases/latest">{e(label)}</a>'
-                        for label in t["platforms"])
-    sign = "".join(f"<li><strong>{e(a)}</strong>: {e(b)}</li>" for a, b in t["dl_sign"])
-    rows = "".join(f"<tr><td>{e(a)}</td><td><code>{e(b)}</code></td><td><code>{e(c)}</code></td></tr>" for a, b, c in t["dl_rows"])
     phil = "".join(f"<p>{e(p)}</p>" for p in t["phil"])
+    words = e(t["hero_h"]).rsplit(" ", 1)
+    h1 = f'{words[0]} <span class="last">{words[1]}<span class="caret" aria-hidden="true"></span></span>'
+    hero_sizes = "(min-width: 64rem) 62vw, 160vw"
     return f"""<!doctype html>
 <html lang="{t['lang']}">
 <head>
@@ -426,6 +462,7 @@ def page(t, tag, sb=None):
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>{e(t['title'])}</title>
 <meta name="description" content="{e(t['desc'])}">
+<meta name="color-scheme" content="light dark">
 <link rel="canonical" href="{SITE}">
 <meta property="og:type" content="website">
 <meta property="og:title" content="{e(t['product'])}">
@@ -441,101 +478,112 @@ def page(t, tag, sb=None):
 </head>
 <body>
 <a class="skip" href="#content">{e(t['skip'])}</a>
-<header class="top"><div class="wrap">
-  <a class="brand" href="./">{e(t['product'])}</a>
-  <nav class="top" aria-label="{e(t['navigation'])}">{nav}</nav>
-</div></header>
+<header class="top">
+  <a class="brand" href="./"><img src="{r}favicon.svg" alt="" width="28" height="28">{e(t['product'])}</a>
+  <nav aria-label="{e(t['navigation'])}">{nav}<a class="nav-gh" href="{REPO}">{e(t['github'])}</a></nav>
+  <a class="gh" href="{REPO}">{e(t['github'])}</a>
+</header>
 <main id="content">
-<section class="hero band">
-  <div class="wrap hero-grid">
-    <div class="hero-copy">
-      <img class="lockup" src="{r}text3-lockup-dark.svg" alt="{e(t['product'])}" width="300" height="89">
-      <h1>{e(t['hero_h'])}</h1>
-      <div class="cta">{platforms}</div>
-      <p class="note">{e(t['cta_note'])} <a href="{REPO}">{e(t['src'])}</a></p>
-    </div>
-    <div class="stage">
-      <figure class="hero-shot"><img src="{r}screenshots/{t['shots'][0][0]}" alt="{e(t['shots'][0][1])}" width="1600" height="1200" fetchpriority="high"></figure>
-      <div class="typing" role="img" aria-label="{e(t['type_label'])}: # Notes, - [x] Ship **today**">
-        <div class="tab">notes.md</div>
-        <div class="line"><b>1</b><code><span class="h">#</span> Notes</code></div>
-        <div class="line"><b>2</b><code class="typed"><span class="m">-</span> <span class="m">[x]</span> Ship <span class="m">**</span><em>today</em><span class="m">**</span></code></div>
-      </div>
-    </div>
+<section class="hero">
+  <p class="eyebrow">{e(t['eyebrow'].replace('{version}', version))}</p>
+  <h1>{h1}</h1>
+  <div class="hero-copy">
+    <p class="lead">{e(t['hero_p'])}</p>
+    <p class="actions"><a class="btn primary" href="#download">{e(cta)}</a> <a class="btn quiet" href="{REPO}">{e(t['src'])}</a></p>
   </div>
+  <figure class="hero-shot"><picture><source media="(prefers-color-scheme: dark)" srcset="{srcset('markdown', r)}" sizes="{hero_sizes}">{shot('markdown-light', t['hero_alt'], r, hero_sizes, ' fetchpriority="high"')}</picture></figure>
 </section>
 
-<section class="stats band-light" aria-label="{e(t['stats_h'])}">
+<section class="stats" aria-labelledby="stats-h">
   <div class="wrap">
-    <h2 class="vh">{e(t['stats_h'])}</h2>
-    <ul class="stat-list">{stats_strip(t, sb)}</ul>
-    <p class="stat-more"><a href="#speed">{e(t['stats_more'])}</a></p>
+    <h2 id="stats-h" class="eyebrow">{e(t['stats_h'])}</h2>
+    <ul>{stats_strip(t, sb)}</ul>
+    <p class="more"><a href="#speed">{e(t['stats_more'])}</a></p>
   </div>
 </section>
 
-<div class="wrap rest">
-<section id="speed" class="reveal">
+<div class="wrap">
+<section id="speed" class="sec">
   <h2>{e(t['perf_h'])}</h2>
-  <p>{e(t['perf_p'])}</p>
-  <p class="lower">{e(t['perf_lower'])}</p>
+  <div class="intro"><p>{e(t['perf_p'])}</p><p class="quiet-p">{e(t['perf_lower'])}</p></div>
   {bars_section(t, sb)}
+  {reasons(t, sb)}
   <details class="all"><summary>{e(t['perf_all'])}</summary>
-  {speed_section(t, sb)}
+  {speed_table(t, sb)}
   </details>
   <p><a href="{REPO}/blob/main/docs/PERFORMANCE.md">{e(t['perf_more'])}</a></p>
 </section>
 
-<section id="features" class="reveal">
+<section id="features" class="sec">
   <h2>{e(t['feat_h'])}</h2>
-  <div class="cards">{feats}</div>
+  <div class="feats">{feats}</div>
 </section>
 
-<section id="philosophy" class="reading reveal">
+<section id="philosophy" class="sec split">
   <h2>{e(t['phil_h'])}</h2>
-  <div>{phil}</div>
+  <div class="reading">{phil}</div>
 </section>
 
-<section id="download" class="reveal">
+<section id="download" class="sec">
   <h2>{e(t['dl_h'])}</h2>
-  <p>{e(dl_release[0])} <a href="{release}">{e(dl_release[1])}</a>{e(dl_release[2])}</p>
-  <p><a class="release-link" href="{release}">{e(cta)}</a></p>
-  <div class="table-scroll" tabindex="0" role="region" aria-label="{e(t['dl_h'])}"><table class="dl"><thead><tr><th>{e(t['dl_head'][0])}</th><th>{e(t['dl_head'][1])}</th><th>{e(t['dl_head'][2])}</th></tr></thead><tbody>{rows}</tbody></table></div>
-  <div class="warn"><ul>{sign}</ul><p>{e(t['dl_check'])}</p></div>
-  <p class="stores">{e(t['dl_support_p'])}<br><a href="{MS_STORE}">{e(t['dl_ms'])}</a>. {e(t['dl_support'])}<br>{mac}</p>
-  <p class="nightly">{e(t['dl_nightly'][0])} <a href="{NIGHTLY}">{e(t['dl_nightly'][1])}</a> {e(t['dl_nightly'][2])}</p>
+  <p class="intro">{e(dl_release[0])} <a href="{release}">{e(dl_release[1])}</a>{e(dl_release[2])}</p>
+  {download_cards(t, tag, direct)}
+  <div class="dl-notes">
+    <p>{e(t['dl_check'])}</p>
+    <p><a href="{MS_STORE}">{e(t['dl_ms'])}</a>. {e(t['dl_support'])} {mac}</p>
+    <p>{e(t['dl_nightly'][0])} <a href="{NIGHTLY}">{e(t['dl_nightly'][1])}</a> {e(t['dl_nightly'][2])}</p>
+  </div>
 </section>
 
-<div class="information">
+<div class="pair sec">
 <section id="privacy">
   <h2>{e(t['priv_h'])}</h2>
   <p>{e(t['priv_p'])}</p>
+  <p><a href="{REPO}/blob/main/PRIVACY.md">{e(t['priv_more'])}</a></p>
 </section>
-
-<section id="made">
+<section id="about">
   <h2>{e(t['made_h'])}</h2>
   <p>{e(t['made_p'])}</p>
 </section>
+</div>
 
-<section id="support">
+<section id="support" class="sec support">
   <h2>{e(t['support_h'])}</h2>
-  <p>{e(t['support_p'])} <a href="{REPO}/issues">{e(t['issues'])}</a></p>
+  <p>{e(t['support_p'])}</p>
+  <p class="actions">{stores}<a class="btn" href="{REPO}">{e(t['star'])}</a> <a class="btn" href="https://github.com/sponsors/Zanttux">{e(t['sponsor'])}</a> <a class="btn" href="{REPO}/issues">{e(t['report'])}</a></p>
 </section>
 </div>
-</div>
 </main>
-<footer><div class="wrap">{e(t['footer'])} <a href="{REPO}">{e(t['github'])}</a> · <a href="{REPO}/blob/main/PRIVACY.md">{e(t['privacy_file'])}</a> · <a href="https://github.com/sponsors/Zanttux">{e(t['sponsor'])}</a><p class="featured"><a href="https://productsboost.com/p/text3" target="_blank" rel="noopener"><img src="https://productsboost.com/badge.svg" alt="{e(t['featured'])}" width="220" height="54"></a></p></div></footer>
+<footer><div class="wrap">
+  <picture><source media="(prefers-color-scheme: dark)" srcset="{r}text3-lockup-dark.svg"><img class="lockup" src="{r}text3-lockup.svg" alt="{e(t['product'])}" width="201" height="60" loading="lazy"></picture>
+  <p>{e(t['footer'])}</p>
+  <p class="links"><a href="{REPO}">{e(t['github'])}</a> <a href="{REPO}/blob/main/PRIVACY.md">{e(t['privacy_file'])}</a> <a href="https://github.com/sponsors/Zanttux">{e(t['sponsor'])}</a> <a href="https://productsboost.com/p/text3">{e(t['featured'])}</a></p>
+</div></footer>
 </body>
 </html>
 """
 
+
+def links_ok(tag, names):
+    """True if every file of DL_FILES is among the release's file names;
+    True too when the names are unknown (the API did not answer)."""
+    if names is None:
+        return True
+    return all(f in names for pair in dl_files(tag).values() for f in pair)
+
+
 def main():
     tag, source = resolve_release()
     print(f"release {tag} (from {source})")
+    direct = links_ok(tag, RELEASE_FILES.get(tag))
+    if not direct:
+        print(f"website/build.py: {tag} lacks a file of DL_FILES; the cards link the release page",
+              file=sys.stderr)
     for key, out in (("en", "index.html"),):
         path = os.path.join(HERE, out)
         os.makedirs(os.path.dirname(path), exist_ok=True)
         with open(path, "w", encoding="utf-8") as f:
-            f.write(page(T[key], tag))
+            f.write(page(T[key], tag, direct=direct))
         print(path)
 
 

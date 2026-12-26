@@ -6,6 +6,7 @@ the terminal (window capture, key presses through System Events).
 
     sh scripts/macos-bundle.sh release
     python3 scripts/screenshots/shoot.py [scene ...]
+    python3 scripts/screenshots/shoot.py --theme light split find markdown csv
 
 Mac App Store screenshots (#225), 2880×1800 pixels (16:10, a Retina
 screen of at least 1440×900 points), one folder per App Store
@@ -32,7 +33,9 @@ website copy in website/screenshots/ when that folder exists; with --mas,
 store/mas/<App Store code>/screenshots/<n>-<scene>.png. The Markdown
 scene also writes docs/screenshots/markdown.webp, the README's top image:
 the same pixels, lossless WebP (about a third of the PNG's size), made by
-cwebp (`brew install webp`).
+cwebp (`brew install webp`). The scenes the website shows (WEB_SCENES)
+also get <scene>-800.webp and <scene>-1600.webp, lossy, for its srcset
+(#918).
 """
 
 import os
@@ -52,6 +55,7 @@ OUT = ROOT / "docs/screenshots"
 SIZE = (800, 600)  # points; 1600×1200 pixels on a Retina screen
 PROC = "text3"
 MAS_SIZE = (1440, 900)  # points; 2880×1800 pixels, a Mac App Store size
+WEB_SCENES = ["light", "markdown", "split", "find", "csv"]
 MAS_SCENES = ["editor", "markdown", "find", "csv", "split", "log"]
 LOCALE = "en-US"
 _FTL: dict = {}
@@ -321,6 +325,17 @@ def main() -> None:
     }
     argv = sys.argv[1:]
     mas = "--mas" in argv
+    # --theme light: the same scenes in the light theme, written as
+    # <scene>-light.png for the website's light colour scheme (#921).
+    suffix = ""
+    if "--theme" in argv:
+        i = argv.index("--theme")
+        if argv[i + 1:i + 2] != ["light"] or mas:
+            raise SystemExit("--theme takes only 'light' and does not combine with --mas")
+        del argv[i:i + 2]
+        suffix = "-light"
+        for s in scenes.values():
+            s["theme"] = "light"
     locales = []
     if "--all-locales" in argv:
         locales = sorted(p.name for p in (ROOT / "locales").iterdir() if p.is_dir())
@@ -337,20 +352,28 @@ def main() -> None:
         want = want or list(scenes)
         LOCALE = locales[0] if locales else "en-US"
         cwebp = shutil.which("cwebp")
-        if "markdown" in want and not cwebp:
-            raise SystemExit("the markdown scene needs cwebp for the README image: brew install webp")
+        if set(want) & set(WEB_SCENES) and not cwebp:
+            raise SystemExit("the README and website images need cwebp: brew install webp")
         for name in want:
             s = scenes[name]
-            run(name, f, s["theme"], s["sess"], OUT / f"{name}.png", act=s.get("act"))
-        if "markdown" in want:
+            run(name, f, s["theme"], s["sess"], OUT / f"{name}{suffix}.png", act=s.get("act"))
+        if "markdown" in want and not suffix:
             # The README's top image: the same pixels, lossless (#422).
             subprocess.run([cwebp, "-quiet", "-lossless", "-z", "9", "-metadata", "none",
                             str(OUT / "markdown.png"), "-o", str(OUT / "markdown.webp")], check=True)
             print(f"markdown: {(OUT / 'markdown.webp').relative_to(ROOT)}")
+        for name in (n for n in want if n in WEB_SCENES):
+            # The website's copies (#918): two widths, lossy, alpha kept.
+            for width in (800, 1600):
+                out = OUT / f"{name}{suffix}-{width}.webp"
+                subprocess.run([cwebp, "-quiet", "-q", "78", "-m", "6", "-alpha_q", "90",
+                                "-resize", str(width), "0", "-metadata", "none",
+                                str(OUT / f"{name}{suffix}.png"), "-o", str(out)], check=True)
+                print(f"{name}: {out.relative_to(ROOT)}")
         site = ROOT / "website/screenshots"
         if site.is_dir() and LOCALE == "en-US":
             for name in want:
-                shutil.copy(OUT / f"{name}.png", site / f"{name}.png")
+                shutil.copy(OUT / f"{name}{suffix}.png", site / f"{name}{suffix}.png")
     else:
         want = want or MAS_SCENES
         for LOCALE in locales or ["en-US"]:

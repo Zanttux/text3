@@ -181,6 +181,9 @@ pub struct Settings {
     pub editor_font: Option<String>,
     /// A bundled or user colour theme (its id) replacing `theme`.
     pub color_theme: Option<String>,
+    /// An icon pack (its folder name in `icons`) replacing the built-in
+    /// icons (#937); `None` keeps them.
+    pub icon_pack: Option<String>,
     /// Show the character and word count in the status bar.
     pub show_counts: bool,
     /// The first-start offer to become the default app was answered
@@ -190,6 +193,10 @@ pub struct Settings {
     /// separate from `default_apps_asked`, so people who answered the
     /// default-apps offer before it existed see it once.
     pub updates_asked: bool,
+    /// The version the one-time support note last had its turn in (#917).
+    pub support_note_seen_version: Option<String>,
+    /// The support note is off ("Don't show this again", Settings).
+    pub support_note_off: bool,
     /// The project folder: the folder sidebar's, Find in Folder's and
     /// Go to Anything's (roadmap: folder sidebar).
     pub project_folder: Option<PathBuf>,
@@ -237,9 +244,12 @@ impl Default for Settings {
             suggest_words: true,
             editor_font: None,
             color_theme: None,
+            icon_pack: None,
             show_counts: true,
             default_apps_asked: false,
             updates_asked: false,
+            support_note_seen_version: None,
+            support_note_off: false,
             project_folder: None,
             sidebar_open: false,
             tab_scroll_arrows: false,
@@ -317,6 +327,12 @@ impl Settings {
         if self.updates_asked {
             out.push_str("updates_asked=true\n");
         }
+        if let Some(v) = &self.support_note_seen_version {
+            out.push_str(&format!("support_note_seen_version={v}\n"));
+        }
+        if self.support_note_off {
+            out.push_str("support_note_off=true\n");
+        }
         if self.minimap {
             out.push_str("minimap=true\n");
         }
@@ -331,6 +347,11 @@ impl Settings {
         }
         if let Some(t) = &self.color_theme {
             out.push_str(&format!("color_theme={t}\n"));
+        }
+        if let Some(p) = &self.icon_pack
+            && !p.contains('\n')
+        {
+            out.push_str(&format!("icon_pack={p}\n"));
         }
         if let Some(p) = self.project_folder.as_ref().and_then(|p| p.to_str())
             && !p.contains('\n')
@@ -442,12 +463,17 @@ impl Settings {
                 "show_counts" => s.show_counts = v.parse().unwrap_or(true),
                 "default_apps_asked" => s.default_apps_asked = v.parse().unwrap_or(false),
                 "updates_asked" => s.updates_asked = v.parse().unwrap_or(false),
+                "support_note_seen_version" if !v.is_empty() && v.len() <= 40 => {
+                    s.support_note_seen_version = Some(v.to_owned())
+                }
+                "support_note_off" => s.support_note_off = v.parse().unwrap_or(false),
                 "editor_font" if !v.is_empty() && v.len() <= 200 => {
                     s.editor_font = Some(v.to_owned())
                 }
                 "color_theme" if !v.is_empty() && v.len() <= 200 => {
                     s.color_theme = Some(v.to_owned())
                 }
+                "icon_pack" if !v.is_empty() && v.len() <= 200 => s.icon_pack = Some(v.to_owned()),
                 "project_folder" if !v.is_empty() && v.len() <= 4096 => {
                     s.project_folder = Some(PathBuf::from(v))
                 }
@@ -671,9 +697,12 @@ mod tests {
             suggest_words: false,
             editor_font: Some("JetBrains Mono".into()),
             color_theme: Some("nord".into()),
+            icon_pack: Some("outline-lite".into()),
             show_counts: false,
             default_apps_asked: true,
             updates_asked: true,
+            support_note_seen_version: Some("0.2.5".into()),
+            support_note_off: true,
             project_folder: Some(PathBuf::from("/home/me/project")),
             sidebar_open: true,
             tab_scroll_arrows: true,

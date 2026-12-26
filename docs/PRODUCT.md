@@ -49,7 +49,7 @@ All five appear in the README scoreboard and docs/PERFORMANCE.md. VS Code was le
 | 2 | Highlighting and folding for about 90 languages, plus user-defined languages (405 in the community collection) [S7][S12] | Partly — 39 languages with folding; no user-defined languages (#467) |
 | 3 | Regex find/replace, Find in Files, bookmarks [S7] | Yes — regex, whole word, case, preview before Replace All, Find in Folder, Replace in Files, line bookmarks with Notepad++'s keys |
 | 4 | Unsaved tabs survive a restart without prompting [S9] | Yes — hot exit, on by default, untitled tabs included |
-| 5 | Plugin ecosystem (Plugins Admin; NppExec and JSON Viewer about 22 k and 21 k Softpedia downloads) [S10] | No (#464) |
+| 5 | Plugin ecosystem (Plugins Admin; NppExec and JSON Viewer about 22 k and 21 k Softpedia downloads) [S10] | No (#464; ADR 0007 proposed) |
 | 6 | The popular plugins' jobs: Compare, JSON Viewer, XML Tools [S10][S11] | Yes, built in (comparison, JSON/XML/YAML validate and trees) |
 | 7 | Column mode, multi-caret, Column Editor [S11] | Yes — column selection, multiple cursors, Insert Text or Numbers |
 | 8 | Auto-completion (words, functions, call tips), auto-closing brackets [S12] | No (#465) |
@@ -63,7 +63,7 @@ Also liked and present: macro recording, encoding detection and conversion [S7][
 | 2 | Large files [S13][S14] | Yes — same VM: 100 MB ready 520 ms against 2,566 ms, 286 MiB against 360 MiB; log viewer for files of any size |
 | 3 | Multiple selections, Ctrl+D [S15] | Yes |
 | 4 | Goto Anything (Ctrl+P: fuzzy file, @symbol, :line) and command palette [S15] | Yes — Cmd/Ctrl+T where Cmd/Ctrl+P prints (macOS, Windows; Ctrl+P on Linux until it prints) with `:line`, `file:line`, `@symbol`, `#text`; no preview on highlight, no `.gitignore` |
-| 5 | Packages (Package Control 25.6 M installs; Emmet, LSP) [S16] | No (#464) |
+| 5 | Packages (Package Control 25.6 M installs; Emmet, LSP) [S16] | No (#464; ADR 0007 proposed) |
 | 6 | Hot exit [S15] | Yes |
 | 7 | Folder sidebar (SideBarEnhancements 3.0 M installs) [S16] | Yes — View › Show › Folder Sidebar |
 | 8 | Completions; Git change marks in the gutter (Incremental Diff) [S17] | No (#465, #466) |
@@ -83,7 +83,7 @@ Also liked and present: macro recording, encoding detection and conversion [S7][
 ### Visual Studio Code
 | # | Liked feature (evidence) | Text³ |
 |---|---|---|
-| 1 | Extensions (G2: about 95 reviews praise them; top Marketplace extensions 50–250 M installs) [S23][S24] | No (#464) |
+| 1 | Extensions (G2: about 95 reviews praise them; top Marketplace extensions 50–250 M installs) [S23][S24] | No (#464; ADR 0007 proposed) |
 | 2 | Language support and IntelliSense (Pylance 214 M installs; Capterra: language compatibility the most-praised point) [S23][S24] | Partly — 39 languages, `@symbol` jumps; no completion (#465) or language servers |
 | 3 | Built-in Git (G2: about 80 reviews; GitLens 54 M installs) [S23][S24] | No (#466) |
 | 4 | Free; "lightweight" (G2: about 65 reviews), while slowness with extensions and big folders is the main complaint [S24] | Yes — Apple M5 MacBook (2026-11-30): window 287 ms against 836 ms, 100 MB ready 566 ms against 4,300 ms, 243 MiB against 1,742 MiB; typing 22 ms against 19 ms. Windows VM: window 294 ms against 1,484 ms |

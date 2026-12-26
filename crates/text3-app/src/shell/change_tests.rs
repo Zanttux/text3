@@ -308,3 +308,18 @@ fn background_tabs_follow_a_moved_head() {
 fn gitmarks_settle() -> Duration {
     text3_app::gitmarks::SETTLE_AFTER + Duration::from_millis(50)
 }
+
+/// #898: when the reader thread could not start, Compare with Committed
+/// Version says so instead of doing nothing.
+#[test]
+fn compare_without_a_reader_shows_a_status() {
+    let mut h = H::new(false);
+    let path = repo(h.dir.path(), b"a\nb\n");
+    std::fs::write(&path, "a\nB\n").unwrap();
+    h.shell.open(&path);
+    h.frame();
+    h.shell.changes.worker = Some(text3_app::gitmarks::Worker::unavailable());
+    h.shell.compare_committed();
+    assert_eq!(h.status(), "Could not start reading the committed version.");
+    assert!(h.shell.changes.compare_pending.is_none());
+}

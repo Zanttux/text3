@@ -3828,6 +3828,8 @@ dependencies = [
 name = "text3-language"
 version = "0.2.6"
 dependencies = [
+ "cc",
+ "miniz_oxide 0.9.1",
  "thiserror 2.0.21",
  "tree-sitter",
  "tree-sitter-bash",
@@ -3899,6 +3901,7 @@ dependencies = [
 name = "text3-tools"
 version = "0.2.6"
 dependencies = [
+ "getrandom 0.4.3",
  "proptest",
  "quick-xml 0.42.0",
  "saphyr-parser",

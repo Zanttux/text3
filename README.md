@@ -18,7 +18,7 @@
 # Text³
 
 Text³ is pronounced “Text Cubed”. Written in Rust for Windows, macOS and Linux.
-[Website](https://zanttux.github.io/text3/).
+[Website](https://text3.app/).
 
 ![Text³ in the dark theme: Markdown source on the left, the preview with a Mermaid sequence diagram on the right](docs/screenshots/markdown.webp)
 
@@ -46,6 +46,14 @@ from the latest runs. Method, machines, versions and all numbers:
 [docs/PERFORMANCE.md](docs/PERFORMANCE.md).
 
 ![Text³ against other editors](docs/performance/scoreboard.svg)
+
+## Why another editor, and where others win
+
+- Why: most editors that open large files and start quickly are bare, and the full-featured ones are heavy, so Text³ aims to be both light and complete, with no account or telemetry.
+- Where it wins: on the Apple M5 it is first in start-up, opening 10 MB and 100 MB files, typing and Page Down, and on Linux it is first to start and to open a 100 MB file.
+- Where it loses: on Linux without a GPU (a virtual machine) it is 5th of 8 in typing (28.5 ms against gedit's 14.4 ms) and 6th in Page Down, because every frame is drawn in software; a CPU renderer is planned (#292).
+- Where it loses: it is second in memory on the Mac (behind TextEdit) and 5th of 8 with a small file on that Linux machine (142 MiB against Geany's 76.8 MiB).
+- Missing: no plugins or extensions (VS Code, Sublime Text and Notepad++ have them), and Linux and some Windows and Mac builds are untried by a person; every number, machine and method is in [docs/PERFORMANCE.md](docs/PERFORMANCE.md).
 
 ## Features
 
