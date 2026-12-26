@@ -504,9 +504,12 @@ impl Lang {
             Lang::Kotlin => &lexer::KOTLIN,
             Lang::ObjectiveC => &lexer::OBJECTIVE_C,
             Lang::Perl => &lexer::PERL,
+            Lang::PowerShell => &lexer::POWERSHELL,
+            Lang::R => &lexer::R,
             Lang::Scala => &lexer::SCALA,
             Lang::Sql => &lexer::SQL,
             Lang::Swift => &lexer::SWIFT,
+            Lang::Zig => &lexer::ZIG,
             _ => return None,
         })
     }
@@ -550,10 +553,6 @@ impl Lang {
                 tree_sitter_md::HIGHLIGHT_QUERY_BLOCK,
             ),
             Lang::Php => (packed::php()?, tree_sitter_php::HIGHLIGHTS_QUERY),
-            Lang::PowerShell => (
-                tree_sitter_powershell::LANGUAGE.into(),
-                tree_sitter_powershell::HIGHLIGHTS_QUERY,
-            ),
             Lang::Ruby => (packed::ruby()?, tree_sitter_ruby::HIGHLIGHTS_QUERY),
             Lang::TypeScript | Lang::Tsx => {
                 let q = format!(
@@ -624,14 +623,6 @@ impl Lang {
                 tree_sitter_make::LANGUAGE.into(),
                 tree_sitter_make::HIGHLIGHTS_QUERY,
             ),
-            Lang::R => (
-                tree_sitter_r::LANGUAGE.into(),
-                tree_sitter_r::HIGHLIGHTS_QUERY,
-            ),
-            Lang::Zig => (
-                tree_sitter_zig::LANGUAGE.into(),
-                tree_sitter_zig::HIGHLIGHTS_QUERY,
-            ),
             Lang::Dart
             | Lang::Dockerfile
             | Lang::Elixir
@@ -639,9 +630,12 @@ impl Lang {
             | Lang::Kotlin
             | Lang::ObjectiveC
             | Lang::Perl
+            | Lang::PowerShell
+            | Lang::R
             | Lang::Scala
             | Lang::Sql
-            | Lang::Swift => return None,
+            | Lang::Swift
+            | Lang::Zig => return None,
         };
         Some((l, q.into()))
     }
