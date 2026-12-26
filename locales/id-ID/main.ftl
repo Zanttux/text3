@@ -816,6 +816,7 @@ theme-error-line = { $file }, baris { $line }: { $reason }
 theme-error-format = diharapkan kunci = nilai
 theme-error-key = kunci tidak dikenal “{ $key }”
 theme-error-color = “{ $key }” bukan warna #RRGGBB
+theme-error-style = “{ $key }” setelah warna hanya boleh bold, italic atau underline
 theme-error-name = { $file }: nama tidak ada
 theme-error-size = { $file } lebih besar dari { $max } KB
 theme-error-encoding = { $file } bukan teks UTF-8

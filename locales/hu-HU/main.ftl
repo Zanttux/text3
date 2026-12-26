@@ -845,6 +845,7 @@ theme-error-line = { $file }, { $line }. sor: { $reason }
 theme-error-format = kulcs = érték formátum várható
 theme-error-key = ismeretlen kulcs: „{ $key }”
 theme-error-color = a(z) „{ $key }” nem #RRGGBB szín
+theme-error-style = a(z) „{ $key }” a szín után csak bold, italic vagy underline értéket kaphat
 theme-error-name = { $file }: a név hiányzik
 theme-error-size = a(z) { $file } nagyobb, mint { $max } KB
 theme-error-encoding = a(z) { $file } nem UTF-8 szöveg

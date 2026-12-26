@@ -23,6 +23,10 @@ impl Shell {
                         *line,
                         self.t("theme-error-color", &[("key", key.clone().into())]),
                     ),
+                    ParseError::Style { line, key } => (
+                        *line,
+                        self.t("theme-error-style", &[("key", key.clone().into())]),
+                    ),
                 };
                 self.t(
                     "theme-error-line",

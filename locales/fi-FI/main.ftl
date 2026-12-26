@@ -848,6 +848,7 @@ theme-error-line = { $file }, rivi { $line }: { $reason }
 theme-error-format = odotettiin muotoa avain = arvo
 theme-error-key = tuntematon avain ”{ $key }”
 theme-error-color = ”{ $key }” ei ole #RRGGBB-väri
+theme-error-style = ”{ $key }” voi värin jälkeen saada vain määreet bold, italic tai underline
 theme-error-name = { $file }: nimi puuttuu
 theme-error-size = { $file } on suurempi kuin { $max } kt
 theme-error-encoding = { $file } ei ole UTF-8-tekstiä

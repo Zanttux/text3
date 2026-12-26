@@ -845,6 +845,7 @@ theme-error-line = { $file }, rad { $line }: { $reason }
 theme-error-format = förväntade nyckel = värde
 theme-error-key = okänd nyckel ”{ $key }”
 theme-error-color = ”{ $key }” är inte en #RRGGBB-färg
+theme-error-style = ”{ $key }” kan efter färgen bara följas av bold, italic eller underline
 theme-error-name = { $file }: namnet saknas
 theme-error-size = { $file } är större än { $max } kB
 theme-error-encoding = { $file } är inte UTF-8-text

@@ -108,6 +108,25 @@ see-through selection or match tints should still keep text readable:
 
 Any other key makes the file invalid.
 
+## Font styles
+
+The nine syntax keys (`keyword` to `attribute`) may add `bold`, `italic`
+and `underline` after the colour, in any order. The colour is optional:
+`comment = italic` keeps the colour the theme already has.
+
+```ini
+name = Styles
+keyword = #569cd6 bold italic
+comment = italic
+tag = #569cd6 underline
+```
+
+Italic is drawn slanted and underline as a thin line in the token's
+colour. Text³'s editor fonts have a regular face only, so `bold` is read
+and kept but draws as regular text for now; the colour still applies. Fonts
+themselves are not part of a theme: family and size stay in Settings ›
+Appearance. Any other word after a colour is an error naming the line.
+
 ## Readable colours
 
 Text³ does not stop you from choosing colours that are hard to read, so

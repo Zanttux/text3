@@ -846,6 +846,7 @@ theme-error-line = { $file }, riga { $line }: { $reason }
 theme-error-format = previsto chiave = valore
 theme-error-key = chiave sconosciuta «{ $key }»
 theme-error-color = «{ $key }» non è un colore #RRGGBB
+theme-error-style = «{ $key }» ammette solo bold, italic o underline dopo il colore
 theme-error-name = { $file }: il nome manca
 theme-error-size = { $file } supera { $max } KB
 theme-error-encoding = { $file } non è testo UTF-8

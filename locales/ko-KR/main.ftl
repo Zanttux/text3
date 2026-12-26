@@ -816,6 +816,7 @@ theme-error-line = { $file }, { $line }행: { $reason }
 theme-error-format = 키 = 값 형식이 필요합니다
 theme-error-key = 알 수 없는 키 “{ $key }”
 theme-error-color = “{ $key }”은(는) #RRGGBB 색이 아닙니다
+theme-error-style = “{ $key }”에는 색 뒤에 bold, italic, underline만 쓸 수 있습니다
 theme-error-name = { $file }: 이름이 없습니다
 theme-error-size = { $file }의 크기가 { $max }KB를 넘습니다
 theme-error-encoding = { $file }은(는) UTF-8 텍스트가 아닙니다
