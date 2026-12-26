@@ -1,0 +1,47 @@
+# A small complete icon pack: a few commands redrawn with thinner,
+# squarer shapes. Every other icon stays the built-in one.
+name = Outline Lite
+author = Text³ example
+
+[file.new]
+closed 3.5 1.5 12.5 1.5 12.5 14.5 3.5 14.5
+line 8 5 8 11
+line 5 8 11 8
+
+[file.open]
+closed 1.5 3.5 6.5 3.5 8 5 14.5 5 14.5 13.5 1.5 13.5
+
+[file.save]
+closed 2.5 2.5 13.5 2.5 13.5 13.5 2.5 13.5
+closed 5 2.5 11 2.5 11 6.5 5 6.5
+circle 8 10.5 1.75
+
+[edit.undo]
+line 6.5 3.5 3 7 6.5 10.5
+curve 3 7  9 7  14 7  14 10.5
+line 14 10.5 14 13
+
+[edit.find]
+circle 6.75 6.75 4.5
+line 10.2 10.2 14 14
+
+[edit.copy]
+closed 5.5 5.5 14 5.5 14 14 5.5 14
+line 3 11 2 11 2 2 10 2 10 3
+
+[tab.new]
+line 3 8 13 8
+line 8 3 8 13
+
+[tab.pin]
+circle 8 5 2.75
+line 8 7.75 8 14
+
+[tab.read-only]
+line 5.5 6.5 5.5 3.5 7 2 9 2 10.5 3.5 10.5 6.5
+closed 3.5 6.5 12.5 6.5 12.5 13.5 3.5 13.5
+
+[toolbar.more]
+circle 3.5 8 0.6
+circle 8 8 0.6
+circle 12.5 8 0.6
