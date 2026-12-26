@@ -201,6 +201,44 @@ pub struct Editor {
     /// What the last save replaced and wrote, for local history, until
     /// [`Self::take_saved_bytes`].
     saved_bytes: Option<SavedBytes>,
+    /// Vim Visual mode (#959): the layer's own anchor and head, whose
+    /// head character the real selection includes.
+    vim_visual: Option<VimVisual>,
+}
+
+#[derive(Debug, Clone, Copy)]
+struct VimVisual {
+    anchor: usize,
+    head: usize,
+    line: bool,
+}
+
+impl VimVisual {
+    /// The real selection (anchor, head): inclusive of the head character
+    /// in either direction, or whole lines with their breaks.
+    fn selection(&self, rope: &ropey::Rope) -> (usize, usize) {
+        let len = rope.len_chars();
+        let (a, h) = (self.anchor.min(len), self.head.min(len));
+        if self.line {
+            let lo = rope.line_to_char(rope.char_to_line(a.min(h)));
+            let hi_line = rope.char_to_line(a.max(h));
+            let hi = rope.line_to_char((hi_line + 1).min(rope.len_lines()));
+            if h >= a { (lo, hi) } else { (hi, lo) }
+        } else if h >= a {
+            (a, (h + 1).min(len))
+        } else {
+            ((a + 1).min(len), h)
+        }
+    }
+}
+
+/// What [`Editor::vim_key`] learned from the Vim layer.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct VimKey {
+    /// The key was the layer's; false: handle it as usual.
+    pub handled: bool,
+    /// A count would have produced too much text and was refused.
+    pub too_large: bool,
 }
 
 impl Default for Editor {
@@ -228,6 +266,7 @@ impl Editor {
             lines_kept: None,
             missing: false,
             saved_bytes: None,
+            vim_visual: None,
         }
     }
 
@@ -363,6 +402,7 @@ impl Editor {
             lines_kept: None,
             missing: false,
             saved_bytes: None,
+            vim_visual: None,
             doc: Document::from_saved_rope(rope),
             sels: Selections::single(Selection::cursor(0)),
             untitled_encoding: encoding,
@@ -911,6 +951,73 @@ impl Editor {
         self.insert_at_cursors(&after);
         self.sels = Selections::new(next, primary, self.doc.len_chars());
         Ok(true)
+    }
+
+    /// Feed one key to the Vim layer (#959) and apply its answer: edits as
+    /// undo steps (`merge` joins an edit into the one before, so a command
+    /// or an Insert session is one step), selections, and undo or redo with
+    /// the caret from the history. Returns what the layer reported.
+    pub fn vim_key(&mut self, vim: &mut text3_core::vim::Vim, key: text3_core::vim::Key) -> VimKey {
+        use text3_core::vim::Action;
+        let cur = self.sels.primary();
+        // In Visual mode the real head is one past the layer's.
+        let caret = match self.vim_visual {
+            Some(v) if v.selection(self.doc.rope()) == (cur.anchor, cur.head) => v.head,
+            _ => cur.head,
+        };
+        let nl = self.newline();
+        let feed = vim.feed(key, self.doc.rope(), caret, nl);
+        let mut logical = None;
+        for action in feed.actions {
+            match action {
+                Action::Edit { change, merge } => {
+                    let mark = self.doc.undo_mark();
+                    let end = change.range.start + change.text.chars().count();
+                    let tx = Transaction::single(change);
+                    self.goal = None;
+                    self.commit(tx, Selections::single(Selection::cursor(end)));
+                    if merge && mark > 0 {
+                        self.doc.merge_undo_since(mark - 1);
+                    }
+                }
+                Action::SetSelection { anchor, head } => {
+                    logical = Some((anchor, head));
+                    self.set_selection(anchor, head);
+                }
+                Action::Undo => {
+                    self.execute(Command::Undo);
+                }
+                Action::Redo => {
+                    self.execute(Command::Redo);
+                }
+            }
+        }
+        use text3_core::vim::Mode;
+        let mode = vim.mode();
+        if matches!(mode, Mode::Visual | Mode::VisualLine) {
+            let line = mode == Mode::VisualLine;
+            let v = match (logical, self.vim_visual) {
+                (Some((anchor, head)), _) => VimVisual { anchor, head, line },
+                (None, Some(old)) => VimVisual { line, ..old },
+                (None, None) => {
+                    let h = self.sels.primary().head;
+                    VimVisual {
+                        anchor: h,
+                        head: h,
+                        line,
+                    }
+                }
+            };
+            let (a, h) = v.selection(self.doc.rope());
+            self.set_selection(a, h);
+            self.vim_visual = Some(v);
+        } else {
+            self.vim_visual = None;
+        }
+        VimKey {
+            handled: feed.handled,
+            too_large: feed.too_large,
+        }
     }
 
     /// Replace a char range with `text` as one undoable edit.

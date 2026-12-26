@@ -753,6 +753,20 @@ impl Shell {
                                 // the window is too narrow even for wrapped
                                 // names (#363).
                                 settings_page(ui, "settings-shortcuts", |ui| {
+                                    // Standard or Vim keys (#959).
+                                    ui.horizontal_wrapped(|ui| {
+                                        ui.label(l("settings-keymode"));
+                                        ui.radio_value(
+                                            &mut s.vim_keys,
+                                            false,
+                                            l("settings-keymode-standard"),
+                                        );
+                                        ui.radio_value(
+                                            &mut s.vim_keys,
+                                            true,
+                                            l("settings-keymode-vim"),
+                                        );
+                                    });
                                     // One set of column widths for every
                                     // group, so the columns line up (#363).
                                     let cols = shortcut_columns(

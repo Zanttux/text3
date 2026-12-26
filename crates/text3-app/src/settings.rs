@@ -171,6 +171,9 @@ pub struct Settings {
     pub word_wrap: bool,
     /// A minimap at the right edge of each editor pane.
     pub minimap: bool,
+    /// Key mode Vim (#959; off = Standard, the default): the modal key
+    /// layer of `text3_core::vim`, in the editor only.
+    pub vim_keys: bool,
     /// Lines changed since the last commit are marked in the gutter of
     /// files in a Git work tree (#466; on by default).
     pub change_marks: bool,
@@ -237,6 +240,7 @@ impl Default for Settings {
             local_history: true,
             word_wrap: true,
             minimap: false,
+            vim_keys: false,
             change_marks: true,
             suggest_words: true,
             editor_font: None,
@@ -331,6 +335,9 @@ impl Settings {
         }
         if self.minimap {
             out.push_str("minimap=true\n");
+        }
+        if self.vim_keys {
+            out.push_str("key_mode=vim\n");
         }
         if !self.change_marks {
             out.push_str("change_marks=false\n");
@@ -448,6 +455,7 @@ impl Settings {
                 "local_history" => s.local_history = v.parse().unwrap_or(true),
                 "word_wrap" => s.word_wrap = v.parse().unwrap_or(true),
                 "minimap" => s.minimap = v.parse().unwrap_or(false),
+                "key_mode" => s.vim_keys = v == "vim",
                 "change_marks" => s.change_marks = v.parse().unwrap_or(true),
                 "suggest_words" => s.suggest_words = v.parse().unwrap_or(true),
                 "hot_exit" => s.hot_exit = v.parse().unwrap_or(true),
@@ -683,6 +691,7 @@ mod tests {
             local_history: false,
             word_wrap: false,
             minimap: false,
+            vim_keys: true,
             change_marks: false,
             suggest_words: false,
             editor_font: Some("JetBrains Mono".into()),
@@ -716,6 +725,23 @@ mod tests {
         let dir = tempfile::tempdir().unwrap();
         s.save(dir.path()).unwrap();
         assert_eq!(Settings::load(dir.path()), s);
+    }
+
+    #[test]
+    fn key_mode_is_standard_by_default_and_vim_is_saved() {
+        assert!(!Settings::default().vim_keys);
+        assert!(!Settings::default().encode().contains("key_mode"));
+        let vim = Settings {
+            vim_keys: true,
+            ..Settings::default()
+        };
+        assert!(vim.encode().contains("key_mode=vim\n"));
+        assert!(Settings::decode(&vim.encode()).unwrap().vim_keys);
+        assert!(
+            !Settings::decode("sanain-settings 1\nkey_mode=other\n")
+                .unwrap()
+                .vim_keys
+        );
     }
 
     #[test]

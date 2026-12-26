@@ -44,6 +44,88 @@ pub struct ViewOptions {
     /// Word completion's indexes and whether its list opens by itself
     /// (#465).
     pub words: crate::wordlist::WordSources,
+    /// The Vim key mode (#959) with its mode names; `None` is Standard
+    /// and costs nothing in the typing path.
+    pub vim: Option<VimLabels>,
+}
+
+/// The mode names read out when the Vim mode changes (#959).
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
+pub struct VimLabels {
+    pub normal: String,
+    pub insert: String,
+    pub visual: String,
+    pub visual_line: String,
+}
+
+impl VimLabels {
+    pub fn of(&self, mode: text3_core::vim::Mode) -> &str {
+        use text3_core::vim::Mode;
+        match mode {
+            Mode::Normal => &self.normal,
+            Mode::Insert => &self.insert,
+            Mode::Visual => &self.visual,
+            Mode::VisualLine => &self.visual_line,
+        }
+    }
+}
+
+/// What the Vim layer does with one input event (#959).
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(crate) enum VimRoute {
+    /// Not for the layer: the editor handles it as usual.
+    Pass,
+    /// Belongs to the layer's modes but means nothing there: dropped, so
+    /// typing in Normal mode never inserts text.
+    Swallow,
+    Feed(text3_core::vim::Key),
+}
+
+/// Route `event` for the Vim layer in `mode`. Cmd, Ctrl and Alt chords
+/// (the menus' and the palette's shortcuts) always pass, except Ctrl+R in
+/// Normal mode; navigation keys pass in every mode.
+pub(crate) fn vim_route(event: &Event, mode: text3_core::vim::Mode) -> VimRoute {
+    use text3_core::vim::{Key as VKey, KeyCode, Mode};
+    let insert = mode == Mode::Insert;
+    match event {
+        Event::Text(t) => {
+            let mut chars = t.chars();
+            match (chars.next(), chars.next()) {
+                (Some(c), None) => VimRoute::Feed(VKey::ch(c)),
+                _ if insert => VimRoute::Pass,
+                _ => VimRoute::Swallow,
+            }
+        }
+        Event::Key {
+            key,
+            pressed: true,
+            modifiers: m,
+            ..
+        } => {
+            if *key == Key::R && m.ctrl && !m.alt && !m.mac_cmd && mode == Mode::Normal {
+                return VimRoute::Feed(VKey::ctrl('r'));
+            }
+            if m.command || m.alt || m.ctrl || m.mac_cmd {
+                return VimRoute::Pass;
+            }
+            match key {
+                Key::Escape => VimRoute::Feed(VKey::esc()),
+                Key::Enter if insert => VimRoute::Feed(VKey::new(KeyCode::Enter)),
+                Key::Backspace if insert => VimRoute::Feed(VKey::new(KeyCode::Backspace)),
+                Key::ArrowUp
+                | Key::ArrowDown
+                | Key::ArrowLeft
+                | Key::ArrowRight
+                | Key::Home
+                | Key::End
+                | Key::PageUp
+                | Key::PageDown => VimRoute::Pass,
+                _ if insert => VimRoute::Pass,
+                _ => VimRoute::Swallow,
+            }
+        }
+        _ => VimRoute::Pass,
+    }
 }
 
 /// `ranges` (ascending, at revision `since`) where they are in `doc` now;
@@ -584,6 +666,11 @@ pub struct EditorView {
     pub words_typed: bool,
     /// Where the list was drawn last (screen), for pointer checks.
     words_rect: Option<Rect>,
+    /// The Vim layer (#959): built when the mode is turned on, dropped
+    /// when it is turned off; `None` costs one check a frame.
+    vim: Option<Box<text3_core::vim::Vim>>,
+    /// A counted Vim command was refused as too large (the shell says so).
+    pub vim_too_large: bool,
 }
 
 /// What the frame's events did, for the suggestion list.
@@ -997,6 +1084,11 @@ impl EditorView {
         self.words_announce = text;
     }
 
+    /// The Vim mode and the keys pending (`2d`), while the mode is on.
+    pub fn vim_state(&self) -> Option<(text3_core::vim::Mode, String)> {
+        self.vim.as_ref().map(|v| (v.mode(), v.pending()))
+    }
+
     /// Native menu shortcuts may never produce an egui key event.
     pub fn end_column_mode(&mut self) {
         self.column_mode = None;
@@ -1192,6 +1284,10 @@ impl EditorView {
             self.words = None;
         }
         let column_active = self.column_mode.is_some();
+        // The Vim layer follows the setting; the common case is one check.
+        if opts.vim.is_some() != self.vim.is_some() {
+            self.vim = opts.vim.is_some().then(Box::default);
+        }
         // Raw events include shortcuts consumed by the shell before the view.
         // Mouse presses anywhere and consumed keys also end the mode.
         // Unconsumed keys are handled in order below, including mixed frames.
@@ -1306,8 +1402,11 @@ impl EditorView {
                             horizontal_arrows: true,
                             vertical_arrows: true,
                             // Esc collapses multiple cursors or closes
-                            // the suggestion list.
-                            escape: editor.selections().len() > 1 || self.words.is_some(),
+                            // the suggestion list; in Vim key mode it
+                            // is the layer's key (F6 leaves the editor).
+                            escape: editor.selections().len() > 1
+                                || self.words.is_some()
+                                || self.vim.is_some(),
                         },
                     );
                 });
@@ -1657,6 +1756,52 @@ impl EditorView {
                             }
                         }
                     }
+                    // The Vim layer (#959), not while composing (the IME owns
+                    // the keys) and not for several carets typing in Insert.
+                    let mut vim_done = false;
+                    if let Some(vim) = self.vim.as_deref_mut()
+                        && self.preedit.is_empty()
+                        && (vim.mode() != text3_core::vim::Mode::Insert
+                            || editor.selections().len() == 1)
+                    {
+                        let before = vim.mode();
+                        match vim_route(&event, before) {
+                            VimRoute::Pass => {
+                                // Cut or paste ends a Visual selection.
+                                if matches!(event, Event::Cut | Event::Paste(_))
+                                    && matches!(
+                                        before,
+                                        text3_core::vim::Mode::Visual
+                                            | text3_core::vim::Mode::VisualLine
+                                    )
+                                {
+                                    vim.reset();
+                                }
+                            }
+                            VimRoute::Swallow => vim_done = true,
+                            VimRoute::Feed(key) => {
+                                if key.code == text3_core::vim::KeyCode::Esc
+                                    && editor.selections().len() > 1
+                                {
+                                    editor.execute(Command::SingleSelection);
+                                }
+                                let r = editor.vim_key(vim, key);
+                                self.vim_too_large |= r.too_large;
+                                vim_done = r.handled;
+                            }
+                        }
+                        if vim_done {
+                            changed = true;
+                            moved_by_keyboard = true;
+                            self.goal_x = None;
+                            self.column_mode = None;
+                            if vim.mode() != text3_core::vim::Mode::Insert {
+                                close_words = true;
+                                self.words = None;
+                                continue;
+                            }
+                        }
+                    }
                     if matches!(event, Event::Text(_) | Event::Ime(ImeEvent::Commit(_))) {
                         self.words_typed = true;
                     }
@@ -1674,6 +1819,9 @@ impl EditorView {
                         && !self.pointer_on_words(ui)
                     {
                         close_words = true;
+                    }
+                    if vim_done {
+                        continue;
                     }
                     if self.handle_column_event(editor, &event, tab) {
                         self.goal_x = None;
@@ -1902,6 +2050,9 @@ impl EditorView {
             }
             if !response.has_focus() {
                 self.column_mode = None;
+                if let Some(v) = self.vim.as_deref_mut() {
+                    v.reset_pending();
+                }
             }
             if changed && !moved_by_keyboard {
                 self.goal_x = None;
@@ -1924,6 +2075,11 @@ impl EditorView {
                 list.frame = frame_nr;
             }
 
+            // Block caret in the Vim Normal and Visual modes (#959).
+            let vim_block = self
+                .vim
+                .as_deref()
+                .is_some_and(|v| v.mode() != text3_core::vim::Mode::Insert);
             // Paint visible rows. Text and folds may have changed. The
             // rows from before the frame's events are let go first: while
             // they share the wrap's rows, an edit's update copies them
@@ -2293,7 +2449,14 @@ impl EditorView {
                             );
                         }
                     }
-                    painter.rect_filled(caret, 0.0, palette.text);
+                    if vim_block {
+                        // Normal and Visual: a block, translucent so the
+                        // letter under it stays readable.
+                        let block = Rect::from_min_size(pos2(x, y), vec2(char_w, row_h));
+                        painter.rect_filled(block, 0.0, palette.text.gamma_multiply(0.5));
+                    } else {
+                        painter.rect_filled(caret, 0.0, palette.text);
+                    }
                 }
             }
 
@@ -2456,6 +2619,21 @@ impl EditorView {
                         node.set_live(egui::accesskit::Live::Polite);
                     });
                 }
+            }
+            // The Vim mode, read out politely when it changes (#959).
+            if let (Some(v), Some(l)) = (self.vim.as_deref(), opts.vim.as_ref()) {
+                let status = id.with("vim-mode");
+                ui.interact(
+                    Rect::from_min_size(rect.min, vec2(1.0, 1.0)),
+                    status,
+                    Sense::hover(),
+                );
+                let said = l.of(v.mode()).to_owned();
+                ui.ctx().accesskit_node_builder(status, |node| {
+                    node.set_role(egui::accesskit::Role::Status);
+                    node.set_label(said);
+                    node.set_live(egui::accesskit::Live::Polite);
+                });
             }
             // A clicked suggestion: accepted, and the editor keeps focus.
             if let Some((prefix, word)) = clicked_word {
@@ -3095,6 +3273,7 @@ mod tests {
                 spell_menu: None,
                 minimap: false,
                 words: Default::default(),
+                vim: None,
             };
             let mut text_key = column_event(Key::Q);
             if let Event::Key { modifiers, .. } = &mut text_key {
@@ -3150,6 +3329,7 @@ mod tests {
                 spell_menu: None,
                 minimap: false,
                 words: Default::default(),
+                vim: None,
             };
             let mut out = ctx.run_ui(egui::RawInput::default(), |ui| {
                 view.show(ui, &mut editor, "Editor", &[], &[], &opts);
@@ -3392,6 +3572,7 @@ mod tests {
                     spell_menu: None,
                     minimap: false,
                     words: Default::default(),
+                    vim: None,
                 },
                 size,
                 time: 0.0,
@@ -4347,6 +4528,252 @@ mod tests {
             })
         });
         assert!(!left, "the key event is consumed");
+    }
+
+    fn vim_probe(text: &str) -> Probe {
+        let mut p = Probe::new(text, false, SCREEN);
+        p.opts.vim = Some(VimLabels {
+            normal: "Normal mode".into(),
+            insert: "Insert mode".into(),
+            visual: "Visual mode".into(),
+            visual_line: "Visual line mode".into(),
+        });
+        p.frame(Vec::new());
+        p
+    }
+
+    /// A typed character: the key press and its text, as egui sends them.
+    fn typed(c: char) -> Vec<Event> {
+        let key = Key::from_name(&c.to_ascii_uppercase().to_string()).unwrap_or(Key::Space);
+        vec![key_event(key, NONE), Event::Text(c.to_string())]
+    }
+
+    fn type_str(p: &mut Probe, s: &str) {
+        for c in s.chars() {
+            p.frame(typed(c));
+        }
+    }
+
+    #[test]
+    fn vim_off_costs_nothing_and_typing_inserts() {
+        let mut p = Probe::new("abc", false, SCREEN);
+        assert!(p.view.vim.is_none());
+        p.frame(typed('x'));
+        assert_eq!(p.editor.document().text(), "xabc");
+        assert!(p.view.vim_state().is_none());
+    }
+
+    #[test]
+    fn vim_typing_in_each_mode() {
+        use text3_core::vim::Mode;
+        let mut p = vim_probe("one two\nthree");
+        let mode = |p: &Probe| p.view.vim_state().unwrap().0;
+        // Normal: letters are commands, never text.
+        assert_eq!(mode(&p), Mode::Normal);
+        type_str(&mut p, "w");
+        assert_eq!(p.head(), 4);
+        type_str(&mut p, "q");
+        assert_eq!(p.editor.document().text(), "one two\nthree");
+        // Enter and Backspace mean nothing in Normal mode.
+        p.frame(vec![key_event(Key::Enter, NONE)]);
+        p.frame(vec![key_event(Key::Backspace, NONE)]);
+        assert_eq!(p.editor.document().text(), "one two\nthree");
+        // Insert: typing inserts, Esc returns to Normal.
+        type_str(&mut p, "i");
+        assert_eq!(mode(&p), Mode::Insert);
+        type_str(&mut p, "ab");
+        assert_eq!(p.editor.document().text(), "one abtwo\nthree");
+        p.frame(vec![key_event(Key::Escape, NONE)]);
+        assert_eq!(mode(&p), Mode::Normal);
+        // Visual: a selection from the anchor, then d deletes it.
+        type_str(&mut p, "0v");
+        assert_eq!(mode(&p), Mode::Visual);
+        type_str(&mut p, "ld");
+        assert_eq!(p.editor.document().text(), "e abtwo\nthree");
+        assert_eq!(mode(&p), Mode::Normal);
+    }
+
+    #[test]
+    fn vim_insert_session_and_command_are_one_undo_step_each() {
+        let mut p = vim_probe("abc\n");
+        type_str(&mut p, "ixyz");
+        p.frame(vec![key_event(Key::Escape, NONE)]);
+        type_str(&mut p, "dd");
+        assert_eq!(p.editor.document().text(), "");
+        type_str(&mut p, "u");
+        assert_eq!(p.editor.document().text(), "xyzabc\n");
+        type_str(&mut p, "u");
+        assert_eq!(p.editor.document().text(), "abc\n");
+        // Ctrl+R redoes (the only Ctrl chord the layer takes).
+        let ctrl = egui::Modifiers::CTRL;
+        p.frame(vec![key_event(Key::R, ctrl)]);
+        assert_eq!(p.editor.document().text(), "xyzabc\n");
+    }
+
+    #[test]
+    fn vim_shows_pending_keys_and_resets_them_on_esc() {
+        let mut p = vim_probe("a b c d e f\n");
+        type_str(&mut p, "2d");
+        assert_eq!(p.view.vim_state().unwrap().1, "2d");
+        p.frame(vec![key_event(Key::Escape, NONE)]);
+        assert_eq!(p.view.vim_state().unwrap().1, "");
+    }
+
+    #[test]
+    fn vim_bypasses_chords_and_the_ime() {
+        let mut p = vim_probe("abc");
+        // Cmd/Ctrl/Alt chords are never the layer's (Ctrl+A is not R).
+        for m in [
+            egui::Modifiers::COMMAND,
+            egui::Modifiers::CTRL,
+            egui::Modifiers::ALT,
+        ] {
+            assert_eq!(
+                vim_route(&key_event(Key::A, m), text3_core::vim::Mode::Normal),
+                VimRoute::Pass
+            );
+            assert_eq!(
+                vim_route(&key_event(Key::R, m), text3_core::vim::Mode::Insert),
+                VimRoute::Pass
+            );
+        }
+        // Composing: the text goes in even in Normal mode, and the
+        // layer's state is untouched.
+        p.frame(vec![Event::Ime(ImeEvent::Preedit {
+            text: "か".into(),
+            active_range_chars: None,
+        })]);
+        p.frame(vec![Event::Text("x".into())]);
+        assert_eq!(p.editor.document().text(), "xabc");
+        p.frame(vec![Event::Ime(ImeEvent::Commit("か".into()))]);
+        assert_eq!(p.editor.document().text(), "xかabc");
+        assert_eq!(p.view.vim_state().unwrap().0, text3_core::vim::Mode::Normal);
+    }
+
+    #[test]
+    fn vim_navigation_keys_and_multi_caret_insert_pass() {
+        use text3_core::vim::Mode;
+        assert_eq!(
+            vim_route(&key_event(Key::ArrowLeft, NONE), Mode::Normal),
+            VimRoute::Pass
+        );
+        assert_eq!(
+            vim_route(&key_event(Key::Tab, NONE), Mode::Normal),
+            VimRoute::Swallow
+        );
+        assert_eq!(
+            vim_route(&key_event(Key::Tab, NONE), Mode::Insert),
+            VimRoute::Pass
+        );
+        assert_eq!(
+            vim_route(&Event::Text("ab".into()), Mode::Insert),
+            VimRoute::Pass
+        );
+        assert_eq!(
+            vim_route(&Event::Text("ab".into()), Mode::Normal),
+            VimRoute::Swallow
+        );
+        let mut p = vim_probe("ab\nab");
+        type_str(&mut p, "i");
+        p.editor
+            .execute(Command::SetSelections(vec![(0, 0), (3, 3)]));
+        p.frame(typed('z'));
+        assert_eq!(
+            p.editor.document().text(),
+            "zab\nzab",
+            "carets type together"
+        );
+    }
+
+    #[test]
+    fn vim_mode_is_announced_politely_and_turning_off_drops_the_layer() {
+        let mut p = vim_probe("abc");
+        let find = |out: &egui::FullOutput| {
+            out.platform_output.accesskit_update.as_ref().and_then(|u| {
+                u.nodes
+                    .iter()
+                    .find(|(_, n)| {
+                        n.label() == Some("Normal mode") || n.label() == Some("Insert mode")
+                    })
+                    .map(|(_, n)| (n.label().unwrap().to_owned(), n.live()))
+            })
+        };
+        let out = p.frame(Vec::new());
+        assert_eq!(
+            find(&out),
+            Some(("Normal mode".into(), Some(egui::accesskit::Live::Polite)))
+        );
+        let out = p.frame(typed('i'));
+        let out2 = p.frame(Vec::new());
+        assert!(find(&out).is_some() || find(&out2).is_some());
+        assert_eq!(find(&out2).unwrap().0, "Insert mode");
+        p.opts.vim = None;
+        p.frame(Vec::new());
+        assert!(p.view.vim.is_none());
+        p.frame(typed('x'));
+        assert!(p.editor.document().text().contains('x'));
+    }
+
+    #[test]
+    fn vim_visual_selection_is_inclusive_so_copy_matches_y() {
+        let mut p = vim_probe("abcdef\nxy\nz");
+        type_str(&mut p, "vlll");
+        assert_eq!(p.editor.copy().as_deref(), Some("abcd"));
+        // Cmd+C is the editor's copy of that selection.
+        p.frame(vec![Event::Copy]);
+        assert_eq!(p.editor.copy().as_deref(), Some("abcd"));
+        // Moving on keeps the layer's head, not the selection's end.
+        type_str(&mut p, "h");
+        assert_eq!(p.editor.copy().as_deref(), Some("abc"));
+        type_str(&mut p, "y");
+        assert_eq!(p.editor.copy(), None);
+        assert_eq!(p.head(), 0);
+    }
+
+    #[test]
+    fn vim_backward_visual_includes_the_anchor_and_head_chars() {
+        let mut p = vim_probe("abcdef");
+        type_str(&mut p, "lll");
+        type_str(&mut p, "v");
+        type_str(&mut p, "hh");
+        // Anchor d (3), head b (1): b, c, d.
+        assert_eq!(p.editor.copy().as_deref(), Some("bcd"));
+        type_str(&mut p, "d");
+        assert_eq!(p.editor.document().text(), "aef");
+    }
+
+    #[test]
+    fn vim_visual_head_on_a_multibyte_char() {
+        let mut p = vim_probe("aä😀b");
+        type_str(&mut p, "vll");
+        assert_eq!(p.editor.copy().as_deref(), Some("aä😀"));
+        type_str(&mut p, "d");
+        assert_eq!(p.editor.document().text(), "b");
+    }
+
+    #[test]
+    fn vim_visual_line_selects_whole_lines_with_their_breaks() {
+        let mut p = vim_probe("one\ntwo\nthree\n");
+        type_str(&mut p, "Vj");
+        assert_eq!(p.editor.copy().as_deref(), Some("one\ntwo\n"));
+        type_str(&mut p, "j");
+        assert_eq!(p.editor.copy().as_deref(), Some("one\ntwo\nthree\n"));
+        // Backward from the second line.
+        p.frame(vec![key_event(Key::Escape, NONE)]);
+        p.editor.set_selection(5, 5);
+        type_str(&mut p, "Vk");
+        assert_eq!(p.editor.copy().as_deref(), Some("one\ntwo\n"));
+        type_str(&mut p, "d");
+        assert_eq!(p.editor.document().text(), "three\n");
+    }
+
+    #[test]
+    fn vim_too_large_count_sets_the_notice_flag() {
+        let mut p = vim_probe("abcdefghij");
+        // yy then a count of p that exceeds the cap.
+        type_str(&mut p, "yy");
+        type_str(&mut p, "99999999999p");
+        assert!(p.view.vim_too_large);
     }
 
     #[test]

@@ -9,7 +9,7 @@ Where a table says Ctrl on macOS, it means the Control key (⌃).
 
 You can change any shortcut, or switch to the Notepad++ preset, in
 **Settings › Keyboard shortcuts**: see [Change a shortcut](#change-a-shortcut)
-below.
+below. For Vim keys, see [Vim mode](Vim-mode).
 
 ## Default shortcuts
 
