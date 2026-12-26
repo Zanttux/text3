@@ -221,12 +221,13 @@ def session(tabs, active: int, extra: str = "") -> str:
 
 
 def settings(font: int, theme: str, locale: str = "en-US") -> str:
-    """A scene's settings file: no update check, no first-run questions."""
+    """A scene's settings file: no update check, no first-run questions
+    and no support note (#917)."""
     return (
         f"text3-settings 1\nfont_size={font}\ntab_width=4\ninsert_spaces=true\n"
         f"theme={theme}\nrestore_session=true\ncheck_updates=false\n"
         "last_update_check=0\nlocal_history=false\nword_wrap=false\nhot_exit=false\n"
-        "show_counts=false\ndefault_apps_asked=true\nupdates_asked=true\n"
+        "show_counts=false\ndefault_apps_asked=true\nupdates_asked=true\nsupport_note_off=true\n"
         # English samples: no underlines from another language's
         # dictionary (#429); en-US already checks in English.
         + ("" if locale == "en-US" else "spelling_language=en_US\n")

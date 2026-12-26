@@ -129,6 +129,18 @@ impl Shell {
                             PaneContent::Editor | PaneContent::EditorAndPreview
                         )
                 }
+                // The same, and a change at the caret (#929).
+                MenuAction::StageChange | MenuAction::DiscardChange => {
+                    let id = self.ws.active().id;
+                    self.tab_path(id).is_some()
+                        && !self.logs.contains_key(&id)
+                        && !self.changes.known_none(id)
+                        && matches!(
+                            self.pane_mode(id, None),
+                            PaneContent::Editor | PaneContent::EditorAndPreview
+                        )
+                        && self.change_command_enabled(action == MenuAction::StageChange)
+                }
                 MenuAction::CompareCommitted => {
                     let id = self.ws.active().id;
                     self.tab_path(id).is_some()
@@ -755,6 +767,10 @@ impl Shell {
             }
             MenuAction::NextChange | MenuAction::PrevChange => {
                 self.next_change(action == MenuAction::NextChange);
+                return;
+            }
+            MenuAction::StageChange | MenuAction::DiscardChange => {
+                self.change_command(action == MenuAction::StageChange);
                 return;
             }
             MenuAction::CompareClipboard => {

@@ -76,6 +76,29 @@ pub struct ChangeMarks {
     pub tips: [String; 3],
 }
 
+/// The width of a change bar; `wide` in high contrast.
+const fn change_bar_width(wide: bool) -> f32 {
+    if wide { 4.0 } else { 3.0 }
+}
+
+/// The room left of the line numbers: 1.5 columns, or what a change bar
+/// and a bookmark dot need where the font is small (#899).
+fn number_margin(char_w: f32, wide: bool) -> f32 {
+    (1.5 * char_w).max(change_bar_width(wide) + 4.0)
+}
+
+/// The bookmark dot's centre and radius, from the gutter's left edge:
+/// at `x`, or further right to stay clear of a change bar (#899). Where
+/// the line numbers, which start at `numbers`, leave little room (small
+/// fonts), the dot shrinks to fit between the two.
+fn bookmark_dot(x: f32, numbers: f32, wide: bool) -> (f32, f32) {
+    let bar = change_bar_width(wide);
+    let room = numbers - bar;
+    let r = ((room - 2.0) / 2.0).clamp(1.5, 2.5);
+    let gap = (room - 2.0 * r - 0.5).clamp(0.5, 1.5);
+    (x.max(bar + gap + r), r)
+}
+
 /// Paint a change mark (#466 G1) for a row, `row` starting at the
 /// gutter's left edge: a solid bar for added lines, a striped one (3 on, 2 off,
 /// in document coordinates from `top`) for changed ones, both in the
@@ -89,7 +112,7 @@ fn change_bar(
     color: egui::Color32,
 ) {
     let (x, y, h) = (row.left(), row.top(), row.height());
-    let w = if wide { 4.0 } else { 3.0 };
+    let w = change_bar_width(wide);
     if kind == text3_tools::changes::MarkKind::Added {
         painter.rect_filled(Rect::from_min_size(pos2(x, y), vec2(w, h)), 0.0, color);
         return;
@@ -138,6 +161,10 @@ pub struct ContextLabels {
     pub copy: String,
     pub paste: String,
     pub select_all: String,
+    /// Stage Change and Discard Change, shown with a change at the caret
+    /// (#929).
+    pub stage_change: String,
+    pub discard_change: String,
 }
 
 /// The widest text in a popup menu (points): a spelling suggestion in
@@ -558,6 +585,9 @@ pub struct EditorView {
     pub long_parts: Vec<std::ops::Range<usize>>,
     /// Add to Dictionary / Ignore chosen in the right-click menu.
     pub spell_action: Option<SpellAction>,
+    /// Stage (true) or Discard Change chosen in the right-click menu
+    /// (#929); the shell runs it.
+    pub change_action: Option<bool>,
     /// The spelling part (word and suggestions) the right-click menu was
     /// last drawn with, while it is open: when it changes the menu is
     /// measured again before it is shown (#413).
@@ -1211,7 +1241,7 @@ impl EditorView {
         let digits = line_count0.to_string().len().max(3) as f32;
         // Line numbers, then a fold marker column.
         let gutter_w = if opts.gutter {
-            (digits + 3.5) * char_w
+            number_margin(char_w, palette.high_contrast) + (digits + 2.0) * char_w
         } else {
             char_w
         };
@@ -1496,6 +1526,7 @@ impl EditorView {
             let has_selection = editor.selections().iter().any(|s| !s.is_empty());
             let caret = editor.selections().primary().head;
             let mut spell_action = None;
+            let mut change_action = None;
             let spell_menu = opts
                 .spell_menu
                 .as_ref()
@@ -1581,6 +1612,28 @@ impl EditorView {
                     editor.execute(Command::SelectAll);
                     done = true;
                 }
+                // A change at the caret: Stage and Discard (#929).
+                let in_change = opts.changes.as_ref().is_some_and(|c| {
+                    let rope = editor.document().rope();
+                    text3_tools::changes::at_line(
+                        &c.list,
+                        rope.len_lines(),
+                        rope.char_to_line(caret),
+                    )
+                    .is_some()
+                });
+                if in_change {
+                    ui.separator();
+                    if !labels.stage_change.is_empty() && ui.button(&labels.stage_change).clicked()
+                    {
+                        change_action = Some(true);
+                        done = true;
+                    }
+                    if ui.button(&labels.discard_change).clicked() {
+                        change_action = Some(false);
+                        done = true;
+                    }
+                }
                 if done {
                     changed = true;
                     response.request_focus();
@@ -1591,6 +1644,9 @@ impl EditorView {
 
             if spell_action.is_some() {
                 self.spell_action = spell_action;
+            }
+            if change_action.is_some() {
+                self.change_action = change_action;
             }
             if !response.dragged() {
                 self.block_from = None;
@@ -2005,6 +2061,7 @@ impl EditorView {
             self.long_parts.clear();
             // The rows' lines, read top to bottom (#311).
             let mut lines = LineWalker::new(rope);
+            let match_outline = palette.find_match_outline();
             for row in first..last {
                 let seg = rows.at(row);
                 let line = seg.line;
@@ -2062,7 +2119,6 @@ impl EditorView {
                         c,
                     );
                 }
-                let match_outline = palette.find_match_outline();
                 let first_hit = highlights.partition_point(|h| h.end <= start);
                 for (i, h) in highlights[first_hit..]
                     .iter()
@@ -2114,16 +2170,13 @@ impl EditorView {
 
                 let caret_line = caret_lines.contains(&line);
                 // Bookmark: a small accent dot in the margin left of the
-                // number, first row of the line only; the gutter keeps its
-                // width.
+                // number, first row of the line only.
                 if seg.start == 0 && opts.gutter && opts.marks.binary_search(&line).is_ok() {
                     let digits_w = (line_count0.to_string().len().max(3)) as f32 * char_w;
-                    let x = text_x - 2.0 * char_w - digits_w - 0.6 * char_w;
-                    painter.circle_filled(
-                        pos2(x.max(origin.x + 6.0), y + row_h / 2.0),
-                        3.0,
-                        palette.accent,
-                    );
+                    let numbers = text_x - 2.0 * char_w - digits_w - origin.x;
+                    let (x, r) =
+                        bookmark_dot(numbers - 0.6 * char_w, numbers, palette.high_contrast);
+                    painter.circle_filled(pos2(origin.x + x, y + row_h / 2.0), r, palette.accent);
                 }
                 // Change marks (#466): every row of the line; a folded
                 // row stands for the lines it hides.
@@ -2904,7 +2957,13 @@ fn line_job(
         if a > cursor {
             job.append(&text[cursor..a], 0.0, plain.clone());
         }
-        let fmt = TextFormat::simple(font.clone(), theme::syntax(palette, s.style));
+        let color = theme::syntax(palette, s.style);
+        let bits = theme::syntax_font(palette, s.style);
+        let fmt = if bits == 0 {
+            TextFormat::simple(font.clone(), color)
+        } else {
+            theme::token_format(font, color, bits)
+        };
         job.append(&text[a..b], 0.0, fmt);
         cursor = b;
     }
@@ -2917,6 +2976,54 @@ fn line_job(
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// The bookmark dot touches neither the change bar nor the line
+    /// number (#899), also in the narrowest font at the smallest size
+    /// (4 pt columns).
+    #[test]
+    fn bookmark_dot_is_clear_of_the_change_bar_and_the_number() {
+        for wide in [false, true] {
+            for char_w in [4.0, 4.8, 5.4, 7.2, 12.0, 30.0] {
+                let numbers = number_margin(char_w, wide);
+                let (x, r) = bookmark_dot(numbers - 0.6 * char_w, numbers, wide);
+                let bar = change_bar_width(wide);
+                assert!(x - r >= bar + 0.5, "{char_w} {wide}: bar");
+                assert!(x + r <= numbers - 0.49, "{char_w} {wide}: number");
+            }
+            assert_eq!(bookmark_dot(36.0, 40.0, wide), (36.0, 2.5));
+        }
+    }
+
+    /// Font styles reach the layout job (#936): none set gives the plain
+    /// format (same galley cache key as before), italic and underline
+    /// differ, bold alone draws as regular.
+    #[test]
+    fn line_job_applies_token_font_styles() {
+        use crate::theme::{SyntaxStyles, font};
+        use text3_language::Style;
+        let font_id = FontId::monospace(14.0);
+        let spans = [CharSpan {
+            range: 0..2,
+            style: Style::Keyword,
+        }];
+        let base = theme::DARK;
+        let plain = line_job("fn x".into(), 0, &spans, &font_id, &base);
+        let want = egui::text::TextFormat::simple(font_id.clone(), base.syntax.keyword);
+        assert_eq!(plain.sections[0].format, want);
+        let mut p = base;
+        p.ui.styles = SyntaxStyles {
+            keyword: font::ITALIC | font::UNDERLINE,
+            ..SyntaxStyles::NONE
+        };
+        let job = line_job("fn x".into(), 0, &spans, &font_id, &p);
+        let f = &job.sections[0].format;
+        assert!(f.italics);
+        assert_eq!(f.underline.color, base.syntax.keyword);
+        assert!(!job.sections[1].format.italics, "plain text stays plain");
+        p.ui.styles.keyword = font::BOLD;
+        let job = line_job("fn x".into(), 0, &spans, &font_id, &p);
+        assert_eq!(job.sections[0].format, want, "bold alone: regular face");
+    }
 
     /// Minimap blocks: runs of non-blank characters per display row, tabs
     /// to the next stop, folded lines skipped.
@@ -3189,14 +3296,17 @@ mod tests {
             Change {
                 lines: 0..1,
                 kind: MarkKind::Added,
+                base: 0..0,
             },
             Change {
                 lines: 1..2,
                 kind: MarkKind::Changed,
+                base: 1..2,
             },
             Change {
                 lines: 3..3,
                 kind: MarkKind::Deleted,
+                base: 3..4,
             },
         ];
         let (bars, triangles) = shapes(Some(ChangeMarks {

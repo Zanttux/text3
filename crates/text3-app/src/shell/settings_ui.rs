@@ -28,6 +28,7 @@ impl Shell {
         let pack_list = self.icon_packs.list.clone();
         let pack_note = self.icon_pack_note();
         let mut open_themes = false;
+        let mut import_theme = false;
         let mut open = true;
         let title = self.t("settings-title", &[]);
         let l = |id: &str| tr(&self.l10n, id, &[]);
@@ -35,6 +36,7 @@ impl Shell {
         let recording = &mut self.recording;
         let moved = &mut self.shortcut_moved;
         let import_note = &mut self.shortcut_import;
+        let theme_note = &self.theme_import;
         let l10n = &self.l10n;
         let tab = &mut self.settings_tab;
         let filter = &mut self.shortcut_filter;
@@ -514,6 +516,18 @@ impl Shell {
                                                 if r.clicked() {
                                                     open_themes = true;
                                                 }
+                                                if ui
+                                                    .button(l("settings-theme-import"))
+                                                    .on_hover_text(l("settings-theme-import-hint"))
+                                                    .clicked()
+                                                {
+                                                    import_theme = true;
+                                                }
+                                                if let Some((text, error)) = theme_note {
+                                                    let p = theme::palette(ui.ctx());
+                                                    let c = if *error { p.warning } else { p.text };
+                                                    detail_text_at(ui, text, c, 0.0);
+                                                }
                                                 let warning = theme::palette(ui.ctx()).warning;
                                                 // Wrapped at the column, never cut
                                                 // short (#479).
@@ -947,6 +961,17 @@ impl Shell {
         }
         if open_themes && let Some(dir) = themes_dir {
             self.open_settings_folder(&dir, "settings-theme-folder-failed");
+        }
+        if import_theme
+            && let Some(path) = self.native_dialog(|d| {
+                d.add_filter("Colour theme", &["tmTheme", "json"])
+                    .pick_file()
+            })
+        {
+            let dir = self.settings_dir.as_ref().map(|d| d.join("themes"));
+            self.theme_import = Some(import_theme_file(&path, dir.as_deref(), &self.l10n));
+            self.read_themes();
+            ctx.request_repaint();
         }
         if import_npp
             && let Some(path) = self.native_dialog(|d| d.add_filter("XML", &["xml"]).pick_file())

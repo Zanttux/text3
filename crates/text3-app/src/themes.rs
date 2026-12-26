@@ -94,37 +94,45 @@ const fn theme(
 // themes: six match it exactly, One Dark is 3 levels and Gruvbox (its own
 // gray #928374) 4 levels away (#457).
 // syn: keyword, string, escape, comment, number, function, type, tag, attribute
-static SOLARIZED_DARK: Palette = theme(
-    true,
-    0x002b36,
-    0x073642,
-    0x93a1a1,
-    0x839496,
-    0x268bd2,
-    0x0d4b5c,
-    0x638288,
-    0xdc322f,
-    0xb58900,
-    [
-        0x859900, 0x2aa198, 0xcb4b16, 0x6c8791, 0xd33682, 0x268bd2, 0xb58900, 0x268bd2, 0x6c71c4,
-    ],
+static SOLARIZED_DARK: Palette = with_find_match(
+    theme(
+        true,
+        0x002b36,
+        0x073642,
+        0x93a1a1,
+        0x839496,
+        0x268bd2,
+        0x0d4b5c,
+        0x638288,
+        0xdc322f,
+        0xb58900,
+        [
+            0x859900, 0x2aa198, 0xcb4b16, 0x6c8791, 0xd33682, 0x268bd2, 0xb58900, 0x268bd2,
+            0x6c71c4,
+        ],
+    ),
+    0x1d3a2d,
 );
-static SOLARIZED_LIGHT: Palette = theme(
-    false,
-    0xfdf6e3,
-    0xeee8d5,
-    // Solarized base01 (#586e75) darkened a step: 4.39:1 on the surface
-    // fell short of 4.5:1 for body text.
-    0x556a71,
-    0x6f8187,
-    0x1f6fb0,
-    0xd9d2c0,
-    0x778586,
-    0xc42a24,
-    0x8a6800,
-    [
-        0x6b7a00, 0x1f7a73, 0xb0410f, 0x76878d, 0xc42a72, 0x1f6fb0, 0x8a6800, 0x1f6fb0, 0x5a5fb0,
-    ],
+static SOLARIZED_LIGHT: Palette = with_find_match(
+    theme(
+        false,
+        0xfdf6e3,
+        0xeee8d5,
+        // Solarized base01 (#586e75) darkened a step: 4.39:1 on the surface
+        // fell short of 4.5:1 for body text.
+        0x556a71,
+        0x6f8187,
+        0x1f6fb0,
+        0xd9d2c0,
+        0x778586,
+        0xc42a24,
+        0x8a6800,
+        [
+            0x6b7a00, 0x1f7a73, 0xb0410f, 0x76878d, 0xc42a72, 0x1f6fb0, 0x8a6800, 0x1f6fb0,
+            0x5a5fb0,
+        ],
+    ),
+    0xf2e8cc,
 );
 static DRACULA: Palette = theme(
     true,
@@ -141,20 +149,24 @@ static DRACULA: Palette = theme(
         0xff79c6, 0xf1fa8c, 0xff79c6, 0x7a88b8, 0xbd93f9, 0x50fa7b, 0x8be9fd, 0xff79c6, 0x50fa7b,
     ],
 );
-static NORD: Palette = theme(
-    true,
-    0x2e3440,
-    0x3b4252,
-    0xd8dee9,
-    0x8a96ae,
-    0x88c0d0,
-    0x4c566a,
-    0x8890a1,
-    0xbf616a,
-    0xebcb8b,
-    [
-        0x81a1c1, 0xa3be8c, 0xebcb8b, 0x8a96ae, 0xb48ead, 0x88c0d0, 0x8fbcbb, 0x81a1c1, 0x8fbcbb,
-    ],
+static NORD: Palette = with_find_match(
+    theme(
+        true,
+        0x2e3440,
+        0x3b4252,
+        0xd8dee9,
+        0x8a96ae,
+        0x88c0d0,
+        0x4c566a,
+        0x8890a1,
+        0xbf616a,
+        0xebcb8b,
+        [
+            0x81a1c1, 0xa3be8c, 0xebcb8b, 0x8a96ae, 0xb48ead, 0x88c0d0, 0x8fbcbb, 0x81a1c1,
+            0x8fbcbb,
+        ],
+    ),
+    0x656056,
 );
 static GRUVBOX_DARK: Palette = theme(
     true,
@@ -191,20 +203,24 @@ static ONE_DARK: Palette = with_find_match(
     // #952: the warning tint made text 2.9:1; this keeps 4.6:1.
     0x4a4326,
 );
-static TOMORROW_NIGHT: Palette = theme(
-    true,
-    0x1d1f21,
-    0x282a2e,
-    0xc5c8c6,
-    0x969896,
-    0x81a2be,
-    0x373b41,
-    0x737679,
-    0xcc6666,
-    0xf0c674,
-    [
-        0xb294bb, 0xb5bd68, 0xde935f, 0x969896, 0xde935f, 0x81a2be, 0xf0c674, 0xcc6666, 0x8abeb7,
-    ],
+static TOMORROW_NIGHT: Palette = with_find_match(
+    theme(
+        true,
+        0x1d1f21,
+        0x282a2e,
+        0xc5c8c6,
+        0x969896,
+        0x81a2be,
+        0x373b41,
+        0x737679,
+        0xcc6666,
+        0xf0c674,
+        [
+            0xb294bb, 0xb5bd68, 0xde935f, 0x969896, 0xde935f, 0x81a2be, 0xf0c674, 0xcc6666,
+            0x8abeb7,
+        ],
+    ),
+    0x5c513a,
 );
 static CLASSIC: Palette = theme(
     false,
@@ -237,8 +253,7 @@ pub const BUNDLED: [(&str, &str, &Palette); 8] = [
 
 /// Every colour key [`slot`] accepts, in the order the wiki lists them
 /// (the tests check this list against the parser and the wiki page).
-#[cfg(test)]
-const COLOUR_KEYS: [&str; 40] = [
+pub(crate) const COLOUR_KEY_ORDER: [&str; 40] = [
     "canvas",
     "surface",
     "text",
@@ -344,6 +359,52 @@ fn parse_hex(v: &str) -> Option<Color32> {
         .map(hex)
 }
 
+/// The font style bits a syntax colour key sets (#936).
+fn style_slot<'a>(s: &'a mut crate::theme::SyntaxStyles, key: &str) -> Option<&'a mut u8> {
+    Some(match key {
+        "keyword" => &mut s.keyword,
+        "string" => &mut s.string,
+        "escape" => &mut s.escape,
+        "comment" => &mut s.comment,
+        "number" => &mut s.number,
+        "function" => &mut s.function,
+        "type" => &mut s.type_,
+        "tag" => &mut s.tag,
+        "attribute" => &mut s.attribute,
+        _ => return None,
+    })
+}
+
+/// Split a colour value: an optional `#RRGGBB`, then (syntax colours
+/// only) any of `bold`, `italic`, `underline`. `Err(true)` is a bad style
+/// word, `Err(false)` a bad colour. An empty value is a bad colour.
+fn split_value(key: &str, v: &str) -> Result<(Option<Color32>, u8), bool> {
+    let mut words = v.split_whitespace().peekable();
+    let colour = match words.peek() {
+        Some(w) if w.starts_with('#') => {
+            let c = parse_hex(w).ok_or(false)?;
+            words.next();
+            Some(c)
+        }
+        Some(_) | None => None,
+    };
+    let mut bits = 0;
+    let styled = style_slot(&mut Default::default(), key).is_some();
+    for w in words {
+        bits |= match w {
+            "bold" if styled => crate::theme::font::BOLD,
+            "italic" if styled => crate::theme::font::ITALIC,
+            "underline" if styled => crate::theme::font::UNDERLINE,
+            _ if colour.is_none() && !styled => return Err(false),
+            _ => return Err(colour.is_some() || styled),
+        };
+    }
+    if colour.is_none() && bits == 0 {
+        return Err(false);
+    }
+    Ok((colour, bits))
+}
+
 /// Why a user theme did not parse. Lines count from 1. The shell words
 /// these in the user's language (`theme-error-*`).
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -354,6 +415,9 @@ pub enum ParseError {
     UnknownKey { line: usize, key: String },
     /// A colour key whose value is not `#RRGGBB`.
     Color { line: usize, key: String },
+    /// A syntax colour key followed by something other than `bold`,
+    /// `italic` or `underline` (#936).
+    Style { line: usize, key: String },
     /// No `name`, or an empty one.
     Name,
 }
@@ -406,6 +470,7 @@ pub fn parse(text: &str) -> Result<(String, Palette), ParseError> {
     let mut name = None;
     let mut dark = None;
     let mut colours: Vec<(String, Color32)> = Vec::new();
+    let mut styles: Vec<(String, u8)> = Vec::new();
     for (n, raw) in text.lines().enumerate() {
         let line = n + 1;
         // `#` starts a comment at the start of a line or after a space;
@@ -429,15 +494,27 @@ pub fn parse(text: &str) -> Result<(String, Palette), ParseError> {
                     key: k.to_owned(),
                 });
             }
-            _ => match parse_hex(v) {
-                Some(c) => colours.push((k.to_owned(), c)),
-                None => {
-                    return Err(ParseError::Color {
-                        line,
-                        key: k.to_owned(),
-                    });
+            _ => {
+                let (colour, bits) = split_value(k, v).map_err(|style| {
+                    if style {
+                        ParseError::Style {
+                            line,
+                            key: k.to_owned(),
+                        }
+                    } else {
+                        ParseError::Color {
+                            line,
+                            key: k.to_owned(),
+                        }
+                    }
+                })?;
+                if let Some(c) = colour {
+                    colours.push((k.to_owned(), c));
                 }
-            },
+                if bits != 0 {
+                    styles.push((k.to_owned(), bits));
+                }
+            }
         }
     }
     let name = name.ok_or(ParseError::Name)?;
@@ -454,6 +531,11 @@ pub fn parse(text: &str) -> Result<(String, Palette), ParseError> {
     for (k, c) in &colours {
         if let Some(slot) = slot(&mut p, k) {
             *slot = *c;
+        }
+    }
+    for (k, bits) in &styles {
+        if let Some(b) = style_slot(&mut p.ui.styles, k) {
+            *b = *bits;
         }
     }
     if derive {
@@ -811,9 +893,17 @@ mod tests {
     /// bundled themes and old files draw as they did.
     #[test]
     fn unset_ui_keys_draw_as_before() {
+        // The default tint puts their text under 4.5:1 on a match.
+        const OWN_MATCH: [&str; 5] = [
+            "one-dark",
+            "solarized-dark",
+            "solarized-light",
+            "nord",
+            "tomorrow-night",
+        ];
         for (id, _, p) in BUNDLED {
-            if id == "one-dark" {
-                // #952: only a readable find match tint.
+            if OWN_MATCH.contains(&id) {
+                // #952, #965: only a readable find match tint.
                 let own = UiKeys {
                     find_match: p.ui.find_match,
                     ..UiKeys::NONE
@@ -827,7 +917,7 @@ mod tests {
             assert_eq!(p.tab_inactive_bg(), p.surface, "{id}");
             assert_eq!(p.tab_accent_colour(), p.accent, "{id}");
             assert_eq!(p.line_number_active_colour(), p.text, "{id}");
-            if id != "one-dark" {
+            if !OWN_MATCH.contains(&id) {
                 assert_eq!(p.find_match_bg(), p.warning.gamma_multiply(0.35), "{id}");
             }
             assert_eq!(p.find_match_current_bg(), p.find_match_bg(), "{id}");
@@ -964,40 +1054,49 @@ mod tests {
                 ),
             ] {
                 // Muted tab labels meet the same 3:1 as muted on canvas.
-                // Text on a find match keeps today's tint, 3:1 at worst
-                // (Solarized Light is 3.3:1; a theme may set `match`).
-                let floor = if k == "active tab text" { 4.5 } else { 3.0 };
-                let r = contrast(fg, bg);
-                println!("{id}: {k} {r:.2}");
-                // One Dark sets `match` to reach 4.5:1 (#952).
-                let floor = if k == "text on find match" && id == "one-dark" {
+                // Body text stays readable on a find match (#952, #965).
+                let floor = if matches!(k, "active tab text" | "text on find match") {
                     4.5
                 } else {
-                    floor
+                    3.0
                 };
+                let r = contrast(fg, bg);
+                println!("{id}: {k} {r:.2}");
                 assert!(r >= floor, "{id}: {k} {r:.2}");
             }
         }
     }
 
-    /// Find matches stay findable (#952, WCAG 1.4.11): each bundled theme's
-    /// match cue (the fill, else its outline) is 3:1 on the canvas, and
-    /// only One Dark has an outline.
+    /// Find matches stay findable (#952, #965, WCAG 1.4.11): in Text³'s own
+    /// and every bundled theme the match cue (the fill, else its outline)
+    /// is 3:1 on the canvas, and body text on the fill is 4.5:1.
     #[test]
     fn find_match_cue_is_visible() {
-        for (id, _, p) in BUNDLED {
+        let own = [
+            ("light", &LIGHT),
+            ("dark", &DARK),
+            ("high-contrast", &crate::theme::HIGH_CONTRAST),
+            ("light-high-contrast", &crate::theme::LIGHT_HIGH_CONTRAST),
+        ];
+        for (id, p) in BUNDLED.into_iter().map(|(id, _, p)| (id, p)).chain(own) {
             let fill = crate::theme::over(p.find_match_bg(), p.canvas);
             let r = contrast(fill, p.canvas);
             let cue = match p.find_match_outline() {
                 Some(o) => contrast(o, p.canvas),
                 None => r,
             };
-            println!("{id}: fill {r:.2} cue {cue:.2}");
-            assert_eq!(p.find_match_outline().is_some(), id == "one-dark", "{id}");
-            if id == "one-dark" {
-                assert!(cue >= 3.0, "{id}: {cue:.2}");
-            }
+            let text = contrast(p.text, fill);
+            println!("{id}: fill {r:.2} cue {cue:.2} text {text:.2}");
+            assert!(cue >= 3.0, "{id}: match cue {cue:.2}");
+            assert!(text >= 4.5, "{id}: text on match {text:.2}");
         }
+    }
+
+    /// A match fill that is clear on its own gets no outline.
+    #[test]
+    fn a_strong_match_fill_has_no_outline() {
+        let (_, p) = parse("name = N\ndark = true\ncanvas = #000000\nmatch = #808080\n").unwrap();
+        assert!(p.find_match_outline().is_none());
     }
 
     #[test]
@@ -1405,7 +1504,7 @@ mod tests {
 
     #[test]
     fn colour_keys_all_set_a_colour() {
-        for k in COLOUR_KEYS {
+        for k in COLOUR_KEY_ORDER {
             let mut p = DARK;
             assert!(slot(&mut p, k).is_some(), "{k}");
             let (_, p) = parse(&format!("name = X\n{k} = #123456\n")).unwrap();
@@ -1422,7 +1521,7 @@ mod tests {
     }
 
     /// The other direction (#396): every key [`slot`] accepts is in
-    /// [`COLOUR_KEYS`]. The keys are read from the match in this file, so
+    /// [`COLOUR_KEY_ORDER`]. The keys are read from the match in this file, so
     /// a second name for an existing colour is found too.
     #[test]
     fn slot_accepts_only_colour_keys() {
@@ -1434,10 +1533,10 @@ mod tests {
             .expect("slot() ends with a catch-all arm");
         // Every second piece between quotes is a string literal.
         let mut accepted: Vec<&str> = arms.split('"').skip(1).step_by(2).collect();
-        let mut keys = COLOUR_KEYS.to_vec();
+        let mut keys = COLOUR_KEY_ORDER.to_vec();
         accepted.sort_unstable();
         keys.sort_unstable();
-        assert_eq!(accepted, keys, "keys in slot() and in COLOUR_KEYS");
+        assert_eq!(accepted, keys, "keys in slot() and in COLOUR_KEY_ORDER");
     }
 
     /// The example on the wiki loads with the real parser, sets every
@@ -1452,7 +1551,7 @@ mod tests {
             .filter_map(|l| l.split_once('='))
             .map(|(k, _)| k.trim())
             .collect();
-        for k in COLOUR_KEYS {
+        for k in COLOUR_KEY_ORDER {
             assert!(set.contains(&k), "example does not set {k}");
         }
         assert!(contrast(p.text, p.canvas) >= 4.5, "text");
@@ -1488,6 +1587,59 @@ mod tests {
         );
     }
 
+    /// Font styles after a syntax colour (#936): any order, colour
+    /// optional, bad words and non-syntax keys are errors with the line.
+    #[test]
+    fn font_styles_parse_and_old_files_have_none() {
+        use crate::theme::font::{BOLD, ITALIC, UNDERLINE};
+        let (_, p) = parse(
+            "name = X\nkeyword = #569cd6 bold italic\ncomment = italic\ntag = underline bold\n",
+        )
+        .unwrap();
+        let (_, base) = parse("name = X\n").unwrap();
+        assert_eq!(p.syntax.keyword, hex(0x569cd6));
+        assert_eq!(p.ui.styles.keyword, BOLD | ITALIC);
+        assert_eq!(p.syntax.comment, base.syntax.comment, "colour kept");
+        assert_eq!(p.ui.styles.comment, ITALIC);
+        assert_eq!(p.ui.styles.tag, BOLD | UNDERLINE);
+        assert_eq!(base.ui.styles, crate::theme::SyntaxStyles::NONE);
+        // Old files and every bundled theme set no style.
+        let (_, old) = parse("name = X\nkeyword = #569cd6\n").unwrap();
+        assert_eq!(old.ui.styles, crate::theme::SyntaxStyles::NONE);
+        for (_, _, b) in BUNDLED {
+            assert_eq!(b.ui.styles, crate::theme::SyntaxStyles::NONE);
+        }
+        let style = |key: &str| ParseError::Style {
+            line: 2,
+            key: key.into(),
+        };
+        assert_eq!(
+            parse("name = X\nkeyword = #569cd6 bald\n").unwrap_err(),
+            style("keyword")
+        );
+        assert_eq!(
+            parse("name = X\nkeyword = bold 12\n").unwrap_err(),
+            style("keyword")
+        );
+        assert_eq!(
+            parse("name = X\ntext = #569cd6 bold\n").unwrap_err(),
+            style("text")
+        );
+        let color = |key: &str| ParseError::Color {
+            line: 2,
+            key: key.into(),
+        };
+        assert_eq!(
+            parse("name = X\nkeyword =\n").unwrap_err(),
+            color("keyword")
+        );
+        assert_eq!(
+            parse("name = X\nkeyword = #12\n").unwrap_err(),
+            color("keyword")
+        );
+        assert_eq!(parse("name = X\ntext = bold\n").unwrap_err(), color("text"));
+    }
+
     /// The page shows the example file unchanged, lists exactly the keys
     /// the parser knows, and every theme snippet on it parses.
     #[test]
@@ -1508,7 +1660,10 @@ mod tests {
             .map(|(k, _)| k)
             .filter(|k| *k != "name" && *k != "dark")
             .collect();
-        assert_eq!(listed, COLOUR_KEYS, "colour key table on the wiki page");
+        assert_eq!(
+            listed, COLOUR_KEY_ORDER,
+            "colour key table on the wiki page"
+        );
         let mut blocks = 0;
         let mut lines = normalized.lines();
         while let Some(l) = lines.next() {

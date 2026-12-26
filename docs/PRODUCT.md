@@ -68,7 +68,7 @@ Also liked and present: macro recording (Text³ has it: Tools › Macros), encod
 | 5 | Packages (Package Control 25.6 M installs; Emmet, LSP) [S16] | No (#464; ADR 0007 proposed) |
 | 6 | Hot exit [S15] | Yes |
 | 7 | Folder sidebar (SideBarEnhancements 3.0 M installs) [S16] | Yes — View › Show › Folder Sidebar |
-| 8 | Completions; Git change marks in the gutter (Incremental Diff) [S17] | Yes — word completion (#465) and Git change marks with Next/Previous Change (#466, #896); no hunk stage or discard (#929) |
+| 8 | Completions; Git change marks in the gutter (Incremental Diff) [S17] | Yes — word completion (#465), Git change marks with Next/Previous Change (#466, #896), and Stage Change and Discard Change at the caret (#929) |
 
 ### Windows Notepad
 | # | Liked feature (evidence) | Text³ |
@@ -87,7 +87,7 @@ Also liked and present: macro recording (Text³ has it: Tools › Macros), encod
 |---|---|---|
 | 1 | Extensions (G2: about 95 reviews praise them; top Marketplace extensions 50–250 M installs) [S23][S24] | No (#464; ADR 0007 accepted, D58) |
 | 2 | Language support and IntelliSense (Pylance 214 M installs; Capterra: language compatibility the most-praised point) [S23][S24] | Partly — 39 languages, user-defined languages, `@symbol` jumps, word completion (#465); no language servers |
-| 3 | Built-in Git (G2: about 80 reviews; GitLens 54 M installs) [S23][S24] | Partly — change marks in the gutter, Next/Previous Change and Compare with Committed Version (#466, #896); no staging, commit or history; hunk stage/discard is #929 |
+| 3 | Built-in Git (G2: about 80 reviews; GitLens 54 M installs) [S23][S24] | Partly — change marks in the gutter, Next/Previous Change and Compare with Committed Version (#466, #896), plus Stage Change and Discard Change at the caret (#929); no commit or history |
 | 4 | Free; "lightweight" (G2: about 65 reviews), while slowness with extensions and big folders is the main complaint [S24] | Yes — Apple M5 MacBook (2026-11-30): window 287 ms against 836 ms, 100 MB ready 566 ms against 4,300 ms, 243 MiB against 1,742 MiB; typing 22 ms against 19 ms. Windows VM: window 294 ms against 1,484 ms |
 | 5 | Explorer, split editors, command palette, multiple cursors, minimap [S25] | Partly — all present; the folder sidebar has no file operations (new, rename, delete, move; #928) |
 | 6 | Integrated terminal and debugger (Python Debugger 153 M installs) [S23][S25] | No, by design (not an IDE) |
@@ -130,7 +130,7 @@ Web search over more editors (VS Code, Sublime Text, Notepad++, Zed, Helix, Vim 
 1. Extensions: #464 (ADR and threat model first).
 2. Optional language servers, only through extensions (later, M8).
 3. Folder sidebar file operations: #928.
-4. Git hunk stage and discard: #929.
+4. Git hunk stage and discard: done (#929, #950); Stage Change and Discard Change work at the caret (docs/wiki/Change-marks.md).
 5. Optional Vim key mode, off by default: #930.
 Also from the Smart Tools list: Base64, URL, UUID and timestamp actions (#926) and reusable pipelines (#927). Offline use, no account and no AI in the default UI already answer the top complaints.
 
