@@ -520,7 +520,7 @@ fn clip_ranges(source: &[u8], ranges: &[TsRange], window: &Range<usize>) -> Vec<
 }
 
 /// The whole document, as the top layer's range.
-const FULL: TsRange = TsRange {
+pub(crate) const FULL: TsRange = TsRange {
     start_byte: 0,
     end_byte: usize::MAX,
     start_point: Point { row: 0, column: 0 },
@@ -1133,6 +1133,20 @@ impl Ctx<'_> {
         let Some(tree) = self.parse(&config, if top { &[] } else { &ranges }, None)? else {
             return Ok(None);
         };
+        self.layer_of(config, grammar, ranges, tree, region)
+            .map(Some)
+    }
+
+    /// The layer of `tree`, parsed from scratch over `ranges`, with
+    /// everything injected into it (in `region` only when given).
+    fn layer_of(
+        &mut self,
+        config: Arc<LangConfig>,
+        grammar: Grammar,
+        ranges: Vec<TsRange>,
+        tree: Tree,
+        region: Option<Range<usize>>,
+    ) -> Result<Layer, HighlightError> {
         let combined = config
             .injections
             .iter()
@@ -1161,7 +1175,7 @@ impl Ctx<'_> {
             combined,
         };
         self.refresh(&mut layer, region, None)?;
-        Ok(Some(layer))
+        Ok(layer)
     }
 
     /// The top layer of `lang`, parsed from scratch.
@@ -1907,6 +1921,73 @@ pub(crate) fn update_paragraph(
     *inj.layer = layer;
     let cut = partial || region != lines;
     Ok(Some((region, cut)))
+}
+
+/// Whether a node of the Markdown block grammar is one its queries do not
+/// match, but may hold others: they name neither tables nor their parts.
+fn only_holds(node: &Node<'_>) -> bool {
+    let kind = node.kind();
+    node.is_error() || matches!(kind, "document" | "section") || kind.starts_with("pipe_table")
+}
+
+/// Where the last node of a Markdown block `tree` ends that a pattern of
+/// the block grammar's queries can match (they are all of named nodes).
+/// After a syntax error in a table, Tree-sitter often reads every line of
+/// the rest of the document as a table row: nothing to highlight, but
+/// running both queries over it took about as long as half the parse
+/// (#577).
+fn highlights_end(tree: &Tree) -> usize {
+    let mut end = 0;
+    let mut cursor = tree.walk();
+    loop {
+        let node = cursor.node();
+        if node.is_named() {
+            if !only_holds(&node) {
+                end = end.max(node.end_byte());
+            } else if cursor.goto_first_child() {
+                continue;
+            }
+        }
+        while !cursor.goto_next_sibling() {
+            if !cursor.goto_parent() {
+                return end;
+            }
+        }
+    }
+}
+
+/// The highlights of `region` from the Markdown block grammar's `tree` of
+/// `ranges` ([`FULL`] alone for all of the text), with what is injected
+/// there (#577).
+pub(crate) fn highlight_tree(
+    hl: &mut Highlighter,
+    source: &[u8],
+    cancel: Option<&AtomicUsize>,
+    ranges: Vec<TsRange>,
+    tree: Tree,
+    region: Range<usize>,
+) -> Result<Vec<Span>, HighlightError> {
+    let region = region.start..region.end.min(highlights_end(&tree));
+    if region.is_empty() {
+        return Ok(Vec::new());
+    }
+    let grammar = Grammar::Lang(Lang::Markdown);
+    let config = hl
+        .config(grammar)
+        .ok_or_else(|| HighlightError::Failed("Markdown query did not compile".into()))?;
+    let mut ctx = Ctx {
+        hl,
+        source,
+        cancel,
+        host_name: Lang::Markdown.name(),
+        spots: Vec::new(),
+        changed: HashSet::new(),
+        window: None,
+        partial: false,
+    };
+    let mut top = ctx.layer_of(config, grammar, ranges, tree, Some(region.clone()))?;
+    let (parser, cursor) = (&mut hl.parser, &mut hl.cursor);
+    Ok(highlight(&mut top, parser, cursor, source, region, None, cancel)?.0)
 }
 
 /// A Markdown chunk holding a fenced block too large for a chunk (#716):
@@ -2673,6 +2754,25 @@ impl Layer {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// Every pattern of Markdown's block queries is of named nodes, and of
+    /// none that [`super::highlights_end`] passes over (#577); `document`
+    /// and `section` only around a thematic break.
+    #[test]
+    fn markdown_block_patterns_are_of_named_nodes() {
+        let (language, highlights) = Lang::Markdown.grammar().unwrap();
+        let injections = tree_sitter_md::INJECTION_QUERY_BLOCK;
+        let mut seen = 0;
+        for query in [highlights.as_ref(), injections] {
+            let (_, kinds) = super::pattern_kinds(query);
+            for kind in kinds.iter().filter(|k| *k != "_") {
+                assert!(kind != "ERROR" && !kind.starts_with("pipe_table"), "{kind}");
+                assert_ne!(language.id_for_node_kind(kind, true), 0, "{kind}");
+                seen += 1;
+            }
+        }
+        assert!(seen > 20, "{seen} node kinds");
+    }
 
     #[test]
     fn content_depth_of_injection_patterns() {

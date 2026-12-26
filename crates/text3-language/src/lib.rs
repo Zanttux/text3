@@ -1090,6 +1090,10 @@ pub struct Highlighter {
     /// Bytes analysed with trees for large block chunks (tests, #805).
     #[cfg(test)]
     big_bytes: usize,
+    /// Tests: how many documents with a syntax error were parsed only from
+    /// near the error on (#577).
+    #[cfg(test)]
+    tails: usize,
     /// Tests: how many edits were analysed without the block grammar
     /// ([`Self::analyze_paragraph`]).
     #[cfg(test)]
@@ -1122,6 +1126,8 @@ impl Highlighter {
             spare: chunked::Spare::default(),
             #[cfg(test)]
             big_bytes: 0,
+            #[cfg(test)]
+            tails: 0,
             #[cfg(test)]
             paragraph_updates: 0,
         }
