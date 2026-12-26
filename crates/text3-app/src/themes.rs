@@ -980,9 +980,9 @@ mod tests {
         }
     }
 
-    /// Find matches stay findable (#952, WCAG 1.4.11): each bundled theme's
-    /// match cue (the fill, else its outline) is 3:1 on the canvas, and
-    /// only One Dark has an outline.
+    /// Find matches stay findable (#952, #965, WCAG 1.4.11): each bundled
+    /// theme's match cue (the fill, else its outline) is 3:1 on the canvas,
+    /// the default fill included.
     #[test]
     fn find_match_cue_is_visible() {
         for (id, _, p) in BUNDLED {
@@ -993,10 +993,7 @@ mod tests {
                 None => r,
             };
             println!("{id}: fill {r:.2} cue {cue:.2}");
-            assert_eq!(p.find_match_outline().is_some(), id == "one-dark", "{id}");
-            if id == "one-dark" {
-                assert!(cue >= 3.0, "{id}: {cue:.2}");
-            }
+            assert!(cue >= 3.0, "{id}: match cue {cue:.2}");
         }
     }
 
