@@ -2076,11 +2076,14 @@ pub fn highlighted_job(
         if start > at {
             job.append(&code[at..start], 0.0, fmt(p.text));
         }
-        job.append(
-            &code[start..end],
-            0.0,
-            fmt(crate::theme::syntax(p, s.style)),
-        );
+        let color = crate::theme::syntax(p, s.style);
+        let bits = crate::theme::syntax_font(p, s.style);
+        let f = if bits == 0 {
+            fmt(color)
+        } else {
+            crate::theme::token_format(&font, color, bits)
+        };
+        job.append(&code[start..end], 0.0, f);
         at = end;
     }
     if at < code.len() {

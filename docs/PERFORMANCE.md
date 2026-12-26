@@ -760,7 +760,7 @@ Where the bytes of the release binary go, and what the release profile does abou
 
 | Part | Size | What it is |
 |---|---|---|
-| Tree-sitter parse tables | 24.2 MB | Data of the 28 grammar crates (29 languages): C# 7.1, C++ 3.4, TypeScript and TSX 2.9, Ruby 2.1, PHP 2.1, Bash 1.4, Rust 1.1, PowerShell 1.0, Markdown 0.8, Zig 0.7, C 0.6, R 0.5, Python 0.5, Java 0.4, JavaScript 0.4 MB, the rest below 0.3 MB each. No compiler setting changes them. |
+| Tree-sitter parse tables | 24.2 MB | Data of the 28 grammar crates (29 languages): C# 7.1, C++ 3.4, TypeScript and TSX 2.9, Ruby 2.1, PHP 2.1, Bash 1.4, Rust 1.1, PowerShell 1.0, Markdown 0.8, Zig 0.7, C 0.6, R 0.5, Python 0.5, Java 0.4, JavaScript 0.4 MB, the rest below 0.3 MB each. No compiler setting changes them. PowerShell, Zig and R are no longer Tree-sitter grammars (#975, last section); the list above is as measured on `45a251b`. |
 | Machine code | 15.6 MB | Rust and C, by crate (MiB): std 2.6, Text³'s own crates 1.9, C code (grammar lexers and scanners, Tree-sitter runtime) 1.8, egui and epaint 1.1, font shaping (harfrust, skrifa, read-fonts) 1.0, image codecs (WebP, JPEG, TIFF for clipboard images on macOS, PNG) 1.0, naga 0.9, wgpu 0.8, rustls and ring 0.5, regex 0.4, comrak 0.2, winit 0.2, the rest in about 190 smaller crates. |
 | Unwind tables | 1.8 MB | `__eh_frame`, `__gcc_except_tab`, `__unwind_info`: needed for panics to unwind (see below). |
 | egui's built-in fonts | 1.4 MB | Ubuntu Light, Hack, Noto Emoji, emoji icon font. |
@@ -868,6 +868,9 @@ macOS arm64 release binary (Apple M5, stripped), main `2dbb8297` against the fir
 | #466 first slice, own read-only reader (`text3_io::git`), worker, diff, gutter, commands, 15 strings × 26 locales | 42,427,840 B (+115,792 B, +0.27 %) | 0 |
 | main + `gix` probe only | 42,894,608 B (+582,560 B, +1.38 %) | 63 |
 
+### Fourth look (2026-12-25, #975): Zig, R and PowerShell on the table lexer
+
+The three grammar crates (`tree-sitter-zig`, `tree-sitter-r`, `tree-sitter-powershell`) were removed; the languages are coloured by the built-in lexer, as SQL, Kotlin and Swift are (D60). Release `text3` on macOS arm64 (Apple M5), built with `cargo build --release --locked -p text3-app` from origin/main (`15bf8671`) and from the #975 branch, size with `ls -l`: 42,527,040 → 40,314,176 bytes, 2,212,864 bytes (2.21 MB, 2.11 MiB, 5.2 %) smaller. One build of each; Windows and Linux were not measured. The Tree-sitter grammars now number 25 crates. The price: these three languages no longer list symbols (`@name`).
 
 ### Packed C# parse tables (2026-12-26, #982, ADR 0009 option b, step 1)
 

@@ -9,7 +9,7 @@ in M6 (packaging, docs, beta): store releases, printing, Windows
 verification and the public launch.
 
 
-## Release and launch state (2026-12-25)
+## Release and launch state (2026-12-26)
 - GitHub: v0.2.6 pre-alpha published 2026-12-21; `nightly` follows main.
 - Microsoft Store: owner pressed Publish for the first submission (0.2.4)
   on 2026-12-20. New versions upload through the Store API (#857); no
@@ -22,7 +22,7 @@ verification and the public launch.
 - Full history before 2026-12-20: docs/archive/STATUS-2026-12.md. Read
   only the first 80 lines of this file at session start.
 
-## Since 2026-12-20 (to 2026-12-25)
+## Since 2026-12-20 (to 2026-12-26)
 - Automation: PM routes work to agents and Codex (D54); watcher every
   15 min; weekly hosted-runner editor comparison (#870, #775).
 - Performance: Page Down in a 10 MB file (#862), 100 MB open on Windows
@@ -43,9 +43,20 @@ verification and the public launch.
   picker keys and font-size suffix (#902, #905).
 - Performance: typing in large Markdown reuses buffers (#897); #821
   stays open, about 9 MiB above its target.
-- Next: daily five `ready` + `priority` (#396, #577, #889, #893, #898);
-  draft PRs #895 and #901 wait for PM review (#901 review: FAIL);
-  owner's Windows PC benchmarks 2026-12-28 (#306, #327, #663).
+- Website redesign on its own domain text3.app (#915, #920, #923); Store
+  listing texts in the repository (#909); support note after updates (#919).
+- Themes: keys for editor, tabs and window chrome (#951, #968), live reload
+  (#947), icon packs (#972), readable One Dark find matches (#961).
+- New: Base64, URL, UUID and timestamp actions (#940); recipe schema and
+  runner (#962) and Vim key-state machine (#963), neither in the UI yet.
+- Binary size: C#, C++, TypeScript, Ruby and PHP parse tables packed and
+  inflated on first use (#983, #985), 42.5 to 27.4 MB on macOS arm64.
+- Fixes: floating windows stay centred (#948), pre-release version compare
+  (#949), Git reader hardening (#911), macOS Fold/Unfold chords (#914).
+- Extensions: ADR 0007 accepted with a threat model (#939).
+- Next: daily five `ready` + `priority` (#577, #821, #965, #966, #969);
+  draft PR work on Vim, recipes and extensions; owner's Windows PC
+  benchmarks 2026-12-28 (#306, #327, #663).
 - Automation: Codex runs fail since 2026-12-25 (configured model not
   available to the account); the loop falls back to Claude.
 
