@@ -240,6 +240,25 @@ The reason names the first line with a problem (in English):
 Also check that the file name ends in `.theme` (not `.theme.txt`; some
 systems hide the last part of a file name).
 
+## Import a TextMate or VS Code theme
+
+Already have a theme in another editor? In **Settings › Appearance** click
+**Import theme…** and choose a TextMate `.tmTheme` or a VS Code colour
+theme `.json` (comments and trailing commas are fine). Text³ converts it
+once into a normal `.theme` file in the themes folder, which then shows in
+the Theme list. An existing file is never overwritten: if the name is
+taken, `-2`, `-3` and so on are used.
+
+The line under the button tells how many colours were written and how
+many settings were not used: fonts and styles, semantic tokens, icon
+themes, `include`, token scopes Text³ has no key for, and the many other
+VS Code interface colours. Colours with a transparency are blended onto the
+editor background. If the theme has no side-bar, line-number or border
+colour, Text³ picks one that fits the background. Check the result with
+the contrast advice above, and open the file to adjust it. A file over
+1 MiB, or one that is not a theme, is refused with a message. Check the
+licence of the theme you import and credit its author.
+
 ## Share a theme
 
 A theme is one small text file, so you can share it as it is. If you
