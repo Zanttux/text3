@@ -891,6 +891,7 @@ theme-error-line = { $file }, рядок { $line }: { $reason }
 theme-error-format = очікується ключ = значення
 theme-error-key = невідомий ключ «{ $key }»
 theme-error-color = «{ $key }» — не колір у форматі #RRGGBB
+theme-error-style = «{ $key }» після кольору допускає лише bold, italic або underline
 theme-error-name = { $file }: назва відсутня
 theme-error-size = { $file } більший за { $max } КБ
 theme-error-encoding = { $file } — не текст у UTF-8

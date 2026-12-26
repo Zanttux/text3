@@ -808,6 +808,7 @@ theme-error-line = { $file }、{ $line } 行目: { $reason }
 theme-error-format = 「キー = 値」の形式が必要です
 theme-error-key = 不明なキー「{ $key }」
 theme-error-color = 「{ $key }」は #RRGGBB 形式の色ではありません
+theme-error-style = 「{ $key }」の色の後ろに書けるのは bold、italic、underline のみです
 theme-error-name = { $file }: 名前がありません
 theme-error-size = { $file } が { $max } KB を超えています
 theme-error-encoding = { $file } は UTF-8 テキストではありません
