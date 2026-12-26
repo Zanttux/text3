@@ -676,24 +676,20 @@ fn view_stays_at_the_end(per_frame: usize, wheels: usize, ppp: f32, between: imp
 /// nor makes it jump (#819).
 #[test]
 fn slow_scroll_up_leaves_the_end_while_measuring() {
-    slow_scroll_up(2.0, 1.0);
+    scroll_up_from_the_end_measuring(2.0, 1.0);
 }
 
-/// Half a point a frame, and at other scale factors (#893). Today the
-/// end's 1 pt tolerance absorbs it: the view is put back at the end each
-/// frame, so such a scroll does not leave it while measuring (it does
-/// once measured, and from 1 pt a frame up). It never makes the text
-/// jump, the most a frame moves it being a pixel. Letting it leave
-/// needs the tolerance to follow the user's scroll, not the pixel grid;
-/// left to #910.
+/// Less than a point a frame too, at every scale: the point of the end's
+/// tolerance does not take the scroll back each frame (#910).
 #[test]
 fn half_point_scroll_up_leaves_the_end_while_measuring() {
     for ppp in [1.0, 1.5, 2.0] {
-        slow_scroll_up(0.5, ppp);
+        scroll_up_from_the_end_measuring(0.5, ppp);
     }
 }
 
-fn slow_scroll_up(step: f32, ppp: f32) {
+/// Wheeled to the end, then 20 trackpad frames of `dy` points up.
+fn scroll_up_from_the_end_measuring(dy: f32, ppp: f32) {
     preview::tests::MEASURE_PER_FRAME.with(|m| m.set(Some(3)));
     let mut shell = shell_with(&uneven_markdown());
     let ctx = egui::Context::default();
@@ -733,26 +729,53 @@ fn slow_scroll_up(step: f32, ppp: f32) {
             &mut shell,
             &ctx,
             &mut time,
-            wheel(step, egui::MouseWheelSource::Trackpad),
+            wheel(dy, egui::MouseWheelSource::Trackpad),
         );
         let now = lowest_text(&update);
+        // Less than a point a frame may wobble by a pixel of the grid.
+        let back = if dy < 1.0 { -1.01 } else { 0.0 };
         assert!(
-            (-1.0..=step as f64 + 1.0).contains(&(now - last)),
-            "frame {frame}: the text moved from {last} to {now}, {ppp} px per pt"
+            (back..=f64::from(dy) + 1.0).contains(&(now - last)),
+            "{ppp}x, frame {frame}: the text moved from {last} to {now}"
         );
         last = now;
     }
     assert!(!shell.md_layout[&(id, 0)].measured(), "measured too soon");
-    // 20 frames of `step`, but for the pixel the end absorbs.
-    let want = 20.0 * step as f64;
-    let down = last - start;
-    if step >= 1.0 {
+    // All of it, but for a pixel of the grid.
+    let (down, all) = (last - start, f64::from(20.0 * dy));
+    assert!(down >= all - 2.0, "{ppp}x: scrolled {down} pt up of {all}");
+
+    // Returning to the very end clears the leave-end state. The end
+    // must stay at the same screen position as the remaining blocks
+    // above it acquire their real heights.
+    preview_frame(
+        &mut shell,
+        &ctx,
+        &mut time,
+        wheel(-1.0e7, egui::MouseWheelSource::Wheel),
+    );
+    for _ in 0..200 {
+        if !ctx.input(|i| i.is_scrolling()) {
+            break;
+        }
+        preview_frame(&mut shell, &ctx, &mut time, Vec::new());
+    }
+    assert!(
+        !ctx.input(|i| i.is_scrolling()),
+        "{ppp}x: wheel never stopped"
+    );
+    let returned = lowest_text(&preview_frame(&mut shell, &ctx, &mut time, Vec::new()));
+    assert_eq!(returned, start, "{ppp}x: did not return to the end");
+    assert!(
+        !shell.md_layout[&(id, 0)].measured(),
+        "{ppp}x: measured too soon"
+    );
+    while !shell.md_layout[&(id, 0)].measured() {
+        let now = lowest_text(&preview_frame(&mut shell, &ctx, &mut time, Vec::new()));
         assert!(
-            down >= want - 2.0,
-            "scrolled {down} px up of {want}, {ppp} px per pt"
+            (now - returned).abs() <= f64::from(1.0 / ppp),
+            "{ppp}x: end moved from {returned} to {now} while measuring"
         );
-    } else {
-        assert!(down >= 0.0, "went down {down}, {ppp} px per pt");
     }
     preview::tests::MEASURE_PER_FRAME.with(|m| m.set(None));
 }
