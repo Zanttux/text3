@@ -94,37 +94,45 @@ const fn theme(
 // themes: six match it exactly, One Dark is 3 levels and Gruvbox (its own
 // gray #928374) 4 levels away (#457).
 // syn: keyword, string, escape, comment, number, function, type, tag, attribute
-static SOLARIZED_DARK: Palette = theme(
-    true,
-    0x002b36,
-    0x073642,
-    0x93a1a1,
-    0x839496,
-    0x268bd2,
-    0x0d4b5c,
-    0x638288,
-    0xdc322f,
-    0xb58900,
-    [
-        0x859900, 0x2aa198, 0xcb4b16, 0x6c8791, 0xd33682, 0x268bd2, 0xb58900, 0x268bd2, 0x6c71c4,
-    ],
+static SOLARIZED_DARK: Palette = with_find_match(
+    theme(
+        true,
+        0x002b36,
+        0x073642,
+        0x93a1a1,
+        0x839496,
+        0x268bd2,
+        0x0d4b5c,
+        0x638288,
+        0xdc322f,
+        0xb58900,
+        [
+            0x859900, 0x2aa198, 0xcb4b16, 0x6c8791, 0xd33682, 0x268bd2, 0xb58900, 0x268bd2,
+            0x6c71c4,
+        ],
+    ),
+    0x1d3a2d,
 );
-static SOLARIZED_LIGHT: Palette = theme(
-    false,
-    0xfdf6e3,
-    0xeee8d5,
-    // Solarized base01 (#586e75) darkened a step: 4.39:1 on the surface
-    // fell short of 4.5:1 for body text.
-    0x556a71,
-    0x6f8187,
-    0x1f6fb0,
-    0xd9d2c0,
-    0x778586,
-    0xc42a24,
-    0x8a6800,
-    [
-        0x6b7a00, 0x1f7a73, 0xb0410f, 0x76878d, 0xc42a72, 0x1f6fb0, 0x8a6800, 0x1f6fb0, 0x5a5fb0,
-    ],
+static SOLARIZED_LIGHT: Palette = with_find_match(
+    theme(
+        false,
+        0xfdf6e3,
+        0xeee8d5,
+        // Solarized base01 (#586e75) darkened a step: 4.39:1 on the surface
+        // fell short of 4.5:1 for body text.
+        0x556a71,
+        0x6f8187,
+        0x1f6fb0,
+        0xd9d2c0,
+        0x778586,
+        0xc42a24,
+        0x8a6800,
+        [
+            0x6b7a00, 0x1f7a73, 0xb0410f, 0x76878d, 0xc42a72, 0x1f6fb0, 0x8a6800, 0x1f6fb0,
+            0x5a5fb0,
+        ],
+    ),
+    0xf2e8cc,
 );
 static DRACULA: Palette = theme(
     true,
@@ -141,20 +149,24 @@ static DRACULA: Palette = theme(
         0xff79c6, 0xf1fa8c, 0xff79c6, 0x7a88b8, 0xbd93f9, 0x50fa7b, 0x8be9fd, 0xff79c6, 0x50fa7b,
     ],
 );
-static NORD: Palette = theme(
-    true,
-    0x2e3440,
-    0x3b4252,
-    0xd8dee9,
-    0x8a96ae,
-    0x88c0d0,
-    0x4c566a,
-    0x8890a1,
-    0xbf616a,
-    0xebcb8b,
-    [
-        0x81a1c1, 0xa3be8c, 0xebcb8b, 0x8a96ae, 0xb48ead, 0x88c0d0, 0x8fbcbb, 0x81a1c1, 0x8fbcbb,
-    ],
+static NORD: Palette = with_find_match(
+    theme(
+        true,
+        0x2e3440,
+        0x3b4252,
+        0xd8dee9,
+        0x8a96ae,
+        0x88c0d0,
+        0x4c566a,
+        0x8890a1,
+        0xbf616a,
+        0xebcb8b,
+        [
+            0x81a1c1, 0xa3be8c, 0xebcb8b, 0x8a96ae, 0xb48ead, 0x88c0d0, 0x8fbcbb, 0x81a1c1,
+            0x8fbcbb,
+        ],
+    ),
+    0x656056,
 );
 static GRUVBOX_DARK: Palette = theme(
     true,
@@ -191,20 +203,24 @@ static ONE_DARK: Palette = with_find_match(
     // #952: the warning tint made text 2.9:1; this keeps 4.6:1.
     0x4a4326,
 );
-static TOMORROW_NIGHT: Palette = theme(
-    true,
-    0x1d1f21,
-    0x282a2e,
-    0xc5c8c6,
-    0x969896,
-    0x81a2be,
-    0x373b41,
-    0x737679,
-    0xcc6666,
-    0xf0c674,
-    [
-        0xb294bb, 0xb5bd68, 0xde935f, 0x969896, 0xde935f, 0x81a2be, 0xf0c674, 0xcc6666, 0x8abeb7,
-    ],
+static TOMORROW_NIGHT: Palette = with_find_match(
+    theme(
+        true,
+        0x1d1f21,
+        0x282a2e,
+        0xc5c8c6,
+        0x969896,
+        0x81a2be,
+        0x373b41,
+        0x737679,
+        0xcc6666,
+        0xf0c674,
+        [
+            0xb294bb, 0xb5bd68, 0xde935f, 0x969896, 0xde935f, 0x81a2be, 0xf0c674, 0xcc6666,
+            0x8abeb7,
+        ],
+    ),
+    0x5c513a,
 );
 static CLASSIC: Palette = theme(
     false,
@@ -877,9 +893,17 @@ mod tests {
     /// bundled themes and old files draw as they did.
     #[test]
     fn unset_ui_keys_draw_as_before() {
+        // The default tint puts their text under 4.5:1 on a match.
+        const OWN_MATCH: [&str; 5] = [
+            "one-dark",
+            "solarized-dark",
+            "solarized-light",
+            "nord",
+            "tomorrow-night",
+        ];
         for (id, _, p) in BUNDLED {
-            if id == "one-dark" {
-                // #952: only a readable find match tint.
+            if OWN_MATCH.contains(&id) {
+                // #952, #965: only a readable find match tint.
                 let own = UiKeys {
                     find_match: p.ui.find_match,
                     ..UiKeys::NONE
@@ -893,7 +917,7 @@ mod tests {
             assert_eq!(p.tab_inactive_bg(), p.surface, "{id}");
             assert_eq!(p.tab_accent_colour(), p.accent, "{id}");
             assert_eq!(p.line_number_active_colour(), p.text, "{id}");
-            if id != "one-dark" {
+            if !OWN_MATCH.contains(&id) {
                 assert_eq!(p.find_match_bg(), p.warning.gamma_multiply(0.35), "{id}");
             }
             assert_eq!(p.find_match_current_bg(), p.find_match_bg(), "{id}");
@@ -1030,37 +1054,49 @@ mod tests {
                 ),
             ] {
                 // Muted tab labels meet the same 3:1 as muted on canvas.
-                // Text on a find match keeps today's tint, 3:1 at worst
-                // (Solarized Light is 3.3:1; a theme may set `match`).
-                let floor = if k == "active tab text" { 4.5 } else { 3.0 };
-                let r = contrast(fg, bg);
-                println!("{id}: {k} {r:.2}");
-                // One Dark sets `match` to reach 4.5:1 (#952).
-                let floor = if k == "text on find match" && id == "one-dark" {
+                // Body text stays readable on a find match (#952, #965).
+                let floor = if matches!(k, "active tab text" | "text on find match") {
                     4.5
                 } else {
-                    floor
+                    3.0
                 };
+                let r = contrast(fg, bg);
+                println!("{id}: {k} {r:.2}");
                 assert!(r >= floor, "{id}: {k} {r:.2}");
             }
         }
     }
 
-    /// Find matches stay findable (#952, #965, WCAG 1.4.11): each bundled
-    /// theme's match cue (the fill, else its outline) is 3:1 on the canvas,
-    /// the default fill included.
+    /// Find matches stay findable (#952, #965, WCAG 1.4.11): in Text³'s own
+    /// and every bundled theme the match cue (the fill, else its outline)
+    /// is 3:1 on the canvas, and body text on the fill is 4.5:1.
     #[test]
     fn find_match_cue_is_visible() {
-        for (id, _, p) in BUNDLED {
+        let own = [
+            ("light", &LIGHT),
+            ("dark", &DARK),
+            ("high-contrast", &crate::theme::HIGH_CONTRAST),
+            ("light-high-contrast", &crate::theme::LIGHT_HIGH_CONTRAST),
+        ];
+        for (id, p) in BUNDLED.into_iter().map(|(id, _, p)| (id, p)).chain(own) {
             let fill = crate::theme::over(p.find_match_bg(), p.canvas);
             let r = contrast(fill, p.canvas);
             let cue = match p.find_match_outline() {
                 Some(o) => contrast(o, p.canvas),
                 None => r,
             };
-            println!("{id}: fill {r:.2} cue {cue:.2}");
+            let text = contrast(p.text, fill);
+            println!("{id}: fill {r:.2} cue {cue:.2} text {text:.2}");
             assert!(cue >= 3.0, "{id}: match cue {cue:.2}");
+            assert!(text >= 4.5, "{id}: text on match {text:.2}");
         }
+    }
+
+    /// A match fill that is clear on its own gets no outline.
+    #[test]
+    fn a_strong_match_fill_has_no_outline() {
+        let (_, p) = parse("name = N\ndark = true\ncanvas = #000000\nmatch = #808080\n").unwrap();
+        assert!(p.find_match_outline().is_none());
     }
 
     #[test]

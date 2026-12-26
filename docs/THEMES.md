@@ -56,9 +56,11 @@ the key existed, so older files and the bundled themes look the same:
 `tab-accent` (accent), `gutter` (none), `line-number-active` (text),
 `current-line` (none), `selection` (accent, tinted), `match` (warning,
 tinted), `match-current` (match), `bracket-match` (muted). The palette grows by 11 optional colours (55 bytes), read
-only where they are drawn. Bundled themes set none, except One Dark's `match` (#4A4326: text on
-it is 4.6:1, the default tint gave 2.9:1, #952); their contrast
-pairs for tabs, line numbers and brackets are in the AA test.
+only where they are drawn. Bundled themes set none, except the `match` of One Dark, Solarized
+Light and Dark, Nord and Tomorrow Night: the default tint put body text
+under 4.5:1 on a match (#952, #965). A match whose fill is under 3:1 on
+the canvas also gets a 1 px outline in `warning` (or `text`). The
+bundled themes' contrast pairs are in the AA test.
 
 Batch B (#935): `sidebar`, `statusbar`, `minimap` (all surface),
 `toolbar` (the window background), `minimap-view` (text, faint),
