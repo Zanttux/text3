@@ -74,6 +74,12 @@ without it they are not shown and Go to Anything stays on Ctrl+P (see
 | Next Spelling Error | `F7` | `Cmd+;` |
 | Previous Spelling Error | `Shift+F7` | `Cmd+Shift+;` |
 
+On macOS a shortcut with a punctuation key such as `Cmd+[` and `Cmd+]` also
+works where that character needs Option on your keyboard: on a Finnish layout
+press `Cmd+Option+8` and `Cmd+Option+9`, on a German one `Cmd+Option+5` and
+`Cmd+Option+6`. Tab and Shift+Tab with a selection indent and outdent on every
+layout.
+
 Bold, Italic, Inline Code and Link work in Markdown files
 (**Edit › Markdown**).
 
