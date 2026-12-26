@@ -76,6 +76,29 @@ pub struct ChangeMarks {
     pub tips: [String; 3],
 }
 
+/// The width of a change bar; `wide` in high contrast.
+const fn change_bar_width(wide: bool) -> f32 {
+    if wide { 4.0 } else { 3.0 }
+}
+
+/// The room left of the line numbers: 1.5 columns, or what a change bar
+/// and a bookmark dot need where the font is small (#899).
+fn number_margin(char_w: f32, wide: bool) -> f32 {
+    (1.5 * char_w).max(change_bar_width(wide) + 4.0)
+}
+
+/// The bookmark dot's centre and radius, from the gutter's left edge:
+/// at `x`, or further right to stay clear of a change bar (#899). Where
+/// the line numbers, which start at `numbers`, leave little room (small
+/// fonts), the dot shrinks to fit between the two.
+fn bookmark_dot(x: f32, numbers: f32, wide: bool) -> (f32, f32) {
+    let bar = change_bar_width(wide);
+    let room = numbers - bar;
+    let r = ((room - 2.0) / 2.0).clamp(1.5, 2.5);
+    let gap = (room - 2.0 * r - 0.5).clamp(0.5, 1.5);
+    (x.max(bar + gap + r), r)
+}
+
 /// Paint a change mark (#466 G1) for a row, `row` starting at the
 /// gutter's left edge: a solid bar for added lines, a striped one (3 on, 2 off,
 /// in document coordinates from `top`) for changed ones, both in the
@@ -89,7 +112,7 @@ fn change_bar(
     color: egui::Color32,
 ) {
     let (x, y, h) = (row.left(), row.top(), row.height());
-    let w = if wide { 4.0 } else { 3.0 };
+    let w = change_bar_width(wide);
     if kind == text3_tools::changes::MarkKind::Added {
         painter.rect_filled(Rect::from_min_size(pos2(x, y), vec2(w, h)), 0.0, color);
         return;
@@ -1211,7 +1234,7 @@ impl EditorView {
         let digits = line_count0.to_string().len().max(3) as f32;
         // Line numbers, then a fold marker column.
         let gutter_w = if opts.gutter {
-            (digits + 3.5) * char_w
+            number_margin(char_w, palette.high_contrast) + (digits + 2.0) * char_w
         } else {
             char_w
         };
@@ -2114,16 +2137,13 @@ impl EditorView {
 
                 let caret_line = caret_lines.contains(&line);
                 // Bookmark: a small accent dot in the margin left of the
-                // number, first row of the line only; the gutter keeps its
-                // width.
+                // number, first row of the line only.
                 if seg.start == 0 && opts.gutter && opts.marks.binary_search(&line).is_ok() {
                     let digits_w = (line_count0.to_string().len().max(3)) as f32 * char_w;
-                    let x = text_x - 2.0 * char_w - digits_w - 0.6 * char_w;
-                    painter.circle_filled(
-                        pos2(x.max(origin.x + 6.0), y + row_h / 2.0),
-                        3.0,
-                        palette.accent,
-                    );
+                    let numbers = text_x - 2.0 * char_w - digits_w - origin.x;
+                    let (x, r) =
+                        bookmark_dot(numbers - 0.6 * char_w, numbers, palette.high_contrast);
+                    painter.circle_filled(pos2(origin.x + x, y + row_h / 2.0), r, palette.accent);
                 }
                 // Change marks (#466): every row of the line; a folded
                 // row stands for the lines it hides.
@@ -2923,6 +2943,23 @@ fn line_job(
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// The bookmark dot touches neither the change bar nor the line
+    /// number (#899), also in the narrowest font at the smallest size
+    /// (4 pt columns).
+    #[test]
+    fn bookmark_dot_is_clear_of_the_change_bar_and_the_number() {
+        for wide in [false, true] {
+            for char_w in [4.0, 4.8, 5.4, 7.2, 12.0, 30.0] {
+                let numbers = number_margin(char_w, wide);
+                let (x, r) = bookmark_dot(numbers - 0.6 * char_w, numbers, wide);
+                let bar = change_bar_width(wide);
+                assert!(x - r >= bar + 0.5, "{char_w} {wide}: bar");
+                assert!(x + r <= numbers - 0.49, "{char_w} {wide}: number");
+            }
+            assert_eq!(bookmark_dot(36.0, 40.0, wide), (36.0, 2.5));
+        }
+    }
 
     /// Font styles reach the layout job (#936): none set gives the plain
     /// format (same galley cache key as before), italic and underline
