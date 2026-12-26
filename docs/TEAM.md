@@ -231,7 +231,10 @@ stops everything. The PM session handles held PRs and disagreements.
 - **Labels.** Every issue has one. `ready` and `blocked` never go together.
   Outside pull requests show whose turn it is: `in review`, `waiting for
   contributor` or `waiting for maintainer`. The loop leaves `good first issue`
-  to newcomers; the PM keeps 5 to 8 of them open.
+  to newcomers; the PM keeps 6 to 10 of them open,
+  at least half of them code.
+- **Project board.** GitHub project "Text³" is filled hourly from issues,
+  labels and pull requests (`text3-board.py`); cards are not moved by hand.
 - **Monthly review.** The first PM pass of a month reads the issues untouched
   for 14 days and closes what is done, duplicated or superseded, with the
   evidence in a comment.
