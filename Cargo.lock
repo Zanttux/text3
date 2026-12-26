@@ -3828,6 +3828,8 @@ dependencies = [
 name = "text3-language"
 version = "0.2.6"
 dependencies = [
+ "cc",
+ "miniz_oxide 0.9.1",
  "thiserror 2.0.21",
  "tree-sitter",
  "tree-sitter-bash",
