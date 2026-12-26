@@ -869,6 +869,8 @@ theme-error-size = { $file } is larger than { $max } KB
 theme-error-encoding = { $file } is not UTF-8 text
 theme-error-read = { $file } could not be read: { $reason }
 theme-error-too-many = { $file } was not read: only the first { $max } theme files are read
+theme-error-kept = { $error }. The theme keeps its current look; fix the file and save again.
+theme-file-missing = The theme file is missing or empty. The theme keeps its current look; restore the file and save it.
 
 # Printing (#468).
 # File menu item and command palette entry. Opens the system print dialog, so it ends in “…”.
@@ -1023,3 +1025,14 @@ compare-committed-unavailable = Could not start reading the committed version.
 change-tip-added = Added line
 change-tip-changed = Changed line
 change-tip-deleted = Deleted lines above
+settings-icons = Icons
+settings-icons-default = Text³ (default)
+icon-pack-error-size = Icon pack “{ $name }” is larger than { $max } KB; the built-in icons are used
+icon-pack-error-encoding = Icon pack “{ $name }” is not UTF-8 text; the built-in icons are used
+icon-pack-error-read = Icon pack “{ $name }” could not be read: { $reason }
+icon-pack-skipped = Icon pack “{ $name }”: { $count } not used, the built-in icons are drawn instead. First problem on line { $line }: { $reason }
+icon-pack-why-syntax = not understood
+icon-pack-why-range = a number is outside -2 to 18 (circle radius 0.1 to 10)
+icon-pack-why-size = too many segments or points
+icon-pack-why-duplicate = the icon is defined twice
+icon-pack-why-many = only the first 200 icons are read
