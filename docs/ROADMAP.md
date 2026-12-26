@@ -11,7 +11,7 @@
 | M7 | Stable v1 | All P0 gates and human release approval |
 | M8 | Logs, history, macros, optional AI/plugins | Separate ADR and threat model per feature |
 
-No calendar promises. Each milestone is split into small PR-sized tasks. First vertical slice: open UTF-8 file, edit, undo, save atomically, reopen and verify bytes. Do not build all crates upfront; add boundaries as needed. Track requirement IDs and evidence in STATUS.md.
+What the beta (M6) still needs is in [BETA.md](BETA.md). No calendar promises. Each milestone is split into small PR-sized tasks. First vertical slice: open UTF-8 file, edit, undo, save atomically, reopen and verify bytes. Do not build all crates upfront; add boundaries as needed. Track requirement IDs and evidence in STATUS.md.
 
 ## Requested by the owner (2026-11-26)
 - Done (2026-11-26, #78; default apps #164): shell integration — "Open with Text³" and the Explorer context menu from the Windows installer (optional task, per user, ProgID `Text3.Document`), Finder Open With and default app (Info.plist document types, Launch Services), Linux `.desktop` entry with MIME types. Reversible, no elevation by default.

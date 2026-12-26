@@ -219,6 +219,31 @@ The code is never checked out or run on the owner's computer. The label
 `hold`, a draft or a "changes requested" review stops a merge; the STOP file
 stops everything. The PM session handles held PRs and disagreements.
 
+## Flow and backlog (owner 2026-12-26, D62)
+- **Finish before starting.** Each hour the loop first repairs one stuck pull
+  request of ours (conflict or red CI, at most two tries each, reviewed before
+  the push). It starts no new issue while five of our own pull requests are
+  open, drafts included. The PM brings reviewed drafts forward every morning.
+- **Small changes.** Under 800 lines, not counting locales, generated files
+  and measurements. A larger issue is delivered in parts that are useful alone.
+- **Milestones.** `Beta` holds what [BETA.md](BETA.md) needs, `After beta` the
+  rest. The loop prefers `priority`, then `Beta`.
+- **Labels.** Every issue has one. `ready` and `blocked` never go together.
+  Outside pull requests show whose turn it is: `in review`, `waiting for
+  contributor` or `waiting for maintainer`. The loop leaves `good first issue`
+  to newcomers; the PM keeps 5 to 8 of them open.
+- **Monthly review.** The first PM pass of a month reads the issues untouched
+  for 14 days and closes what is done, duplicated or superseded, with the
+  evidence in a comment.
+- **Machine time.** Not scheduled. When `needs-machine` work is ready, the PM
+  asks the owner: what, which machine, how many minutes.
+- **Figures.** The daily report shows lead time, red CI runs, open pull
+  requests and what the beta still needs.
+- **Scripts.** The automation is in the private repository `text3-ops`. Change
+  it there; `install.sh` runs the tests (a fake GitHub, no network) and only
+  then copies the scripts to `~/.claude/scripts`. Worktrees of merged pull
+  requests are removed daily when they hold nothing unsaved.
+
 ## Routing work (owner 2026-12-22, D54)
 The PM session decides who does each task; the owner is not asked. Aim: spread
 token use across Claude and Codex, keep Claude for judgement.
