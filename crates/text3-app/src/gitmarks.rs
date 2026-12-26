@@ -17,6 +17,7 @@ use std::thread;
 use text3_core::Revision;
 use text3_io::TextEncoding;
 use text3_io::git::{FileAt, ObjectId, Repo};
+use text3_io::gitindex::{self, StageError};
 use text3_tools::changes::{Change, changes};
 
 pub use crate::syntax::SETTLE_AFTER;
@@ -134,6 +135,88 @@ impl Worker {
     pub fn poll(&self) -> Vec<Done> {
         self.rx.try_iter().collect()
     }
+}
+
+/// What staging one change did (#929, ADR 0008).
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum StageResult {
+    /// The change is now in the index.
+    Staged,
+    /// The index already holds this change.
+    Already,
+    /// The file has no entry in the index (or no work tree).
+    NotCommitted,
+    /// The file is not UTF-8 text (in the document or the index).
+    Encoding,
+    NoGit,
+    Locked,
+    Conflict,
+    TooLarge,
+    Failed(String),
+}
+
+impl From<StageError> for StageResult {
+    fn from(e: StageError) -> Self {
+        match e {
+            StageError::NoGit => Self::NoGit,
+            StageError::Locked => Self::Locked,
+            StageError::Conflict => Self::Conflict,
+            StageError::NotTracked => Self::NotCommitted,
+            StageError::TooLarge => Self::TooLarge,
+            StageError::Failed(r) => Self::Failed(r),
+        }
+    }
+}
+
+/// Write `change` (a change of `current` against `HEAD`) of the file at
+/// `path` to the Git index, from the document's text, never touching the
+/// file. Starts `git` (see [`gitindex`]): call from a worker thread.
+pub fn stage(path: &Path, encoding: TextEncoding, current: &str, change: &Change) -> StageResult {
+    if !matches!(encoding, TextEncoding::Utf8 | TextEncoding::Utf8Bom) {
+        return StageResult::Encoding;
+    }
+    let Some((repo, rel)) = Repo::discover(path) else {
+        return StageResult::NotCommitted;
+    };
+    let entry = match gitindex::read(&repo, &rel) {
+        Ok(e) => e,
+        Err(e) => return e.into(),
+    };
+    let Ok(index) = String::from_utf8(entry.bytes) else {
+        return StageResult::Encoding;
+    };
+    let Some(text) = text3_tools::changes::staged_text(&index, current, change) else {
+        return StageResult::Already;
+    };
+    match gitindex::write(&repo, &rel, &entry.mode, text.as_bytes()) {
+        Ok(()) => StageResult::Staged,
+        Err(e) => e.into(),
+    }
+}
+
+/// [`stage`] on its own short-lived thread (the interface thread never
+/// waits for Git); `wake` is called when the result is ready.
+pub fn stage_in_background(
+    path: PathBuf,
+    encoding: TextEncoding,
+    rope: ropey::Rope,
+    change: Change,
+    wake: impl FnOnce() + Send + 'static,
+) -> Receiver<StageResult> {
+    let (tx, rx) = channel();
+    let spawned = thread::Builder::new()
+        .name("text3-stage".into())
+        .spawn(move || {
+            let result = stage(&path, encoding, &rope.to_string(), &change);
+            let _ = tx.send(result);
+            wake();
+        });
+    if spawned.is_err() {
+        let (tx, rx) = channel();
+        let _ = tx.send(StageResult::Failed("no thread".into()));
+        return rx;
+    }
+    rx
 }
 
 /// Committed versions kept on the worker (at most 2 MiB each).

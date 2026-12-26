@@ -124,6 +124,8 @@ pub enum MenuAction {
     PrevBookmark,
     NextChange,
     PrevChange,
+    StageChange,
+    DiscardChange,
     GoToBookmark,
     ClearBookmarks,
     GotoAnything,
@@ -180,7 +182,7 @@ pub enum MenuAction {
 }
 
 impl MenuAction {
-    pub const ALL: [MenuAction; 148] = [
+    pub const ALL: [MenuAction; 150] = [
         Self::New,
         Self::Open,
         Self::Save,
@@ -278,6 +280,8 @@ impl MenuAction {
         Self::PrevBookmark,
         Self::NextChange,
         Self::PrevChange,
+        Self::StageChange,
+        Self::DiscardChange,
         Self::GoToBookmark,
         Self::ClearBookmarks,
         Self::GotoAnything,
@@ -431,6 +435,8 @@ impl MenuAction {
             Self::PrevBookmark => "edit.prev-bookmark",
             Self::NextChange => "edit.next-change",
             Self::PrevChange => "edit.prev-change",
+            Self::StageChange => "edit.stage-change",
+            Self::DiscardChange => "edit.discard-change",
             Self::GoToBookmark => "edit.go-to-bookmark",
             Self::ClearBookmarks => "edit.clear-bookmarks",
             Self::GotoAnything => "edit.goto-anything",
@@ -496,6 +502,7 @@ impl MenuAction {
     /// palette, the toolbar and its default set ask here.
     pub fn available(self) -> bool {
         !(text3_app::STORE && self == Self::CheckUpdates)
+            && !(text3_app::MAC_STORE && self == Self::StageChange)
             && (prints() || self != Self::Print)
             && (exports() || self != Self::ExportPdf)
     }
@@ -600,6 +607,8 @@ impl MenuAction {
             Self::PrevBookmark => "edit-prev-bookmark",
             Self::NextChange => "edit-next-change",
             Self::PrevChange => "edit-prev-change",
+            Self::StageChange => "edit-stage-change",
+            Self::DiscardChange => "edit-discard-change",
             Self::GoToBookmark => "edit-go-to-bookmark",
             Self::ClearBookmarks => "edit-clear-bookmarks",
             Self::GotoAnything => "edit-goto-anything",
@@ -841,6 +850,8 @@ impl MenuAction {
             | Self::CompareCommitted
             | Self::NextChange
             | Self::PrevChange
+            | Self::StageChange
+            | Self::DiscardChange
             | Self::CompareFile
             | Self::PlayMacroTimes
             | Self::SaveMacro
@@ -1174,6 +1185,21 @@ const GO_TO_ITEMS: &[Item] = &[
     Sep,
     A(MenuAction::NextChange),
     A(MenuAction::PrevChange),
+    A(MenuAction::StageChange),
+    A(MenuAction::DiscardChange),
+];
+/// Go To in the Mac App Store build: without Stage Change.
+const GO_TO_STORE_ITEMS: &[Item] = &[
+    A(MenuAction::GotoAnything),
+    A(MenuAction::GoToLine),
+    A(MenuAction::GoToHeading),
+    Sep,
+    A(MenuAction::NextSpellingError),
+    A(MenuAction::PrevSpellingError),
+    Sep,
+    A(MenuAction::NextChange),
+    A(MenuAction::PrevChange),
+    A(MenuAction::DiscardChange),
 ];
 /// Edit, regrouped to 17 entries (#471 G1).
 const EDIT_ITEMS: &[Item] = &[
@@ -1281,6 +1307,21 @@ fn file_items_for(store: bool) -> Vec<Item> {
     file
 }
 
+/// Edit's items for a store build or not: the Mac App Store build has no
+/// Stage Change (it needs the `git` program, which the sandbox does not
+/// give; #929, ADR 0008).
+fn edit_items_for(store: bool) -> Vec<Item> {
+    let mut items = EDIT_ITEMS.to_vec();
+    if store && cfg!(target_os = "macos") {
+        for item in &mut items {
+            if matches!(item, Sub("menu-go-to", _)) {
+                *item = Sub("menu-go-to", GO_TO_STORE_ITEMS);
+            }
+        }
+    }
+    items
+}
+
 /// The top-level menus in order, with their title ids. The File menu's
 /// tail depends on the build (store builds have no update check).
 fn top_level() -> Vec<(&'static str, Vec<Item>)> {
@@ -1300,7 +1341,7 @@ fn top_level_for(store: bool) -> Vec<(&'static str, Vec<Item>)> {
     file.extend([Sep, A(MenuAction::Quit)]);
     vec![
         ("menu-file", file),
-        ("menu-edit", EDIT_ITEMS.to_vec()),
+        ("menu-edit", edit_items_for(store)),
         ("menu-view", VIEW_ITEMS.to_vec()),
         ("menu-tools", TOOLS_ITEMS.to_vec()),
         ("menu-window", WINDOW_ITEMS.to_vec()),
@@ -1760,6 +1801,8 @@ mod native {
             | MenuAction::CompareCommitted
             | MenuAction::NextChange
             | MenuAction::PrevChange
+            | MenuAction::StageChange
+            | MenuAction::DiscardChange
             | MenuAction::CompareFile
             | MenuAction::PlayMacroTimes
             | MenuAction::SaveMacro
@@ -2304,6 +2347,26 @@ mod tests {
         );
         assert!(MenuAction::Print.shortcut_if(&own, true).is_some());
         assert_eq!(MenuAction::Print.shortcut_if(&own, false), None);
+    }
+
+    /// The Mac App Store build's Edit menu has Discard Change but no Stage
+    /// Change (#929, ADR 0008).
+    #[test]
+    fn store_menu_has_no_stage_change() {
+        fn has(items: &[Item], a: MenuAction) -> bool {
+            items.iter().any(|i| match i {
+                A(x) => *x == a,
+                Sub(_, sub) => has(sub, a),
+                _ => false,
+            })
+        }
+        let normal = edit_items_for(false);
+        assert!(has(&normal, MenuAction::StageChange));
+        if cfg!(target_os = "macos") {
+            let store = edit_items_for(true);
+            assert!(!has(&store, MenuAction::StageChange));
+            assert!(has(&store, MenuAction::DiscardChange));
+        }
     }
 
     #[test]

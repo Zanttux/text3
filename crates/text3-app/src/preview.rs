@@ -199,6 +199,10 @@ pub struct Layout {
     /// shows the end (#523). Dropped when the user moved the view in that
     /// pass (`scrolled`).
     end_height: Option<(f32, std::ops::RangeInclusive<f32>)>,
+    /// The user scrolled up from the end, maybe by less than the point
+    /// that counts as at the end: not re-pinned there until the view is
+    /// at the end again (#910).
+    left_end: bool,
     /// A link focused by Tab out of view, until it is scrolled into view
     /// at its exact place.
     reveal: Option<egui::Id>,
@@ -599,16 +603,17 @@ impl Layout {
     /// the end: egui would spring back from there over seconds.
     pub fn scrolled(&mut self, offset: f32) {
         // Scrolled away from the end in the pass that showed it (egui
-        // may have clamped the offset it was drawn at, which is no move).
-        if self
-            .end_height
-            .as_ref()
-            .is_some_and(|(_, drawn)| offset < drawn.start() - 0.5 || offset > drawn.end() + 0.5)
-        {
-            self.end_height = None;
+        // may have clamped the offset it was drawn at, which is no move;
+        // more than its rounding of the offset is one).
+        if let Some((_, drawn)) = &self.end_height {
+            let up = offset < drawn.start() - 0.1;
+            if up || offset > drawn.end() + 0.5 {
+                self.left_end |= up;
+                self.end_height = None;
+            }
         }
         if let Some((drawn, by, max)) = self.move_by.take() {
-            let moved = (offset - drawn.clamp(0.0, max.max(0.0))).abs() > 0.5;
+            let moved = (offset - drawn.clamp(0.0, max.max(0.0))).abs() > 0.1;
             let from = if moved { offset } else { drawn };
             self.scroll_to = Some((from + by).min(max).max(0.0));
         }
@@ -1144,7 +1149,11 @@ pub fn show(
         .end_height
         .take()
         .is_some_and(|(h, _)| h != viewport.height());
+    // Until back at the very end.
+    let below = total_before - viewport.max.y;
+    layout.left_end &= below > 0.1;
     let at_end = total_before > 0.0
+        && !layout.left_end
         && viewport.min.y > 0.0
         && (resized || viewport.max.y >= total_before - 1.0);
 

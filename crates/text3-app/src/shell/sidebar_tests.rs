@@ -473,7 +473,10 @@ fn when_the_trash_fails_nothing_is_deleted_and_the_user_is_told() {
     };
     assert_eq!(
         m,
-        "z.txt could not be moved to the Trash: the Trash is full. It was not deleted."
+        &format!(
+            "z.txt could not be moved to the {}: the Trash is full. It was not deleted.",
+            p.h.s.bin_name()
+        )
     );
     assert!(names(&p).contains(&"z.txt".to_owned()));
 }

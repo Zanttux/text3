@@ -574,7 +574,11 @@ impl HistoryStore {
             let Ok(rel) = named.strip_prefix(old) else {
                 continue;
             };
-            let target = new.join(rel);
+            let target = if rel.as_os_str().is_empty() {
+                new.to_owned()
+            } else {
+                new.join(rel)
+            };
             let to = self.dir_for(&target);
             if to == from {
                 continue;
@@ -720,6 +724,28 @@ mod tests {
         assert_eq!(store.carry(&old, &new).unwrap(), 0);
         // Files outside the renamed path are not touched.
         assert_eq!(store.carry(&d.path().join("nowhere"), &new).unwrap(), 0);
+    }
+
+    #[test]
+    fn carry_single_file_uses_the_new_files_history_key() {
+        let d = tempfile::tempdir().unwrap();
+        let store = HistoryStore::open(d.path().join("h")).unwrap();
+        let old = d.path().join("before.txt");
+        fs::write(&old, b"original\r\n").unwrap();
+        store
+            .record(&old, b"original\r\n", Retention::default())
+            .unwrap();
+        let old_canonical = old.canonicalize().unwrap();
+        let new = d.path().join("after.txt");
+        fs::rename(&old, &new).unwrap();
+        let new_canonical = new.canonicalize().unwrap();
+
+        assert_eq!(store.carry(&old_canonical, &new_canonical).unwrap(), 1);
+        let versions = store.list(&new).unwrap();
+        assert_eq!(versions.len(), 1);
+        assert_eq!(versions[0].read().unwrap(), b"original\r\n");
+        assert_eq!(store.list(&old_canonical).unwrap().len(), 1);
+        assert_eq!(store.carry(&old_canonical, &new_canonical).unwrap(), 0);
     }
 
     /// A version named ahead of the clock (saved while it was fast) is

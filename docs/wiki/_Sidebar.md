@@ -16,6 +16,7 @@
 - [[Large files and logs|Large-files-and-logs]]
 - [[Compare, JSON and XML|Compare-JSON-and-XML]]
 - [[Spell check|Spell-check]]
+- [[Change marks, stage and discard|Change-marks]]
 - [[Troubleshooting|Troubleshooting]]
 
 **Project**
