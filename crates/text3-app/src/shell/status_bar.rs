@@ -185,7 +185,7 @@ impl Shell {
             .exact_size(crate::barwidgets::STATUS_HEIGHT + 1.0)
             .frame(
                 egui::Frame::NONE
-                    .fill(p.surface)
+                    .fill(p.statusbar_bg())
                     .inner_margin(egui::Margin::symmetric(4, 0)),
             )
             .show(ui, |ui| {
@@ -709,7 +709,7 @@ impl Shell {
     ) -> egui::Response {
         use crate::barwidgets::{self as bw, Segment};
         let p = theme::palette(ui.ctx());
-        let color = if crate::dialogbuttons::contrast(p.accent, p.surface) >= 4.5 {
+        let color = if crate::dialogbuttons::contrast(p.accent, p.statusbar_bg()) >= 4.5 {
             p.accent
         } else {
             p.text

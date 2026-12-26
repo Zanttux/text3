@@ -2,7 +2,9 @@ use super::*;
 
 impl Shell {
     pub(super) fn settings_window(&mut self, ctx: &egui::Context) {
-        self.appearance_shown(self.settings_open && self.settings_tab == SettingsTab::Appearance);
+        let appearance = self.settings_open && self.settings_tab == SettingsTab::Appearance;
+        self.appearance_shown(appearance);
+        self.icon_packs_shown(appearance);
         if !self.settings_open {
             return;
         }
@@ -23,7 +25,11 @@ impl Shell {
             .collect();
         theme_errors.extend(self.extension_errors(false, true));
         let themes_dir = self.settings_dir.as_ref().map(|d| d.join("themes"));
+        let icons_dir = self.settings_dir.as_ref().map(|d| d.join("icons"));
+        let pack_list = self.icon_packs.list.clone();
+        let pack_note = self.icon_pack_note();
         let mut open_themes = false;
+        let mut import_theme = false;
         let mut open = true;
         let title = self.t("settings-title", &[]);
         let l = |id: &str| tr(&self.l10n, id, &[]);
@@ -31,6 +37,7 @@ impl Shell {
         let recording = &mut self.recording;
         let moved = &mut self.shortcut_moved;
         let import_note = &mut self.shortcut_import;
+        let theme_note = &self.theme_import;
         let l10n = &self.l10n;
         let tab = &mut self.settings_tab;
         let filter = &mut self.shortcut_filter;
@@ -510,6 +517,18 @@ impl Shell {
                                                 if r.clicked() {
                                                     open_themes = true;
                                                 }
+                                                if ui
+                                                    .button(l("settings-theme-import"))
+                                                    .on_hover_text(l("settings-theme-import-hint"))
+                                                    .clicked()
+                                                {
+                                                    import_theme = true;
+                                                }
+                                                if let Some((text, error)) = theme_note {
+                                                    let p = theme::palette(ui.ctx());
+                                                    let c = if *error { p.warning } else { p.text };
+                                                    detail_text_at(ui, text, c, 0.0);
+                                                }
                                                 let warning = theme::palette(ui.ctx()).warning;
                                                 // Wrapped at the column, never cut
                                                 // short (#479).
@@ -518,6 +537,44 @@ impl Shell {
                                                 }
                                             });
                                             ui.end_row();
+                                            let name = l("settings-icons");
+                                            ui.label(&name);
+                                            let default_l = l("settings-icons-default");
+                                            let selected = s
+                                                .icon_pack
+                                                .clone()
+                                                .unwrap_or_else(|| default_l.clone());
+                                            let mut r =
+                                                egui::ComboBox::from_id_salt("settings-icons")
+                                                    .selected_text(selected)
+                                                    .show_ui(ui, |ui| {
+                                                        ui.selectable_value(
+                                                            &mut s.icon_pack,
+                                                            None,
+                                                            default_l,
+                                                        );
+                                                        for pack in &pack_list {
+                                                            ui.selectable_value(
+                                                                &mut s.icon_pack,
+                                                                Some(pack.clone()),
+                                                                pack,
+                                                            );
+                                                        }
+                                                    })
+                                                    .response;
+                                            if let Some(d) = &icons_dir {
+                                                r = r.on_hover_text(d.display().to_string());
+                                            }
+                                            ui.ctx().accesskit_node_builder(r.id, |n| {
+                                                n.set_label(name)
+                                            });
+                                            ui.end_row();
+                                            if let Some(note) = &pack_note {
+                                                ui.label("");
+                                                let warning = theme::palette(ui.ctx()).warning;
+                                                detail_text_at(ui, note, warning, 0.0);
+                                                ui.end_row();
+                                            }
                                             ui.label("");
                                             let r = setting_check(
                                                 ui,
@@ -905,6 +962,17 @@ impl Shell {
         }
         if open_themes && let Some(dir) = themes_dir {
             self.open_settings_folder(&dir, "settings-theme-folder-failed");
+        }
+        if import_theme
+            && let Some(path) = self.native_dialog(|d| {
+                d.add_filter("Colour theme", &["tmTheme", "json"])
+                    .pick_file()
+            })
+        {
+            let dir = self.settings_dir.as_ref().map(|d| d.join("themes"));
+            self.theme_import = Some(import_theme_file(&path, dir.as_deref(), &self.l10n));
+            self.read_themes();
+            ctx.request_repaint();
         }
         if import_npp
             && let Some(path) = self.native_dialog(|d| d.add_filter("XML", &["xml"]).pick_file())

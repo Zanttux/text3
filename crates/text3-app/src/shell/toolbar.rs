@@ -76,7 +76,10 @@ impl Shell {
         let mut bar = std::mem::take(&mut self.toolbar);
         let (mut event, mut drawn) = (None, Default::default());
         let r = egui::Panel::top("toolbar")
-            .frame(egui::Frame::NONE)
+            .frame(match theme::palette(ui.ctx()).ui.toolbar {
+                Some(c) => egui::Frame::NONE.fill(c),
+                None => egui::Frame::NONE,
+            })
             .show(ui, |ui| {
                 let label = |id: &str| self.t(id, &[]);
                 let state = |a| self.item_state(a);

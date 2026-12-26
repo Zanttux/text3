@@ -60,6 +60,8 @@ To uninstall, move Text³ from Applications to the Trash.
 
 ## Linux
 
+The Linux packages are not signed.
+
 Install the `.deb` package (Debian, Ubuntu and related systems):
 
 ```sh

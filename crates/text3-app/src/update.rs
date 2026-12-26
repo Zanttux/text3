@@ -64,9 +64,41 @@ impl Version {
             std::cmp::Ordering::Less => false,
             std::cmp::Ordering::Equal => match (&self.pre, &other.pre) {
                 (None, Some(_)) => true,
-                (Some(a), Some(b)) => a > b,
+                (Some(a), Some(b)) => cmp_pre(a, b) == std::cmp::Ordering::Greater,
                 _ => false,
             },
+        }
+    }
+}
+
+/// SemVer §11 pre-release order: dot-separated identifiers, numeric ones
+/// compare as numbers and sort before alphanumeric ones, and a shorter
+/// list sorts first when all shared identifiers are equal.
+fn cmp_pre(a: &str, b: &str) -> std::cmp::Ordering {
+    use std::cmp::Ordering;
+    let numeric = |s: &str| !s.is_empty() && s.bytes().all(|c| c.is_ascii_digit());
+    let mut x = a.split('.');
+    let mut y = b.split('.');
+    loop {
+        match (x.next(), y.next()) {
+            (None, None) => return Ordering::Equal,
+            (None, Some(_)) => return Ordering::Less,
+            (Some(_), None) => return Ordering::Greater,
+            (Some(p), Some(q)) => {
+                let o = match (numeric(p), numeric(q)) {
+                    (true, true) => {
+                        // Compare by length after trimming zeros: no overflow.
+                        let (p, q) = (p.trim_start_matches('0'), q.trim_start_matches('0'));
+                        p.len().cmp(&q.len()).then_with(|| p.cmp(q))
+                    }
+                    (true, false) => Ordering::Less,
+                    (false, true) => Ordering::Greater,
+                    (false, false) => p.cmp(q),
+                };
+                if o != Ordering::Equal {
+                    return o;
+                }
+            }
         }
     }
 }
@@ -368,6 +400,13 @@ mod tests {
         assert!(v("1.0.0-rc.2").is_newer_than(&v("1.0.0-rc.1")));
         assert!(!v("0.0.1").is_newer_than(&v("0.0.1")));
         assert_eq!(v("1.2.3+build.5"), v("1.2.3"));
+        // SemVer §11: numeric identifiers compare as numbers (#925).
+        assert!(v("1.0.0-nightly.10").is_newer_than(&v("1.0.0-nightly.9")));
+        assert!(!v("1.0.0-nightly.9").is_newer_than(&v("1.0.0-nightly.10")));
+        assert!(v("1.0.0-rc.1.1").is_newer_than(&v("1.0.0-rc.1")));
+        assert!(v("1.0.0-rc.x").is_newer_than(&v("1.0.0-rc.99")));
+        assert!(v("1.0.0-beta").is_newer_than(&v("1.0.0-alpha")));
+        assert!(!v("1.0.0-rc.007").is_newer_than(&v("1.0.0-rc.7")));
         for bad in ["", "1", "1.2", "1.2.3.4", "a.b.c", "1.2.3-", "-1.0.0"] {
             assert_eq!(Version::parse(bad), None, "{bad}");
         }

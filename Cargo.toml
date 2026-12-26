@@ -118,14 +118,11 @@ tree-sitter-ruby.opt-level = 3
 tree-sitter-xml.opt-level = 3
 tree-sitter-php.opt-level = 3
 tree-sitter-lua.opt-level = 3
-tree-sitter-powershell.opt-level = 3
 tree-sitter-md.opt-level = 3
 tree-sitter-make.opt-level = 3
 tree-sitter-ini.opt-level = 3
 tree-sitter-diff.opt-level = 3
 tree-sitter-batch.opt-level = 3
-tree-sitter-r.opt-level = 3
-tree-sitter-zig.opt-level = 3
 tree-sitter-cmake.opt-level = 3
 
 [profile.profiling]

@@ -46,10 +46,10 @@ pub fn show(
         .collect();
     let mut action = None;
 
-    let del_bg = p.error.gamma_multiply(0.18);
-    let ins_bg = p.accent.gamma_multiply(0.18);
-    let del_strong = p.error.gamma_multiply(0.45);
-    let ins_strong = p.accent.gamma_multiply(0.45);
+    let del_bg = p.diff_remove_colour().gamma_multiply(0.18);
+    let ins_bg = p.diff_add_colour().gamma_multiply(0.18);
+    let del_strong = p.diff_remove_colour().gamma_multiply(0.45);
+    let ins_strong = p.diff_add_colour().gamma_multiply(0.45);
 
     egui::ScrollArea::vertical().auto_shrink(false).show_rows(
         ui,

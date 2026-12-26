@@ -109,6 +109,7 @@ mod frame_bench;
 mod goto_anything;
 mod goto_palette;
 mod history_ui;
+mod icon_packs;
 mod language_pick;
 #[cfg(test)]
 mod locale_memory_tests;
@@ -768,6 +769,8 @@ pub struct Shell {
     shortcut_moved: Vec<String>,
     /// Result of the last Notepad++ shortcut import (text, is error).
     shortcut_import: Option<(String, bool)>,
+    /// The result line of the last Import theme (text, is an error).
+    theme_import: Option<(String, bool)>,
     palette: Palette,
     /// Spell check (roadmap): per-tab switch, engine, caches.
     spell: spelling::SpellState,
@@ -843,6 +846,8 @@ pub struct Shell {
     /// Bundled and user colour themes, and user theme files that failed
     /// (#501: the folder is read in the background).
     themes: user_themes::UserThemes,
+    /// The icon pack list and the chosen pack's state (#937).
+    icon_packs: icon_packs::IconPacks,
     /// Set once the session was recorded for the current quit attempt.
     quit_recorded: bool,
     /// A quit that keeps drawing while writes finish (#604).
@@ -1296,6 +1301,7 @@ impl Shell {
             recording: None,
             shortcut_moved: Vec::new(),
             shortcut_import: None,
+            theme_import: None,
             palette: Palette::default(),
             compares: HashMap::new(),
             focus_mode: None,
@@ -1334,6 +1340,7 @@ impl Shell {
             os_high_contrast: text3_platform::high_contrast(),
             seen_system: (true, None),
             themes: Default::default(),
+            icon_packs: Default::default(),
             quit_recorded: false,
             quit_wait: None,
             quit_history_done: false,
@@ -1386,6 +1393,12 @@ impl Shell {
             copy: self.t("edit-copy", &[]),
             paste: self.t("edit-paste", &[]),
             select_all: self.t("edit-select-all", &[]),
+            stage_change: if text3_app::MAC_STORE {
+                String::new()
+            } else {
+                self.t("edit-stage-change", &[])
+            },
+            discard_change: self.t("edit-discard-change", &[]),
         }
     }
 
@@ -1940,6 +1953,13 @@ impl Shell {
             marks,
             changes,
             gutter: self.focus_mode.is_none(),
+            current_match: (self.find.open && active)
+                .then(|| {
+                    self.find
+                        .matches
+                        .index_of(&editor.selections().primary().range())
+                })
+                .flatten(),
             spelling,
             spell_menu,
             minimap: self.settings.minimap && self.focus_mode.is_none(),
@@ -1971,12 +1991,16 @@ impl Shell {
             }
         }
         let spell_action = view.spell_action.take();
+        let change_action = view.change_action.take();
         if touched {
             self.status = None;
         }
         self.after_words(id, pane);
         if let Some(a) = spell_action {
             self.spell_action(id, a);
+        }
+        if let Some(stage) = change_action {
+            self.change_command(stage);
         }
         touched
     }
@@ -2106,6 +2130,8 @@ impl eframe::App for Shell {
         self.poll_user_languages();
         self.poll_extensions();
         self.poll_themes();
+        self.apply_icon_pack();
+        self.poll_icon_packs();
         if self.print_needs_poll() {
             self.poll_print(&ctx);
         }
@@ -2879,3 +2905,57 @@ mod canvas_tests;
 
 #[cfg(test)]
 mod status_same_frame_tests;
+
+/// Convert the chosen `.tmTheme` or VS Code theme into a new `.theme` file
+/// in `dir`: the one-line result (text, is an error) for Settings (#938).
+fn import_theme_file(path: &Path, dir: Option<&Path>, l10n: &Localizer) -> (String, bool) {
+    use crate::theme_import::{self, ImportError, MAX_BYTES};
+    use std::io::Read;
+    let lt = |id: &str, args: &[(&str, FluentValue<'_>)]| tr(l10n, id, args);
+    let name = path
+        .file_name()
+        .map(|n| n.to_string_lossy().into_owned())
+        .unwrap_or_default();
+    let fail = |reason: String| {
+        (
+            lt(
+                "settings-theme-import-failed",
+                &[("name", name.clone().into()), ("reason", reason.into())],
+            ),
+            true,
+        )
+    };
+    let Some(dir) = dir else {
+        return fail(lt("settings-theme-import-no-folder", &[]));
+    };
+    let mut bytes = Vec::new();
+    // Read at most one byte past the cap so a huge file is not loaded.
+    if let Err(e) =
+        std::fs::File::open(path).and_then(|f| f.take(MAX_BYTES as u64 + 1).read_to_end(&mut bytes))
+    {
+        return fail(e.to_string());
+    }
+    let stem = path
+        .file_stem()
+        .map(|n| n.to_string_lossy().into_owned())
+        .unwrap_or_default();
+    match theme_import::convert(&bytes, &stem) {
+        Ok(imported) => match theme_import::write_new(dir, &imported) {
+            Ok(file) => (
+                lt(
+                    "settings-theme-import-done",
+                    &[
+                        ("file", file.into()),
+                        ("colours", imported.colours.into()),
+                        ("dropped", imported.dropped.into()),
+                    ],
+                ),
+                false,
+            ),
+            Err(e) => fail(e.to_string()),
+        },
+        Err(ImportError::TooLarge) => fail(lt("settings-theme-import-too-large", &[])),
+        Err(ImportError::Invalid) => fail(lt("settings-theme-import-invalid", &[])),
+        Err(ImportError::NoColours) => fail(lt("settings-theme-import-no-colours", &[])),
+    }
+}

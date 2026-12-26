@@ -45,7 +45,8 @@ const MAX_AUTHOR: usize = 60;
 
 /// The first frame's whole cost: is there an extensions folder?
 pub fn exists(config_dir: &Path) -> bool {
-    std::fs::metadata(config_dir.join(FOLDER)).is_ok_and(|m| m.is_dir())
+    std::fs::symlink_metadata(config_dir.join(FOLDER))
+        .is_ok_and(|m| m.is_dir() && !m.file_type().is_symlink())
 }
 
 /// What a limit counts.
@@ -217,6 +218,19 @@ fn sorted_entries(dir: &Path) -> (Vec<PathBuf>, bool) {
 /// two levels, past 32 packages and past 64 files in a package.
 pub fn scan(dir: &Path) -> Scan {
     let mut out = Scan::default();
+    match std::fs::symlink_metadata(dir) {
+        Ok(meta) if meta.file_type().is_symlink() => {
+            out.errors.push(ExtError {
+                package: FOLDER.to_owned(),
+                reason: Reason::Link {
+                    file: FOLDER.to_owned(),
+                },
+            });
+            return out;
+        }
+        Ok(meta) if meta.is_dir() => {}
+        _ => return out,
+    }
     let (entries, truncated) = sorted_entries(dir);
     if truncated {
         out.errors.push(ExtError {
@@ -655,7 +669,8 @@ fn read_file(
             }
         }
         Kind::Recipe => {
-            if *recipe_bytes > MAX_RECIPE_MB * 1024 * 1024 {
+            let cap = MAX_RECIPE_MB * 1024 * 1024;
+            if *recipe_bytes >= cap {
                 // Past the total: the rest are not read.
                 if !out.errors.iter().any(|e| {
                     e.package == package
@@ -674,9 +689,18 @@ fn read_file(
                 }
             } else {
                 match utf8_len(&f.path, MAX_FILE_KB) {
-                    Ok(Some(n)) => {
+                    Ok(Some(n)) if n <= cap - *recipe_bytes => {
                         *recipe_bytes += n;
                         recipes.push(f.name);
+                    }
+                    Ok(Some(_)) => {
+                        // The file was checked, but accepting it would cross
+                        // the total. Stop reading subsequent recipes.
+                        *recipe_bytes = cap;
+                        fail(Reason::Limit {
+                            max: MAX_RECIPE_MB as usize,
+                            what: What::RecipeMb,
+                        });
                     }
                     _ => fail(Reason::Recipe { file: f.name }),
                 }
@@ -983,6 +1007,30 @@ mod tests {
 
     #[cfg(unix)]
     #[test]
+    fn linked_extensions_root_does_not_load_outside_packages() {
+        use std::os::unix::fs::symlink;
+        let config = tempfile::tempdir().unwrap();
+        let outside = tempfile::tempdir().unwrap();
+        let package = pkg(outside.path(), "demo");
+        put(&package, "themes", "night.theme", "name = Night");
+        symlink(outside.path(), config.path().join(FOLDER)).unwrap();
+
+        assert!(!exists(config.path()));
+        let loaded = load(&config.path().join(FOLDER));
+        assert!(loaded.packages.is_empty());
+        assert!(loaded.themes.is_empty());
+        assert_eq!(loaded.errors.len(), 1);
+        assert_eq!(
+            loaded.errors[0].reason,
+            Reason::Link {
+                file: FOLDER.to_owned()
+            }
+        );
+        assert!(chosen_theme(Some(config.path()), Some("ext:demo/night")).is_none());
+    }
+
+    #[cfg(unix)]
+    #[test]
     fn pipes_do_not_block() {
         let t = tempfile::tempdir().unwrap();
         let d = pkg(t.path(), "pipes");
@@ -1132,7 +1180,7 @@ mod tests {
             );
         }
         let l = load(t.path());
-        assert!(l.packages[0].recipes.len() <= 17 && l.packages[0].recipes.len() >= 16);
+        assert_eq!(l.packages[0].recipes.len(), 16, "4 MiB fits exactly");
         let over = l
             .errors
             .iter()

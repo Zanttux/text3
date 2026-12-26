@@ -8,6 +8,7 @@ pub mod csv;
 pub mod diff;
 pub mod json;
 pub mod markup;
+pub mod recipe;
 pub mod sequence;
 pub mod xml;
 pub mod yaml;

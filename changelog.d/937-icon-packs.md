@@ -1,0 +1,4 @@
+### Themes
+- Icon packs (#937): one text file of strokes (lines, polygons, curves, circles on the 16 px grid) in `icons/<pack>/pack.icons` redraws the toolbar and tab icons. Choose it in Settings › Appearance › Icons. The strokes follow the theme's colours and widths; an icon the pack lacks or gets wrong is drawn by the built-in one. Limits: 64 KB, 200 icons, 64 strokes per icon. Guide with every icon id and a small example: the wiki page "Make your own icon pack".
+## Status
+- Themes slice 5 of the plan in #932 is in. Only the chosen pack is read, once, before the first frame; none is read by default. Left: reloading the pack when its file is saved (follows the live-reload change for themes, #947), and screenshots in light, dark and high contrast. There are no file-type icons in the sidebar, so packs have none either.
