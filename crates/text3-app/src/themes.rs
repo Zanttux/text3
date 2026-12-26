@@ -237,8 +237,7 @@ pub const BUNDLED: [(&str, &str, &Palette); 8] = [
 
 /// Every colour key [`slot`] accepts, in the order the wiki lists them
 /// (the tests check this list against the parser and the wiki page).
-#[cfg(test)]
-const COLOUR_KEYS: [&str; 40] = [
+pub(crate) const COLOUR_KEY_ORDER: [&str; 40] = [
     "canvas",
     "surface",
     "text",
@@ -1472,7 +1471,7 @@ mod tests {
 
     #[test]
     fn colour_keys_all_set_a_colour() {
-        for k in COLOUR_KEYS {
+        for k in COLOUR_KEY_ORDER {
             let mut p = DARK;
             assert!(slot(&mut p, k).is_some(), "{k}");
             let (_, p) = parse(&format!("name = X\n{k} = #123456\n")).unwrap();
@@ -1489,7 +1488,7 @@ mod tests {
     }
 
     /// The other direction (#396): every key [`slot`] accepts is in
-    /// [`COLOUR_KEYS`]. The keys are read from the match in this file, so
+    /// [`COLOUR_KEY_ORDER`]. The keys are read from the match in this file, so
     /// a second name for an existing colour is found too.
     #[test]
     fn slot_accepts_only_colour_keys() {
@@ -1501,10 +1500,10 @@ mod tests {
             .expect("slot() ends with a catch-all arm");
         // Every second piece between quotes is a string literal.
         let mut accepted: Vec<&str> = arms.split('"').skip(1).step_by(2).collect();
-        let mut keys = COLOUR_KEYS.to_vec();
+        let mut keys = COLOUR_KEY_ORDER.to_vec();
         accepted.sort_unstable();
         keys.sort_unstable();
-        assert_eq!(accepted, keys, "keys in slot() and in COLOUR_KEYS");
+        assert_eq!(accepted, keys, "keys in slot() and in COLOUR_KEY_ORDER");
     }
 
     /// The example on the wiki loads with the real parser, sets every
@@ -1519,7 +1518,7 @@ mod tests {
             .filter_map(|l| l.split_once('='))
             .map(|(k, _)| k.trim())
             .collect();
-        for k in COLOUR_KEYS {
+        for k in COLOUR_KEY_ORDER {
             assert!(set.contains(&k), "example does not set {k}");
         }
         assert!(contrast(p.text, p.canvas) >= 4.5, "text");
@@ -1628,7 +1627,10 @@ mod tests {
             .map(|(k, _)| k)
             .filter(|k| *k != "name" && *k != "dark")
             .collect();
-        assert_eq!(listed, COLOUR_KEYS, "colour key table on the wiki page");
+        assert_eq!(
+            listed, COLOUR_KEY_ORDER,
+            "colour key table on the wiki page"
+        );
         let mut blocks = 0;
         let mut lines = normalized.lines();
         while let Some(l) = lines.next() {

@@ -124,6 +124,14 @@ settings-theme = Θέμα
 settings-theme-system = Όπως το σύστημα
 settings-theme-system-detail = Ακολουθεί τις ρυθμίσεις φωτεινού, σκοτεινού και υψηλής αντίθεσης του συστήματος.
 settings-theme-open-folder = Άνοιγμα φακέλου θεμάτων
+settings-theme-import = Εισαγωγή θέματος…
+settings-theme-import-hint = Επιλέξτε ένα TextMate .tmTheme ή ένα θέμα χρωμάτων VS Code (.json). Μετατρέπεται μία φορά σε αρχείο .theme στον φάκελο θεμάτων.
+settings-theme-import-done = Εισήχθη ως { $file }. Χρώματα: { $colours }. Ρυθμίσεις που δεν χρησιμοποιήθηκαν: { $dropped }.
+settings-theme-import-failed = Δεν ήταν δυνατή η εισαγωγή του { $name }: { $reason }
+settings-theme-import-too-large = Το αρχείο είναι μεγαλύτερο από 1 MiB.
+settings-theme-import-invalid = Το αρχείο δεν είναι TextMate .tmTheme ούτε θέμα χρωμάτων VS Code.
+settings-theme-import-no-colours = Το θέμα δεν έχει χρώματα που μπορεί να χρησιμοποιήσει το Text³.
+settings-theme-import-no-folder = Δεν υπάρχει φάκελος ρυθμίσεων.
 # Settings › Appearance check box. The arrows scroll the row of open-file tabs sideways.
 settings-tab-scroll-arrows = Εμφάνιση βελών για κύλιση των καρτελών
 settings-tab-scroll-arrows-detail = Τα βέλη εμφανίζονται αριστερά από τις καρτέλες όταν δεν χωρούν όλες οι καρτέλες.

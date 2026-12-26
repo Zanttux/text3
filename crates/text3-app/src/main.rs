@@ -29,6 +29,7 @@ mod shell;
 mod sidebar;
 mod structured;
 mod theme;
+mod theme_import;
 mod themes;
 mod toolbarview;
 mod view;
