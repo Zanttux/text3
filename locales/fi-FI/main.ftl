@@ -845,6 +845,8 @@ theme-error-size = { $file } on suurempi kuin { $max } kt
 theme-error-encoding = { $file } ei ole UTF-8-tekstiä
 theme-error-read = Tiedostoa { $file } ei voitu lukea: { $reason }
 theme-error-too-many = Tiedostoa { $file } ei luettu: vain { $max } ensimmäistä teematiedostoa luetaan
+theme-error-kept = { $error }. Teema säilyttää nykyisen ulkoasunsa; korjaa tiedosto ja tallenna uudelleen.
+theme-file-missing = Teematiedosto puuttuu tai on tyhjä. Teema säilyttää nykyisen ulkoasunsa; palauta tiedosto ja tallenna se.
 
 file-print = Tulosta…
 file-export-pdf = Vie PDF-tiedostoksi…

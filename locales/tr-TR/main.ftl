@@ -842,6 +842,8 @@ theme-error-size = { $file } { $max } KB sınırını aşıyor
 theme-error-encoding = { $file } UTF-8 metni değil
 theme-error-read = { $file } okunamadı: { $reason }
 theme-error-too-many = { $file } okunmadı: yalnızca ilk { $max } tema dosyası okunur
+theme-error-kept = { $error }. Tema mevcut görünümünü korur; dosyayı düzeltip yeniden kaydedin.
+theme-file-missing = Tema dosyası yok ya da boş. Tema mevcut görünümünü korur; dosyayı geri yükleyip kaydedin.
 
 file-print = Yazdır…
 file-export-pdf = PDF olarak dışa aktar…
