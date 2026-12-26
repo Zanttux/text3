@@ -882,7 +882,33 @@ macOS arm64 release build (Apple M5), main `0a7c67c` against this change, clean 
 
 Resident memory: up to about 7 MB once a C# file has been opened (all tables are written) (the inflated tables are anonymous memory; stock pages are file-backed and only touched pages count). They are not released while the process lives: tree-sitter parsers and trees keep a raw pointer to the language, so freeing the tables needs proof that none is alive, which is not cheap to guarantee; the 7 MB is kept as a static and documented in `packed.rs`.
 
-Correctness: `packed_matches_stock_tree_and_highlights` compares the syntax tree and the full highlight event stream (FNV digests) of the stock and the packed grammar; the existing C# highlight, outline, fold and incremental tests pass unchanged (124 passed). Windows and Linux builds are proved by the CI matrix of the pull request. Next: the same for C++, TypeScript/TSX, Ruby and PHP (follow-up issue).
+Correctness: `packed_matches_stock_tree_and_highlights` compares the syntax tree and the full highlight event stream (FNV digests) of the stock and the packed grammar; the existing C# highlight, outline, fold and incremental tests pass unchanged (124 passed). Windows and Linux builds are proved by the CI matrix of the pull request. The other big grammars follow in the next section.
+
+### Packed parse tables: C++, TypeScript, TSX, Ruby, PHP (2026-12-26, #984, step 2)
+
+The same mechanism for the next five grammars (C++ 3.4 MB of tables, TypeScript and TSX 2.9 MB together, Ruby 2.1, PHP 2.1). `build.rs` now holds one list entry per grammar (crate, sub-directory of the crate, C symbol; Ruby also lists its one non-static scanner global, renamed so the stock crate and the packed copy link into one test binary); the probe project, the harness, the transformation and the packed Rust function are generated from that list, nothing is copied per grammar. The element type of each table is read from its declaration in `parser.c` (the generators differ: `TSLexMode` against `TSLexerMode`). The grammars are packed on one thread each. Every grammar inflates on its own first use: opening a `.ts` file inflates TypeScript only, not TSX or C#. All the checks of #983's review stay (CRLF-safe lock parse that fails hard, a version that is locked twice fails too, `/utf-8` for MSVC, `Option` instead of a panic, host `CC` and `CFLAGS` rerun, endianness and ABI guard). `T3_GRAMMAR_SRC` is now a directory with one directory per grammar crate.
+
+macOS arm64 release build (Apple M5), clean builds of both, nothing else running; base is the C# step (`bin-982`):
+
+| What | before (C# packed) | all six packed | Change |
+|---|---|---|---|
+| Binary | 35,773,696 B | 27,418,832 B | −8.35 MB (−23.4 %); −15.1 MB (−35.5 %) from main before #982 (42,527,040 B) |
+| `cargo build --release -p text3-app` from clean | 125.9 s (384 s CPU) | 127.7 s (395 s CPU) | +1.8 s wall, +10 s CPU (five more host harnesses at -O0 and five more small C builds, in parallel) |
+
+First use, release build, medians of 3 runs of `cargo test -p text3-language --release -- --ignored first_use` (inflate in `language()`, then the first parse of a 1 KB fixture; the first run after a build is up to 40 % slower, the table is cold):
+
+| Grammar | Tables | `language()` | First parse |
+|---|---|---|---|
+| C# | 7.07 MB | 2.76 ms | 0.14 ms |
+| C++ | 3.4 MB | 1.55 ms | 0.12 ms |
+| TypeScript | 2.9 MB | 0.74 ms | 0.08 ms |
+| TSX | 2.9 MB | 0.73 ms | 0.07 ms |
+| Ruby | 2.1 MB | 0.92 ms | 0.09 ms |
+| PHP | 2.1 MB | 0.49 ms | 0.11 ms |
+
+Start-up and plain text are unchanged (nothing runs before the first file of a language). Resident memory after the first file of a language: up to the size of its tables (all are written), 2 to 3.5 MB each, kept for the life of the process (see `packed.rs`); the stock tables were file-backed pages the system could drop, so an editor that opens only a few languages holds a few MB of anonymous memory in exchange for 15 MB less on disk and in memory-mapped pages.
+
+Correctness: one test per grammar (`*_matches_stock`) compares the syntax tree and the full highlight event stream (FNV digests) of the stock and the packed grammar on a fixture that uses the grammar's external scanner: C++ raw strings, TypeScript and TSX template strings (TSX also JSX text), Ruby heredocs (squiggly, dash, quoted) and percent literals, PHP heredoc and nowdoc with the HTML text around `<?php ... ?>`, the nodes the HTML injection is attached to. The existing highlight, outline, fold and incremental tests pass unchanged. Windows and Linux are proved by the CI matrix of the pull request.
 
 ## Over time
 

@@ -526,7 +526,7 @@ impl Lang {
                     tree_sitter_cpp::HIGHLIGHT_QUERY,
                     tree_sitter_c::HIGHLIGHT_QUERY
                 );
-                return Some((tree_sitter_cpp::LANGUAGE.into(), q.into()));
+                return Some((packed::cpp()?, q.into()));
             }
             Lang::CSharp => (packed::c_sharp()?, tree_sitter_c_sharp::HIGHLIGHTS_QUERY),
             Lang::Go => (
@@ -549,18 +549,12 @@ impl Lang {
                 tree_sitter_md::LANGUAGE.into(),
                 tree_sitter_md::HIGHLIGHT_QUERY_BLOCK,
             ),
-            Lang::Php => (
-                tree_sitter_php::LANGUAGE_PHP.into(),
-                tree_sitter_php::HIGHLIGHTS_QUERY,
-            ),
+            Lang::Php => (packed::php()?, tree_sitter_php::HIGHLIGHTS_QUERY),
             Lang::PowerShell => (
                 tree_sitter_powershell::LANGUAGE.into(),
                 tree_sitter_powershell::HIGHLIGHTS_QUERY,
             ),
-            Lang::Ruby => (
-                tree_sitter_ruby::LANGUAGE.into(),
-                tree_sitter_ruby::HIGHLIGHTS_QUERY,
-            ),
+            Lang::Ruby => (packed::ruby()?, tree_sitter_ruby::HIGHLIGHTS_QUERY),
             Lang::TypeScript | Lang::Tsx => {
                 let q = format!(
                     "{}\n{}",
@@ -568,11 +562,11 @@ impl Lang {
                     tree_sitter_javascript::HIGHLIGHT_QUERY
                 );
                 let l = if self == Lang::Tsx {
-                    tree_sitter_typescript::LANGUAGE_TSX
+                    packed::tsx()?
                 } else {
-                    tree_sitter_typescript::LANGUAGE_TYPESCRIPT
+                    packed::typescript()?
                 };
-                return Some((l.into(), q.into()));
+                return Some((l, q.into()));
             }
             Lang::Xml => (
                 tree_sitter_xml::LANGUAGE_XML.into(),
