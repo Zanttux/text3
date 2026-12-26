@@ -191,6 +191,26 @@ file halts it. It updates one behind branch per run (so CI is not restarted on
 every PR after each merge); a Codex usage limit leaves the issue for the next
 loop run instead of skipping it.
 
+**Marking and outside contributions (owner 2026-12-26, D61).** The loop sets
+`in-progress` and assigns the owner on the issue it works on, and keeps the
+mark while its own PR is open. It skips issues assigned to someone else and
+issues that an open PR from a fork already fixes; it checks again before it
+pushes, and then keeps its own branch local. The watcher never merges PRs
+from forks. It calls `~/.claude/scripts/text3-external.sh`, which for each
+new commit of a non-draft fork PR:
+
+1. notifies the owner and checks the changed files: Rust sources and tests
+   under `crates/`, locales, Markdown docs and changelog fragments, at most
+   1500 lines. Anything else (workflows, build scripts, Cargo files, scripts,
+   binaries, links) is held for a person;
+2. has the diff reviewed read-only (Codex, or Claude Sonnet with read tools
+   only). The code is not checked out or run, and nothing is posted;
+3. approves the waiting CI run, only when both steps pass and the commit is
+   still the head of the PR;
+4. notifies the owner when the PR is reviewed and green, or when CI fails.
+
+The PM session reads the review, answers the contributor and merges.
+
 ## Routing work (owner 2026-12-22, D54)
 The PM session decides who does each task; the owner is not asked. Aim: spread
 token use across Claude and Codex, keep Claude for judgement.
