@@ -970,3 +970,24 @@ icon-pack-why-range = ett tal ligger utanför -2 till 18 (cirkelradie 0,1 till 1
 icon-pack-why-size = för många segment eller punkter
 icon-pack-why-duplicate = ikonen är definierad två gånger
 icon-pack-why-many = bara de första 200 ikonerna läses
+
+# Recipes (#956)
+menu-recipes = Recept
+tools-run-recipe = Kör recept…
+tools-open-recipes-folder = Öppna receptmappen
+recipe-palette-entry = Recept: { $name }
+recipe-pick-hint = Välj ett recept att köra
+recipe-pick-none = Inga recept ännu. Lägg .t3recipe.json-filer i receptmappen (Verktyg › Recept › Öppna receptmappen).
+recipe-error-step-failed = Steg { $n } ({ $action }) kunde inte köras: { $reason }. Din text ändrades inte.
+recipe-error-unknown-step = Det här receptet använder en åtgärd som Text³ saknar ({ $id }). Det kördes inte.
+recipe-error-invalid = Den här receptfilen är inte giltig. Din text ändrades inte.
+recipe-cancelled = Receptet avbröts. Din text ändrades inte.
+recipe-done = Receptet är klart. Steg: { $count }. Ångra återställer det.
+recipe-stale = Texten ändrades medan receptet kördes. Din text ändrades inte.
+recipe-reason-too-large = resultatet är större än 64 MB
+recipe-running = Kör { $name }…
+recipe-preview-title = Förhandsvisning: { $name }
+recipe-preview-confirm = Använd recept
+recipe-folder-failed = Receptmappen kunde inte öppnas: { $reason }
+recipe-loading = Letar efter recept…
+recipe-error-crashed = Receptet stoppade oväntat. Din text ändrades inte.
