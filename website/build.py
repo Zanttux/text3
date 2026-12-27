@@ -243,7 +243,7 @@ FEATURE_SHOTS = (
 # of the WebP files, size of the original. Windows is the Microsoft Store
 # image, Linux comes from scripts/screenshots/shoot-linux.sh.
 PLATFORM_SHOTS = (
-    ("windows", "Windows", "Text³ on Windows 11 with two files side by side", (800, 1600), (1920, 1080)),
+    ("windows", "Windows", "Text³ on Windows 11 with two panes side by side", (800, 1600), (1920, 1080)),
     ("linux", "Linux", "Text³ on Linux with a Markdown file and its preview", (800, 1280), (1280, 837)),
 )
 
@@ -401,10 +401,14 @@ def shot(name, alt, r, sizes, extra=""):
 
 
 def platform_shot(name, title, alt, widths, size, r):
-    files = ", ".join(f"{r}screenshots/{name}-{w}.webp {w}w" for w in widths)
-    return (f'<figure class="feat"><img src="{r}screenshots/{name}-{widths[-1]}.webp" srcset="{files}" '
-            f'sizes="(min-width: 64rem) 36rem, 100vw" alt="{e(alt)}" width="{size[0]}" height="{size[1]}" '
-            f'loading="lazy" decoding="async"><figcaption><h3>{e(title)}</h3></figcaption></figure>')
+    """The light capture, with the dark one (<name>-dark) for a dark scheme."""
+    def files(n):
+        return ", ".join(f"{r}screenshots/{n}-{w}.webp {w}w" for w in widths)
+    sizes = "(min-width: 64rem) 36rem, 100vw"
+    return (f'<figure class="feat"><picture><source media="(prefers-color-scheme: dark)" srcset="{files(name + "-dark")}" '
+            f'sizes="{sizes}"><img src="{r}screenshots/{name}-{widths[-1]}.webp" srcset="{files(name)}" '
+            f'sizes="{sizes}" alt="{e(alt)}" width="{size[0]}" height="{size[1]}" '
+            f'loading="lazy" decoding="async"></picture><figcaption><h3>{e(title)}</h3></figcaption></figure>')
 
 
 def feature_shot(name, alt, r, sizes, extra=""):
