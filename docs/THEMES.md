@@ -120,8 +120,10 @@ canvas already needs 0.9 times its contrast there): VS Code has a text colour of
 there, Text³ does not. Colours with alpha are blended over the canvas, not
 dropped; `diff-add` and `diff-remove` are written without their alpha,
 because the comparison draws them as a tint. The imported file is written in the format
-the user-theme parser reads (a test loads it back); Text³ does not check
-the other imported colours for contrast, see the contrast advice on the wiki page. Input is limited to
+the user-theme parser reads (a test loads it back); Text³ does not change
+the other imported colours for contrast; Settings › Appearance names the
+weakest colour of a user theme that is under 4.5:1 (`text`) or 3:1 (line
+numbers, `control` and code colours) on the canvas (#966). Input is limited to
 1 MiB, 32 levels of nesting, no DTD subset or entities; VS Code's
 comments and trailing commas are accepted. The code runs only on the
 click. It is written from the public format descriptions (clean room,

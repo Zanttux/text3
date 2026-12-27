@@ -389,6 +389,28 @@ mod tests {
         assert!(s.chosen_palette().is_some());
     }
 
+    /// #966: a package's theme is checked for contrast like a user theme.
+    #[test]
+    fn a_faint_package_theme_has_a_contrast_line() {
+        let cfg = tempfile::tempdir().unwrap();
+        package(cfg.path());
+        std::fs::write(
+            cfg.path().join("extensions/demo/themes/faint.theme"),
+            "name = Faint\ncanvas = #101010\ntext = #333333\n",
+        )
+        .unwrap();
+        for (id, faint) in [("ext:demo/faint", true), ("ext:demo/night", false)] {
+            let mut s = shell(cfg.path(), Some(id));
+            s.load_chosen_theme();
+            assert_eq!(s.theme_contrast_note(), None, "not before the first frame");
+            s.start_user_languages(&egui::Context::default());
+            settle(&mut s);
+            assert_eq!(s.theme_contrast_note().is_some(), faint, "{id}");
+            s.reload_themes();
+            assert_eq!(s.theme_contrast_note().is_some(), faint, "{id}: read again");
+        }
+    }
+
     #[test]
     fn a_changed_folder_is_read_again_and_an_unchanged_one_is_not() {
         let cfg = tempfile::tempdir().unwrap();
