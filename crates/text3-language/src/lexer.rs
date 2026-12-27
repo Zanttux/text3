@@ -974,6 +974,75 @@ pub(crate) static DART: Spec<'static> = Spec {
     ..Spec::BASE
 };
 
+/// Groovy (Gradle build files, Jenkins pipelines). Slashy strings
+/// (`/…/`) are left out: they look like division.
+pub(crate) static GROOVY: Spec<'static> = Spec {
+    line_comments: &["//"],
+    block_comments: C_STYLE_COMMENTS,
+    strings: &[
+        s("'''", "'''", Escape::Backslash, true),
+        s("\"\"\"", "\"\"\"", Escape::Backslash, true),
+        s("'", "'", Escape::Backslash, false),
+        s("\"", "\"", Escape::Backslash, false),
+    ],
+    keywords: &[
+        "abstract",
+        "as",
+        "assert",
+        "break",
+        "case",
+        "catch",
+        "class",
+        "const",
+        "continue",
+        "def",
+        "default",
+        "do",
+        "else",
+        "enum",
+        "extends",
+        "final",
+        "finally",
+        "for",
+        "goto",
+        "if",
+        "implements",
+        "import",
+        "in",
+        "instanceof",
+        "interface",
+        "new",
+        "package",
+        "permits",
+        "record",
+        "return",
+        "sealed",
+        "static",
+        "strictfp",
+        "super",
+        "switch",
+        "synchronized",
+        "this",
+        "threadsafe",
+        "throw",
+        "throws",
+        "trait",
+        "transient",
+        "try",
+        "var",
+        "void",
+        "volatile",
+        "while",
+        "yield",
+    ],
+    constants: &["false", "null", "true"],
+    capitalized_types: true,
+    calls: true,
+    at_words: Some(Style::Attribute),
+    folds: Folds::Braces,
+    ..Spec::BASE
+};
+
 pub(crate) static SCALA: Spec<'static> = Spec {
     line_comments: &["//"],
     block_comments: C_STYLE_COMMENTS,
@@ -1437,7 +1506,7 @@ pub(crate) static POWERSHELL: Spec<'static> = Spec {
 mod tests {
     use super::*;
 
-    const ALL: [(&str, &Spec<'static>); 13] = [
+    const ALL: [(&str, &Spec<'static>); 14] = [
         ("zig", &ZIG),
         ("r", &R),
         ("powershell", &POWERSHELL),
@@ -1451,6 +1520,7 @@ mod tests {
         ("perl", &PERL),
         ("objc", &OBJECTIVE_C),
         ("dockerfile", &DOCKERFILE),
+        ("groovy", &GROOVY),
     ];
 
     fn styled(spec: &Spec, src: &str) -> Vec<(String, Style)> {
@@ -1602,6 +1672,26 @@ mod tests {
         let src = "case class P(x: Int) extends T // c";
         assert!(has(&SCALA, src, "case", Style::Keyword));
         assert!(has(&SCALA, src, "P", Style::Function));
+    }
+
+    #[test]
+    fn groovy_strings_annotations_and_folds() {
+        let src = "@Grab('g:a:1')\nclass A {\n  def f() {\n    return \"x\" // c\n  }\n}\n";
+        assert!(has(&GROOVY, src, "@Grab", Style::Attribute));
+        assert!(has(&GROOVY, src, "class", Style::Keyword));
+        assert!(has(&GROOVY, src, "def", Style::Keyword));
+        assert!(has(&GROOVY, src, "// c", Style::Comment));
+        assert_eq!(
+            lex(&GROOVY, src.as_bytes(), None).unwrap().1,
+            vec![1..5, 2..4]
+        );
+        let src = "def a = 'x'\ndef b = \"y\"\ndef c = '''m\nn'''\ndef d = \"\"\"p\nq\"\"\"\n/* b */ def n = 0x1F";
+        assert!(has(&GROOVY, src, "'x'", Style::String));
+        assert!(has(&GROOVY, src, "\"y\"", Style::String));
+        assert!(has(&GROOVY, src, "'''m\nn'''", Style::String));
+        assert!(has(&GROOVY, src, "\"\"\"p\nq\"\"\"", Style::String));
+        assert!(has(&GROOVY, src, "/* b */", Style::Comment));
+        assert!(has(&GROOVY, src, "0x1F", Style::Number));
     }
 
     #[test]

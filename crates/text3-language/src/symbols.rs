@@ -126,6 +126,7 @@ fn kind_of(lang: Lang, node: Node<'_>) -> Option<SymbolKind> {
         | Lang::Dart
         | Lang::Dockerfile
         | Lang::Elixir
+        | Lang::Groovy
         | Lang::Haskell
         | Lang::Kotlin
         | Lang::Makefile

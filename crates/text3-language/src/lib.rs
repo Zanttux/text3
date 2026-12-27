@@ -80,6 +80,7 @@ pub enum Lang {
     Dockerfile,
     Elixir,
     Go,
+    Groovy,
     Haskell,
     Html,
     Ini,
@@ -110,7 +111,7 @@ pub enum Lang {
 }
 
 impl Lang {
-    pub const ALL: [Lang; 39] = [
+    pub const ALL: [Lang; 40] = [
         Lang::Bash,
         Lang::Batch,
         Lang::C,
@@ -123,6 +124,7 @@ impl Lang {
         Lang::Dockerfile,
         Lang::Elixir,
         Lang::Go,
+        Lang::Groovy,
         Lang::Haskell,
         Lang::Html,
         Lang::Ini,
@@ -154,7 +156,7 @@ impl Lang {
 
     /// [`Self::ALL`] in the order of their names (see [`name_order`]), as
     /// the language menu lists them.
-    pub const BY_NAME: [Lang; 39] = [
+    pub const BY_NAME: [Lang; 40] = [
         Lang::Batch,
         Lang::C,
         Lang::CSharp,
@@ -166,6 +168,7 @@ impl Lang {
         Lang::Dockerfile,
         Lang::Elixir,
         Lang::Go,
+        Lang::Groovy,
         Lang::Haskell,
         Lang::Html,
         Lang::Ini,
@@ -207,6 +210,7 @@ impl Lang {
             "makefile" | "gnumakefile" | "bsdmakefile" => return Some(Lang::Makefile),
             "cmakelists.txt" => return Some(Lang::CMake),
             "dockerfile" | "containerfile" => return Some(Lang::Dockerfile),
+            "jenkinsfile" => return Some(Lang::Groovy),
             ".editorconfig" | ".gitconfig" | ".npmrc" => return Some(Lang::Ini),
             ".rprofile" => return Some(Lang::R),
             _ => {}
@@ -245,6 +249,7 @@ impl Lang {
             "diff" | "patch" | "rej" => Lang::Diff,
             "dockerfile" | "containerfile" => Lang::Dockerfile,
             "ex" | "exs" => Lang::Elixir,
+            "groovy" | "gradle" => Lang::Groovy,
             "hs" => Lang::Haskell,
             "ini" | "cfg" | "inf" | "desktop" | "url" | "reg" => Lang::Ini,
             "kt" | "kts" => Lang::Kotlin,
@@ -297,6 +302,7 @@ impl Lang {
                 "elixir" => Lang::Elixir,
                 "swift" => Lang::Swift,
                 "dart" => Lang::Dart,
+                "groovy" => Lang::Groovy,
                 "make" => Lang::Makefile,
                 _ => return None,
             });
@@ -351,6 +357,7 @@ impl Lang {
             "diff" | "patch" => Lang::Diff,
             "dockerfile" | "docker" | "containerfile" => Lang::Dockerfile,
             "ex" | "exs" | "elixir" => Lang::Elixir,
+            "groovy" | "gradle" => Lang::Groovy,
             "hs" | "haskell" => Lang::Haskell,
             "ini" | "cfg" | "dosini" | "editorconfig" => Lang::Ini,
             "kt" | "kts" | "kotlin" => Lang::Kotlin,
@@ -374,6 +381,7 @@ impl Lang {
             | Lang::Cpp
             | Lang::Dart
             | Lang::Go
+            | Lang::Groovy
             | Lang::Java
             | Lang::JavaScript
             | Lang::Kotlin
@@ -449,6 +457,7 @@ impl Lang {
             Lang::CSharp => "C#",
             Lang::Cpp => "C++",
             Lang::Go => "Go",
+            Lang::Groovy => "Groovy",
             Lang::Html => "HTML",
             Lang::Java => "Java",
             Lang::Lua => "Lua",
@@ -500,6 +509,7 @@ impl Lang {
             Lang::Dart => &lexer::DART,
             Lang::Dockerfile => &lexer::DOCKERFILE,
             Lang::Elixir => &lexer::ELIXIR,
+            Lang::Groovy => &lexer::GROOVY,
             Lang::Haskell => &lexer::HASKELL,
             Lang::Kotlin => &lexer::KOTLIN,
             Lang::ObjectiveC => &lexer::OBJECTIVE_C,
@@ -626,6 +636,7 @@ impl Lang {
             Lang::Dart
             | Lang::Dockerfile
             | Lang::Elixir
+            | Lang::Groovy
             | Lang::Haskell
             | Lang::Kotlin
             | Lang::ObjectiveC
@@ -1540,6 +1551,9 @@ mod tests {
             ("setup.cfg", Lang::Ini),
             (".editorconfig", Lang::Ini),
             ("build.gradle.kts", Lang::Kotlin),
+            ("build.gradle", Lang::Groovy),
+            ("main.groovy", Lang::Groovy),
+            ("Jenkinsfile", Lang::Groovy),
             ("rules.mk", Lang::Makefile),
             ("AppDelegate.m", Lang::ObjectiveC),
             ("Tool.pm", Lang::Perl),
@@ -1650,6 +1664,7 @@ mod tests {
             (Lang::Elixir, "defmodule A do\n  def f, do: :ok\nend\n"),
             (Lang::Haskell, "main :: IO ()\nmain = putStrLn \"x\" -- c\n"),
             (Lang::Ini, "; c\n[section]\nkey = value\n"),
+            (Lang::Groovy, "def s = 'x' // c"),
             (Lang::Kotlin, "fun main() { val s = \"x\" }"),
             (Lang::Makefile, "all: main.o\n\tcc -o app main.o # c\n"),
             (Lang::ObjectiveC, "@interface A : NSObject\n@end\n"),
