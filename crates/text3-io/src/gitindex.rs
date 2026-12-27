@@ -264,12 +264,14 @@ impl PrivateDir {
             NEXT.fetch_add(1, Ordering::Relaxed)
         );
         let path = std::env::temp_dir().join(name);
-        let mut b = std::fs::DirBuilder::new();
+        let b = std::fs::DirBuilder::new();
         #[cfg(unix)]
-        {
+        let b = {
             use std::os::unix::fs::DirBuilderExt;
+            let mut b = b;
             b.mode(0o700);
-        }
+            b
+        };
         // Fails when the name exists, so nobody else's folder is used.
         b.create(&path)?;
         let dir = Self(path);
