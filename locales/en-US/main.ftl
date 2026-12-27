@@ -880,6 +880,7 @@ theme-error-read = { $file } could not be read: { $reason }
 theme-error-too-many = { $file } was not read: only the first { $max } theme files are read
 theme-error-kept = { $error }. The theme keeps its current look; fix the file and save again.
 theme-file-missing = The theme file is missing or empty. The theme keeps its current look; restore the file and save it.
+theme-contrast-low = Low contrast: “{ $key }” on “{ $background }” is { $ratio }:1. At least { $needed }:1 is recommended.
 
 # Printing (#468).
 # File menu item and command palette entry. Opens the system print dialog, so it ends in “…”.
