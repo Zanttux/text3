@@ -50,9 +50,10 @@ The choice is saved. The editor then starts every tab in Normal mode.
   mode: Save, Find, Copy, the command palette and the menus keep
   working. The one exception is `Ctrl+R` in Normal mode (redo).
 - Arrow keys, Home, End, Page Up and Page Down work in every mode. In
-  Visual mode the arrows, Home and End extend the selection. Page Up,
-  Page Down, a click or a menu command that changes the selection ends
-  Visual mode, so `d` never deletes text that is not shown as selected.
+  Visual mode the arrows, Home and End extend the selection. A
+  selection made in any other way (mouse, Shift+arrows, Select All, a Find
+  match) becomes the Visual selection, and Visual mode ends when the
+  selection goes away, so `d` only deletes text that is shown as selected.
 - `Esc` belongs to Vim mode while it is on, so it does not leave the
   editor. Press F6 (Focus Next Region, see [Keyboard shortcuts](Keyboard-shortcuts)) to move focus out of the editor; screen reader users should know that Esc does not do it here.
 - While an input method (IME) is composing text, Vim mode steps aside,

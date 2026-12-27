@@ -211,25 +211,37 @@ pub struct Editor {
     /// What the last save replaced and wrote, for local history, until
     /// [`Self::take_saved_bytes`].
     saved_bytes: Option<SavedBytes>,
-    /// Vim Visual mode (#959): the layer's own anchor and head, whose
-    /// head character the real selection includes.
-    vim_visual: Option<VimVisual>,
 }
 
+/// One view's Vim layer (#959): the key machine, and in Visual mode what it
+/// selected. It belongs to the view, as two panes may show one editor.
+#[derive(Debug, Default)]
+pub struct VimLayer {
+    pub vim: text3_core::vim::Vim,
+    /// `Some` exactly in the Visual modes.
+    visual: Option<VimVisual>,
+}
+
+/// The layer's own anchor and head, whose head character the real
+/// selection includes.
 #[derive(Debug, Clone, Copy)]
 struct VimVisual {
     anchor: usize,
     head: usize,
     line: bool,
-    /// The real selection this set (anchor, head). When the editor's is
-    /// another one, something else changed it and Visual mode is over.
+    /// The real selection (anchor, head), the number of carets and the
+    /// revision this belongs to. Anything else means that something other
+    /// than the layer changed the selection or the text.
     real: (usize, usize),
+    carets: usize,
+    revision: text3_core::Revision,
 }
 
 impl VimVisual {
     /// The real selection (anchor, head): inclusive of the head character
     /// in either direction, or whole lines with their breaks.
     fn selection(&self, rope: &ropey::Rope) -> (usize, usize) {
+        use text3_core::vim::char_end;
         let len = rope.len_chars();
         let (a, h) = (self.anchor.min(len), self.head.min(len));
         if self.line {
@@ -238,9 +250,9 @@ impl VimVisual {
             let hi = rope.line_to_char((hi_line + 1).min(rope.len_lines()));
             if h >= a { (lo, hi) } else { (hi, lo) }
         } else if h >= a {
-            (a, (h + 1).min(len))
+            (a, char_end(rope, h))
         } else {
-            ((a + 1).min(len), h)
+            (char_end(rope, a), h)
         }
     }
 }
@@ -279,7 +291,6 @@ impl Editor {
             lines_kept: None,
             missing: false,
             saved_bytes: None,
-            vim_visual: None,
         }
     }
 
@@ -415,7 +426,6 @@ impl Editor {
             lines_kept: None,
             missing: false,
             saved_bytes: None,
-            vim_visual: None,
             doc: Document::from_saved_rope(rope),
             sels: Selections::single(Selection::cursor(0)),
             untitled_encoding: encoding,
@@ -1027,22 +1037,46 @@ impl Editor {
         self.sels = Selections::new(next, primary, self.doc.len_chars());
     }
 
-    /// Leave Visual mode when the selection is not the one the Vim layer
-    /// set: a click, a menu command, Page Down or an edit changed it. The
-    /// layer may only act on text that is shown as selected.
-    pub fn vim_sync(&mut self, vim: &mut text3_core::vim::Vim) {
+    /// Bring the Vim layer in line with the selection on screen: it may
+    /// only act on text that is shown as selected. A selection it did not
+    /// make (mouse, Shift and an arrow, Select All) becomes its Visual one;
+    /// when its own is gone, Visual mode is over.
+    pub fn vim_sync(&self, layer: &mut VimLayer) {
         use text3_core::vim::Mode;
-        if !matches!(vim.mode(), Mode::Visual | Mode::VisualLine) {
+        let visual = matches!(layer.vim.mode(), Mode::Visual | Mode::VisualLine);
+        if layer.vim.mode() == Mode::Insert {
+            layer.visual = None;
             return;
         }
         let cur = self.sels.primary();
-        let kept = self.sels.len() == 1
-            && self
-                .vim_visual
-                .is_some_and(|v| v.real == (cur.anchor, cur.head));
-        if !kept {
-            vim.reset();
-            self.vim_visual = None;
+        let (real, carets) = ((cur.anchor, cur.head), self.sels.len());
+        let revision = self.doc.revision();
+        if visual
+            && layer
+                .visual
+                .is_some_and(|v| (v.real, v.carets, v.revision) == (real, carets, revision))
+        {
+            return;
+        }
+        layer.visual = None;
+        if cur.anchor != cur.head {
+            // The layer's head is on the last selected character.
+            let (anchor, head) = if cur.head > cur.anchor {
+                (cur.anchor, cur.head - 1)
+            } else {
+                (cur.anchor - 1, cur.head)
+            };
+            layer.vim.select(anchor);
+            layer.visual = Some(VimVisual {
+                anchor,
+                head,
+                line: false,
+                real,
+                carets,
+                revision,
+            });
+        } else if visual {
+            layer.vim.reset();
         }
     }
 
@@ -1050,11 +1084,12 @@ impl Editor {
     /// undo steps (`merge` joins an edit into the one before, so a command
     /// or an Insert session is one step), selections, and undo or redo with
     /// the caret from the history. Returns what the layer reported.
-    pub fn vim_key(&mut self, vim: &mut text3_core::vim::Vim, key: text3_core::vim::Key) -> VimKey {
+    pub fn vim_key(&mut self, layer: &mut VimLayer, key: text3_core::vim::Key) -> VimKey {
         use text3_core::vim::Action;
-        self.vim_sync(vim);
+        self.vim_sync(layer);
         // In Visual mode the real head is one past the layer's.
-        let caret = self.vim_visual.map_or(self.sels.primary().head, |v| v.head);
+        let caret = layer.visual.map_or(self.sels.primary().head, |v| v.head);
+        let vim = &mut layer.vim;
         let nl = self.newline();
         let feed = vim.feed(key, self.doc.rope(), caret, nl);
         let mut logical = None;
@@ -1074,11 +1109,19 @@ impl Editor {
                     logical = Some((anchor, head));
                     self.set_selection(anchor, head);
                 }
-                Action::Undo => {
-                    self.execute(Command::Undo);
-                }
-                Action::Redo => {
-                    self.execute(Command::Redo);
+                Action::Undo | Action::Redo => {
+                    self.execute(if action == Action::Undo {
+                        Command::Undo
+                    } else {
+                        Command::Redo
+                    });
+                    // The history may bring a selection back; `u` leaves a
+                    // caret, so that the next `u` is not a Visual key.
+                    let s = self.sels.primary();
+                    if s.anchor != s.head || self.sels.len() > 1 {
+                        let at = s.anchor.min(s.head);
+                        self.set_selection(at, at);
+                    }
                 }
             }
         }
@@ -1086,31 +1129,24 @@ impl Editor {
         let mode = vim.mode();
         if matches!(mode, Mode::Visual | Mode::VisualLine) {
             let line = mode == Mode::VisualLine;
-            let mut v = match (logical, self.vim_visual) {
-                (Some((anchor, head)), _) => VimVisual {
-                    anchor,
-                    head,
-                    line,
-                    real: (anchor, head),
-                },
-                (None, Some(old)) => VimVisual { line, ..old },
-                (None, None) => {
-                    let h = self.sels.primary().head;
-                    VimVisual {
-                        anchor: h,
-                        head: h,
-                        line,
-                        real: (h, h),
-                    }
-                }
+            let (anchor, head) = logical
+                .or(layer.visual.map(|v| (v.anchor, v.head)))
+                .unwrap_or((caret, caret));
+            let mut v = VimVisual {
+                anchor,
+                head,
+                line,
+                real: (anchor, head),
+                carets: 1,
+                revision: self.doc.revision(),
             };
             let (a, h) = v.selection(self.doc.rope());
             self.set_selection(a, h);
             let set = self.sels.primary();
             v.real = (set.anchor, set.head);
-            self.vim_visual = Some(v);
+            layer.visual = Some(v);
         } else {
-            self.vim_visual = None;
+            layer.visual = None;
         }
         VimKey {
             handled: feed.handled,
