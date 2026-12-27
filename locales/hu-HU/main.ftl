@@ -960,6 +960,19 @@ compare-committed-unavailable = A véglegesített verzió olvasását nem siker�
 change-tip-added = Hozzáadott sor
 change-tip-changed = Módosított sor
 change-tip-deleted = Fent törölt sorok
+settings-keymode = Billentyűmód
+settings-keymode-standard = Szabványos
+settings-keymode-vim = Vim
+view-vim-mode = Vim billentyűk
+vim-mode-normal = NORMÁL
+vim-mode-insert = BESZÚRÁS
+vim-mode-visual = VIZUÁLIS
+vim-mode-visual-line = VIZUÁLIS SOR
+vim-announce-normal = Normál mód
+vim-announce-insert = Beszúrás mód
+vim-announce-visual = Vizuális mód
+vim-announce-visual-line = Vizuális sormód
+vim-too-large = Ez a szám túl sok szöveget hozna létre. Semmi sem változott.
 
 # Extension packages, data only (#942). A package is a folder in the
 # extensions folder; “package” and “extension” mean that, not a software

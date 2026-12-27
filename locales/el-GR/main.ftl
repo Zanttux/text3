@@ -960,6 +960,19 @@ compare-committed-unavailable = Δεν ήταν δυνατή η έναρξη α�
 change-tip-added = Γραμμή που προστέθηκε
 change-tip-changed = Γραμμή που άλλαξε
 change-tip-deleted = Διαγραμμένες γραμμές από πάνω
+settings-keymode = Λειτουργία πλήκτρων
+settings-keymode-standard = Τυπική
+settings-keymode-vim = Vim
+view-vim-mode = Πλήκτρα Vim
+vim-mode-normal = ΚΑΝΟΝΙΚΗ
+vim-mode-insert = ΕΙΣΑΓΩΓΗ
+vim-mode-visual = ΟΠΤΙΚΗ
+vim-mode-visual-line = ΟΠΤΙΚΗ ΓΡΑΜΜΗ
+vim-announce-normal = Κανονική λειτουργία
+vim-announce-insert = Λειτουργία εισαγωγής
+vim-announce-visual = Οπτική λειτουργία
+vim-announce-visual-line = Οπτική λειτουργία γραμμής
+vim-too-large = Αυτός ο αριθμός θα παρήγαγε υπερβολικά πολύ κείμενο. Δεν άλλαξε τίποτα.
 
 # Extension packages, data only (#942). A package is a folder in the
 # extensions folder; “package” and “extension” mean that, not a software

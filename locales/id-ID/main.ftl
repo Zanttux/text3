@@ -931,6 +931,19 @@ compare-committed-unavailable = Tidak dapat memulai pembacaan versi yang di-comm
 change-tip-added = Baris ditambahkan
 change-tip-changed = Baris diubah
 change-tip-deleted = Baris dihapus di atas
+settings-keymode = Mode tombol
+settings-keymode-standard = Standar
+settings-keymode-vim = Vim
+view-vim-mode = Tombol Vim
+vim-mode-normal = NORMAL
+vim-mode-insert = SISIP
+vim-mode-visual = VISUAL
+vim-mode-visual-line = BARIS VISUAL
+vim-announce-normal = Mode normal
+vim-announce-insert = Mode sisip
+vim-announce-visual = Mode visual
+vim-announce-visual-line = Mode baris visual
+vim-too-large = Jumlah itu akan menghasilkan terlalu banyak teks. Tidak ada yang diubah.
 
 # Extension packages, data only (#942). A package is a folder in the
 # extensions folder; “package” and “extension” mean that, not a software

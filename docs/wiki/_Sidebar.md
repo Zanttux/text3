@@ -6,6 +6,7 @@
 - [[Keyboard shortcuts|Keyboard-shortcuts]]
 - [[Settings|Settings]]
 - [[Print|Print]]
+- [[Vim mode|Vim-mode]]
 
 **Guides**
 - [[Make your own theme|Make-your-own-theme]]
