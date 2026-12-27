@@ -52,6 +52,8 @@ pub struct Imported {
 struct Rule {
     scopes: Vec<String>,
     foreground: Option<String>,
+    /// `fontStyle`: any of bold, italic and underline.
+    style: Option<String>,
     /// Settings in the rule other than the foreground (counted as dropped).
     extra: usize,
 }
@@ -192,6 +194,47 @@ const EXTRA_KEYS: [(&str, &[&str]); 9] = [
     ("match", &["editor.findMatchHighlightBackground"]),
 ];
 
+/// The keys of #935 (#969), as [`EXTRA_KEYS`].
+const AREA_KEYS: [(&str, &[&str]); 7] = [
+    ("sidebar", &["sideBar.background"]),
+    ("statusbar", &["statusBar.background"]),
+    ("minimap", &["minimap.background"]),
+    ("git-new", &["editorGutter.addedBackground"]),
+    ("git-modified", &["editorGutter.modifiedBackground"]),
+    ("git-deleted", &["editorGutter.deletedBackground"]),
+    ("focus", &["focusBorder"]),
+];
+
+/// The comparison colours. Text³ draws them as a tint itself, so the
+/// colour is taken without its alpha: blended over the canvas first, a
+/// see-through tint would be invisible.
+const DIFF_KEYS: [(&str, &[&str]); 2] = [
+    (
+        "diff-add",
+        &[
+            "diffEditor.insertedTextBackground",
+            "diffEditor.insertedLineBackground",
+        ],
+    ),
+    (
+        "diff-remove",
+        &[
+            "diffEditor.removedTextBackground",
+            "diffEditor.removedLineBackground",
+        ],
+    ),
+];
+
+/// Token scopes that give change colours when there is no workbench
+/// colour, as in every `.tmTheme`.
+const CHANGE_SCOPES: [(&str, &str); 5] = [
+    ("diff-add", "markup.inserted"),
+    ("git-new", "markup.inserted"),
+    ("git-modified", "markup.changed"),
+    ("diff-remove", "markup.deleted"),
+    ("git-deleted", "markup.deleted"),
+];
+
 const MATCH_CURRENT: &[&str] = &["editor.findMatchBackground"];
 const BRACKET_MATCH: &[&str] = &["editorBracketMatch.border"];
 
@@ -274,7 +317,7 @@ fn build(source: Source, fallback_name: &str) -> Result<Imported, ImportError> {
     if let Some(c) = find(WARNING_KEYS, &mut colour_used) {
         out.push(("warning", flatten(c, under)));
     }
-    for (key, names) in EXTRA_KEYS.iter().chain(
+    for (key, names) in EXTRA_KEYS.iter().chain(&AREA_KEYS).chain(
         [
             ("match-current", MATCH_CURRENT),
             ("bracket-match", BRACKET_MATCH),
@@ -283,6 +326,12 @@ fn build(source: Source, fallback_name: &str) -> Result<Imported, ImportError> {
     ) {
         if let Some(c) = find(names, &mut colour_used) {
             out.push((key, flatten(c, under)));
+        }
+    }
+    for (key, names) in &DIFF_KEYS {
+        // A fully transparent colour means "not shown".
+        if let Some((r, g, b, 1..)) = find(names, &mut colour_used) {
+            out.push((key, Color32::from_rgb(r, g, b)));
         }
     }
     let has = |out: &[(&str, Color32)], k: &str| out.iter().any(|(n, _)| *n == k);
@@ -300,6 +349,43 @@ fn build(source: Source, fallback_name: &str) -> Result<Imported, ImportError> {
                     out.push((key, flatten(fg, under)));
                     break 'key;
                 }
+            }
+        }
+    }
+    for (key, scope) in CHANGE_SCOPES {
+        if has(&out, key) {
+            continue;
+        }
+        for (i, rule) in source.rules.iter().enumerate().rev() {
+            if let Some(fg) = rule.foreground.as_deref().and_then(parse_colour)
+                && rule.scopes.iter().any(|s| scope_matches(s, scope))
+            {
+                rule_used[i] = true;
+                out.push((key, flatten(fg, under)));
+                break;
+            }
+        }
+    }
+    // Font styles (#936) are looked up on their own: a rule may set only
+    // a colour or only a style.
+    let mut styles: Vec<(&'static str, &'static str)> = Vec::new();
+    let mut style_used = vec![false; source.rules.len()];
+    for (key, prefixes) in &SYNTAX_KEYS {
+        let found = prefixes.iter().find_map(|prefix| {
+            source.rules.iter().enumerate().rev().find(|(_, rule)| {
+                rule.style.is_some() && rule.scopes.iter().any(|s| scope_matches(s, prefix))
+            })
+        });
+        let Some((i, rule)) = found else { continue };
+        style_used[i] = true;
+        let words: Vec<&str> = rule
+            .style
+            .iter()
+            .flat_map(|s| s.split_whitespace())
+            .collect();
+        for style in ["bold", "italic", "underline"] {
+            if words.iter().any(|w| w.eq_ignore_ascii_case(style)) {
+                styles.push((key, style));
             }
         }
     }
@@ -342,14 +428,30 @@ fn build(source: Source, fallback_name: &str) -> Result<Imported, ImportError> {
         }
     }
 
+    // Text³ writes its own text colour on these; VS Code has one of its own
+    // for them (white on a blue status bar), so an unreadable pair is left
+    // out and the surface is used.
+    let mut unreadable = 0;
+    out.retain(|(k, c)| {
+        let keep = !matches!(*k, "sidebar" | "statusbar")
+            || crate::dialogbuttons::contrast(text, *c) >= 4.5;
+        unreadable += usize::from(!keep);
+        keep
+    });
+
     let colours = out.len();
     let dropped = source.ignored
+        + unreadable
         + colour_used.iter().filter(|u| !**u).count()
         + source
             .rules
             .iter()
-            .zip(&rule_used)
-            .map(|(r, used)| usize::from(!used && r.foreground.is_some()) + r.extra)
+            .zip(rule_used.iter().zip(&style_used))
+            .map(|(r, (used, styled))| {
+                usize::from(!used && r.foreground.is_some())
+                    + usize::from(!styled && r.style.is_some())
+                    + r.extra
+            })
             .sum::<usize>();
 
     let name = clean_name(
@@ -364,8 +466,14 @@ dark = {dark}
     );
     // File order: the documented order of the keys.
     for key in crate::themes::COLOUR_KEY_ORDER {
-        if let Some((_, c)) = out.iter().find(|(k, _)| *k == key) {
-            text_out.push_str(&format!("{key} = {}\n", hex(*c)));
+        let colour = out.iter().find(|(k, _)| *k == key).map(|(_, c)| hex(*c));
+        let words: Vec<&str> = colour
+            .as_deref()
+            .into_iter()
+            .chain(styles.iter().filter(|(k, _)| *k == key).map(|(_, s)| *s))
+            .collect();
+        if !words.is_empty() {
+            text_out.push_str(&format!("{key} = {}\n", words.join(" ")));
         }
     }
     debug_assert!(crate::themes::parse(&text_out).is_ok());
@@ -640,10 +748,14 @@ fn read_plist(text: &str) -> Result<Source, ImportError> {
         let scope = dict_str(item, "scope").filter(|s| !s.trim().is_empty());
         if let Some(scope) = scope {
             let fg = dict_str(settings, "foreground").map(str::to_owned);
-            let extra = settings.iter().filter(|(k, _)| k != "foreground").count();
+            let extra = settings
+                .iter()
+                .filter(|(k, _)| !matches!(k.as_str(), "foreground" | "fontStyle"))
+                .count();
             src.rules.push(Rule {
                 scopes: selectors(scope),
                 foreground: fg,
+                style: dict_str(settings, "fontStyle").map(str::to_owned),
                 extra,
             });
         } else {
@@ -842,18 +954,22 @@ fn read_vscode(text: &str) -> Result<Source, ImportError> {
                     Some(n) => string_of(n).map(|s| selectors(&s)).unwrap_or_default(),
                     None => Vec::new(),
                 };
-                let (fg, extra) = match member(rule, "settings") {
+                let (fg, style, extra) = match member(rule, "settings") {
                     Some(Node::Object(s)) => (
                         member(s, "foreground").and_then(string_of),
+                        member(s, "fontStyle").and_then(string_of),
                         s.iter()
-                            .filter(|(k, _)| unquote(k).as_deref() != Some("foreground"))
+                            .filter(|(k, _)| {
+                                !matches!(unquote(k).as_deref(), Some("foreground" | "fontStyle"))
+                            })
                             .count(),
                     ),
-                    _ => (None, 0),
+                    _ => (None, None, 0),
                 };
                 src.rules.push(Rule {
                     scopes,
                     foreground: fg,
+                    style,
                     extra,
                 });
             }
@@ -906,6 +1022,10 @@ mod tests {
       <key>settings</key><dict><key>foreground</key><string>#FF7A93</string></dict>
     </dict>
     <dict>
+      <key>scope</key><string>markup.inserted</string>
+      <key>settings</key><dict><key>foreground</key><string>#7FC98A</string></dict>
+    </dict>
+    <dict>
       <key>scope</key><string>markup.heading</string>
       <key>settings</key><dict><key>fontStyle</key><string>bold</string></dict>
     </dict>
@@ -936,6 +1056,14 @@ mod tests {
     "editor.findMatchHighlightBackground": "#EA5C0055",
     "editor.findMatchBackground": "#A8AC94",
     "editorBracketMatch.border": "#888888",
+    "statusBar.background": "#0066B8",
+    "minimap.background": "#F6F3EA",
+    "editorGutter.addedBackground": "#2EA04380",
+    "editorGutter.modifiedBackground": "#0969DA",
+    "editorGutter.deletedBackground": "#CF222E",
+    "diffEditor.insertedTextBackground": "#2EA04333",
+    "diffEditor.removedTextBackground": "#CF222E33",
+    "focusBorder": "#0969DA",
   },
   "tokenColors": [
     { "scope": ["keyword", "storage.type"], "settings": { "foreground": "#7A3E9D", "fontStyle": "bold" } },
@@ -958,9 +1086,14 @@ mod tests {
         assert_eq!(p.syntax.comment, Color32::from_rgb(0x70, 0x75, 0x90));
         assert_eq!(p.syntax.string, Color32::from_rgb(0xE6, 0xB4, 0x50));
         assert_eq!(p.syntax.keyword, Color32::from_rgb(0xFF, 0x7A, 0x93));
-        // Dropped: uuid, invisibles, the markup rule and the comment's
-        // fontStyle.
-        assert_eq!(r.dropped, 4);
+        // Dropped: uuid, invisibles and the heading rule.
+        assert_eq!(r.dropped, 3);
+        // fontStyle and the change scopes (#969).
+        assert_eq!(p.ui.styles.comment, crate::theme::font::ITALIC);
+        assert_eq!(p.ui.styles.keyword, 0);
+        let green = Some(Color32::from_rgb(0x7F, 0xC9, 0x8A));
+        assert_eq!((p.ui.diff_add, p.ui.git_new), (green, green));
+        assert!(p.ui.diff_remove.is_none() && p.ui.sidebar.is_none());
         let line = |k: &str| {
             r.text
                 .lines()
@@ -1009,8 +1142,48 @@ mod tests {
         // The translucent orange is blended, not dropped or kept raw.
         assert_ne!(p.ui.find_match, Some(Color32::from_rgb(0xEA, 0x5C, 0x00)));
         assert!(p.ui.find_match.is_some());
-        // include, the bold rule and keyword's fontStyle are not used.
+        // The keys of #969.
+        let c = Color32::from_rgb;
+        assert_eq!(p.ui.sidebar, Some(c(0xEF, 0xEB, 0xE0)));
+        assert_eq!(p.ui.minimap, Some(c(0xF6, 0xF3, 0xEA)));
+        // Half see-through green over the canvas.
+        assert_eq!(p.ui.git_new, Some(c(0x94, 0xCC, 0x9A)));
+        assert_eq!(p.ui.git_modified, Some(c(0x09, 0x69, 0xDA)));
+        assert_eq!(p.ui.git_deleted, Some(c(0xCF, 0x22, 0x2E)));
+        // Tints are drawn by the comparison: the plain colour.
+        assert_eq!(p.ui.diff_add, Some(c(0x2E, 0xA0, 0x43)));
+        assert_eq!(p.ui.diff_remove, Some(c(0xCF, 0x22, 0x2E)));
+        assert_eq!(p.ui.focus, Some(c(0x09, 0x69, 0xDA)));
+        // Dark text would be unreadable on the blue status bar.
+        assert_eq!(p.ui.statusbar, None);
+        assert!(p.ui.toolbar.is_none() && p.ui.minimap_view.is_none());
+        assert_eq!(p.ui.styles.keyword, crate::theme::font::BOLD);
+        assert_eq!(p.ui.styles.string, 0);
+        // include, the bold rule and the status bar are not used.
         assert_eq!(r.dropped, 3);
+    }
+
+    #[test]
+    fn a_style_without_a_colour_and_a_readable_status_bar_are_kept() {
+        let r = convert(
+            br##"{"colors":{"editor.background":"#101010","editor.foreground":"#EEEEEE",
+                "statusBar.background":"#202020","diffEditor.insertedTextBackground":"#00FF0000"},
+              "tokenColors":[{"scope":"comment","settings":{"fontStyle":"Italic underline"}},
+                {"scope":"keyword","settings":{"foreground":"#FF0000","fontStyle":""}}]}"##,
+            "f",
+        )
+        .unwrap();
+        assert!(
+            r.text.contains("\ncomment = italic underline\n"),
+            "{}",
+            r.text
+        );
+        assert!(r.text.contains("\nkeyword = #FF0000\n"), "{}", r.text);
+        let (_, p) = themes::parse(&r.text).unwrap();
+        assert_eq!(p.ui.statusbar, Some(Color32::from_rgb(0x20, 0x20, 0x20)));
+        assert_eq!(p.ui.diff_add, None, "fully transparent");
+        assert!(p.ui.git_new.is_none() && p.ui.focus.is_none());
+        assert_eq!(r.dropped, 0);
     }
 
     #[test]
