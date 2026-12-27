@@ -114,7 +114,8 @@ colours map to the optional keys above, and so do the `sideBar`,
 colours (#969; in a `.tmTheme` the change colours come from the
 `markup.inserted`, `markup.changed` and `markup.deleted` scopes) and each
 token's `fontStyle`. `sidebar` and `statusbar` are written only when the
-imported text keeps 4.5:1 on them: VS Code has a text colour of its own
+imported `text` keeps 4.5:1 and `muted` 3:1 on them (the same holds for a
+`surface` taken from the source): VS Code has a text colour of its own
 there, Text³ does not. Colours with alpha are blended over the canvas, not
 dropped; `diff-add` and `diff-remove` are written without their alpha,
 because the comparison draws them as a tint. The imported file is written in the format

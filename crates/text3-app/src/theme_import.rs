@@ -181,6 +181,9 @@ const UI_KEYS: [(&str, &[&str]); 8] = [
     ("error", &["editorError.foreground", "errorForeground"]),
 ];
 
+/// `surface` in [`UI_KEYS`].
+const SURFACE: usize = 2;
+
 /// The optional keys of #934, from VS Code workbench colours.
 const EXTRA_KEYS: [(&str, &[&str]); 9] = [
     ("tab-active", &["tab.activeBackground"]),
@@ -195,9 +198,7 @@ const EXTRA_KEYS: [(&str, &[&str]); 9] = [
 ];
 
 /// The keys of #935 (#969), as [`EXTRA_KEYS`].
-const AREA_KEYS: [(&str, &[&str]); 7] = [
-    ("sidebar", &["sideBar.background"]),
-    ("statusbar", &["statusBar.background"]),
+const AREA_KEYS: [(&str, &[&str]); 5] = [
     ("minimap", &["minimap.background"]),
     ("git-new", &["editorGutter.addedBackground"]),
     ("git-modified", &["editorGutter.modifiedBackground"]),
@@ -278,10 +279,13 @@ fn scope_matches(scope: &str, prefix: &str) -> bool {
 fn build(source: Source, fallback_name: &str) -> Result<Imported, ImportError> {
     let mut colour_used = vec![false; source.colors.len()];
     let mut rule_used = vec![false; source.rules.len()];
-    let find = |names: &[&str], used: &mut [bool]| -> Option<(u8, u8, u8, u8)> {
+    type Raw = (u8, u8, u8, u8);
+    // The first of `names` that `fits`; one that does not stays unused.
+    let find_if = |names: &[&str], used: &mut [bool], fits: &dyn Fn(Raw) -> bool| {
         for n in names {
             if let Some(i) = source.colors.iter().position(|(k, _)| k == n)
                 && let Some(c) = parse_colour(&source.colors[i].1)
+                && fits(c)
             {
                 used[i] = true;
                 return Some(c);
@@ -289,6 +293,7 @@ fn build(source: Source, fallback_name: &str) -> Result<Imported, ImportError> {
         }
         None
     };
+    let find = |names: &[&str], used: &mut [bool]| find_if(names, used, &|_| true);
 
     // Canvas first: alpha elsewhere flattens onto it, and it decides
     // light or dark when the theme does not say.
@@ -309,7 +314,8 @@ fn build(source: Source, fallback_name: &str) -> Result<Imported, ImportError> {
     if let Some(c) = canvas_rgb {
         out.push(("canvas", c));
     }
-    for (key, names) in &UI_KEYS[1..] {
+    // The surface comes after the text colours, which must be readable on it.
+    for (key, names) in UI_KEYS[1..].iter().filter(|(k, _)| *k != "surface") {
         if let Some(c) = find(names, &mut colour_used) {
             out.push((key, flatten(c, under)));
         }
@@ -330,7 +336,7 @@ fn build(source: Source, fallback_name: &str) -> Result<Imported, ImportError> {
     }
     for (key, names) in &DIFF_KEYS {
         // A fully transparent colour means "not shown".
-        if let Some((r, g, b, 1..)) = find(names, &mut colour_used) {
+        if let Some((r, g, b, _)) = find_if(names, &mut colour_used, &|c| c.3 > 0) {
             out.push((key, Color32::from_rgb(r, g, b)));
         }
     }
@@ -402,46 +408,51 @@ fn build(source: Source, fallback_name: &str) -> Result<Imported, ImportError> {
         }
     }
 
+    // Surface and muted text follow from the canvas and text colours when
+    // the source has none, so the editor chrome matches the page.
+    let colour = |out: &[(&str, Color32)], key: &str, or: Color32| {
+        out.iter().find(|(k, _)| *k == key).map_or(or, |(_, c)| *c)
+    };
+    let canvas = colour(&out, "canvas", base.canvas);
+    let text = colour(&out, "text", base.text);
+    let own = has(&out, "canvas") || has(&out, "text");
+    if own && !has(&out, "muted") {
+        out.push(("muted", blend(canvas, text, 0.6)));
+    }
+    if own && !has(&out, "border") {
+        out.push(("border", blend(canvas, text, 0.2)));
+    }
+    let muted = colour(&out, "muted", base.muted);
+
+    // Text³ writes `text` and `muted` on these; VS Code has text colours of
+    // its own for them (white on a blue status bar). A colour they would be
+    // hard to read on is left out. Line numbers that are faint on the
+    // canvas already need not be clearer here.
+    let contrast = crate::dialogbuttons::contrast;
+    let muted_needs = (contrast(muted, canvas) * 0.9).min(3.0);
+    let readable = |c: Raw| {
+        let c = flatten(c, under);
+        contrast(text, c) >= 4.5 && contrast(muted, c) >= muted_needs
+    };
+    for (key, names) in [
+        UI_KEYS[SURFACE],
+        ("sidebar", &["sideBar.background"]),
+        ("statusbar", &["statusBar.background"]),
+    ] {
+        if let Some(c) = find_if(names, &mut colour_used, &readable) {
+            out.push((key, flatten(c, under)));
+        }
+    }
+    if own && !has(&out, "surface") {
+        out.push(("surface", blend(canvas, text, 0.06)));
+    }
+
     if out.is_empty() {
         return Err(ImportError::NoColours);
     }
 
-    // Surface and muted text follow from the canvas and text colours when
-    // the source has none, so the editor chrome matches the page.
-    let canvas = out
-        .iter()
-        .find(|(k, _)| *k == "canvas")
-        .map_or(base.canvas, |(_, c)| *c);
-    let text = out
-        .iter()
-        .find(|(k, _)| *k == "text")
-        .map_or(base.text, |(_, c)| *c);
-    if has(&out, "canvas") || has(&out, "text") {
-        if !has(&out, "surface") {
-            out.push(("surface", blend(canvas, text, 0.06)));
-        }
-        if !has(&out, "muted") {
-            out.push(("muted", blend(canvas, text, 0.6)));
-        }
-        if !has(&out, "border") {
-            out.push(("border", blend(canvas, text, 0.2)));
-        }
-    }
-
-    // Text³ writes its own text colour on these; VS Code has one of its own
-    // for them (white on a blue status bar), so an unreadable pair is left
-    // out and the surface is used.
-    let mut unreadable = 0;
-    out.retain(|(k, c)| {
-        let keep = !matches!(*k, "sidebar" | "statusbar")
-            || crate::dialogbuttons::contrast(text, *c) >= 4.5;
-        unreadable += usize::from(!keep);
-        keep
-    });
-
     let colours = out.len();
     let dropped = source.ignored
-        + unreadable
         + colour_used.iter().filter(|u| !**u).count()
         + source
             .rules
@@ -1183,7 +1194,37 @@ mod tests {
         assert_eq!(p.ui.statusbar, Some(Color32::from_rgb(0x20, 0x20, 0x20)));
         assert_eq!(p.ui.diff_add, None, "fully transparent");
         assert!(p.ui.git_new.is_none() && p.ui.focus.is_none());
-        assert_eq!(r.dropped, 0);
+        assert_eq!(r.dropped, 1, "the transparent colour");
+    }
+
+    /// `text` and `muted` are drawn on the surface, side bar and status
+    /// bar: a colour either is hard to read on is not used for any of them.
+    #[test]
+    fn unreadable_areas_are_left_out() {
+        assert_eq!(UI_KEYS[SURFACE].0, "surface");
+        let theme = |side: &str, more: &str| {
+            let src = format!(
+                r##"{{"colors":{{"editor.background":"#1E1E1E","editor.foreground":"#FFFFFF",
+                "editorLineNumber.foreground":"#858585","statusBar.background":"#007ACC",
+                "sideBar.background":"{side}"{more}}}}}"##
+            );
+            let r = convert(src.as_bytes(), "f").unwrap();
+            (themes::parse(&r.text).unwrap().1, r.dropped)
+        };
+        let c = |v: u8| Color32::from_rgb(v, v, v);
+        // White is 4.5:1 on the blue, the line number grey is not 3:1.
+        let (p, dropped) = theme("#252526", "");
+        assert_eq!(p.ui.statusbar, None);
+        assert_eq!(p.ui.sidebar, Some(Color32::from_rgb(0x25, 0x25, 0x26)));
+        assert_eq!((p.surface, dropped), (p.ui.sidebar.unwrap(), 1));
+        // A light side bar next to a dark editor: not the surface either.
+        let (p, dropped) = theme("#F3F3F3", "");
+        assert_eq!((p.ui.sidebar, dropped), (None, 2));
+        assert_eq!(p.surface, blend(p.canvas, p.text, 0.06));
+        // The next surface colour of the theme is used first.
+        let (p, _) = theme("#F3F3F3", r##","panel.background":"#202020""##);
+        assert_eq!((p.ui.sidebar, p.surface), (None, c(0x20)));
+        assert!(crate::dialogbuttons::contrast(p.text, p.sidebar_bg()) >= 4.5);
     }
 
     #[test]

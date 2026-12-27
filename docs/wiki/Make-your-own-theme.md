@@ -254,8 +254,8 @@ many settings were not used: fonts, semantic tokens, icon themes,
 `include`, token scopes Text³ has no key for, and the many other VS Code
 interface colours. Bold, italic and underline come along, and so do the
 side bar, status bar, minimap, change mark, comparison and focus colours.
-A side bar or status bar colour on which the theme's text would be hard to
-read (under 4.5:1) is left out. Colours with a transparency are blended
+A side bar or status bar colour on which the theme's text (under 4.5:1) or
+line number colour (under 3:1) would be hard to read is left out. Colours with a transparency are blended
 onto the editor background; the two comparison colours are written without
 it, because Text³ draws them as a tint. If the theme has no side-bar, line-number or border
 colour, Text³ picks one that fits the background. Check the result with
