@@ -45,6 +45,13 @@ jobs:
           sudo apt-get update
           sudo apt-get install -y --no-install-recommends xvfb xauth libx11-6 libx11-xcb1
           TEXT3_REQUIRE_X11=1 xvfb-run -a cargo test -p text3-platform --locked unmap -- --nocapture
+      # The app itself on SIGTERM (#656): text typed and not saved comes
+      # back, the session is written and the process ends with status 0.
+      - name: outside quit keeps unsaved text (Xvfb)
+        if: runner.os == 'Linux'
+        run: |
+          sudo apt-get install -y --no-install-recommends xdotool
+          TEXT3_REQUIRE_X11=1 xvfb-run -a cargo test -p text3-app --test terminate --locked -- --nocapture
       # Each library crate also builds on its own, without Cargo features
       # unified in from other workspace members (#483), and is linted that
       # way with -D warnings (#658): code used only under a feature another
