@@ -128,6 +128,7 @@ mod recipes_run;
 mod recipes_tests;
 mod session;
 mod sidebar;
+mod sidebar_ops;
 mod spelling;
 mod structured_view;
 mod support_note;
@@ -502,6 +503,7 @@ enum Then {
 #[derive(Debug, Clone, Copy)]
 enum Action {
     PurgeHistory,
+    TrashFolder,
     ReplaceInFiles,
     Revert,
     SaveThen(Then),
@@ -547,6 +549,8 @@ enum Dialog {
     ConfirmReplaceFiles(usize, usize),
     /// Confirm deleting all local history.
     ConfirmPurge,
+    /// Confirm moving a folder to the trash: (folder, items in it).
+    ConfirmTrash(std::path::PathBuf, usize),
 }
 
 /// The tab scroll arrows (#550) as last laid out: they come before the
@@ -632,6 +636,9 @@ pub struct Shell {
     folder: crate::folderpanel::FolderPanel,
     /// Folder access in the sandboxed store build (#229).
     folder_access: FolderAccess,
+    /// Moves an item to the system trash (the folder sidebar, #928); tests
+    /// replace it so the real trash stays untouched.
+    trash: text3_app::fileops::TrashFn,
     /// Background highlighting, started when a tab first needs it; it
     /// wakes the window with each result (#512).
     syntax: Option<SyntaxWorker>,
@@ -1253,6 +1260,7 @@ impl Shell {
                 f
             },
             folder_access: FolderAccess::default(),
+            trash: text3_app::fileops::system_trash,
             syntax: None,
             words: words::WordState::default(),
             changes: changes::ChangeState::default(),

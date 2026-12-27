@@ -178,13 +178,16 @@ pub enum MenuAction {
     CloseAll,
     CopyPath,
     Reveal,
+    /// Rename the active tab's file in the folder sidebar (#928); no menu
+    /// entry, no shortcut: the palette and the sidebar's F2.
+    RenameFile,
     Toolbar,
     Print,
     ExportPdf,
 }
 
 impl MenuAction {
-    pub const ALL: [MenuAction; 153] = [
+    pub const ALL: [MenuAction; 154] = [
         Self::New,
         Self::Open,
         Self::Save,
@@ -335,6 +338,7 @@ impl MenuAction {
         Self::CloseAll,
         Self::CopyPath,
         Self::Reveal,
+        Self::RenameFile,
         Self::Toolbar,
         Self::Print,
         Self::ExportPdf,
@@ -496,6 +500,7 @@ impl MenuAction {
             Self::Print => "file.print",
             Self::ExportPdf => "file.export-pdf",
             Self::Reveal => "file.reveal",
+            Self::RenameFile => "file.rename",
             Self::Toolbar => "view.toolbar",
         }
     }
@@ -670,6 +675,7 @@ impl MenuAction {
             Self::Print => "file-print",
             Self::ExportPdf => "file-export-pdf",
             Self::Reveal => REVEAL_LABEL,
+            Self::RenameFile => "file-rename",
             Self::Toolbar => "view-toolbar",
         }
     }
@@ -857,6 +863,7 @@ impl MenuAction {
             | Self::CloseAll
             | Self::CopyPath
             | Self::Reveal
+            | Self::RenameFile
             | Self::CompareSaved
             | Self::CompareClipboard
             | Self::CompareCommitted
@@ -1830,6 +1837,7 @@ mod native {
             | MenuAction::CloseAll
             | MenuAction::CopyPath
             | MenuAction::Reveal
+            | MenuAction::RenameFile
             | MenuAction::CompareSaved
             | MenuAction::CompareClipboard
             | MenuAction::CompareCommitted

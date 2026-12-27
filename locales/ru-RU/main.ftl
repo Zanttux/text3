@@ -877,6 +877,34 @@ sidebar-more = { $count ->
 sidebar-failed = Не удалось прочитать папку: { $reason }
 sidebar-open = Открыть
 sidebar-open-other-pane = Открыть в другой панели
+sidebar-new-file = Новый файл
+sidebar-new-folder = Новая папка
+sidebar-rename = Переименовать
+sidebar-trash = Переместить в корзину
+sidebar-name-field = Имя
+sidebar-trashed = Перемещено в { $bin ->
+   *[other] корзину
+    }: { $name }
+sidebar-bin-macos = корзину
+sidebar-bin-windows = корзину
+sidebar-bin-other = корзину
+sidebar-trash-title = Переместить «{ $name }» в { $bin ->
+   *[other] корзину
+    }?
+sidebar-trash-body = Элементов внутри: { $count }. Её можно восстановить из { $bin ->
+   *[other] корзины
+    }.
+sidebar-err-exists = { $name } уже существует здесь.
+sidebar-err-invalid = Имя не может быть пустым или содержать \ : * ? { "\"" } < > |.
+sidebar-err-outside = Это за пределами открытой папки.
+sidebar-err-rename = Не удалось переименовать { $name }: { $reason }. Ничего не изменено.
+sidebar-err-create = Не удалось создать { $name }: { $reason }. Ничего не изменено.
+sidebar-err-trash = Не удалось переместить { $name } в { $bin ->
+   *[other] корзину
+    }: { $reason }. Элемент не удалён.
+sidebar-renamed = Переименовано: { $name }
+sidebar-created = Создано: { $name }
+file-rename = Переименовать файл
 goto-anything-no-folder = Сохраните файл или откройте папку, чтобы увидеть её файлы.
 
 language-open-folder = Открыть папку определений языков

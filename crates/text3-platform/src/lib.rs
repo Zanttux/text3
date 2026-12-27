@@ -35,6 +35,9 @@
 //!   tells whether the executable has them.
 //! - All systems: [`ThreadCpuClock`] reads the calling thread's CPU time,
 //!   for the workload bench only (#524).
+//! - All systems: [`rename_noreplace`] renames without ever replacing, and
+//!   [`move_to_trash`] moves to the system trash, never deleting for good
+//!   (folder sidebar, #928).
 //! - All systems: [`hide_window`] hides the main window before an exit
 //!   that waits for writes (#604; X11 and Wayland: #616).
 //! - Windows: [`warm_opengl`] loads the OpenGL driver on a helper thread
@@ -66,6 +69,8 @@ mod local_time;
 #[cfg(windows)]
 pub use keys_warm::{KeyboardWarm, warm_keyboard_layout};
 pub use local_time::local_utc_offset;
+mod fileops;
+pub use fileops::{move_to_trash, rename_noreplace};
 pub mod print;
 mod recent_documents;
 #[cfg(unix)]
