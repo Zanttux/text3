@@ -87,7 +87,7 @@ that folder.
 | `current-line` | The background of lines that hold the caret. Without it: none. |
 | `selection` | Selected text and highlighted list rows, as one solid colour. Without it: a see-through tint of `accent`. |
 | `match` | Find matches in the text. Without it: a faint `warning`. A colour close to `canvas` also gets a thin outline in `warning`. |
-| `match-current` | The find match the caret is on. Without it: the same as `match`. |
+| `match-current` | The find match the caret is on, also while it is selected. Without it: the same as `match`, and `selection` while it is selected. |
 | `bracket-match` | The outline of a bracket pair. Without it: `muted`. |
 | `sidebar` | The folder sidebar and the outline. Without it: `surface`. |
 | `toolbar` | The toolbar row. Without it: the window background (`surface`). |
