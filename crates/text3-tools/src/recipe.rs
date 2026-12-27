@@ -43,6 +43,7 @@ pub const STEP_IDS: &[&str] = &[
     "json.minify",
     "lines.sort",
     "lines.unique",
+    "lines.reverse",
     "lines.trim_trailing",
     "lines.convert_newlines",
     "text.upper_case",
@@ -68,6 +69,7 @@ pub enum Step {
         descending: bool,
     },
     UniqueLines,
+    ReverseLines,
     TrimTrailing,
     ConvertNewlines {
         to: Newline,
@@ -94,11 +96,12 @@ impl Step {
             Step::JsonMinify => STEP_IDS[6],
             Step::SortLines { .. } => STEP_IDS[7],
             Step::UniqueLines => STEP_IDS[8],
-            Step::TrimTrailing => STEP_IDS[9],
-            Step::ConvertNewlines { .. } => STEP_IDS[10],
-            Step::UpperCase => STEP_IDS[11],
-            Step::LowerCase => STEP_IDS[12],
-            Step::ConvertIndentation { .. } => STEP_IDS[13],
+            Step::ReverseLines => STEP_IDS[9],
+            Step::TrimTrailing => STEP_IDS[10],
+            Step::ConvertNewlines { .. } => STEP_IDS[11],
+            Step::UpperCase => STEP_IDS[12],
+            Step::LowerCase => STEP_IDS[13],
+            Step::ConvertIndentation { .. } => STEP_IDS[14],
         }
     }
 
@@ -133,6 +136,7 @@ impl Step {
             Step::JsonMinify => json::minify(text)?,
             Step::SortLines { descending } => crate::sort_lines(text, *descending),
             Step::UniqueLines => crate::unique_lines(text),
+            Step::ReverseLines => crate::reverse_lines(text),
             Step::TrimTrailing => crate::trim_trailing_whitespace(text),
             Step::ConvertNewlines { to } => crate::convert_newlines(text, *to),
             Step::UpperCase => crate::upper_case(text),
@@ -385,6 +389,7 @@ fn step_from(index: usize, node: Node) -> Result<Step, RecipeError> {
             descending: a.flag("descending", false)?,
         },
         "lines.unique" => Step::UniqueLines,
+        "lines.reverse" => Step::ReverseLines,
         "lines.trim_trailing" => Step::TrimTrailing,
         "lines.convert_newlines" => {
             let bad = RecipeError::BadArg { index, arg: "to" };
@@ -658,6 +663,14 @@ mod tests {
         ))
         .unwrap();
         assert_eq!(run(&r, "B \nB \nA", &no_cancel).unwrap(), "b\r\na");
+    }
+
+    #[test]
+    fn reverse_lines_step() {
+        let r = parse(&recipe(r#"{"id":"lines.reverse"}"#)).unwrap();
+        assert_eq!(r.steps[0].id(), "lines.reverse");
+        assert_eq!(run(&r, "a\nb\nc\n", &no_cancel).unwrap(), "c\nb\na\n");
+        assert_eq!(run(&r, "a\r\nb\r\nc", &no_cancel).unwrap(), "c\r\nb\r\na");
     }
 
     #[test]

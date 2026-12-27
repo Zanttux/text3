@@ -76,6 +76,16 @@ pub fn sort_lines(text: &str, descending: bool) -> String {
     join(&lines, dominant_break(text), ends_with_break(text))
 }
 
+/// Reverse the order of lines, keeping line ending style and final break.
+pub fn reverse_lines(text: &str) -> String {
+    let mut lines: Vec<&str> = lines_with_breaks(text)
+        .into_iter()
+        .map(|(l, _)| l)
+        .collect();
+    lines.reverse();
+    join(&lines, dominant_break(text), ends_with_break(text))
+}
+
 /// Remove repeated lines, keeping the first occurrence and the order.
 pub fn unique_lines(text: &str) -> String {
     let mut seen = std::collections::HashSet::new();
@@ -181,6 +191,19 @@ mod tests {
         assert_eq!(unique_lines("x\ny\nx\nz\ny"), "x\ny\nz");
         assert_eq!(sort_lines("", false), "");
         assert_eq!(sort_lines("Ä\na\nB", false), "B\na\nÄ", "code point order");
+    }
+
+    #[test]
+    fn reverse_lines_keeps_line_ending_style_and_final_break() {
+        assert_eq!(reverse_lines("a\nb\nc\n"), "c\nb\na\n");
+        assert_eq!(reverse_lines("a\r\nb\r\nc\r\n"), "c\r\nb\r\na\r\n");
+        assert_eq!(reverse_lines("a\nb\nc"), "c\nb\na");
+        assert_eq!(reverse_lines(""), "");
+        assert_eq!(reverse_lines("only\n"), "only\n");
+        assert_eq!(reverse_lines("only"), "only");
+        for text in ["a\nb\nc\n", "a\r\nb\r\nc", "x\n\ny\n"] {
+            assert_eq!(reverse_lines(&reverse_lines(text)), text);
+        }
     }
 
     #[test]
