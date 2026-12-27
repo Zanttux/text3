@@ -9,11 +9,14 @@ that names the samples by their path inside the Windows VM:
 
 Copy OUT to that Windows path and run shoot-windows.ps1 there in the
 desktop session (docs/TESTING.md, "Microsoft Store screenshots").
+
+The Linux shots (#900) use the same scenes: with a path that starts with
+`/`, copy OUT there and run shoot-linux.sh.
 """
 
 import shutil
 import sys
-from pathlib import Path, PureWindowsPath
+from pathlib import Path, PurePosixPath, PureWindowsPath
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 import shoot  # noqa: E402  (sample files and session format shared with macOS)
@@ -66,7 +69,8 @@ def edited_notes(text: str) -> str:
 def main() -> None:
     if len(sys.argv) != 3:
         raise SystemExit(__doc__)
-    out, home = Path(sys.argv[1]), PureWindowsPath(sys.argv[2])
+    out = Path(sys.argv[1])
+    home = (PurePosixPath if sys.argv[2].startswith("/") else PureWindowsPath)(sys.argv[2])
     # Only ever delete what an earlier run made here.
     made = {"samples", "scenes"}
     if out.exists():
