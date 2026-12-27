@@ -426,13 +426,14 @@ fn build(source: Source, fallback_name: &str) -> Result<Imported, ImportError> {
 
     // Text³ writes `text` and `muted` on these; VS Code has text colours of
     // its own for them (white on a blue status bar). A colour they would be
-    // hard to read on is left out. Line numbers that are faint on the
-    // canvas already need not be clearer here.
+    // hard to read on is left out. Those that are faint on the canvas
+    // already need not be clearer here.
     let contrast = crate::dialogbuttons::contrast;
-    let muted_needs = (contrast(muted, canvas) * 0.9).min(3.0);
+    let needs = |c, limit: f32| (contrast(c, canvas) * 0.9).min(limit);
+    let (text_needs, muted_needs) = (needs(text, 4.5), needs(muted, 3.0));
     let readable = |c: Raw| {
         let c = flatten(c, under);
-        contrast(text, c) >= 4.5 && contrast(muted, c) >= muted_needs
+        contrast(text, c) >= text_needs && contrast(muted, c) >= muted_needs
     };
     for (key, names) in [
         UI_KEYS[SURFACE],
