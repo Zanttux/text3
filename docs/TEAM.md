@@ -231,8 +231,10 @@ stops everything. The PM session handles held PRs and disagreements.
 - **Labels.** Every issue has one. `ready` and `blocked` never go together.
   Outside pull requests show whose turn it is: `in review`, `waiting for
   contributor` or `waiting for maintainer`. The loop leaves `good first issue`
-  to newcomers; the PM keeps 6 to 10 of them open,
-  at least half of them code.
+  to newcomers; the PM keeps 6 to 10 of them open and unassigned,
+  at least half of them code. `/claim` in a comment (or an offer in words)
+  assigns a `good first issue` or `help wanted` issue to the first person who
+  asks, two per person (`text3-claims.sh`).
 - **Project board.** GitHub project "Text³" is filled hourly from issues,
   labels and pull requests (`text3-board.py`); cards are not moved by hand.
 - **Monthly review.** The first PM pass of a month reads the issues untouched
