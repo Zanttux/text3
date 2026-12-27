@@ -1006,6 +1006,19 @@ compare-committed-unavailable = Citirea versiunii comise nu a putut fi pornită.
 change-tip-added = Rând adăugat
 change-tip-changed = Rând modificat
 change-tip-deleted = Rânduri șterse deasupra
+settings-keymode = Mod taste
+settings-keymode-standard = Standard
+settings-keymode-vim = Vim
+view-vim-mode = Taste Vim
+vim-mode-normal = NORMAL
+vim-mode-insert = INSERARE
+vim-mode-visual = VIZUAL
+vim-mode-visual-line = VIZUAL LINIE
+vim-announce-normal = Mod normal
+vim-announce-insert = Mod inserare
+vim-announce-visual = Mod vizual
+vim-announce-visual-line = Mod vizual pe linii
+vim-too-large = Acel număr ar produce prea mult text. Nu s-a schimbat nimic.
 
 # Extension packages, data only (#942). A package is a folder in the
 # extensions folder; “package” and “extension” mean that, not a software

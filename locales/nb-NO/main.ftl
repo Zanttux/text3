@@ -980,6 +980,19 @@ compare-committed-unavailable = Kunne ikke starte lesingen av den committede ver
 change-tip-added = Lagt til linje
 change-tip-changed = Endret linje
 change-tip-deleted = Slettede linjer over
+settings-keymode = Tastemodus
+settings-keymode-standard = Standard
+settings-keymode-vim = Vim
+view-vim-mode = Vim-taster
+vim-mode-normal = NORMAL
+vim-mode-insert = SETT INN
+vim-mode-visual = VISUELL
+vim-mode-visual-line = VISUELL LINJE
+vim-announce-normal = Normalmodus
+vim-announce-insert = Innsettingsmodus
+vim-announce-visual = Visuell modus
+vim-announce-visual-line = Visuell linjemodus
+vim-too-large = Det antallet ville gitt for mye tekst. Ingenting ble endret.
 
 # Extension packages, data only (#942). A package is a folder in the
 # extensions folder; “package” and “extension” mean that, not a software

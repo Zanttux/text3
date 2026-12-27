@@ -1005,6 +1005,19 @@ compare-committed-unavailable = Impossible de démarrer la lecture de la version
 change-tip-added = Ligne ajoutée
 change-tip-changed = Ligne modifiée
 change-tip-deleted = Lignes supprimées au-dessus
+settings-keymode = Mode des touches
+settings-keymode-standard = Standard
+settings-keymode-vim = Vim
+view-vim-mode = Touches Vim
+vim-mode-normal = NORMAL
+vim-mode-insert = INSERTION
+vim-mode-visual = VISUEL
+vim-mode-visual-line = VISUEL LIGNE
+vim-announce-normal = Mode normal
+vim-announce-insert = Mode insertion
+vim-announce-visual = Mode visuel
+vim-announce-visual-line = Mode visuel ligne
+vim-too-large = Ce nombre produirait trop de texte. Rien n'a été modifié.
 
 # Extension packages, data only (#942). A package is a folder in the
 # extensions folder; “package” and “extension” mean that, not a software

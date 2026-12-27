@@ -1042,6 +1042,19 @@ compare-committed-unavailable = Не вдалося почати читання 
 change-tip-added = Доданий рядок
 change-tip-changed = Змінений рядок
 change-tip-deleted = Видалені рядки вище
+settings-keymode = Режим клавіш
+settings-keymode-standard = Стандартний
+settings-keymode-vim = Vim
+view-vim-mode = Клавіші Vim
+vim-mode-normal = ЗВИЧАЙНИЙ
+vim-mode-insert = ВСТАВКА
+vim-mode-visual = ВИДІЛЕННЯ
+vim-mode-visual-line = ВИДІЛЕННЯ РЯДКІВ
+vim-announce-normal = Звичайний режим
+vim-announce-insert = Режим вставки
+vim-announce-visual = Режим виділення
+vim-announce-visual-line = Режим виділення рядків
+vim-too-large = Таке число створить забагато тексту. Нічого не змінено.
 
 # Extension packages, data only (#942). A package is a folder in the
 # extensions folder; “package” and “extension” mean that, not a software

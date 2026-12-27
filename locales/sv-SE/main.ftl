@@ -980,6 +980,19 @@ compare-committed-unavailable = Det gick inte att starta läsningen av den commi
 change-tip-added = Tillagd rad
 change-tip-changed = Ändrad rad
 change-tip-deleted = Borttagna rader ovanför
+settings-keymode = Tangentläge
+settings-keymode-standard = Standard
+settings-keymode-vim = Vim
+view-vim-mode = Vim-tangenter
+vim-mode-normal = NORMAL
+vim-mode-insert = INFOGA
+vim-mode-visual = VISUELLT
+vim-mode-visual-line = VISUELL RAD
+vim-announce-normal = Normalläge
+vim-announce-insert = Infogningsläge
+vim-announce-visual = Visuellt läge
+vim-announce-visual-line = Visuellt radläge
+vim-too-large = Det antalet skulle ge för mycket text. Ingenting ändrades.
 
 # Extension packages, data only (#942). A package is a folder in the
 # extensions folder; “package” and “extension” mean that, not a software

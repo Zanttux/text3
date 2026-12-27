@@ -951,6 +951,19 @@ compare-committed-unavailable = Không thể bắt đầu đọc phiên bản đ
 change-tip-added = Dòng đã thêm
 change-tip-changed = Dòng đã sửa
 change-tip-deleted = Các dòng đã xóa ở trên
+settings-keymode = Chế độ phím
+settings-keymode-standard = Tiêu chuẩn
+settings-keymode-vim = Vim
+view-vim-mode = Phím Vim
+vim-mode-normal = BÌNH THƯỜNG
+vim-mode-insert = CHÈN
+vim-mode-visual = TRỰC QUAN
+vim-mode-visual-line = TRỰC QUAN DÒNG
+vim-announce-normal = Chế độ bình thường
+vim-announce-insert = Chế độ chèn
+vim-announce-visual = Chế độ trực quan
+vim-announce-visual-line = Chế độ trực quan dòng
+vim-too-large = Số lần đó sẽ tạo ra quá nhiều văn bản. Không có gì bị thay đổi.
 
 # Extension packages, data only (#942). A package is a folder in the
 # extensions folder; “package” and “extension” mean that, not a software

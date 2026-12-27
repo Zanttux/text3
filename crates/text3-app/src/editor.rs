@@ -213,6 +213,59 @@ pub struct Editor {
     saved_bytes: Option<SavedBytes>,
 }
 
+/// One view's Vim layer (#959): the key machine, and in Visual mode what it
+/// selected. It belongs to the view, as two panes may show one editor.
+#[derive(Debug, Default)]
+pub struct VimLayer {
+    pub vim: text3_core::vim::Vim,
+    /// `Some` exactly in the Visual modes.
+    visual: Option<VimVisual>,
+}
+
+/// The layer's own anchor and head, whose head character the real
+/// selection includes.
+#[derive(Debug, Clone, Copy)]
+struct VimVisual {
+    anchor: usize,
+    head: usize,
+    line: bool,
+    /// The real selection (anchor, head), the number of carets and the
+    /// revision this belongs to. Anything else means that something other
+    /// than the layer changed the selection or the text.
+    real: (usize, usize),
+    carets: usize,
+    revision: text3_core::Revision,
+}
+
+impl VimVisual {
+    /// The real selection (anchor, head): inclusive of the head character
+    /// in either direction, or whole lines with their breaks.
+    fn selection(&self, rope: &ropey::Rope) -> (usize, usize) {
+        use text3_core::vim::char_end;
+        let len = rope.len_chars();
+        let (a, h) = (self.anchor.min(len), self.head.min(len));
+        if self.line {
+            let lo = rope.line_to_char(rope.char_to_line(a.min(h)));
+            let hi_line = rope.char_to_line(a.max(h));
+            let hi = rope.line_to_char((hi_line + 1).min(rope.len_lines()));
+            if h >= a { (lo, hi) } else { (hi, lo) }
+        } else if h >= a {
+            (a, char_end(rope, h))
+        } else {
+            (char_end(rope, a), h)
+        }
+    }
+}
+
+/// What [`Editor::vim_key`] learned from the Vim layer.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct VimKey {
+    /// The key was the layer's; false: handle it as usual.
+    pub handled: bool,
+    /// A count would have produced too much text and was refused.
+    pub too_large: bool,
+}
+
 impl Default for Editor {
     fn default() -> Self {
         Self::new()
@@ -1003,6 +1056,125 @@ impl Editor {
         self.sels = Selections::new(next, primary, self.doc.len_chars());
     }
 
+    /// Bring the Vim layer in line with the selection on screen: it may
+    /// only act on text that is shown as selected. A selection it did not
+    /// make (mouse, Shift and an arrow, Select All) becomes its Visual one;
+    /// when its own is gone, Visual mode is over.
+    pub fn vim_sync(&self, layer: &mut VimLayer) {
+        use text3_core::vim::Mode;
+        let visual = matches!(layer.vim.mode(), Mode::Visual | Mode::VisualLine);
+        if layer.vim.mode() == Mode::Insert {
+            layer.visual = None;
+            return;
+        }
+        let cur = self.sels.primary();
+        let (real, carets) = ((cur.anchor, cur.head), self.sels.len());
+        let revision = self.doc.revision();
+        if visual
+            && layer
+                .visual
+                .is_some_and(|v| (v.real, v.carets, v.revision) == (real, carets, revision))
+        {
+            return;
+        }
+        layer.visual = None;
+        if cur.anchor != cur.head {
+            // The layer's head is on the last selected character.
+            let (lo, hi) = (cur.anchor.min(cur.head), cur.anchor.max(cur.head));
+            let last = text3_core::vim::last_char(self.doc.rope(), lo, hi);
+            let (anchor, head) = if cur.head > cur.anchor {
+                (lo, last)
+            } else {
+                (last, lo)
+            };
+            layer.vim.select(anchor);
+            layer.visual = Some(VimVisual {
+                anchor,
+                head,
+                line: false,
+                real,
+                carets,
+                revision,
+            });
+        } else if visual {
+            layer.vim.reset();
+        }
+    }
+
+    /// Feed one key to the Vim layer (#959) and apply its answer: edits as
+    /// undo steps (`merge` joins an edit into the one before, so a command
+    /// or an Insert session is one step), selections, and undo or redo with
+    /// the caret from the history. Returns what the layer reported.
+    pub fn vim_key(&mut self, layer: &mut VimLayer, key: text3_core::vim::Key) -> VimKey {
+        use text3_core::vim::Action;
+        self.vim_sync(layer);
+        // In Visual mode the real head is one past the layer's.
+        let caret = layer.visual.map_or(self.sels.primary().head, |v| v.head);
+        let vim = &mut layer.vim;
+        let nl = self.newline();
+        let feed = vim.feed(key, self.doc.rope(), caret, nl);
+        let mut logical = None;
+        for action in feed.actions {
+            match action {
+                Action::Edit { change, merge } => {
+                    let mark = self.doc.undo_mark();
+                    let end = change.range.start + change.text.chars().count();
+                    let tx = Transaction::single(change);
+                    self.goal = None;
+                    self.commit(tx, Selections::single(Selection::cursor(end)));
+                    if merge && mark > 0 {
+                        self.doc.merge_undo_since(mark - 1);
+                    }
+                }
+                Action::SetSelection { anchor, head } => {
+                    logical = Some((anchor, head));
+                    self.set_selection(anchor, head);
+                }
+                Action::Undo | Action::Redo => {
+                    self.execute(if action == Action::Undo {
+                        Command::Undo
+                    } else {
+                        Command::Redo
+                    });
+                    // The history may bring a selection back; `u` leaves a
+                    // caret, so that the next `u` is not a Visual key.
+                    let s = self.sels.primary();
+                    if s.anchor != s.head || self.sels.len() > 1 {
+                        let at = s.anchor.min(s.head);
+                        self.set_selection(at, at);
+                    }
+                }
+            }
+        }
+        use text3_core::vim::Mode;
+        let mode = vim.mode();
+        if matches!(mode, Mode::Visual | Mode::VisualLine) {
+            let line = mode == Mode::VisualLine;
+            let (anchor, head) = logical
+                .or(layer.visual.map(|v| (v.anchor, v.head)))
+                .unwrap_or((caret, caret));
+            let mut v = VimVisual {
+                anchor,
+                head,
+                line,
+                real: (anchor, head),
+                carets: 1,
+                revision: self.doc.revision(),
+            };
+            let (a, h) = v.selection(self.doc.rope());
+            self.set_selection(a, h);
+            let set = self.sels.primary();
+            v.real = (set.anchor, set.head);
+            layer.visual = Some(v);
+        } else {
+            layer.visual = None;
+        }
+        VimKey {
+            handled: feed.handled,
+            too_large: feed.too_large,
+        }
+    }
+
     /// Replace a char range with `text` as one undoable edit.
     pub fn replace_range(&mut self, range: std::ops::Range<usize>, text: &str) {
         self.select(range);
@@ -1675,6 +1847,141 @@ fn keeps_lines(before: &ropey::Rope, after: &ropey::Rope, tx: &Transaction) -> b
 mod tests {
     use super::*;
     use std::fs;
+
+    /// #959: whatever the keys, the arrows and the selections made outside
+    /// the Vim layer, a CRLF is never split, the caret is never inside one,
+    /// and `d` on a shown selection removes exactly that text.
+    #[test]
+    fn vim_random_keys_keep_crlf_and_delete_only_what_is_selected() {
+        use text3_core::vim::{Key, KeyCode, Mode};
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("a.txt");
+        let texts = [
+            "ab cd\r\n\r\nef.gh\r\n  x\r\n\r\nlast",
+            "ab\r\ncd\r\n",
+            "\r\n",
+        ];
+        let keys: Vec<char> = "hjklwbe0$gGdcyxpPiaIAoOvVu.123zq".chars().collect();
+        let lone = |t: &str| t.replace("\r\n", "").contains(['\r', '\n']);
+        let mut state = 7u64;
+        let mut next = |n: usize| {
+            state = state
+                .wrapping_mul(6364136223846793005)
+                .wrapping_add(1442695040888963407);
+            (state >> 33) as usize % n
+        };
+        for round in 0..300 {
+            fs::write(&path, texts[round % texts.len()]).unwrap();
+            let mut e = Editor::open(&path).unwrap();
+            let mut layer = VimLayer::default();
+            let mut log = String::new();
+            // An operator's motion, so that pairs such as `de` are common.
+            let mut motion = None;
+            if round % 2 == 0 {
+                e.execute(Command::DocumentEnd { extend: false });
+            }
+            for _ in 0..60 {
+                let before = e.document().text();
+                let step = if motion.is_some() { 39 } else { next(40) };
+                let mut deletes = None;
+                match step {
+                    0..=5 | 11 | 12 => {
+                        let extend = next(2) == 0;
+                        log.push_str(if extend { "<Sel" } else { "<Move" });
+                        log.push_str(&format!("{step}>"));
+                        e.execute(match step {
+                            0 => Command::LineEnd { extend },
+                            1 => Command::LineStart { extend },
+                            2 => Command::Down { extend },
+                            3 => Command::Up { extend },
+                            4 => Command::Left { extend },
+                            11 => Command::DocumentStart { extend },
+                            12 => Command::DocumentEnd { extend },
+                            _ => Command::Right { extend },
+                        });
+                    }
+                    _ => {
+                        let key = match step {
+                            6 | 7 => Key::esc(),
+                            8 if layer.vim.mode() == Mode::Insert => Key::new(KeyCode::Enter),
+                            9 if layer.vim.mode() == Mode::Insert => Key::new(KeyCode::Backspace),
+                            10 => Key::ctrl('r'),
+                            13..=22 if layer.vim.mode() == Mode::Normal => {
+                                motion = Some(b"hjklwbe0$G"[next(10)] as char);
+                                Key::ch(b"dcy"[next(3)] as char)
+                            }
+                            _ => {
+                                let any = keys[next(keys.len())];
+                                Key::ch(motion.take().unwrap_or(any))
+                            }
+                        };
+                        let s = e.selections().primary();
+                        let insert = layer.vim.mode() == Mode::Insert;
+                        if insert && s.anchor != s.head && key != Key::esc() {
+                            // The view gives these to the editor.
+                            log.push_str("<Replace>");
+                            layer.vim.insert_edited_elsewhere();
+                            e.execute(Command::Insert("R".into()));
+                        } else {
+                            e.vim_sync(&mut layer);
+                            // In Visual mode with nothing pending, `d` leaves
+                            // what is around the selection; a deleted last
+                            // line may take the break before it.
+                            let mode = layer.vim.mode();
+                            if matches!(mode, Mode::Visual | Mode::VisualLine)
+                                && layer.vim.pending().is_empty()
+                                && !key.ctrl
+                                && (matches!(key.code, KeyCode::Char('d' | 'x'))
+                                    || (mode == Mode::Visual && key.code == KeyCode::Char('c')))
+                            {
+                                let s = e.selections().primary();
+                                let (lo, hi) = (s.anchor.min(s.head), s.anchor.max(s.head));
+                                let head: String = before.chars().take(lo).collect();
+                                let tail: String = before.chars().skip(hi).collect();
+                                let joined = (mode == Mode::VisualLine && tail.is_empty())
+                                    .then(|| head.trim_end_matches("\r\n").to_owned());
+                                deletes = Some((head + &tail, joined));
+                            }
+                            match key.code {
+                                KeyCode::Char(c) if key.ctrl => log.push_str(&format!("<C-{c}>")),
+                                KeyCode::Char(c) => log.push(c),
+                                other => log.push_str(&format!("<{other:?}>")),
+                            }
+                            e.vim_key(&mut layer, key);
+                        }
+                    }
+                }
+                let text = e.document().text();
+                assert!(!lone(&text), "{log}: {before:?} -> {text:?}");
+                if let Some((want, joined)) = deletes {
+                    let joined = joined.is_some_and(|j| {
+                        text.strip_prefix(&j).is_some_and(|rest| {
+                            want.strip_prefix(&j)
+                                .is_some_and(|w| w.strip_suffix("\r\n") == Some(rest))
+                        })
+                    });
+                    assert!(
+                        text == want || joined,
+                        "{log}: {before:?} -> {text:?}, not {want:?}"
+                    );
+                }
+                if !text.contains("\r\n") {
+                    // New breaks may be LF now.
+                    break;
+                }
+                let rope = e.document().rope();
+                for at in [
+                    e.selections().primary().anchor,
+                    e.selections().primary().head,
+                ] {
+                    let inside = at > 0
+                        && rope.get_char(at - 1) == Some('\r')
+                        && rope.get_char(at) == Some('\n');
+                    assert!(!inside, "{log}: caret {at} in {text:?}");
+                }
+            }
+        }
+    }
 
     /// #312: the line-ending style found while a file is read is what a
     /// scan of the opened text finds: LF, CRLF, CR, mixed, a lone CR,
