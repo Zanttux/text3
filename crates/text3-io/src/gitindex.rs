@@ -252,7 +252,7 @@ fn exec(
 struct PrivateDir(PathBuf);
 
 impl PrivateDir {
-    fn new(sha256: bool) -> std::io::Result<Self> {
+    fn new(sha256: bool, shared: Option<&str>) -> std::io::Result<Self> {
         use std::sync::atomic::AtomicU64;
         static NEXT: AtomicU64 = AtomicU64::new(0);
         let time = std::time::SystemTime::now()
@@ -280,6 +280,9 @@ impl PrivateDir {
             // As `git init` sets it: file names given are compared composed.
             config.push_str("\tprecomposeunicode = true\n");
         }
+        if let Some(mode) = shared {
+            config.push_str(&format!("\tsharedrepository = {mode}\n"));
+        }
         if sha256 {
             config
                 .push_str("\trepositoryformatversion = 1\n[extensions]\n\tobjectformat = sha256\n");
@@ -302,7 +305,13 @@ fn run(
     max_out: usize,
 ) -> Result<Vec<u8>, StageError> {
     let git = git_path().ok_or(StageError::NoGit)?;
-    let private = PrivateDir::new(repo.sha256()).map_err(|e| StageError::Failed(e.to_string()))?;
+    // Git follows a link and would change another repository's index.
+    let index = repo.index_file();
+    if std::fs::symlink_metadata(&index).is_ok_and(|m| m.file_type().is_symlink()) {
+        return Err(StageError::Failed("the index is a link".into()));
+    }
+    let private = PrivateDir::new(repo.sha256(), repo.shared_mode().as_deref())
+        .map_err(|e| StageError::Failed(e.to_string()))?;
     let mut cmd = Command::new(git);
     cmd.env_clear();
     for key in ENV_ALLOW {
@@ -314,7 +323,7 @@ fn run(
         .env("GIT_TERMINAL_PROMPT", "0")
         .env("GIT_OPTIONAL_LOCKS", "0")
         .env("GIT_DIR", &private.0)
-        .env("GIT_INDEX_FILE", plain_path(&repo.index_file()))
+        .env("GIT_INDEX_FILE", plain_path(&index))
         .env("GIT_OBJECT_DIRECTORY", plain_path(&repo.objects_dir()))
         // Nothing is fetched, whatever is missing.
         .env("GIT_NO_LAZY_FETCH", "1")
@@ -510,6 +519,54 @@ mod tests {
         assert!(!ran("hook").exists() && !ran("prog").exists());
     }
 
+    /// A shared repository stays writable for its group, and an index that
+    /// is a link to another repository's is refused.
+    #[cfg(unix)]
+    #[test]
+    fn shared_mode_is_kept_and_a_linked_index_refused() {
+        use std::os::unix::fs::PermissionsExt;
+        let Some((dir, file)) = repo_with(b"a\n") else {
+            return;
+        };
+        let index = dir.path().join(".git/index");
+        let (repo, rel) = Repo::discover(&file).expect("work tree");
+        assert_eq!(repo.shared_mode(), None);
+        for (value, mode) in [("group", "0660"), ("all", "0664"), ("0640", "0640")] {
+            git(dir.path(), &["config", "core.sharedRepository", value]);
+            assert_eq!(repo.shared_mode().as_deref(), Some(mode), "{value}");
+        }
+        // Values Git itself would stop at are written by hand.
+        let config = dir.path().join(".git/config");
+        let good = std::fs::read_to_string(&config).expect("config");
+        for value in ["umask", "0777", "0066", "x\ty", "06600"] {
+            let bad = good.replace("0640", value);
+            assert_ne!(bad, good);
+            std::fs::write(&config, bad).expect("config");
+            assert_eq!(repo.shared_mode(), None, "{value}");
+        }
+        std::fs::write(&config, good).expect("config");
+        git(dir.path(), &["config", "core.sharedRepository", "group"]);
+        write(&repo, &rel, "100644", b"b\n").expect("staged");
+        let mode = std::fs::metadata(&index)
+            .expect("index")
+            .permissions()
+            .mode();
+        assert_eq!(mode & 0o060, 0o060, "{mode:o}");
+
+        let Some((other, _)) = repo_with(b"theirs\n") else {
+            return;
+        };
+        let theirs = other.path().join(".git/index");
+        let before = std::fs::read(&theirs).expect("index");
+        std::fs::remove_file(&index).expect("remove");
+        std::os::unix::fs::symlink(&theirs, &index).expect("link");
+        assert!(matches!(
+            write(&repo, &rel, "100644", b"c\n"),
+            Err(StageError::Failed(_))
+        ));
+        assert_eq!(std::fs::read(&theirs).expect("index"), before);
+    }
+
     /// The private folder is removed, and SHA-256 repositories and linked
     /// work trees are staged into their own index.
     #[test]
@@ -518,7 +575,7 @@ mod tests {
             eprintln!("SKIPPED: git not found, the gitindex tests did not run");
             return;
         }
-        let d = PrivateDir::new(true).expect("private");
+        let d = PrivateDir::new(true, None).expect("private");
         let path = d.0.clone();
         assert!(path.is_dir());
         drop(d);

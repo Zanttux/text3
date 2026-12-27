@@ -52,9 +52,15 @@ missing object with a program the repository names. Turning such settings
 off one by one misses the next one. So `GIT_DIR` is an empty private folder
 made for each command and removed after it; `GIT_INDEX_FILE` and
 `GIT_OBJECT_DIRECTORY` point at the repository's index and objects. Hooks
-and fetching are also turned off by name. Not supported this way: a split
-index (`core.splitIndex`), where staging fails with Git's message and
-changes nothing.
+and fetching are also turned off by name.
+
+- `core.sharedRepository` is the one setting carried over, as a checked
+  file mode, so a group's repository stays writable for the group.
+- An index that is a link is refused: Git would follow it and change
+  another repository's index.
+- Not applied to the repository any more: `safe.directory` (nothing of the
+  repository is run) and `includeIf "gitdir:"` in the user's own settings.
+- A missing object in a partial clone is an error, not a download.
 
 ## Hardening added in review (PR #950)
 - The program is resolved once, off the interface thread: on macOS the
