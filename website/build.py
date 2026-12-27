@@ -144,7 +144,7 @@ T = {
         "product": "Text³",
         "skip": "Skip to content",
         "navigation": "Main navigation",
-        "github": "GitHub", "privacy_file": "PRIVACY.md", "sponsor": "Sponsor",
+        "github": "GitHub", "wiki": "Wiki", "privacy_file": "PRIVACY.md", "sponsor": "Sponsor",
         "featured": "Featured on ProductsBoost",
         "eyebrow": "Free and open source · Windows, macOS, Linux · {version} pre-alpha",
         "hero_h": "A native editor for text, code, Markdown and data.",
@@ -237,6 +237,14 @@ FEATURE_SHOTS = (
     ("find", "Find and replace with a preview of the changes"),
     ("markdown", "Markdown source with a live preview"),
     ("csv", "A CSV file shown as a grid"),
+)
+
+# The same editor on the other systems (#375, #900): name, alt text, widths
+# of the WebP files, size of the original. Windows is the Microsoft Store
+# image, Linux comes from scripts/screenshots/shoot-linux.sh.
+PLATFORM_SHOTS = (
+    ("windows", "Windows", "Text³ on Windows 11 with two panes side by side", (800, 1600), (1920, 1080)),
+    ("linux", "Linux", "Text³ on Linux with a Markdown file and its preview", (800, 1280), (1280, 837)),
 )
 
 
@@ -392,6 +400,17 @@ def shot(name, alt, r, sizes, extra=""):
             f'sizes="{sizes}" alt="{e(alt)}" width="{SHOT_W}" height="{SHOT_H}"{extra}>')
 
 
+def platform_shot(name, title, alt, widths, size, r):
+    """The light capture, with the dark one (<name>-dark) for a dark scheme."""
+    def files(n):
+        return ", ".join(f"{r}screenshots/{n}-{w}.webp {w}w" for w in widths)
+    sizes = "(min-width: 64rem) 36rem, 100vw"
+    return (f'<figure class="feat"><picture><source media="(prefers-color-scheme: dark)" srcset="{files(name + "-dark")}" '
+            f'sizes="{sizes}"><img src="{r}screenshots/{name}-{widths[-1]}.webp" srcset="{files(name)}" '
+            f'sizes="{sizes}" alt="{e(alt)}" width="{size[0]}" height="{size[1]}" '
+            f'loading="lazy" decoding="async"></picture><figcaption><h3>{e(title)}</h3></figcaption></figure>')
+
+
 def feature_shot(name, alt, r, sizes, extra=""):
     """The dark capture, with the light-theme one (<name>-light) for a light
     colour scheme (#921). Only one of the two files is fetched."""
@@ -446,11 +465,13 @@ def page(t, tag, sb=None, direct=True):
     dl_release = (t["dl_release"][0], t["dl_release"][1].replace("{version}", version), t["dl_release"][2])
     ids = ["speed", "features", "download", "about"]
     nav = "".join(f'<a href="#{i}">{e(n)}</a>' for i, n in zip(ids, t["nav"]))
+    nav += f'<a href="{REPO}/wiki">{e(t["wiki"])}</a>'
     feats = "".join(
         f'<figure class="feat">{feature_shot(FEATURE_SHOTS[i][0], FEATURE_SHOTS[i][1], r, "(min-width: 64rem) 36rem, 100vw", " loading=\"lazy\" decoding=\"async\"")}'
         f"<figcaption><h3>{e(h)}</h3><p>{e(p)}</p></figcaption></figure>"
         if i < len(FEATURE_SHOTS) else f'<div class="feat text"><h3>{e(h)}</h3><p>{e(p)}</p></div>'
         for i, (h, p) in enumerate(t["feats"]))
+    plats = "".join(platform_shot(*p, r) for p in PLATFORM_SHOTS)
     phil = "".join(f"<p>{e(p)}</p>" for p in t["phil"])
     words = e(t["hero_h"]).rsplit(" ", 1)
     h1 = f'{words[0]} <span class="last">{words[1]}<span class="caret" aria-hidden="true"></span></span>'
@@ -517,6 +538,7 @@ def page(t, tag, sb=None, direct=True):
 <section id="features" class="sec">
   <h2>{e(t['feat_h'])}</h2>
   <div class="feats">{feats}</div>
+  <div class="feats plats">{plats}</div>
 </section>
 
 <section id="philosophy" class="sec split">
@@ -557,7 +579,7 @@ def page(t, tag, sb=None, direct=True):
 <footer><div class="wrap">
   <picture><source media="(prefers-color-scheme: dark)" srcset="{r}text3-lockup-dark.svg"><img class="lockup" src="{r}text3-lockup.svg" alt="{e(t['product'])}" width="201" height="60" loading="lazy"></picture>
   <p>{e(t['footer'])}</p>
-  <p class="links"><a href="{REPO}">{e(t['github'])}</a> <a href="{REPO}/blob/main/PRIVACY.md">{e(t['privacy_file'])}</a> <a href="https://github.com/sponsors/Zanttux">{e(t['sponsor'])}</a> <a href="https://productsboost.com/p/text3">{e(t['featured'])}</a></p>
+  <p class="links"><a href="{REPO}">{e(t['github'])}</a> <a href="{REPO}/wiki">{e(t['wiki'])}</a> <a href="{REPO}/blob/main/PRIVACY.md">{e(t['privacy_file'])}</a> <a href="https://github.com/sponsors/Zanttux">{e(t['sponsor'])}</a> <a href="https://productsboost.com/p/text3">{e(t['featured'])}</a></p>
 </div></footer>
 </body>
 </html>

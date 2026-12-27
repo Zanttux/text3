@@ -6,7 +6,17 @@
 //! Files are searched from the document's folder upwards until one says
 //! `root = true`; nearer files win, later sections win within a file.
 
+use std::cell::Cell;
 use std::path::Path;
+
+/// Largest `.editorconfig` read; a larger one is ignored.
+const MAX_BYTES: u64 = 128 << 10;
+/// Longest section name matched (as other EditorConfig readers).
+const MAX_GLOB: usize = 1024;
+/// Match steps for all sections of all files of one lookup. Files come with
+/// downloaded folders, and a pattern can be written to take forever; past
+/// this many steps nothing matches. A real file needs a few thousand.
+const MAX_STEPS: u32 = 50_000;
 
 /// Indentation for a file as configured.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
@@ -55,17 +65,33 @@ impl Indent {
 /// config file's folder (with `/` separators). Supports `*`, `**`, `?`,
 /// `{a,b}` and `[abc]`/`[!abc]`. A glob without `/` matches the file name
 /// in any folder.
-pub fn glob_matches(glob: &str, rel_path: &str) -> bool {
+#[cfg(test)]
+fn glob_matches(glob: &str, rel_path: &str) -> bool {
+    glob_matches_in(glob, rel_path, &Cell::new(MAX_STEPS))
+}
+
+fn glob_matches_in(glob: &str, rel_path: &str, steps: &Cell<u32>) -> bool {
     let glob = glob.trim();
+    if glob.len() > MAX_GLOB {
+        return false;
+    }
     if glob.contains('/') {
-        matches(glob.trim_start_matches('/').as_bytes(), rel_path.as_bytes())
+        let glob = glob.trim_start_matches('/').as_bytes();
+        matches(glob, rel_path.as_bytes(), steps)
     } else {
         let name = rel_path.rsplit('/').next().unwrap_or(rel_path);
-        matches(glob.as_bytes(), name.as_bytes())
+        matches(glob.as_bytes(), name.as_bytes(), steps)
     }
 }
 
-fn matches(p: &[u8], s: &[u8]) -> bool {
+/// Each call takes one of `steps` and is one pattern byte shorter than its
+/// caller's, so both the time and the depth are bounded.
+fn matches(p: &[u8], s: &[u8], steps: &Cell<u32>) -> bool {
+    let Some(left) = steps.get().checked_sub(1) else {
+        return false;
+    };
+    steps.set(left);
+    let matches = |p: &[u8], s: &[u8]| matches(p, s, steps);
     match p.first() {
         None => s.is_empty(),
         Some(b'*') if p.get(1) == Some(&b'*') => {
@@ -107,7 +133,12 @@ fn matches(p: &[u8], s: &[u8]) -> bool {
 
 /// Apply one `.editorconfig` file's text to `indent` for `rel_path`.
 /// Returns whether the file declares `root = true`.
-pub fn apply(text: &str, rel_path: &str, indent: &mut Indent) -> bool {
+#[cfg(test)]
+fn apply(text: &str, rel_path: &str, indent: &mut Indent) -> bool {
+    apply_in(text, rel_path, indent, &Cell::new(MAX_STEPS))
+}
+
+fn apply_in(text: &str, rel_path: &str, indent: &mut Indent, steps: &Cell<u32>) -> bool {
     let mut root = false;
     let mut active = false;
     let mut found = Indent::default();
@@ -117,7 +148,7 @@ pub fn apply(text: &str, rel_path: &str, indent: &mut Indent) -> bool {
             continue;
         }
         if let Some(sec) = line.strip_prefix('[').and_then(|l| l.strip_suffix(']')) {
-            active = glob_matches(sec, rel_path);
+            active = glob_matches_in(sec, rel_path, steps);
             continue;
         }
         let Some((k, v)) = line.split_once('=') else {
@@ -154,16 +185,19 @@ pub fn apply(text: &str, rel_path: &str, indent: &mut Indent) -> bool {
 /// folder and above.
 pub fn indent_for(path: &Path) -> Indent {
     let mut indent = Indent::default();
+    let steps = Cell::new(MAX_STEPS);
     let Some(mut dir) = path.parent() else {
         return indent;
     };
     loop {
         let cfg = dir.join(".editorconfig");
-        if let Ok(text) = std::fs::read_to_string(&cfg)
+        // Only a regular file of a sensible size: a pipe would block.
+        if let Ok(bytes) = text3_io::git::read_small(&cfg, MAX_BYTES)
+            && let Ok(text) = String::from_utf8(bytes)
             && let Ok(rel) = path.strip_prefix(dir)
         {
             let rel = rel.to_string_lossy().replace('\\', "/");
-            if apply(&text, &rel, &mut indent) {
+            if apply_in(&text, &rel, &mut indent, &steps) {
                 break;
             }
         }
@@ -260,6 +294,55 @@ mod tests {
                 size: Some(3)
             }
         );
+    }
+
+    /// Patterns written to take forever, or to nest deeply, end at once;
+    /// the sections after them no longer match.
+    #[test]
+    fn hostile_patterns_are_bounded() {
+        let name = "a".repeat(200);
+        let start = std::time::Instant::now();
+        assert!(!glob_matches(&"*a".repeat(500), &format!("{name}b")));
+        assert!(!glob_matches(&"{a,a}".repeat(200), &format!("{name}b")));
+        assert!(!glob_matches(&"**c".repeat(300), &format!("{name}/b")));
+        assert!(!glob_matches(&"{".repeat(1024), "b"));
+        assert!(!glob_matches(&"*".repeat(MAX_GLOB + 1), "a"));
+        let many = format!("[{}]\nindent_size = 3\n", "*a".repeat(500)).repeat(100);
+        let mut i = Indent::default();
+        apply(&many, &format!("{name}b"), &mut i);
+        assert!(i.is_empty());
+        assert!(start.elapsed() < std::time::Duration::from_secs(5));
+    }
+
+    /// A long real-world style file stays far inside the step limit.
+    #[test]
+    fn an_ordinary_large_file_works() {
+        let cfg = "[*.{js,ts,jsx,tsx,json,yml,yaml,html,css}]\nindent_size = 2\n".repeat(200);
+        let steps = Cell::new(MAX_STEPS);
+        let mut i = Indent::default();
+        apply_in(&cfg, "src/some/folder/component.test.css", &mut i, &steps);
+        assert_eq!(i.size, Some(2));
+        assert!(steps.get() > 0, "steps left");
+    }
+
+    #[test]
+    fn a_huge_file_or_a_pipe_is_ignored() {
+        let d = tempfile::tempdir().unwrap();
+        let cfg = d.path().join(".editorconfig");
+        let mut text = "root = true\n[*]\nindent_size = 2\n".to_owned();
+        std::fs::write(&cfg, &text).unwrap();
+        assert_eq!(indent_for(&d.path().join("a.txt")).size, Some(2));
+        text.push_str(&"#\n".repeat(MAX_BYTES as usize / 2));
+        std::fs::write(&cfg, &text).unwrap();
+        assert_eq!(indent_for(&d.path().join("a.txt")).size, None);
+        #[cfg(unix)]
+        {
+            std::fs::remove_file(&cfg).unwrap();
+            let made = std::process::Command::new("mkfifo").arg(&cfg).status();
+            if made.is_ok_and(|s| s.success()) {
+                assert_eq!(indent_for(&d.path().join("a.txt")).size, None);
+            }
+        }
     }
 
     #[test]
