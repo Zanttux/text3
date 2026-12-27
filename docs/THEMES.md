@@ -69,9 +69,8 @@ Batch B (#935): `sidebar`, `statusbar`, `minimap` (all surface),
 canvas, surface and selected rows). 11 more optional colours: 55 bytes,
 22 keys and 110 bytes in all, read only where drawn, nothing computed
 per frame. No `git-conflict`, `diff-change` or `scrollbar` key: nothing
-in Text³ draws them. The VS Code/`.tmTheme` import (#964) can map its
-`sideBar`, `statusBar`, `minimap`, gutter and `focusBorder` colours to
-these keys.
+in Text³ draws them. The VS Code/`.tmTheme` import maps its colours to
+these keys (#969).
 
 Font styles (#936): the nine syntax keys may add `bold`, `italic` and
 `underline` after the colour (`keyword = #569cd6 bold italic`, or just
@@ -107,15 +106,24 @@ VS Code colour theme `.json` once into a normal `.theme` file in the
 themes folder (#938). Nothing is read again at run time and the file is
 yours to edit. A name that is taken is never overwritten: `-2`, `-3` and
 so on are used. The result line says how many colours were written and
-how many source settings were not used (fonts and styles, semantic
+how many source settings were not used (fonts, semantic
 tokens, icon themes, `include`, scopes with no key, other UI colours).
 The tab, gutter, line-highlight, selection, find-match and bracket-match
-colours map to the optional keys above. Colours with alpha are blended
-over the canvas, not dropped. The imported file is written in the format
+colours map to the optional keys above, and so do the `sideBar`,
+`statusBar`, `minimap`, gutter change, `diffEditor` and `focusBorder`
+colours (#969; in a `.tmTheme` the change colours come from the
+`markup.inserted`, `markup.changed` and `markup.deleted` scopes) and each
+token's `fontStyle`. `sidebar` and `statusbar` are written only when the
+imported `text` keeps 4.5:1 and `muted` 3:1 on them (the same holds for a
+`surface` taken from the source; a colour that is fainter than that on the
+canvas already needs 0.9 times its contrast there): VS Code has a text colour of its own
+there, Text³ does not. Colours with alpha are blended over the canvas, not
+dropped; `diff-add` and `diff-remove` are written without their alpha,
+because the comparison draws them as a tint. The imported file is written in the format
 the user-theme parser reads (a test loads it back); Text³ does not change
-imported colours for contrast; Settings › Appearance names the weakest
-colour of a user theme that is under 4.5:1 (`text`) or 3:1 (line numbers,
-`control` and code colours) on the canvas (#966). Input is limited to
+the other imported colours for contrast; Settings › Appearance names the
+weakest colour of a user theme that is under 4.5:1 (`text`) or 3:1 (line
+numbers, `control` and code colours) on the canvas (#966). Input is limited to
 1 MiB, 32 levels of nesting, no DTD subset or entities; VS Code's
 comments and trailing commas are accepted. The code runs only on the
 click. It is written from the public format descriptions (clean room,
