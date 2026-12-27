@@ -187,7 +187,7 @@ pub enum MenuAction {
 }
 
 impl MenuAction {
-    pub const ALL: [MenuAction; 153] = [
+    pub const ALL: [MenuAction; 154] = [
         Self::New,
         Self::Open,
         Self::Save,
