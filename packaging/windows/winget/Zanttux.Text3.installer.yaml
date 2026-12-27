@@ -1,0 +1,18 @@
+# yaml-language-server: $schema=https://aka.ms/winget-manifest.installer.1.9.0.schema.json
+PackageIdentifier: Zanttux.Text3
+PackageVersion: 0.2.6
+InstallerType: inno
+Scope: user
+InstallModes:
+- interactive
+- silent
+- silentWithProgress
+UpgradeBehavior: install
+MinimumOSVersion: 10.0.17763.0
+ProductCode: '{6E7B1D2C-58A4-4B5E-9C1F-5A1A9E0D3B21}_is1'
+Installers:
+- Architecture: x64
+  InstallerUrl: https://github.com/Zanttux/text3/releases/download/v0.2.6/text3-0.2.6-windows-x86_64-setup.exe
+  InstallerSha256: 8515B062DA957897DD2E43A14A4CAA33CA2427CE6CB08EB4A113543D0AD0AA59
+ManifestType: installer
+ManifestVersion: 1.9.0
