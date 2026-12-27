@@ -51,7 +51,7 @@ All five appear in the README scoreboard and docs/PERFORMANCE.md. VS Code was le
 | 2 | Highlighting and folding for about 90 languages, plus user-defined languages (405 in the community collection) [S7][S12] | Partly — 39 languages with folding, plus user-defined languages from `.language` files (#467) |
 | 3 | Regex find/replace, Find in Files, bookmarks [S7] | Yes — regex, whole word, case, preview before Replace All, Find in Folder, Replace in Files, line bookmarks with Notepad++'s keys |
 | 4 | Unsaved tabs survive a restart without prompting [S9] | Yes — hot exit, on by default, untitled tabs included |
-| 5 | Plugin ecosystem (Plugins Admin; NppExec and JSON Viewer about 22 k and 21 k Softpedia downloads) [S10] | No (#464; ADR 0007 proposed) |
+| 5 | Plugin ecosystem (Plugins Admin; NppExec and JSON Viewer about 22 k and 21 k Softpedia downloads) [S10] | No (#464; ADR 0007 accepted, D58) |
 | 6 | The popular plugins' jobs: Compare, JSON Viewer, XML Tools [S10][S11] | Yes, built in (comparison, JSON/XML/YAML validate and trees) |
 | 7 | Column mode, multi-caret, Column Editor [S11] | Yes — column selection, multiple cursors, Insert Text or Numbers |
 | 8 | Auto-completion (words, functions, call tips), auto-closing brackets [S12] | Partly — word and keyword completion since 0.2.5 (#465); no call tips |
@@ -65,7 +65,7 @@ Also liked and present: macro recording (Text³ has it: Tools › Macros), encod
 | 2 | Large files [S13][S14] | Yes — same VM: 100 MB ready 520 ms against 2,566 ms, 286 MiB against 360 MiB; log viewer for files of any size |
 | 3 | Multiple selections, Ctrl+D [S15] | Yes |
 | 4 | Goto Anything (Ctrl+P: fuzzy file, @symbol, :line) and command palette [S15] | Yes — Cmd/Ctrl+T where Cmd/Ctrl+P prints (macOS, Windows; Ctrl+P on Linux until it prints) with `:line`, `file:line`, `@symbol`, `#text`; no preview on highlight, no `.gitignore` |
-| 5 | Packages (Package Control 25.6 M installs; Emmet, LSP) [S16] | No (#464; ADR 0007 proposed) |
+| 5 | Packages (Package Control 25.6 M installs; Emmet, LSP) [S16] | No (#464; ADR 0007 accepted, D58) |
 | 6 | Hot exit [S15] | Yes |
 | 7 | Folder sidebar (SideBarEnhancements 3.0 M installs) [S16] | Yes — View › Show › Folder Sidebar |
 | 8 | Completions; Git change marks in the gutter (Incremental Diff) [S17] | Yes — word completion (#465), Git change marks with Next/Previous Change (#466, #896), and Stage Change and Discard Change at the caret (#929) |
@@ -109,7 +109,7 @@ Also liked and present: macro recording (Text³ has it: Tools › Macros), encod
 ### Gaps
 Ranked by how many of the five have the feature, how strong the evidence is that users value it, and fit with Text³'s mission:
 
-1. **Extensions** — the top-cited strength of Notepad++, Sublime Text and VS Code. Needs an ADR and threat model first (E16, M8): #464.
+1. **Extensions** — the top-cited strength of Notepad++, Sublime Text and VS Code. ADR 0007 with its threat model is accepted (D58); next are the slices #941–#945 (#464).
 2. **Completion while typing** — done for words and keywords (#465); brackets and call tips are not.
 3. **Git change marks and Compare with Committed Version** — done (#466, #896, D55).
 4. **User-defined syntax highlighting** — done (#467); Notepad++'s 90 languages against Text³'s 39 built in stays a gap.
@@ -127,7 +127,7 @@ Web search over more editors (VS Code, Sublime Text, Notepad++, Zed, Helix, Vim 
 **Top complaints.** Electron memory and start-up (VS Code); no VS Code extension compatibility (Zed) [R7]; downloads without consent (Zed's most-voted issue) [R8]; Copilot and AI bloat in Windows Notepad [R9]; dated look (Notepad++); licence and upgrade friction (Sublime Text 4) [R10]; no plugins (Helix); gaps in multi-window use (Zed).
 
 **Gaps for Text³, ranked.**
-1. Extensions: #464 (ADR and threat model first).
+1. Extensions: #464 (ADR 0007 accepted, D58).
 2. Optional language servers, only through extensions (later, M8).
 3. Folder sidebar file operations: #928.
 4. Git hunk stage and discard: done (#929, #950); Stage Change and Discard Change work at the caret (docs/wiki/Change-marks.md).
