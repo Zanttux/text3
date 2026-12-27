@@ -941,3 +941,24 @@ icon-pack-why-range = angka di luar -2 sampai 18 (jari-jari lingkaran 0,1 sampai
 icon-pack-why-size = terlalu banyak segmen atau titik
 icon-pack-why-duplicate = ikon didefinisikan dua kali
 icon-pack-why-many = hanya 200 ikon pertama yang dibaca
+
+# Recipes (#956)
+menu-recipes = Resep
+tools-run-recipe = Jalankan Resep…
+tools-open-recipes-folder = Buka Folder Resep
+recipe-palette-entry = Resep: { $name }
+recipe-pick-hint = Pilih resep untuk dijalankan
+recipe-pick-none = Belum ada resep. Taruh berkas .t3recipe.json di folder resep (Alat › Resep › Buka Folder Resep).
+recipe-error-step-failed = Langkah { $n } ({ $action }) tidak dapat dijalankan: { $reason }. Teks Anda tidak diubah.
+recipe-error-unknown-step = Resep ini memakai tindakan yang tidak dimiliki Text³ ({ $id }). Resep tidak dijalankan.
+recipe-error-invalid = Berkas resep ini tidak valid. Teks Anda tidak diubah.
+recipe-cancelled = Resep dibatalkan. Teks Anda tidak diubah.
+recipe-done = Resep selesai. Langkah: { $count }. Urungkan mengembalikannya.
+recipe-stale = Teks berubah saat resep berjalan. Teks Anda tidak diubah.
+recipe-reason-too-large = hasilnya lebih besar dari 64 MB
+recipe-running = Menjalankan { $name }…
+recipe-preview-title = Pratinjau: { $name }
+recipe-preview-confirm = Terapkan Resep
+recipe-folder-failed = Folder resep tidak dapat dibuka: { $reason }
+recipe-loading = Mencari resep…
+recipe-error-crashed = Resep berhenti tiba-tiba. Teks Anda tidak diubah.
