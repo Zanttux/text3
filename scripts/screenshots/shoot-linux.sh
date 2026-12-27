@@ -24,14 +24,16 @@ if [ -z "${T3_INNER:-}" ]; then
   exit
 fi
 s=$1
-rm -rf "$ROOT/run"
-cp -r "$ROOT/scenes/$s" "$ROOT/run"
+scratch=$(mktemp -d "${TMPDIR:-/tmp}/text3-shot.XXXXXXXX")
+trap 'rm -rf -- "$scratch"' EXIT
+cp -r "$ROOT/scenes/$s" "$scratch/run"
+run=$scratch/run
 name=$s
 if [ -n "${T3_THEME:-}" ]; then  # the same scene in another theme
-  sed -i "s/^theme *=.*/theme=$T3_THEME/" "$ROOT/run/config/settings"
+  sed -i "s/^theme *=.*/theme=$T3_THEME/" "$run/config/settings"
   name=$s-$T3_THEME
 fi
-export TEXT3_CONFIG_DIR=$ROOT/run/config TEXT3_RECOVERY_DIR=$ROOT/run/state/recovery
+export TEXT3_CONFIG_DIR=$run/config TEXT3_RECOVERY_DIR=$run/state/recovery
 export TEXT3_LOCALE=en-US XDG_SESSION_TYPE=x11
 unset WAYLAND_DISPLAY
 xsetroot -solid '#808080' 2>/dev/null || true
@@ -40,14 +42,14 @@ sleep 3
 args=()
 # The log scene of the other systems needs a native Open dialog.
 [ "$s" = 7-compare ] && args=(--diff "$ROOT/samples/release-notes.md" "$ROOT/samples/release-notes-draft.md")
-"$EXE" "${args[@]}" >"$ROOT/run/log" 2>&1 &
+"$EXE" "${args[@]}" >"$run/log" 2>&1 &
 pid=$!
 id=
 for _ in $(seq 100); do
   id=$(xdotool search --onlyvisible --pid $pid --name 'Text³' 2>/dev/null | tail -1) && [ -n "$id" ] && break
   sleep 0.1
 done
-[ -n "$id" ] || { echo "$s: no window"; cat "$ROOT/run/log"; exit 1; }
+[ -n "$id" ] || { echo "$s: no window"; cat "$run/log"; exit 1; }
 sleep 3
 xdotool windowmove "$id" 100 80 windowsize "$id" $W $H windowactivate --sync "$id"
 xdotool mousemove 700 905 # the empty part of the status bar: no tool tip
