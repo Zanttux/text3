@@ -941,3 +941,24 @@ icon-pack-why-range = một số nằm ngoài khoảng -2 đến 18 (bán kính 
 icon-pack-why-size = quá nhiều đoạn hoặc điểm
 icon-pack-why-duplicate = biểu tượng được định nghĩa hai lần
 icon-pack-why-many = chỉ đọc 200 biểu tượng đầu tiên
+
+# Recipes (#956)
+menu-recipes = Công thức
+tools-run-recipe = Chạy công thức…
+tools-open-recipes-folder = Mở thư mục công thức
+recipe-palette-entry = Công thức: { $name }
+recipe-pick-hint = Chọn công thức để chạy
+recipe-pick-none = Chưa có công thức. Hãy đặt tệp .t3recipe.json vào thư mục công thức (Công cụ › Công thức › Mở thư mục công thức).
+recipe-error-step-failed = Bước { $n } ({ $action }) không chạy được: { $reason }. Văn bản của bạn không bị thay đổi.
+recipe-error-unknown-step = Công thức này dùng một hành động mà Text³ không có ({ $id }). Công thức không được chạy.
+recipe-error-invalid = Tệp công thức này không hợp lệ. Văn bản của bạn không bị thay đổi.
+recipe-cancelled = Đã hủy công thức. Văn bản của bạn không bị thay đổi.
+recipe-done = Công thức đã xong. Số bước: { $count }. Hoàn tác sẽ khôi phục.
+recipe-stale = Văn bản đã thay đổi khi công thức đang chạy. Văn bản của bạn không bị thay đổi.
+recipe-reason-too-large = kết quả lớn hơn 64 MB
+recipe-running = Đang chạy { $name }…
+recipe-preview-title = Xem trước: { $name }
+recipe-preview-confirm = Áp dụng công thức
+recipe-folder-failed = Không thể mở thư mục công thức: { $reason }
+recipe-loading = Đang tìm công thức…
+recipe-error-crashed = Công thức dừng đột ngột. Văn bản của bạn không bị thay đổi.

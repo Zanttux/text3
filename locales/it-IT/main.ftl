@@ -971,3 +971,24 @@ icon-pack-why-range = un numero è fuori da -2 a 18 (raggio del cerchio da 0,1 a
 icon-pack-why-size = troppi segmenti o punti
 icon-pack-why-duplicate = l’icona è definita due volte
 icon-pack-why-many = vengono lette solo le prime 200 icone
+
+# Recipes (#956)
+menu-recipes = Ricette
+tools-run-recipe = Esegui ricetta…
+tools-open-recipes-folder = Apri cartella delle ricette
+recipe-palette-entry = Ricetta: { $name }
+recipe-pick-hint = Scegli una ricetta da eseguire
+recipe-pick-none = Ancora nessuna ricetta. Metti file .t3recipe.json nella cartella delle ricette (Strumenti › Ricette › Apri cartella delle ricette).
+recipe-error-step-failed = Il passo { $n } ({ $action }) non è stato eseguito: { $reason }. Il testo non è stato modificato.
+recipe-error-unknown-step = Questa ricetta usa un’azione che Text³ non ha ({ $id }). Non è stata eseguita.
+recipe-error-invalid = Questo file di ricetta non è valido. Il testo non è stato modificato.
+recipe-cancelled = Ricetta annullata. Il testo non è stato modificato.
+recipe-done = Ricetta completata. Passi: { $count }. Annulla la ripristina.
+recipe-stale = Il testo è cambiato durante l’esecuzione della ricetta. Il testo non è stato modificato.
+recipe-reason-too-large = il risultato supera 64 MB
+recipe-running = Esecuzione di { $name }…
+recipe-preview-title = Anteprima: { $name }
+recipe-preview-confirm = Applica ricetta
+recipe-folder-failed = Impossibile aprire la cartella delle ricette: { $reason }
+recipe-loading = Ricerca delle ricette…
+recipe-error-crashed = La ricetta si è interrotta in modo imprevisto. Il testo non è stato modificato.

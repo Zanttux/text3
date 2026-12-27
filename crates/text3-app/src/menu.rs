@@ -138,6 +138,8 @@ pub enum MenuAction {
     SaveMacro,
     PlaySavedMacro,
     DeleteSavedMacro,
+    RunRecipe,
+    OpenRecipesFolder,
     CompareSaved,
     CompareCommitted,
     CompareClipboard,
@@ -179,7 +181,7 @@ pub enum MenuAction {
 }
 
 impl MenuAction {
-    pub const ALL: [MenuAction; 149] = [
+    pub const ALL: [MenuAction; 151] = [
         Self::New,
         Self::Open,
         Self::Save,
@@ -291,6 +293,8 @@ impl MenuAction {
         Self::SaveMacro,
         Self::PlaySavedMacro,
         Self::DeleteSavedMacro,
+        Self::RunRecipe,
+        Self::OpenRecipesFolder,
         Self::CompareSaved,
         Self::CompareCommitted,
         Self::CompareClipboard,
@@ -445,6 +449,8 @@ impl MenuAction {
             Self::SaveMacro => "tools.save-macro",
             Self::PlaySavedMacro => "tools.play-saved-macro",
             Self::DeleteSavedMacro => "tools.delete-saved-macro",
+            Self::RunRecipe => "tools.run-recipe",
+            Self::OpenRecipesFolder => "tools.open-recipes-folder",
             Self::CompareSaved => "tools.compare-saved",
             Self::CompareClipboard => "tools.compare-clipboard",
             Self::CompareCommitted => "tools.compare-committed",
@@ -616,6 +622,8 @@ impl MenuAction {
             Self::SaveMacro => "tools-save-macro",
             Self::PlaySavedMacro => "tools-play-saved-macro",
             Self::DeleteSavedMacro => "tools-delete-saved-macro",
+            Self::RunRecipe => "tools-run-recipe",
+            Self::OpenRecipesFolder => "tools-open-recipes-folder",
             Self::CompareSaved => "tools-compare-saved",
             Self::CompareClipboard => "tools-compare-clipboard",
             Self::CompareCommitted => "tools-compare-committed",
@@ -850,6 +858,8 @@ impl MenuAction {
             | Self::SaveMacro
             | Self::PlaySavedMacro
             | Self::DeleteSavedMacro
+            | Self::RunRecipe
+            | Self::OpenRecipesFolder
             | Self::SplitDown
             | Self::ClosePane
             | Self::FocusNextPane
@@ -950,6 +960,19 @@ pub const REVEAL_LABEL: &str = if cfg!(target_os = "macos") {
 } else {
     "file-reveal-other"
 };
+
+/// Whether the Tools menu holds `action` (tests).
+#[cfg(test)]
+pub fn tools_contains(action: MenuAction) -> bool {
+    fn has(items: &[Item], a: MenuAction) -> bool {
+        items.iter().any(|i| match i {
+            Item::A(x) => *x == a,
+            Item::Sub(_, sub) => has(sub, a),
+            Item::Sep => false,
+        })
+    }
+    has(TOOLS_ITEMS, action)
+}
 
 /// A menu entry: a command, a separator, or a one-level submenu (#188).
 #[derive(Clone, Copy)]
@@ -1060,6 +1083,7 @@ const MACRO_ITEMS: &[Item] = &[
     A(MenuAction::PlaySavedMacro),
     A(MenuAction::DeleteSavedMacro),
 ];
+const RECIPE_ITEMS: &[Item] = &[A(MenuAction::RunRecipe), A(MenuAction::OpenRecipesFolder)];
 const TOOLS_ITEMS: &[Item] = &[
     Sub("menu-format", FORMAT_ITEMS),
     Sub("menu-clean-lines", CLEAN_ITEMS),
@@ -1071,6 +1095,7 @@ const TOOLS_ITEMS: &[Item] = &[
     Sep,
     Sub("menu-compare", COMPARE_ITEMS),
     Sub("menu-macros", MACRO_ITEMS),
+    Sub("menu-recipes", RECIPE_ITEMS),
 ];
 const FOLDING_ITEMS: &[Item] = &[
     A(MenuAction::Fold),
@@ -1800,6 +1825,8 @@ mod native {
             | MenuAction::SaveMacro
             | MenuAction::PlaySavedMacro
             | MenuAction::DeleteSavedMacro
+            | MenuAction::RunRecipe
+            | MenuAction::OpenRecipesFolder
             | MenuAction::SplitDown
             | MenuAction::ClosePane
             | MenuAction::FocusNextPane

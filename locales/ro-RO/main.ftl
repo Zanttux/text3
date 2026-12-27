@@ -996,3 +996,24 @@ icon-pack-why-range = un număr este în afara intervalului -2 – 18 (raza cerc
 icon-pack-why-size = prea multe segmente sau puncte
 icon-pack-why-duplicate = pictograma este definită de două ori
 icon-pack-why-many = se citesc doar primele 200 de pictograme
+
+# Recipes (#956)
+menu-recipes = Rețete
+tools-run-recipe = Rulează rețeta…
+tools-open-recipes-folder = Deschide dosarul de rețete
+recipe-palette-entry = Rețetă: { $name }
+recipe-pick-hint = Alege o rețetă de rulat
+recipe-pick-none = Nicio rețetă încă. Pune fișiere .t3recipe.json în dosarul de rețete (Instrumente › Rețete › Deschide dosarul de rețete).
+recipe-error-step-failed = Pasul { $n } ({ $action }) nu a putut rula: { $reason }. Textul tău nu a fost modificat.
+recipe-error-unknown-step = Această rețetă folosește o acțiune pe care Text³ nu o are ({ $id }). Nu a fost rulată.
+recipe-error-invalid = Acest fișier de rețetă nu este valid. Textul tău nu a fost modificat.
+recipe-cancelled = Rețetă anulată. Textul tău nu a fost modificat.
+recipe-done = Rețeta s-a terminat. Pași: { $count }. Anularea o reface.
+recipe-stale = Textul s-a schimbat în timpul rulării rețetei. Textul tău nu a fost modificat.
+recipe-reason-too-large = rezultatul depășește 64 MB
+recipe-running = Se rulează { $name }…
+recipe-preview-title = Previzualizare: { $name }
+recipe-preview-confirm = Aplică rețeta
+recipe-folder-failed = Dosarul de rețete nu a putut fi deschis: { $reason }
+recipe-loading = Se caută rețete…
+recipe-error-crashed = Rețeta s-a oprit neașteptat. Textul tău nu a fost modificat.

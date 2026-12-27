@@ -155,6 +155,10 @@ impl Shell {
                     !self.macro_cmds.is_empty() && !self.editor().is_recording()
                 }
                 MenuAction::SaveMacro | MenuAction::PlaySavedMacro => !self.editor().is_recording(),
+                MenuAction::RunRecipe => {
+                    !self.editor().document().is_read_only() && self.recipe_job.is_none()
+                }
+                MenuAction::OpenRecipesFolder => self.settings_dir.is_some(),
                 MenuAction::UnpinTab => self.ws.active().pinned,
                 MenuAction::NextSpellingError | MenuAction::PrevSpellingError => {
                     self.spell_enabled(self.ws.active().id)
@@ -913,6 +917,14 @@ impl Shell {
             }
             MenuAction::DeleteSavedMacro => {
                 self.palette.open(crate::palette::Mode::MacroDeleteSaved);
+                return;
+            }
+            MenuAction::RunRecipe => {
+                self.palette.open(crate::palette::Mode::Recipes);
+                return;
+            }
+            MenuAction::OpenRecipesFolder => {
+                self.open_recipes_folder();
                 return;
             }
             MenuAction::GoToHeading => {

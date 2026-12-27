@@ -941,3 +941,24 @@ icon-pack-why-range = 숫자가 -2에서 18 범위를 벗어났습니다(원 반
 icon-pack-why-size = 선분 또는 점이 너무 많음
 icon-pack-why-duplicate = 아이콘이 두 번 정의됨
 icon-pack-why-many = 처음 200개 아이콘만 읽습니다
+
+# Recipes (#956)
+menu-recipes = 레시피
+tools-run-recipe = 레시피 실행…
+tools-open-recipes-folder = 레시피 폴더 열기
+recipe-palette-entry = 레시피: { $name }
+recipe-pick-hint = 실행할 레시피를 선택하세요
+recipe-pick-none = 레시피가 아직 없습니다. .t3recipe.json 파일을 레시피 폴더에 넣으세요(도구 › 레시피 › 레시피 폴더 열기).
+recipe-error-step-failed = { $n }단계({ $action })를 실행할 수 없습니다: { $reason }. 텍스트는 변경되지 않았습니다.
+recipe-error-unknown-step = 이 레시피는 Text³에 없는 동작({ $id })을 사용합니다. 실행되지 않았습니다.
+recipe-error-invalid = 이 레시피 파일은 올바르지 않습니다. 텍스트는 변경되지 않았습니다.
+recipe-cancelled = 레시피가 취소되었습니다. 텍스트는 변경되지 않았습니다.
+recipe-done = 레시피가 완료되었습니다. 단계 수: { $count }. 실행 취소하면 되돌립니다.
+recipe-stale = 레시피가 실행되는 동안 텍스트가 바뀌었습니다. 텍스트는 변경되지 않았습니다.
+recipe-reason-too-large = 결과가 64MB보다 큽니다
+recipe-running = { $name } 실행 중…
+recipe-preview-title = 미리 보기: { $name }
+recipe-preview-confirm = 레시피 적용
+recipe-folder-failed = 레시피 폴더를 열 수 없습니다: { $reason }
+recipe-loading = 레시피 찾는 중…
+recipe-error-crashed = 레시피가 예기치 않게 중단되었습니다. 텍스트는 변경되지 않았습니다.
