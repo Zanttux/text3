@@ -1088,7 +1088,7 @@ mod tests {
     #[test]
     fn low_contrast_names_the_weakest_pair() {
         for (id, _, p) in BUNDLED {
-            assert_eq!(low_contrast(&p), None, "{id}");
+            assert_eq!(low_contrast(p), None, "{id}");
         }
         for p in [
             &crate::theme::LIGHT,
