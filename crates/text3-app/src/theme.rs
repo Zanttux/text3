@@ -253,6 +253,13 @@ impl Palette {
             self.accent.gamma_multiply(0.3)
         }
     }
+
+    /// [`Self::selection`] as it looks on the canvas, opaque: selected
+    /// text in the editor has one fill behind it, also on a find match
+    /// (#991).
+    pub fn text_selection(&self) -> Color32 {
+        over(self.selection(), self.canvas)
+    }
 }
 
 const fn hex(v: u32) -> Color32 {
