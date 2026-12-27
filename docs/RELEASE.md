@@ -24,6 +24,8 @@ Release steps:
    docs/STATUS.md (`--dry-run` lists them first); then rename
    `## [Unreleased]` to `## [x.y.z] — date` there and put a new, empty
    `## [Unreleased]` above it (the collate script and its tests need it).
+   Everyone in `git log --format=%an vLAST..main` who is not a maintainer
+   or a bot is in CONTRIBUTORS.md and thanked in the entry.
 2. Cargo.toml version and the CHANGELOG.md `## [x.y.z]` section match the
    tag, and the version with its date is the first `<release>` in
    `packaging/linux/io.github.zanttux.text3.metainfo.xml`
@@ -116,6 +118,28 @@ CLI: `text3 [FILE…]`, `text3 --diff LEFT RIGHT`, `--version`, `--help`,
 `--register`/`--unregister` (file manager Open With, per user)
 (`--` ends options). Proposed: `--new`; `--tail` later. No shell interpolation of paths. Importing Notepad++
 settings requires consent and never modifies the originals.
+
+## winget (#377)
+
+`packaging/windows/winget/` holds the manifest for `Zanttux.Text3`. It is
+not submitted yet: sending it to `microsoft/winget-pkgs` is part of the
+launch (#366). For each release change the version in the three files, the
+address and the SHA-256 of the installer, then check them with
+`winget validate --manifest packaging\windows\winget`.
+
+Tested 2026-12-27 with 0.2.6 on Windows 11 on Arm (build 26300, winget
+1.30), with a standard and an administrator token:
+
+- `/SP- /VERYSILENT /SUPPRESSMSGBOXES /NORESTART` (what winget passes)
+  installs for the user in both cases, writes nothing under HKLM and does
+  not start the app.
+- `winget uninstall --silent` removes the program folder, the Start menu
+  entry, "Open with" and the uninstall entry.
+- `winget install --manifest` from a local file stops at the SmartScreen
+  window, because the installer is not signed (#174) and a local manifest
+  is not a trusted source. By winget's source code (`InstallerTrusted`),
+  packages from the official source are marked as trusted; whether its
+  review accepts an unsigned installer shows only when it is sent.
 
 ## Microsoft Store (MSIX)
 Paid Microsoft Store build as a support option (#79); every feature stays
