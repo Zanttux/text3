@@ -255,3 +255,44 @@ fn a_crashed_worker_is_not_reported_as_cancelled() {
         )
     );
 }
+
+/// #942: a package's recipe is in the same list, with the package id, and
+/// runs like the user's own.
+#[test]
+fn a_package_recipe_is_listed_with_its_package_and_runs() {
+    let (d, mut s) = with_recipe();
+    let p = d.path().join("extensions/tools-pack");
+    std::fs::create_dir_all(p.join("recipes")).unwrap();
+    std::fs::write(
+        p.join("package.toml"),
+        "format = 1\nname = Tools\nversion = 1.0",
+    )
+    .unwrap();
+    std::fs::write(p.join("recipes/decode.t3recipe.json"), DECODE).unwrap();
+    // Not read before: the list waits for the packages.
+    for _ in 0..2000 {
+        if !s.recipe_entries().is_empty() {
+            break;
+        }
+        std::thread::sleep(std::time::Duration::from_millis(2));
+        s.poll_extensions();
+    }
+    let shown: Vec<_> = s.recipe_entries().iter().map(|e| e.display()).collect();
+    assert_eq!(shown, ["broken", "Decode", "Decode (tools-pack)"]);
+    s.editor_mut().execute(Command::Insert("Zm9v".into()));
+    s.editor_mut().select(0..4);
+    s.run_listed_recipe(2);
+    finish(&mut s);
+    assert_eq!(s.editor().document().text(), "foo");
+}
+
+/// A long name is cut, the package id after it is not.
+#[test]
+fn a_long_recipe_name_never_hides_its_package() {
+    let (_d, mut s) = with_recipe();
+    let mut e = entry(&mut s, "Decode");
+    e.name = "x".repeat(100);
+    e.label = Some("a-package-with-a-long-id".into());
+    assert!(e.short().ends_with(" (a-package-with-a-long-id)"));
+    assert!(e.short().contains('…'));
+}
