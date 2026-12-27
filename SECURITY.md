@@ -13,5 +13,6 @@ exhaustion), unsafe rendering, unexpected network access, recovery-file
 leakage, supply-chain issues in the build.
 
 Design rules: offline by default, no scripts or network from documents,
-bounded parsing, `unsafe_code` forbidden in project crates, locked
+bounded parsing, extension packages are data only (no code runs, caps on
+size and count, symbolic links never followed), `unsafe_code` forbidden in project crates, locked
 dependencies.

@@ -17,12 +17,13 @@ impl Shell {
             Vec::new()
         };
         let theme_list = self.themes.list.clone();
-        let theme_errors: Vec<String> = self
+        let mut theme_errors: Vec<String> = self
             .themes
             .errors
             .iter()
             .map(|e| self.theme_error(e))
             .collect();
+        theme_errors.extend(self.extension_errors(false, true));
         let themes_dir = self.settings_dir.as_ref().map(|d| d.join("themes"));
         let icons_dir = self.settings_dir.as_ref().map(|d| d.join("icons"));
         let pack_list = self.icon_packs.list.clone();
