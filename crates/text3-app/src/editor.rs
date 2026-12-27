@@ -1837,7 +1837,11 @@ mod tests {
         use text3_core::vim::{Key, KeyCode, Mode};
         let dir = tempfile::tempdir().unwrap();
         let path = dir.path().join("a.txt");
-        fs::write(&path, "ab cd\r\n\r\nef.gh\r\n  x\r\n\r\nlast").unwrap();
+        let texts = [
+            "ab cd\r\n\r\nef.gh\r\n  x\r\n\r\nlast",
+            "ab\r\ncd\r\n",
+            "\r\n",
+        ];
         let keys: Vec<char> = "hjklwbe0$gGdcyxpPiaIAoOvVu.123zq".chars().collect();
         let lone = |t: &str| t.replace("\r\n", "").contains(['\r', '\n']);
         let mut state = 7u64;
@@ -1847,16 +1851,22 @@ mod tests {
                 .wrapping_add(1442695040888963407);
             (state >> 33) as usize % n
         };
-        for _ in 0..200 {
+        for round in 0..300 {
+            fs::write(&path, texts[round % texts.len()]).unwrap();
             let mut e = Editor::open(&path).unwrap();
             let mut layer = VimLayer::default();
             let mut log = String::new();
+            // An operator's motion, so that pairs such as `de` are common.
+            let mut motion = None;
+            if round % 2 == 0 {
+                e.execute(Command::DocumentEnd { extend: false });
+            }
             for _ in 0..60 {
                 let before = e.document().text();
-                let step = next(40);
+                let step = if motion.is_some() { 39 } else { next(40) };
                 let mut deletes = None;
                 match step {
-                    0..=5 => {
+                    0..=5 | 11 | 12 => {
                         let extend = next(2) == 0;
                         log.push_str(if extend { "<Sel" } else { "<Move" });
                         log.push_str(&format!("{step}>"));
@@ -1866,6 +1876,8 @@ mod tests {
                             2 => Command::Down { extend },
                             3 => Command::Up { extend },
                             4 => Command::Left { extend },
+                            11 => Command::DocumentStart { extend },
+                            12 => Command::DocumentEnd { extend },
                             _ => Command::Right { extend },
                         });
                     }
@@ -1875,7 +1887,14 @@ mod tests {
                             8 if layer.vim.mode() == Mode::Insert => Key::new(KeyCode::Enter),
                             9 if layer.vim.mode() == Mode::Insert => Key::new(KeyCode::Backspace),
                             10 => Key::ctrl('r'),
-                            _ => Key::ch(keys[next(keys.len())]),
+                            13..=22 if layer.vim.mode() == Mode::Normal => {
+                                motion = Some(b"hjklwbe0$G"[next(10)] as char);
+                                Key::ch(b"dcy"[next(3)] as char)
+                            }
+                            _ => {
+                                let any = keys[next(keys.len())];
+                                Key::ch(motion.take().unwrap_or(any))
+                            }
                         };
                         let s = e.selections().primary();
                         let insert = layer.vim.mode() == Mode::Insert;
@@ -1886,12 +1905,23 @@ mod tests {
                             e.execute(Command::Insert("R".into()));
                         } else {
                             e.vim_sync(&mut layer);
-                            if layer.vim.mode() == Mode::Visual
+                            // In Visual mode with nothing pending, `d` leaves
+                            // what is around the selection; a deleted last
+                            // line may take the break before it.
+                            let mode = layer.vim.mode();
+                            if matches!(mode, Mode::Visual | Mode::VisualLine)
                                 && layer.vim.pending().is_empty()
-                                && matches!(key.code, KeyCode::Char('d' | 'x'))
+                                && !key.ctrl
+                                && (matches!(key.code, KeyCode::Char('d' | 'x'))
+                                    || (mode == Mode::Visual && key.code == KeyCode::Char('c')))
                             {
-                                let shown = e.copy().unwrap_or_default();
-                                deletes = Some((before.chars().count(), shown));
+                                let s = e.selections().primary();
+                                let (lo, hi) = (s.anchor.min(s.head), s.anchor.max(s.head));
+                                let head: String = before.chars().take(lo).collect();
+                                let tail: String = before.chars().skip(hi).collect();
+                                let joined = (mode == Mode::VisualLine && tail.is_empty())
+                                    .then(|| head.trim_end_matches("\r\n").to_owned());
+                                deletes = Some((head + &tail, joined));
                             }
                             match key.code {
                                 KeyCode::Char(c) if key.ctrl => log.push_str(&format!("<C-{c}>")),
@@ -1903,13 +1933,22 @@ mod tests {
                     }
                 }
                 let text = e.document().text();
-                if !text.contains("\r\n") {
-                    break;
-                }
                 assert!(!lone(&text), "{log}: {before:?} -> {text:?}");
-                if let Some((n, shown)) = deletes {
-                    let left = n - shown.chars().count();
-                    assert_eq!(text.chars().count(), left, "{log}: {shown:?}");
+                if let Some((want, joined)) = deletes {
+                    let joined = joined.is_some_and(|j| {
+                        text.strip_prefix(&j).is_some_and(|rest| {
+                            want.strip_prefix(&j)
+                                .is_some_and(|w| w.strip_suffix("\r\n") == Some(rest))
+                        })
+                    });
+                    assert!(
+                        text == want || joined,
+                        "{log}: {before:?} -> {text:?}, not {want:?}"
+                    );
+                }
+                if !text.contains("\r\n") {
+                    // New breaks may be LF now.
+                    break;
                 }
                 let rope = e.document().rope();
                 for at in [

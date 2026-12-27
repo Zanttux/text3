@@ -948,7 +948,9 @@ impl Vim {
                         linewise: false,
                     },
                     Kind::Incl => Span {
-                        from: caret.min(mv.to),
+                        // `e` on the empty last line answers with the break
+                        // before it: nothing there to act on.
+                        from: caret.min(mv.to.max(line_start(&ctx.rope, caret))),
                         // A caret past the last char is not on one.
                         to: if caret > mv.to {
                             caret
@@ -1711,6 +1713,50 @@ mod tests {
             Action::SetSelection { head, .. } => *head <= 2,
             _ => true,
         }));
+    }
+
+    /// Every command and operator with every motion, from every place a
+    /// host's caret can be, past the last char and the last line included.
+    #[test]
+    fn no_command_from_any_caret_splits_a_crlf() {
+        let motions = ["h", "j", "k", "l", "w", "b", "e", "0", "$", "G", "gg"];
+        let mut commands: Vec<String> = Vec::new();
+        for op in ["d", "c", "y", "2d", "v", "V"] {
+            commands.extend(motions.iter().map(|m| match op {
+                "v" | "V" => format!("{op}{m}d"),
+                _ => format!("{op}{m}iZ<Esc>"),
+            }));
+        }
+        for key in [
+            "x", "9x", "dd", "cc", "2dd", "vd", "vx", "Vd", "vod", "vviZ",
+        ] {
+            commands.push(key.into());
+        }
+        for key in ["i", "a", "I", "A", "o", "O", "2i", "3a"] {
+            commands.push(format!("{key}Z<CR><BS>Y<Esc>."));
+        }
+        for yank in ["yl", "yy", "ye", "vjy"] {
+            // Yanked at the start, put at the caret below.
+            commands.extend(["p", "P", "2p"].iter().map(|p| format!("{yank}@{p}")));
+        }
+        for text in ["ab\r\n\r\n c.d\r\n", "ab\r\ncd", "\r\n", "\r\n\r\nx"] {
+            let n = text.chars().count();
+            let inside = |i: usize| i > 0 && text[i - 1..].starts_with("\r\n");
+            for at in (0..=n).filter(|&i| !inside(i)) {
+                for command in &commands {
+                    let mut h = H::new(text, "\r\n");
+                    let (yank, rest) = command.split_once('@').unwrap_or(("", command));
+                    h.keys(yank);
+                    h.caret = at;
+                    h.keys(rest);
+                    let now = h.doc.text();
+                    assert!(
+                        !now.replace("\r\n", "").contains(['\r', '\n']),
+                        "{command} at {at} in {text:?}: {now:?}"
+                    );
+                }
+            }
+        }
     }
 
     #[test]
