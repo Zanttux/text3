@@ -1,6 +1,6 @@
 # Status
 
-Updated 2026-12-26. Version 0.2.6 (pre-alpha; tagged v0.2.6). `nightly`
+Updated 2026-12-27. Version 0.2.6 (pre-alpha; tagged v0.2.6). `nightly`
 pre-release published automatically from main (D23); its macOS build is
 signed and notarized, Windows and Linux builds are not signed.
 M0 complete except trademark search. M1 and M2 done. M3–M5 features
@@ -22,7 +22,7 @@ verification and the public launch.
 - Full history before 2026-12-20: docs/archive/STATUS-2026-12.md. Read
   only the first 80 lines of this file at session start.
 
-## Since 2026-12-20 (to 2026-12-26)
+## Since 2026-12-20 (to 2026-12-27)
 - Automation: PM routes work to agents and Codex (D54); watcher every
   15 min; weekly hosted-runner editor comparison (#870, #775).
 - Performance: Page Down in a 10 MB file (#862), 100 MB open on Windows
@@ -60,9 +60,17 @@ verification and the public launch.
 - Fixes: floating windows stay centred (#948), pre-release version compare
   (#949), Git reader hardening (#911), macOS Fold/Unfold chords (#914).
 - Extensions: ADR 0007 accepted with a threat model (#939).
-- Next: daily five `ready` + `priority` (#577, #821, #965, #966, #969);
-  draft PR work on Vim, recipes and extensions; owner's Windows PC
-  benchmarks 2026-12-28 (#306, #327, #663).
+- 2026-12-26: Stage and Discard Change at the caret (#950); TextMate and
+  VS Code theme import (#964), bold/italic/underline tokens (#977);
+  readable find matches (#988, #997); bookmark dot (#1003); preview end
+  (#922); Spanish texts (#1007, outside contributor).
+- Memory: Markdown settle pass (#987, part of #577) and #989.
+- Process: outside PRs checked and merged automatically when safe (D61);
+  beta checklist docs/BETA.md and project rules (D62).
+- Next: daily five `ready` + `priority` (#577, #966, #969, #991); draft PRs
+  on Vim, recipes, extensions and macOS indent keys; #953 (folder sidebar
+  file operations) passed its second data-safety review and merges on
+  green CI; owner's Windows PC benchmarks 2026-12-28 (#306, #327, #663).
 - Automation: Codex runs fail since 2026-12-25 (configured model not
   available to the account); the loop falls back to Claude.
 
