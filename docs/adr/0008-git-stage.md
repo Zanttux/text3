@@ -36,7 +36,7 @@ B, in `text3_io::gitindex`, the only module that starts a program.
   core.fsmonitor=false` (the repository setting that runs a program on
   index access), `--literal-pathspecs`, `hash-object --no-filters` (no
   clean filter or `.gitattributes` command runs), a `--` before the path.
-  The plumbing commands used run no hooks.
+  The repository's `config` and `hooks` are never read, see below.
 - Reads are bounded (2 MiB blob, small listing); stderr is capped.
 - Refused without calling Git: files not UTF-8 in the document or the
   index, mode other than 100644 or 100755, merge-conflict entries
@@ -44,6 +44,17 @@ B, in `text3_io::gitindex`, the only module that starts a program.
 - The new index text keeps every other byte of the staged file and uses
   the line break the index already uses; only lines of the hunk change.
 - The user's global Git configuration applies as for any Git use.
+
+## Git never sees the repository's settings (2026-12-27)
+`update-index` runs the `post-index-change` hook, from the `hooks` folder
+and, since Git 2.54, from `hook.*` settings, and `cat-file` may fetch a
+missing object with a program the repository names. Turning such settings
+off one by one misses the next one. So `GIT_DIR` is an empty private folder
+made for each command and removed after it; `GIT_INDEX_FILE` and
+`GIT_OBJECT_DIRECTORY` point at the repository's index and objects. Hooks
+and fetching are also turned off by name. Not supported this way: a split
+index (`core.splitIndex`), where staging fails with Git's message and
+changes nothing.
 
 ## Hardening added in review (PR #950)
 - The program is resolved once, off the interface thread: on macOS the

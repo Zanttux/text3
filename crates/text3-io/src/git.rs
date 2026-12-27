@@ -179,7 +179,7 @@ fn open_file(path: &Path) -> io::Result<File> {
 }
 
 /// Read a whole file of at most `max` bytes.
-fn read_small(path: &Path, max: u64) -> io::Result<Vec<u8>> {
+pub fn read_small(path: &Path, max: u64) -> io::Result<Vec<u8>> {
     let f = open_file(path)?;
     let mut out = Vec::new();
     f.take(max + 1).read_to_end(&mut out)?;
@@ -259,6 +259,21 @@ impl Repo {
             common_dir,
             hash_len,
         })
+    }
+
+    /// The index file of this work tree.
+    pub(crate) fn index_file(&self) -> PathBuf {
+        self.git_dir.join("index")
+    }
+
+    /// The object database, shared by linked work trees.
+    pub(crate) fn objects_dir(&self) -> PathBuf {
+        self.common_dir.join("objects")
+    }
+
+    /// Whether object ids are SHA-256.
+    pub(crate) fn sha256(&self) -> bool {
+        self.hash_len == 32
     }
 
     /// The commit `HEAD` points at; none on an unborn branch.

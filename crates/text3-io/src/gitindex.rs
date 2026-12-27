@@ -10,13 +10,15 @@
 //! --cacheinfo` (point the entry at it). The file in the work tree is
 //! never read or written.
 //!
-//! A downloaded repository's own configuration is untrusted (ADR 0006), so
-//! every call clears the environment, turns `core.fsmonitor` off on the
-//! command line (the repository setting that runs a program on index
-//! access), passes `--no-filters` to `hash-object` (no clean filter runs)
-//! and `--literal-pathspecs` (a file name is never a pattern). The plumbing
-//! commands used run no hooks. The user's own global configuration is read
-//! as for any Git use.
+//! A downloaded repository's own configuration and hooks are untrusted
+//! (ADR 0006): both can name programs that Git would run. So Git is never
+//! pointed at the repository's folder. It gets an empty private one
+//! ([`PrivateDir`]) with only the repository's index file and object
+//! database, and never sees the repository's `config` or `hooks`. Every call
+//! also clears the environment, turns hooks, `core.fsmonitor` and fetching
+//! of missing objects off, passes `--no-filters` to `hash-object` (no clean
+//! filter runs) and `--literal-pathspecs` (a file name is never a pattern).
+//! The user's own global configuration is read as for any Git use.
 
 use std::io::{Read, Write};
 use std::path::{Path, PathBuf};
@@ -246,6 +248,53 @@ fn exec(
     Err(StageError::Failed(first.chars().take(200).collect()))
 }
 
+/// An empty Git folder of our own for one command, removed after it.
+struct PrivateDir(PathBuf);
+
+impl PrivateDir {
+    fn new(sha256: bool) -> std::io::Result<Self> {
+        use std::sync::atomic::AtomicU64;
+        static NEXT: AtomicU64 = AtomicU64::new(0);
+        let time = std::time::SystemTime::now()
+            .duration_since(std::time::UNIX_EPOCH)
+            .map_or(0, |d| d.as_nanos());
+        let name = format!(
+            "text3-git-{}-{}-{time:x}",
+            std::process::id(),
+            NEXT.fetch_add(1, Ordering::Relaxed)
+        );
+        let path = std::env::temp_dir().join(name);
+        let mut b = std::fs::DirBuilder::new();
+        #[cfg(unix)]
+        {
+            use std::os::unix::fs::DirBuilderExt;
+            b.mode(0o700);
+        }
+        // Fails when the name exists, so nobody else's folder is used.
+        b.create(&path)?;
+        let dir = Self(path);
+        std::fs::create_dir(dir.0.join("refs"))?;
+        std::fs::write(dir.0.join("HEAD"), "ref: refs/heads/none\n")?;
+        let mut config = String::from("[core]\n\tbare = false\n\tlongpaths = true\n");
+        if cfg!(target_os = "macos") {
+            // As `git init` sets it: file names given are compared composed.
+            config.push_str("\tprecomposeunicode = true\n");
+        }
+        if sha256 {
+            config
+                .push_str("\trepositoryformatversion = 1\n[extensions]\n\tobjectformat = sha256\n");
+        }
+        std::fs::write(dir.0.join("config"), config)?;
+        Ok(dir)
+    }
+}
+
+impl Drop for PrivateDir {
+    fn drop(&mut self) {
+        let _ = std::fs::remove_dir_all(&self.0);
+    }
+}
+
 fn run(
     repo: &Repo,
     args: &[&str],
@@ -253,6 +302,7 @@ fn run(
     max_out: usize,
 ) -> Result<Vec<u8>, StageError> {
     let git = git_path().ok_or(StageError::NoGit)?;
+    let private = PrivateDir::new(repo.sha256()).map_err(|e| StageError::Failed(e.to_string()))?;
     let mut cmd = Command::new(git);
     cmd.env_clear();
     for key in ENV_ALLOW {
@@ -263,11 +313,19 @@ fn run(
     cmd.env("LC_ALL", "C")
         .env("GIT_TERMINAL_PROMPT", "0")
         .env("GIT_OPTIONAL_LOCKS", "0")
+        .env("GIT_DIR", &private.0)
+        .env("GIT_INDEX_FILE", plain_path(&repo.index_file()))
+        .env("GIT_OBJECT_DIRECTORY", plain_path(&repo.objects_dir()))
+        // Nothing is fetched, whatever is missing.
+        .env("GIT_NO_LAZY_FETCH", "1")
+        .env("GIT_ALLOW_PROTOCOL", "")
         .arg("-C")
         .arg(plain_path(&repo.work_tree))
         .args([
             "-c",
             "core.fsmonitor=false",
+            "-c",
+            "core.hooksPath=/dev/null",
             "--literal-pathspecs",
             "--no-pager",
         ])
@@ -396,6 +454,93 @@ mod tests {
         assert!(
             git(dir.path(), &["status", "--short"]).contains("MM")
                 || git(dir.path(), &["status", "--short"]).contains("M ")
+        );
+    }
+
+    /// A repository's own settings and hooks never start a program, and a
+    /// missing object is not fetched.
+    #[cfg(unix)]
+    #[test]
+    fn a_repository_cannot_run_programs() {
+        use std::os::unix::fs::PermissionsExt;
+        let Some((dir, file)) = repo_with(b"a\n") else {
+            return;
+        };
+        let ran = |n: &str| dir.path().join(format!("ran-{n}"));
+        let script = |n: &str| format!("#!/bin/sh\ntouch '{}'\n", ran(n).display());
+        let hooks = dir.path().join(".git/hooks");
+        std::fs::create_dir_all(&hooks).expect("hooks");
+        let hook = hooks.join("post-index-change");
+        std::fs::write(&hook, script("hook")).expect("hook");
+        let program = dir.path().join("prog");
+        std::fs::write(&program, script("prog")).expect("prog");
+        for p in [&hook, &program] {
+            std::fs::set_permissions(p, std::fs::Permissions::from_mode(0o755)).expect("mode");
+        }
+        let prog = program.to_str().expect("utf-8");
+        let set = |k: &str, v: &str| git(dir.path(), &["config", k, v]);
+        set("hook.evil.event", "post-index-change");
+        set("hook.evil.command", prog);
+        set("core.fsmonitor", prog);
+        set("core.repositoryformatversion", "1");
+        set("extensions.partialClone", "origin");
+        set("remote.origin.url", dir.path().to_str().expect("utf-8"));
+        set("remote.origin.promisor", "true");
+        set("remote.origin.uploadpack", prog);
+        // Making the settings may itself have run them.
+        let clear = || {
+            let _ = std::fs::remove_file(ran("hook"));
+            let _ = std::fs::remove_file(ran("prog"));
+        };
+        clear();
+        let (repo, rel) = Repo::discover(&file).expect("work tree");
+        let e = read(&repo, &rel).expect("entry");
+        write(&repo, &rel, &e.mode, b"b\n").expect("staged");
+        assert!(!ran("hook").exists() && !ran("prog").exists());
+        assert_eq!(read(&repo, &rel).expect("entry").bytes, b"b\n");
+        // The staged blob is gone: an error, not a fetch.
+        let id = read(&repo, &rel).expect("entry").id;
+        let blob = dir
+            .path()
+            .join(".git/objects")
+            .join(&id[..2])
+            .join(&id[2..]);
+        std::fs::remove_file(blob).expect("remove blob");
+        assert!(matches!(read(&repo, &rel), Err(StageError::Failed(_))));
+        assert!(!ran("hook").exists() && !ran("prog").exists());
+    }
+
+    /// The private folder is removed, and SHA-256 repositories and linked
+    /// work trees are staged into their own index.
+    #[test]
+    fn sha256_and_linked_work_trees() {
+        if !available() {
+            eprintln!("SKIPPED: git not found, the gitindex tests did not run");
+            return;
+        }
+        let d = PrivateDir::new(true).expect("private");
+        let path = d.0.clone();
+        assert!(path.is_dir());
+        drop(d);
+        assert!(!path.exists());
+
+        let dir = tempfile::tempdir().expect("temp dir");
+        let main = dir.path().join("main");
+        std::fs::create_dir(&main).expect("dir");
+        git(&main, &["init", "-q", "--object-format=sha256"]);
+        std::fs::write(main.join("ä.txt"), "a\n").expect("write");
+        git(&main, &["add", "."]);
+        git(&main, &["commit", "-q", "-m", "one"]);
+        git(&main, &["worktree", "add", "-q", "../linked"]);
+        let file = dir.path().join("linked/ä.txt");
+        let (repo, rel) = Repo::discover(&file).expect("work tree");
+        let e = read(&repo, &rel).expect("entry");
+        assert_eq!((e.bytes.as_slice(), e.id.len()), (&b"a\n"[..], 64));
+        write(&repo, &rel, &e.mode, b"b\n").expect("staged");
+        let show = |d: &str| git(&dir.path().join(d), &["show", ":ä.txt"]);
+        assert_eq!(
+            (show("linked").as_str(), show("main").as_str()),
+            ("b\n", "a\n")
         );
     }
 
