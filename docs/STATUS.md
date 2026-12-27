@@ -69,8 +69,8 @@ verification and the public launch.
   beta checklist docs/BETA.md and project rules (D62).
 - Next: daily five `ready` + `priority` (#577, #966, #969, #991); draft PRs
   on Vim, recipes, extensions and macOS indent keys; #953 (folder sidebar
-  file operations) needs a second data-safety review; owner's Windows PC
-  benchmarks 2026-12-28 (#306, #327, #663).
+  file operations) passed its second data-safety review and merges on
+  green CI; owner's Windows PC benchmarks 2026-12-28 (#306, #327, #663).
 - Automation: Codex runs fail since 2026-12-25 (configured model not
   available to the account); the loop falls back to Claude.
 
