@@ -43,6 +43,12 @@ verification and the public launch.
   picker keys and font-size suffix (#902, #905).
 - Performance: typing in large Markdown reuses buffers (#897); #821
   stays open, about 9 MiB above its target.
+- Print (#468): the owner verified printing on macOS and Windows
+  (2026-12-25); done. Linux printing is unverified on a real desktop.
+- Research: competitor study of more editors added to docs/PRODUCT.md;
+  findings became issues #926 (Smart Actions), #927 (pipelines), #928
+  (folder sidebar file operations), #929 (Git hunk stage/discard), and
+  #930 (optional Vim mode) (D57). #929 is done on main (#950).
 - Website redesign on its own domain text3.app (#915, #920, #923); Store
   listing texts in the repository (#909); support note after updates (#919).
 - Themes: keys for editor, tabs and window chrome (#951, #968), live reload
