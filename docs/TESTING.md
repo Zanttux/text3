@@ -111,7 +111,9 @@ unmapped (weston: `wl_surface.leave`; mutter: a new initial
 `xdg_surface.configure` after an empty commit). CI runs it on headless
 weston and mutter in the "Wayland window export and hide" step
 (`TEXT3_REQUIRE_WAYLAND=1`); `x11_window_is_unmapped` runs under Xvfb
-(`TEXT3_REQUIRE_X11=1`). Neither is a real desktop. By hand, once per
+(`TEXT3_REQUIRE_X11=1`). The app itself is tested under Xvfb:
+`sigterm_keeps_unsaved_text_and_the_session` (text3-app) types text,
+sends SIGTERM and starts again. None is a real desktop. By hand, once per
 release on a real GNOME (Mutter) and a KDE Plasma (KWin) Wayland session:
 
 1. Start Text³ from a terminal, type into an untitled tab and into a

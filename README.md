@@ -186,7 +186,8 @@ Run the checks used in CI:
 ## How Text³ is made
 
 Claude, an AI model by Anthropic, writes and maintains the code, tests and documentation under the
-direction of the project's founder. Human contributions are welcome; see
+direction of the project's founder. Thank you to the people in
+[CONTRIBUTORS.md](CONTRIBUTORS.md) for their work. Human contributions are welcome; see
 [CONTRIBUTING.md](CONTRIBUTING.md), the wiki page
 [Contributing and translating](https://github.com/Zanttux/text3/wiki/Contributing-and-translating)
 and [Discussions](https://github.com/Zanttux/text3/discussions). We disclose AI involvement accurately

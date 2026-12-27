@@ -43,7 +43,8 @@ pub const STEP_IDS: &[&str] = &[
     "json.minify",
     "lines.sort",
     "lines.unique",
-    "lines.remove-empty",
+    "lines.remove_empty",
+    "lines.reverse",
     "lines.trim_trailing",
     "lines.convert_newlines",
     "text.upper_case",
@@ -70,6 +71,7 @@ pub enum Step {
     },
     UniqueLines,
     RemoveEmptyLines,
+    ReverseLines,
     TrimTrailing,
     ConvertNewlines {
         to: Newline,
@@ -97,11 +99,12 @@ impl Step {
             Step::SortLines { .. } => STEP_IDS[7],
             Step::UniqueLines => STEP_IDS[8],
             Step::RemoveEmptyLines => STEP_IDS[9],
-            Step::TrimTrailing => STEP_IDS[10],
-            Step::ConvertNewlines { .. } => STEP_IDS[11],
-            Step::UpperCase => STEP_IDS[12],
-            Step::LowerCase => STEP_IDS[13],
-            Step::ConvertIndentation { .. } => STEP_IDS[14],
+            Step::ReverseLines => STEP_IDS[10],
+            Step::TrimTrailing => STEP_IDS[11],
+            Step::ConvertNewlines { .. } => STEP_IDS[12],
+            Step::UpperCase => STEP_IDS[13],
+            Step::LowerCase => STEP_IDS[14],
+            Step::ConvertIndentation { .. } => STEP_IDS[15],
         }
     }
 
@@ -137,6 +140,7 @@ impl Step {
             Step::SortLines { descending } => crate::sort_lines(text, *descending),
             Step::UniqueLines => crate::unique_lines(text),
             Step::RemoveEmptyLines => crate::remove_empty_lines(text),
+            Step::ReverseLines => crate::reverse_lines(text),
             Step::TrimTrailing => crate::trim_trailing_whitespace(text),
             Step::ConvertNewlines { to } => crate::convert_newlines(text, *to),
             Step::UpperCase => crate::upper_case(text),
@@ -389,7 +393,8 @@ fn step_from(index: usize, node: Node) -> Result<Step, RecipeError> {
             descending: a.flag("descending", false)?,
         },
         "lines.unique" => Step::UniqueLines,
-        "lines.remove-empty" => Step::RemoveEmptyLines,
+        "lines.remove_empty" => Step::RemoveEmptyLines,
+        "lines.reverse" => Step::ReverseLines,
         "lines.trim_trailing" => Step::TrimTrailing,
         "lines.convert_newlines" => {
             let bad = RecipeError::BadArg { index, arg: "to" };
@@ -667,11 +672,19 @@ mod tests {
 
     #[test]
     fn remove_empty_lines_step() {
-        let r = parse(&recipe(r#"{"id":"lines.remove-empty"}"#)).unwrap();
+        let r = parse(&recipe(r#"{"id":"lines.remove_empty"}"#)).unwrap();
         assert_eq!(
             run(&r, "a\n\n  \t \nb\r\nc", &no_cancel).unwrap(),
             "a\nb\r\nc"
         );
+    }
+
+    #[test]
+    fn reverse_lines_step() {
+        let r = parse(&recipe(r#"{"id":"lines.reverse"}"#)).unwrap();
+        assert_eq!(r.steps[0].id(), "lines.reverse");
+        assert_eq!(run(&r, "a\nb\nc\n", &no_cancel).unwrap(), "c\nb\na\n");
+        assert_eq!(run(&r, "a\r\nb\r\nc", &no_cancel).unwrap(), "c\r\nb\r\na");
     }
 
     #[test]
