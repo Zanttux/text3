@@ -203,3 +203,78 @@ impl Shell {
         }
     }
 }
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::diffview::ApplyDir;
+
+    fn shell_with_compare(left_text: &str, right_text: &str) -> (Shell, TabId, TabId, TabId) {
+        let mut ws = Workspace::new(None);
+        let right_i = ws.new_tab();
+        let right = ws.tabs()[right_i].id;
+        ws.active_mut().editor.replace_range(0..0, right_text);
+        let left_i = ws.new_tab();
+        let left = ws.tabs()[left_i].id;
+        ws.active_mut().editor.replace_range(0..0, left_text);
+        let mut shell = Shell::new(
+            ws,
+            Localizer::new(&["en-US"]).unwrap(),
+            Vec::new(),
+            0,
+            None,
+            Settings::default(),
+            None,
+        );
+        shell.start_compare(Side::Tab(right));
+        let cmp = shell.ws.active().id;
+        let (lrev, ltext) = shell.tab_text(left).unwrap();
+        let (rrev, rtext) = shell.tab_text(right).unwrap();
+        if let Some(c) = shell.compares.get_mut(&cmp) {
+            c.diff = text3_tools::diff::diff_lines_with(&ltext, &rtext, c.ignore_whitespace);
+            c.revs = (lrev, rrev);
+            c.texts = (std::sync::Arc::new(ltext), std::sync::Arc::new(rtext));
+        }
+        (shell, left, right, cmp)
+    }
+
+    #[test]
+    fn apply_hunk_refuses_stale_comparison_and_sets_status() {
+        let (mut shell, left, right, cmp) = shell_with_compare("a\nb\n", "a\nc\n");
+        let (ltext, rtext) = {
+            let c = shell.compares.get(&cmp).unwrap();
+            (c.texts.0.clone(), c.texts.1.clone())
+        };
+
+        let left_pos = shell.ws.position(left).unwrap();
+        shell.ws.activate(left_pos);
+        shell.editor_mut().replace_range(4..4, "x\n");
+        let edited_left = shell.tab_text(left).unwrap().1;
+        let orig_right = shell.tab_text(right).unwrap().1;
+
+        shell.apply_hunk(cmp, ApplyDir::ToLeft(0), &ltext, &rtext);
+
+        assert_eq!(shell.tab_text(left).unwrap().1, edited_left);
+        assert_eq!(shell.tab_text(right).unwrap().1, orig_right);
+        assert_eq!(shell.status, Some((shell.t("compare-stale", &[]), true)));
+    }
+
+    #[test]
+    fn apply_hunk_copies_change_and_undoes_in_one_step() {
+        let (mut shell, left, right, cmp) = shell_with_compare("a\nb\n", "a\nc\n");
+        let (ltext, rtext) = {
+            let c = shell.compares.get(&cmp).unwrap();
+            (c.texts.0.clone(), c.texts.1.clone())
+        };
+
+        shell.apply_hunk(cmp, ApplyDir::ToLeft(0), &ltext, &rtext);
+
+        assert_eq!(shell.tab_text(left).unwrap().1, "a\nc\n");
+        assert_eq!(shell.tab_text(right).unwrap().1, "a\nc\n");
+
+        let left_pos = shell.ws.position(left).unwrap();
+        shell.ws.activate(left_pos);
+        shell.dispatch(MenuAction::Undo, &egui::Context::default());
+        assert_eq!(shell.tab_text(left).unwrap().1, "a\nb\n");
+    }
+}
