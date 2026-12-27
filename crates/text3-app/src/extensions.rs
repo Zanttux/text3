@@ -366,10 +366,16 @@ fn scan_package(
     }
 }
 
+/// Folders from the extensions folder down to a manifest and to the files.
+const MANIFEST_DEPTH: usize = 2;
+const FILE_DEPTH: usize = 3;
+
 /// Open `path` for reading if it is a regular file and not a link: no
 /// following (`O_NOFOLLOW`) and no waiting on a pipe (`O_NONBLOCK`) on
-/// Unix; the type is checked on the open handle.
-fn open_plain(path: &Path) -> std::io::Result<std::fs::File> {
+/// Unix; the type is checked on the open handle. Its `depth` folders are
+/// looked at again after the open, so one that became a link since the
+/// listing is refused before anything is read.
+fn open_plain(path: &Path, depth: usize) -> std::io::Result<std::fs::File> {
     let mut options = std::fs::OpenOptions::new();
     options.read(true);
     #[cfg(unix)]
@@ -397,14 +403,19 @@ fn open_plain(path: &Path) -> std::io::Result<std::fs::File> {
             return Err(std::io::Error::other("a link"));
         }
     }
+    for dir in path.ancestors().skip(1).take(depth) {
+        if !std::fs::symlink_metadata(dir)?.is_dir() {
+            return Err(std::io::Error::other("a link"));
+        }
+    }
     Ok(f)
 }
 
 /// At most `max_kb` KB of `path`; one byte more tells that it is larger.
-fn read_bounded(path: &Path, max_kb: u64) -> std::io::Result<Vec<u8>> {
+fn read_bounded(path: &Path, depth: usize, max_kb: u64) -> std::io::Result<Vec<u8>> {
     use std::io::Read;
     let mut buf = Vec::new();
-    open_plain(path)?
+    open_plain(path, depth)?
         .take(max_kb * 1024 + 1)
         .read_to_end(&mut buf)?;
     Ok(buf)
@@ -477,7 +488,7 @@ pub fn parse_manifest(text: &str) -> Option<Manifest> {
 }
 
 fn read_manifest(path: &Path) -> Option<Manifest> {
-    let bytes = read_bounded(path, MAX_MANIFEST_KB).ok()?;
+    let bytes = read_bounded(path, MANIFEST_DEPTH, MAX_MANIFEST_KB).ok()?;
     if bytes.len() as u64 > MAX_MANIFEST_KB * 1024 {
         return None;
     }
@@ -555,7 +566,7 @@ fn claims_bundled(lang: &UserLanguage) -> bool {
 /// it is valid text of at most `max_kb` KB, else `None`.
 fn utf8_len(path: &Path, max_kb: u64) -> std::io::Result<Option<u64>> {
     use std::io::Read;
-    let mut f = open_plain(path)?.take(max_kb * 1024 + 1);
+    let mut f = open_plain(path, FILE_DEPTH)?.take(max_kb * 1024 + 1);
     let mut buf = [0u8; 8192];
     let (mut total, mut carry) = (0u64, 0usize);
     loop {
@@ -614,7 +625,7 @@ fn read_file(
         return;
     }
     match f.kind {
-        Kind::Theme => match open_plain(&f.path) {
+        Kind::Theme => match open_plain(&f.path, FILE_DEPTH) {
             Ok(file) => match themes::load_from(file, f.name.clone()) {
                 Ok(t) => match theme_entry(package, &stem, t) {
                     Ok(entry) => out.themes.push(entry),
@@ -629,7 +640,7 @@ fn read_file(
         },
         Kind::Language => {
             let file = f.name;
-            match read_bounded(&f.path, languages::MAX_KB) {
+            match read_bounded(&f.path, FILE_DEPTH, languages::MAX_KB) {
                 Err(e) => fail(Reason::Language(FileError::Read {
                     file,
                     reason: e.to_string(),
@@ -737,7 +748,7 @@ pub fn chosen_theme(config_dir: Option<&Path>, id: Option<&str>) -> Option<Theme
                 .is_some_and(|s| s == std::ffi::OsStr::new(stem))
     })?;
     read_manifest(&pkg.manifest)?;
-    let file = open_plain(&item.path).ok()?;
+    let file = open_plain(&item.path, FILE_DEPTH).ok()?;
     let theme = themes::load_from(file, item.name.clone()).ok()?;
     theme_entry(package, stem, theme).ok()
 }
@@ -1002,7 +1013,31 @@ mod tests {
                 .any(|e| e.package == "manifestlink" && e.reason == Reason::Manifest)
         );
         // O_NOFOLLOW also stops a swap after the listing.
-        assert!(open_plain(&d.join("themes/evil.theme")).is_err());
+        assert!(open_plain(&d.join("themes/evil.theme"), FILE_DEPTH).is_err());
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn a_folder_swapped_for_a_link_after_the_listing_is_not_read() {
+        use std::os::unix::fs::symlink;
+        // The category folder, the package folder and the root in turn.
+        for swapped in ["demo/themes", "demo", ""] {
+            let config = tempfile::tempdir().unwrap();
+            let outside = tempfile::tempdir().unwrap();
+            let root = config.path().join(FOLDER);
+            for (dir, name) in [(root.as_path(), "Inside"), (outside.path(), "Outside")] {
+                let p = pkg(dir, "demo");
+                put(&p, "themes", "night.theme", &format!("name = {name}"));
+            }
+            let listed = scan(&root);
+            let link = root.join(swapped);
+            let link = link.components().collect::<PathBuf>();
+            fs::rename(&link, config.path().join("moved")).unwrap();
+            symlink(outside.path().join(swapped), &link).unwrap();
+            let loaded = read(listed);
+            assert!(loaded.themes.is_empty(), "{swapped:?}");
+            assert!(!loaded.errors.is_empty(), "{swapped:?}");
+        }
     }
 
     #[cfg(unix)]
