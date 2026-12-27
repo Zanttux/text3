@@ -24,6 +24,8 @@ Release steps:
    docs/STATUS.md (`--dry-run` lists them first); then rename
    `## [Unreleased]` to `## [x.y.z] — date` there and put a new, empty
    `## [Unreleased]` above it (the collate script and its tests need it).
+   Everyone in `git log --format=%an vLAST..main` who is not a maintainer
+   or a bot is in CONTRIBUTORS.md and thanked in the entry.
 2. Cargo.toml version and the CHANGELOG.md `## [x.y.z]` section match the
    tag, and the version with its date is the first `<release>` in
    `packaging/linux/io.github.zanttux.text3.metainfo.xml`

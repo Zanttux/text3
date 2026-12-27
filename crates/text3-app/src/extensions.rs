@@ -613,7 +613,12 @@ fn read_file(
         Kind::Theme => match open_plain(&f.path, FILE_DEPTH) {
             Ok(file) => match themes::load_from(file, f.name.clone()) {
                 Ok(t) => match theme_entry(package, &stem, t) {
-                    Ok(entry) => out.themes.push(entry),
+                    Ok(mut entry) => {
+                        // Here, not for the theme read before the first
+                        // frame (#966).
+                        entry.low_contrast = themes::low_contrast(entry.palette);
+                        out.themes.push(entry);
+                    }
                     Err(e) => fail(Reason::Theme(e)),
                 },
                 Err(e) => fail(Reason::Theme(e)),

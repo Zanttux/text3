@@ -141,11 +141,13 @@ from the latest runs. Method, machines, versions and all numbers:
 | ![CSV file shown as a table](docs/screenshots/csv.png) | ![Editor in the light theme](docs/screenshots/light.png) |
 | **Split editor** | **Log viewer** |
 | ![Two files side by side in a split editor](docs/screenshots/split.png) | ![Log viewer with level colours and a filter](docs/screenshots/log.png) |
+| **Windows** | **Linux** |
+| ![Text³ on Windows 11 with a Markdown file and its preview](store/msstore/en-US/screenshots/2-markdown.png) | ![Text³ on Linux with the find bar open](docs/screenshots/linux/find.png) |
 | **High contrast** | |
 | ![Editor in the high-contrast theme](docs/screenshots/contrast.png) | |
 
-Screenshots are from a real build (macOS, release profile), taken by
-`scripts/screenshots/shoot.py`.
+Screenshots are from real builds, taken by `scripts/screenshots/shoot.py`
+(macOS, unless named), `shoot-windows.ps1` and `shoot-linux.sh`.
 
 ## Principles
 
@@ -184,7 +186,8 @@ Run the checks used in CI:
 ## How Text³ is made
 
 Claude, an AI model by Anthropic, writes and maintains the code, tests and documentation under the
-direction of the project's founder. Human contributions are welcome; see
+direction of the project's founder. Thank you to the people in
+[CONTRIBUTORS.md](CONTRIBUTORS.md) for their work. Human contributions are welcome; see
 [CONTRIBUTING.md](CONTRIBUTING.md), the wiki page
 [Contributing and translating](https://github.com/Zanttux/text3/wiki/Contributing-and-translating)
 and [Discussions](https://github.com/Zanttux/text3/discussions). We disclose AI involvement accurately

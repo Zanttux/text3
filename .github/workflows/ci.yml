@@ -176,7 +176,10 @@ jobs:
         shell: pwsh
         run: |
           if (-not (Get-Command rustup -ErrorAction SilentlyContinue)) {
-            Invoke-WebRequest https://static.rust-lang.org/rustup/dist/aarch64-pc-windows-msvc/rustup-init.exe -OutFile "$env:RUNNER_TEMP\rustup-init.exe"
+            # A fixed version, compared with its checksum before it runs (#1023).
+            Invoke-WebRequest https://static.rust-lang.org/rustup/archive/1.29.4/aarch64-pc-windows-msvc/rustup-init.exe -OutFile "$env:RUNNER_TEMP\rustup-init.exe"
+            $sha = (Get-FileHash "$env:RUNNER_TEMP\rustup-init.exe" -Algorithm SHA256).Hash
+            if ($sha -ne "0d1c9c7694cc96d5d578fbc014b0dad3ee9672759a8647e2db36198ba9fa8297") { Write-Error "rustup-init.exe has another checksum: $sha"; exit 1 }
             & "$env:RUNNER_TEMP\rustup-init.exe" -y --default-toolchain none --profile minimal
             if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
             "$env:USERPROFILE\.cargo\bin" | Out-File -Append -Encoding utf8 $env:GITHUB_PATH
