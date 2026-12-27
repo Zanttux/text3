@@ -1063,10 +1063,12 @@ impl Editor {
         layer.visual = None;
         if cur.anchor != cur.head {
             // The layer's head is on the last selected character.
+            let (lo, hi) = (cur.anchor.min(cur.head), cur.anchor.max(cur.head));
+            let last = text3_core::vim::last_char(self.doc.rope(), lo, hi);
             let (anchor, head) = if cur.head > cur.anchor {
-                (cur.anchor, cur.head - 1)
+                (lo, last)
             } else {
-                (cur.anchor - 1, cur.head)
+                (last, lo)
             };
             layer.vim.select(anchor);
             layer.visual = Some(VimVisual {

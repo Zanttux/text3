@@ -301,6 +301,17 @@ fn norm(r: &Rope, p: usize) -> usize {
     }
 }
 
+/// The last char of the non-empty range `from..to`; for a CRLF its `\r`,
+/// so that a caret put there is not between the two.
+pub fn last_char(r: &Rope, from: usize, to: usize) -> usize {
+    let i = to - 1;
+    if i > from && at(r, i) == Some('\n') && at(r, i - 1) == Some('\r') {
+        i - 1
+    } else {
+        i
+    }
+}
+
 /// One past the char at `i`, both chars of a CRLF: a selection that ends
 /// on the line break takes the whole of it.
 pub fn char_end(r: &Rope, i: usize) -> usize {
@@ -485,6 +496,15 @@ impl Vim {
         self.no_repeat = false;
         self.merge_next = false;
         self.ins_text.clear();
+    }
+
+    /// The host edited the text itself during an Insert session (it replaced
+    /// a selection, or typed at several carets): the session is no longer
+    /// only what was typed here, so a count and `.` must not repeat it.
+    pub fn insert_edited_elsewhere(&mut self) {
+        self.ins_count = 1;
+        self.ins_text.clear();
+        self.no_repeat = true;
     }
 
     /// Take over a selection made without the machine (mouse, Shift and an
@@ -826,6 +846,7 @@ impl Vim {
                 };
                 if self.mode.0 == m {
                     self.mode.0 = Mode::Normal;
+                    ctx.caret = norm(&ctx.rope, ctx.caret);
                 } else {
                     self.mode.0 = m;
                 }
