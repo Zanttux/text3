@@ -91,6 +91,7 @@ mod fonts;
 mod pickers;
 use fonts::*;
 use pickers::*;
+use recipes_run::PaletteCmd;
 use window_place::WindowPlace;
 mod bench;
 mod changes;
@@ -100,6 +101,7 @@ mod default_apps;
 mod dialogs;
 mod dispatch;
 pub(crate) mod end_session;
+mod extension_packages;
 mod file_ops;
 mod floating_windows;
 mod fonts_glue;
@@ -108,6 +110,7 @@ mod frame_bench;
 mod goto_anything;
 mod goto_palette;
 mod history_ui;
+mod icon_packs;
 mod language_pick;
 #[cfg(test)]
 mod locale_memory_tests;
@@ -120,6 +123,9 @@ mod preview_bench;
 mod preview_pane;
 mod print;
 mod quit_wait;
+mod recipes_run;
+#[cfg(test)]
+mod recipes_tests;
 mod session;
 mod sidebar;
 mod spelling;
@@ -167,7 +173,9 @@ type CaretPosition = (TabId, Revision, usize, usize, usize);
 struct ReplacePreview {
     tab: TabId,
     revision: Revision,
-    tx: text3_core::Transaction,
+    /// The replacements; a recipe's result (#956) has `recipe` instead.
+    tx: Option<text3_core::Transaction>,
+    recipe: Option<recipes_run::Pending>,
     count: usize,
     /// (line, before, after) for the first changed lines.
     lines: Vec<(usize, String, String)>,
@@ -663,6 +671,12 @@ pub struct Shell {
     /// Saved, named macros (the `macros` file in the config folder).
     saved_macros: MacroStore,
     replace_preview: Option<ReplacePreview>,
+    /// A recipe running off the UI thread (#956).
+    recipe_job: Option<recipes_run::Running>,
+    /// The recipe files, listed when the palette or picker opens and
+    /// dropped when it closes: nothing is read before that.
+    recipe_list: Option<Vec<text3_app::recipes::Entry>>,
+    recipe_listing: Option<text3_app::recipes::Listing>,
     about_open: bool,
     /// The one-time support note is open (#917), its check box, and the
     /// first frame (Done takes focus).
@@ -685,6 +699,8 @@ pub struct Shell {
     lang_pick: Option<language_pick::LanguagePick>,
     /// The user's `.language` files (#467).
     user_langs: user_languages::UserLanguages,
+    /// Extension packages, data only (#942).
+    ext: extension_packages::Extensions,
     /// Indentation chosen in the status bar for one tab, over
     /// `.editorconfig` and the settings (#194). Not kept across restarts.
     indent_override: HashMap<TabId, text3_app::editorconfig::Indent>,
@@ -768,6 +784,8 @@ pub struct Shell {
     shortcut_moved: Vec<String>,
     /// Result of the last Notepad++ shortcut import (text, is error).
     shortcut_import: Option<(String, bool)>,
+    /// The result line of the last Import theme (text, is an error).
+    theme_import: Option<(String, bool)>,
     palette: Palette,
     /// Spell check (roadmap): per-tab switch, engine, caches.
     spell: spelling::SpellState,
@@ -843,6 +861,8 @@ pub struct Shell {
     /// Bundled and user colour themes, and user theme files that failed
     /// (#501: the folder is read in the background).
     themes: user_themes::UserThemes,
+    /// The icon pack list and the chosen pack's state (#937).
+    icon_packs: icon_packs::IconPacks,
     /// Set once the session was recorded for the current quit attempt.
     quit_recorded: bool,
     /// A quit that keeps drawing while writes finish (#604).
@@ -1254,6 +1274,9 @@ impl Shell {
             macro_cmds: Vec::new(),
             saved_macros,
             replace_preview: None,
+            recipe_job: None,
+            recipe_list: None,
+            recipe_listing: None,
             about_open: false,
             support_open: false,
             support_off: false,
@@ -1265,6 +1288,7 @@ impl Shell {
             lang_override: HashMap::new(),
             lang_pick: None,
             user_langs: Default::default(),
+            ext: Default::default(),
             indent_override: HashMap::new(),
             settings_tab: SettingsTab::General,
             toolbar: Default::default(),
@@ -1296,6 +1320,7 @@ impl Shell {
             recording: None,
             shortcut_moved: Vec::new(),
             shortcut_import: None,
+            theme_import: None,
             palette: Palette::default(),
             compares: HashMap::new(),
             focus_mode: None,
@@ -1334,6 +1359,7 @@ impl Shell {
             os_high_contrast: text3_platform::high_contrast(),
             seen_system: (true, None),
             themes: Default::default(),
+            icon_packs: Default::default(),
             quit_recorded: false,
             quit_wait: None,
             quit_history_done: false,
@@ -1386,6 +1412,12 @@ impl Shell {
             copy: self.t("edit-copy", &[]),
             paste: self.t("edit-paste", &[]),
             select_all: self.t("edit-select-all", &[]),
+            stage_change: if text3_app::MAC_STORE {
+                String::new()
+            } else {
+                self.t("edit-stage-change", &[])
+            },
+            discard_change: self.t("edit-discard-change", &[]),
         }
     }
 
@@ -1438,7 +1470,8 @@ impl Shell {
                     self.replace_preview = Some(ReplacePreview {
                         tab: id,
                         revision: doc.revision(),
-                        tx,
+                        tx: Some(tx),
+                        recipe: None,
                         count,
                         lines,
                     });
@@ -1569,6 +1602,7 @@ impl Shell {
             | A::OpenFolder
             | A::CheckUpdates
             | A::OpenLanguagesFolder
+            | A::OpenExtensionsFolder
             | A::ClearHistory
             | A::FocusNextRegion
             | A::FocusPrevRegion
@@ -1616,14 +1650,15 @@ impl Shell {
         }
     }
 
+    /// The chosen colour theme, if it is in the list.
+    fn chosen_entry(&self) -> Option<&crate::themes::ThemeEntry> {
+        let id = self.settings.color_theme.as_ref()?;
+        self.themes.list.iter().find(|t| &t.id == id)
+    }
+
     /// The palette of the chosen colour theme, if it is in the list.
     fn chosen_palette(&self) -> Option<&'static theme::Palette> {
-        let id = self.settings.color_theme.as_ref()?;
-        self.themes
-            .list
-            .iter()
-            .find(|t| &t.id == id)
-            .map(|t| t.palette)
+        self.chosen_entry().map(|t| t.palette)
     }
 
     /// Run a text tool on the selection (or whole document) as one edit.
@@ -1944,6 +1979,13 @@ impl Shell {
             marks,
             changes,
             gutter: self.focus_mode.is_none(),
+            current_match: (self.find.open && active)
+                .then(|| {
+                    self.find
+                        .matches
+                        .index_of(&editor.selections().primary().range())
+                })
+                .flatten(),
             spelling,
             spell_menu,
             minimap: self.settings.minimap && self.focus_mode.is_none(),
@@ -1977,6 +2019,7 @@ impl Shell {
         }
         let spell_action = view.spell_action.take();
         let vim_too_large = std::mem::take(&mut view.vim_too_large);
+        let change_action = view.change_action.take();
         if touched {
             self.status = None;
         }
@@ -1989,6 +2032,9 @@ impl Shell {
         self.after_words(id, pane);
         if let Some(a) = spell_action {
             self.spell_action(id, a);
+        }
+        if let Some(stage) = change_action {
+            self.change_command(stage);
         }
         touched
     }
@@ -2116,7 +2162,10 @@ impl eframe::App for Shell {
         self.track_window(&ctx);
         self.poll_fonts(&ctx);
         self.poll_user_languages();
+        self.poll_extensions();
         self.poll_themes();
+        self.apply_icon_pack();
+        self.poll_icon_packs();
         if self.print_needs_poll() {
             self.poll_print(&ctx);
         }
@@ -2415,6 +2464,7 @@ impl eframe::App for Shell {
         self.default_apps_window(&ctx);
         self.history_window(&ctx);
         self.replace_preview_window(&ctx);
+        self.recipe_frame(&ctx);
         self.about_window(&ctx);
         self.support_window(&ctx);
         self.encoding_window(&ctx);
@@ -2439,12 +2489,12 @@ impl eframe::App for Shell {
         {
             self.goto_palette(&ctx);
         } else if self.palette.open && self.dialog.is_none() {
-            let entries: Vec<Entry> = MenuAction::ALL
+            let mut entries: Vec<Entry<PaletteCmd>> = MenuAction::ALL
                 .into_iter()
                 .filter(|a| *a != MenuAction::CommandPalette)
                 .filter(|a| a.available())
                 .map(|a| Entry {
-                    action: a,
+                    action: PaletteCmd::Menu(a),
                     label: self.t(a.label_id(), &[]).trim_end_matches('…').to_owned(),
                     shortcut: a
                         .shortcut(&self.settings.keymap)
@@ -2453,14 +2503,22 @@ impl eframe::App for Shell {
                     enabled: self.enabled(a),
                 })
                 .collect();
+            entries.extend(self.recipe_palette_entries());
             let hint = self.t("palette-placeholder", &[]);
             if let Some(a) = self.palette.show(&ctx, &entries, &hint) {
-                self.dispatch(a, &ctx);
+                match a {
+                    PaletteCmd::Menu(a) => self.dispatch(a, &ctx),
+                    PaletteCmd::Recipe(i) => self.run_listed_recipe(i),
+                }
                 self.refocus = true;
                 ctx.request_repaint();
             } else if !self.palette.open {
                 self.focus_active();
             }
+        }
+        if !self.palette.open {
+            self.recipe_list = None;
+            self.recipe_listing = None;
         }
         self.check_system_appearance(&ctx);
         self.apply_theme(&ctx);
@@ -2894,3 +2952,57 @@ mod status_same_frame_tests;
 
 #[cfg(test)]
 mod vim_tests;
+
+/// Convert the chosen `.tmTheme` or VS Code theme into a new `.theme` file
+/// in `dir`: the one-line result (text, is an error) for Settings (#938).
+fn import_theme_file(path: &Path, dir: Option<&Path>, l10n: &Localizer) -> (String, bool) {
+    use crate::theme_import::{self, ImportError, MAX_BYTES};
+    use std::io::Read;
+    let lt = |id: &str, args: &[(&str, FluentValue<'_>)]| tr(l10n, id, args);
+    let name = path
+        .file_name()
+        .map(|n| n.to_string_lossy().into_owned())
+        .unwrap_or_default();
+    let fail = |reason: String| {
+        (
+            lt(
+                "settings-theme-import-failed",
+                &[("name", name.clone().into()), ("reason", reason.into())],
+            ),
+            true,
+        )
+    };
+    let Some(dir) = dir else {
+        return fail(lt("settings-theme-import-no-folder", &[]));
+    };
+    let mut bytes = Vec::new();
+    // Read at most one byte past the cap so a huge file is not loaded.
+    if let Err(e) =
+        std::fs::File::open(path).and_then(|f| f.take(MAX_BYTES as u64 + 1).read_to_end(&mut bytes))
+    {
+        return fail(e.to_string());
+    }
+    let stem = path
+        .file_stem()
+        .map(|n| n.to_string_lossy().into_owned())
+        .unwrap_or_default();
+    match theme_import::convert(&bytes, &stem) {
+        Ok(imported) => match theme_import::write_new(dir, &imported) {
+            Ok(file) => (
+                lt(
+                    "settings-theme-import-done",
+                    &[
+                        ("file", file.into()),
+                        ("colours", imported.colours.into()),
+                        ("dropped", imported.dropped.into()),
+                    ],
+                ),
+                false,
+            ),
+            Err(e) => fail(e.to_string()),
+        },
+        Err(ImportError::TooLarge) => fail(lt("settings-theme-import-too-large", &[])),
+        Err(ImportError::Invalid) => fail(lt("settings-theme-import-invalid", &[])),
+        Err(ImportError::NoColours) => fail(lt("settings-theme-import-no-colours", &[])),
+    }
+}

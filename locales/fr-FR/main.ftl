@@ -128,6 +128,14 @@ settings-theme = Thème
 settings-theme-system = Selon le système
 settings-theme-system-detail = Suit les réglages clair, sombre et contraste élevé du système.
 settings-theme-open-folder = Ouvrir le dossier des thèmes
+settings-theme-import = Importer un thème…
+settings-theme-import-hint = Choisissez un .tmTheme TextMate ou un thème de couleurs VS Code (.json). Il est converti une fois en fichier .theme dans le dossier des thèmes.
+settings-theme-import-done = Importé sous { $file }. Couleurs : { $colours }. Réglages non utilisés : { $dropped }.
+settings-theme-import-failed = Impossible d’importer { $name } : { $reason }
+settings-theme-import-too-large = Le fichier dépasse 1 Mio.
+settings-theme-import-invalid = Le fichier n’est ni un .tmTheme TextMate ni un thème de couleurs VS Code.
+settings-theme-import-no-colours = Le thème n’a aucune couleur que Text³ puisse utiliser.
+settings-theme-import-no-folder = Il n’y a pas de dossier de réglages.
 # Settings › Appearance check box. The arrows scroll the row of open-file tabs sideways.
 settings-tab-scroll-arrows = Afficher des flèches pour faire défiler les onglets
 settings-tab-scroll-arrows-detail = Les flèches apparaissent à gauche des onglets quand ils ne tiennent pas tous.
@@ -862,11 +870,15 @@ theme-error-line = { $file }, ligne { $line } : { $reason }
 theme-error-format = clé = valeur attendu
 theme-error-key = clé inconnue « { $key } »
 theme-error-color = « { $key } » n’est pas une couleur #RRGGBB
+theme-error-style = « { $key } » ne peut être suivi, après la couleur, que de bold, italic ou underline
 theme-error-name = { $file } : le nom manque
 theme-error-size = { $file } dépasse { $max } Ko
 theme-error-encoding = { $file } n’est pas du texte UTF-8
 theme-error-read = Impossible de lire { $file } : { $reason }
 theme-error-too-many = { $file } n’a pas été lu : seuls les { $max } premiers fichiers de thème sont lus
+theme-error-kept = { $error }. Le thème garde son apparence actuelle ; corrigez le fichier et enregistrez-le à nouveau.
+theme-file-missing = Le fichier du thème est absent ou vide. Le thème garde son apparence actuelle ; restaurez le fichier et enregistrez-le.
+theme-contrast-low = Contraste faible : « { $key } » sur « { $background } » est de { $ratio }:1. Au moins { $needed }:1 est recommandé.
 
 file-print = Imprimer…
 file-export-pdf = Exporter en PDF…
@@ -943,6 +955,18 @@ tools-compare-committed = Comparer avec la version validée
 compare-committed-label = Version validée
 edit-next-change = Modification suivante
 edit-prev-change = Modification précédente
+edit-stage-change = Indexer la modification
+edit-discard-change = Annuler la modification
+change-staged = Modification { $index } sur { $total } indexée.
+change-staged-unsaved = Modification { $index } sur { $total } indexée depuis le texte de l’éditeur (pas encore enregistré).
+change-discarded = Modification { $index } sur { $total } annulée.
+change-already-staged = La modification { $index } est déjà indexée.
+change-none-here = Il n’y a aucune modification au niveau du curseur.
+change-err-no-git = Git est introuvable. Rien n’a été modifié.
+change-err-locked = Git est occupé par une autre opération (index.lock). Réessayez dans un instant.
+change-err-conflict = Ce fichier contient des conflits de fusion. Résolvez-les d’abord.
+change-err-failed = Impossible d’indexer la modification : { $reason }. Votre texte est inchangé.
+change-err-encoding = Seuls les fichiers UTF-8 peuvent être indexés. Rien n’a été modifié.
 settings-change-marks = Marquer les lignes modifiées dans la marge
 change-added = Modification { $index } sur { $total }, { $count ->
     [1] ligne { $first }
@@ -980,3 +1004,54 @@ vim-label-command = Ligne de commande
 vim-not-found = Motif introuvable : { $pattern }
 vim-no-search = Aucune recherche précédente
 vim-not-a-command = Pas une commande Text³ : { $text }
+
+# Extension packages, data only (#942). A package is a folder in the
+# extensions folder; “package” and “extension” mean that, not a software
+# update or a spelling dictionary.
+extensions-open-folder = Ouvrir le dossier des extensions
+extensions-folder-failed = Le dossier des extensions n’a pas pu être ouvert : { $reason }
+extension-error-package = { $package } : { $reason }
+extension-error-manifest = package.toml est absent ou invalide
+extension-error-id = le nom du dossier ne peut utiliser que a-z, 0-9 et « - », 32 caractères au plus
+extension-error-limit = plus de { $max } { $what }
+extension-what-packages = paquets
+extension-what-files = fichiers
+extension-error-link = « { $file } » est un lien ; les liens ne sont pas suivis
+extension-error-recipe = { $file } n’est pas du texte UTF-8 de { $max } Ko au plus
+extension-error-clash = « { $name } » est déjà utilisé ; celui-ci n’a pas été chargé
+extension-error-claimed = « { $name } » utilise des types de fichier qu’un langage intégré gère déjà ; celui-ci n’a pas été chargé
+extension-error-more = et { $count } autres problèmes
+extension-what-recipe-mb = Mo de fichiers de recettes
+
+settings-icons = Icônes
+settings-icons-default = Text³ (par défaut)
+icon-pack-error-size = Le jeu d’icônes « { $name } » dépasse { $max } Ko ; les icônes intégrées sont utilisées
+icon-pack-error-encoding = Le jeu d’icônes « { $name } » n’est pas du texte UTF-8 ; les icônes intégrées sont utilisées
+icon-pack-error-read = Le jeu d’icônes « { $name } » n’a pas pu être lu : { $reason }
+icon-pack-skipped = Jeu d’icônes « { $name } » : { $count } non utilisées, les icônes intégrées sont dessinées à la place. Premier problème à la ligne { $line } : { $reason }
+icon-pack-why-syntax = non compris
+icon-pack-why-range = un nombre est hors de -2 à 18 (rayon de cercle 0,1 à 10)
+icon-pack-why-size = trop de segments ou de points
+icon-pack-why-duplicate = l’icône est définie deux fois
+icon-pack-why-many = seules les 200 premières icônes sont lues
+
+# Recipes (#956)
+menu-recipes = Recettes
+tools-run-recipe = Exécuter une recette…
+tools-open-recipes-folder = Ouvrir le dossier des recettes
+recipe-palette-entry = Recette : { $name }
+recipe-pick-hint = Choisissez une recette à exécuter
+recipe-pick-none = Aucune recette pour l’instant. Placez des fichiers .t3recipe.json dans le dossier des recettes (Outils › Recettes › Ouvrir le dossier des recettes).
+recipe-error-step-failed = L’étape { $n } ({ $action }) n’a pas pu s’exécuter : { $reason }. Votre texte n’a pas été modifié.
+recipe-error-unknown-step = Cette recette utilise une action que Text³ ne connaît pas ({ $id }). Elle n’a pas été exécutée.
+recipe-error-invalid = Ce fichier de recette n’est pas valide. Votre texte n’a pas été modifié.
+recipe-cancelled = Recette annulée. Votre texte n’a pas été modifié.
+recipe-done = Recette terminée. Étapes : { $count }. Annuler la rétablit.
+recipe-stale = Le texte a changé pendant l’exécution de la recette. Votre texte n’a pas été modifié.
+recipe-reason-too-large = le résultat dépasse 64 Mo
+recipe-running = Exécution de { $name }…
+recipe-preview-title = Aperçu : { $name }
+recipe-preview-confirm = Appliquer la recette
+recipe-folder-failed = Le dossier des recettes n’a pas pu être ouvert : { $reason }
+recipe-loading = Recherche des recettes…
+recipe-error-crashed = La recette s’est arrêtée de façon inattendue. Votre texte n’a pas été modifié.

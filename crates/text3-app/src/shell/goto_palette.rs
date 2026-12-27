@@ -251,6 +251,10 @@ impl Shell {
                 }
                 None
             }
+            Mode::Recipes => {
+                self.recipe_picker(ctx);
+                None
+            }
             Mode::Anything => {
                 self.goto_anything(ctx);
                 None

@@ -23,15 +23,21 @@ Text³ is pronounced “Text Cubed”. Written in Rust for Windows, macOS and Li
 ![Text³ in the dark theme: Markdown source on the left, the preview with a Mermaid sequence diagram on the right](docs/screenshots/markdown.webp)
 
 > **Status: pre-alpha.** Download the latest release,
-> [0.2.5](https://github.com/Zanttux/text3/releases/tag/v0.2.5), or the
+> [0.2.6](https://github.com/Zanttux/text3/releases/tag/v0.2.6), or the
 > [nightly build](https://github.com/Zanttux/text3/releases/tag/nightly)
-> made automatically from every change. macOS builds are signed with a
-> Developer ID and notarized by Apple; Windows and Linux builds are not
-> signed yet (Windows SmartScreen may warn). Tested by hand on macOS and
+> made automatically from every change. Tested by hand on macOS and
 > Windows 11; Linux is built and tested in CI but not yet tried
 > interactively. Builds: Windows x64 and Arm64, macOS Apple silicon and
 > Intel, Linux x64 and Arm64. The Intel Mac, Windows Arm64 and Linux Arm64
 > builds are made natively in CI and have not yet been tried by a person.
+
+What is signed in these downloads:
+
+- **macOS**: signed with an Apple Developer ID and notarized by Apple, so
+  it opens normally.
+- **Windows**: not code-signed yet. SmartScreen may warn on the first
+  start: choose More info, then Run anyway.
+- **Linux**: not signed.
 
 **Free on GitHub, or a support build from a store.** The download above
 is always free, with every feature. The
@@ -135,11 +141,13 @@ from the latest runs. Method, machines, versions and all numbers:
 | ![CSV file shown as a table](docs/screenshots/csv.png) | ![Editor in the light theme](docs/screenshots/light.png) |
 | **Split editor** | **Log viewer** |
 | ![Two files side by side in a split editor](docs/screenshots/split.png) | ![Log viewer with level colours and a filter](docs/screenshots/log.png) |
+| **Windows** | **Linux** |
+| ![Text³ on Windows 11 with a Markdown file and its preview](store/msstore/en-US/screenshots/2-markdown.png) | ![Text³ on Linux with the find bar open](docs/screenshots/linux/find.png) |
 | **High contrast** | |
 | ![Editor in the high-contrast theme](docs/screenshots/contrast.png) | |
 
-Screenshots are from a real build (macOS, release profile), taken by
-`scripts/screenshots/shoot.py`.
+Screenshots are from real builds, taken by `scripts/screenshots/shoot.py`
+(macOS, unless named), `shoot-windows.ps1` and `shoot-linux.sh`.
 
 ## Principles
 
@@ -149,12 +157,14 @@ says otherwise. See [PRIVACY.md](PRIVACY.md).
 
 ## Packages
 
-`scripts/package.py` builds unsigned packages for the current platform:
+`scripts/package.py` builds packages for the current platform (unsigned
+unless you give it an Apple Developer ID on macOS):
 an installer (Windows per-user setup, macOS `.dmg`, Linux `.deb`) and a
 portable archive that keeps its settings and data in its own folder
 (delete the `text3-portable` file to use your profile instead), each
 with the license, third-party notices and a checksum; the `Package` workflow builds all
-three and publishes them as the `nightly` pre-release on every change.
+three, signs and notarizes the macOS ones, and publishes them as the
+`nightly` pre-release on every change.
 
 ## Building
 

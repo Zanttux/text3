@@ -120,6 +120,14 @@ settings-theme = テーマ
 settings-theme-system = システムに合わせる
 settings-theme-system-detail = システムのライト、ダーク、ハイコントラストの設定に従います。
 settings-theme-open-folder = テーマフォルダを開く
+settings-theme-import = テーマをインポート…
+settings-theme-import-hint = TextMate の .tmTheme または VS Code のカラーテーマ (.json) を選択します。テーマフォルダーに .theme ファイルとして一度だけ変換されます。
+settings-theme-import-done = { $file } としてインポートしました。色: { $colours }。未使用の設定: { $dropped }。
+settings-theme-import-failed = { $name } をインポートできませんでした: { $reason }
+settings-theme-import-too-large = ファイルが 1 MiB を超えています。
+settings-theme-import-invalid = TextMate の .tmTheme でも VS Code のカラーテーマでもありません。
+settings-theme-import-no-colours = Text³ で使える色がテーマにありません。
+settings-theme-import-no-folder = 設定フォルダーがありません。
 # Settings › Appearance check box. The arrows scroll the row of open-file tabs sideways.
 settings-tab-scroll-arrows = タブをスクロールする矢印を表示
 settings-tab-scroll-arrows-detail = すべてのタブが収まらないとき、タブの左側に矢印が表示されます。
@@ -808,11 +816,15 @@ theme-error-line = { $file }、{ $line } 行目: { $reason }
 theme-error-format = 「キー = 値」の形式が必要です
 theme-error-key = 不明なキー「{ $key }」
 theme-error-color = 「{ $key }」は #RRGGBB 形式の色ではありません
+theme-error-style = 「{ $key }」の色の後ろに書けるのは bold、italic、underline のみです
 theme-error-name = { $file }: 名前がありません
 theme-error-size = { $file } が { $max } KB を超えています
 theme-error-encoding = { $file } は UTF-8 テキストではありません
 theme-error-read = { $file } を読み込めませんでした: { $reason }
 theme-error-too-many = { $file } は読み込まれませんでした: 読み込むのは最初の { $max } 個のテーマファイルだけです
+theme-error-kept = { $error }。テーマは現在の見た目のままです。ファイルを修正して保存し直してください。
+theme-file-missing = テーマファイルが見つからないか空です。テーマは現在の見た目のままです。ファイルを復元して保存してください。
+theme-contrast-low = コントラスト不足: 「{ $background }」上の「{ $key }」は { $ratio }:1 です。{ $needed }:1 以上を推奨します。
 
 file-print = プリント…
 file-export-pdf = PDF として書き出す…
@@ -889,6 +901,18 @@ tools-compare-committed = コミット済みのバージョンと比較
 compare-committed-label = コミット済みのバージョン
 edit-next-change = 次の変更
 edit-prev-change = 前の変更
+edit-stage-change = 変更をステージ
+edit-discard-change = 変更を破棄
+change-staged = 変更 { $index }/{ $total } をステージしました。
+change-staged-unsaved = エディタ内のテキストから変更 { $index }/{ $total } をステージしました (未保存)。
+change-discarded = 変更 { $index }/{ $total } を破棄しました。
+change-already-staged = 変更 { $index } はすでにステージされています。
+change-none-here = キャレット位置に変更はありません。
+change-err-no-git = Git が見つかりません。何も変更されていません。
+change-err-locked = Git が別の操作を実行中です (index.lock)。しばらくしてからもう一度お試しください。
+change-err-conflict = このファイルにはマージの競合があります。先に解決してください。
+change-err-failed = 変更をステージできませんでした: { $reason }。テキストは変更されていません。
+change-err-encoding = UTF-8 のファイルのみステージできます。何も変更されていません。
 settings-change-marks = 変更された行を余白に表示
 change-added = 変更 { $index }/{ $total }、{ $count ->
     [1] { $first } 行目
@@ -926,3 +950,54 @@ vim-label-command = コマンドライン
 vim-not-found = パターンが見つかりません: { $pattern }
 vim-no-search = 以前の検索はありません
 vim-not-a-command = Text³ のコマンドではありません: { $text }
+
+# Extension packages, data only (#942). A package is a folder in the
+# extensions folder; “package” and “extension” mean that, not a software
+# update or a spelling dictionary.
+extensions-open-folder = 拡張機能フォルダーを開く
+extensions-folder-failed = 拡張機能フォルダーを開けませんでした: { $reason }
+extension-error-package = { $package }: { $reason }
+extension-error-manifest = package.toml がないか、無効です
+extension-error-id = フォルダー名には a-z、0-9、「-」だけを使え、32 文字までです
+extension-error-limit = { $max } 個を超える{ $what }
+extension-what-packages = パッケージ
+extension-what-files = ファイル
+extension-error-link = 「{ $file }」はリンクです。リンクはたどりません
+extension-error-recipe = { $file } は { $max } KB 以下の UTF-8 テキストではありません
+extension-error-clash = 「{ $name }」はすでに使われています。これは読み込まれませんでした
+extension-error-claimed = 「{ $name }」は組み込み言語がすでに扱っているファイル種別を使っています。これは読み込まれませんでした
+extension-error-more = ほか { $count } 件の問題
+extension-what-recipe-mb = MB のレシピファイル
+
+settings-icons = アイコン
+settings-icons-default = Text³（既定）
+icon-pack-error-size = アイコンパック「{ $name }」は { $max } KB を超えています。内蔵アイコンを使います
+icon-pack-error-encoding = アイコンパック「{ $name }」は UTF-8 のテキストではありません。内蔵アイコンを使います
+icon-pack-error-read = アイコンパック「{ $name }」を読み込めませんでした: { $reason }
+icon-pack-skipped = アイコンパック「{ $name }」: { $count } 件は使われず、内蔵アイコンで描画します。最初の問題は { $line } 行目: { $reason }
+icon-pack-why-syntax = 理解できません
+icon-pack-why-range = 数値が -2 から 18 の範囲外です（円の半径は 0.1 から 10）
+icon-pack-why-size = 線分または点が多すぎます
+icon-pack-why-duplicate = アイコンが 2 回定義されています
+icon-pack-why-many = 読み込まれるのは先頭の 200 個のアイコンだけです
+
+# Recipes (#956)
+menu-recipes = レシピ
+tools-run-recipe = レシピを実行…
+tools-open-recipes-folder = レシピフォルダを開く
+recipe-palette-entry = レシピ: { $name }
+recipe-pick-hint = 実行するレシピを選択
+recipe-pick-none = レシピはまだありません。.t3recipe.json ファイルをレシピフォルダに置いてください（ツール › レシピ › レシピフォルダを開く）。
+recipe-error-step-failed = ステップ { $n }（{ $action }）を実行できませんでした: { $reason }。テキストは変更されていません。
+recipe-error-unknown-step = このレシピは Text³ にない操作（{ $id }）を使っています。実行されませんでした。
+recipe-error-invalid = このレシピファイルは無効です。テキストは変更されていません。
+recipe-cancelled = レシピをキャンセルしました。テキストは変更されていません。
+recipe-done = レシピが完了しました。ステップ数: { $count }。元に戻すで取り消せます。
+recipe-stale = レシピの実行中にテキストが変更されました。テキストは変更されていません。
+recipe-reason-too-large = 結果が 64 MB を超えています
+recipe-running = { $name } を実行中…
+recipe-preview-title = プレビュー: { $name }
+recipe-preview-confirm = レシピを適用
+recipe-folder-failed = レシピフォルダを開けませんでした: { $reason }
+recipe-loading = レシピを検索中…
+recipe-error-crashed = レシピが予期せず停止しました。テキストは変更されていません。

@@ -120,6 +120,14 @@ settings-theme = 테마
 settings-theme-system = 시스템 설정 따르기
 settings-theme-system-detail = 시스템의 밝게, 어둡게, 고대비 설정을 따릅니다.
 settings-theme-open-folder = 테마 폴더 열기
+settings-theme-import = 테마 가져오기…
+settings-theme-import-hint = TextMate .tmTheme 또는 VS Code 색 테마(.json)를 선택하세요. 테마 폴더에 .theme 파일로 한 번 변환됩니다.
+settings-theme-import-done = { $file }(으)로 가져왔습니다. 색: { $colours }. 사용하지 않은 설정: { $dropped }.
+settings-theme-import-failed = { $name }을(를) 가져올 수 없습니다: { $reason }
+settings-theme-import-too-large = 파일이 1 MiB보다 큽니다.
+settings-theme-import-invalid = TextMate .tmTheme도 VS Code 색 테마도 아닙니다.
+settings-theme-import-no-colours = Text³에서 쓸 수 있는 색이 테마에 없습니다.
+settings-theme-import-no-folder = 설정 폴더가 없습니다.
 # Settings › Appearance check box. The arrows scroll the row of open-file tabs sideways.
 settings-tab-scroll-arrows = 탭을 스크롤하는 화살표 표시
 settings-tab-scroll-arrows-detail = 모든 탭이 들어가지 않으면 탭 왼쪽에 화살표가 나타납니다.
@@ -808,11 +816,15 @@ theme-error-line = { $file }, { $line }행: { $reason }
 theme-error-format = 키 = 값 형식이 필요합니다
 theme-error-key = 알 수 없는 키 “{ $key }”
 theme-error-color = “{ $key }”은(는) #RRGGBB 색이 아닙니다
+theme-error-style = “{ $key }”에는 색 뒤에 bold, italic, underline만 쓸 수 있습니다
 theme-error-name = { $file }: 이름이 없습니다
 theme-error-size = { $file }의 크기가 { $max }KB를 넘습니다
 theme-error-encoding = { $file }은(는) UTF-8 텍스트가 아닙니다
 theme-error-read = { $file }을(를) 읽을 수 없습니다: { $reason }
 theme-error-too-many = { $file }을(를) 읽지 않았습니다: 처음 { $max }개의 테마 파일만 읽습니다
+theme-error-kept = { $error }. 테마는 현재 모양을 유지합니다. 파일을 수정한 뒤 다시 저장하세요.
+theme-file-missing = 테마 파일이 없거나 비어 있습니다. 테마는 현재 모양을 유지합니다. 파일을 복원한 뒤 저장하세요.
+theme-contrast-low = 낮은 대비: “{ $background }” 위의 “{ $key }” 대비가 { $ratio }:1입니다. { $needed }:1 이상을 권장합니다.
 
 file-print = 프린트…
 file-export-pdf = PDF로 내보내기…
@@ -889,6 +901,18 @@ tools-compare-committed = 커밋된 버전과 비교
 compare-committed-label = 커밋된 버전
 edit-next-change = 다음 변경
 edit-prev-change = 이전 변경
+edit-stage-change = 변경 사항 스테이지
+edit-discard-change = 변경 사항 취소
+change-staged = 변경 { $index }/{ $total }을(를) 스테이지했습니다.
+change-staged-unsaved = 편집기의 텍스트에서 변경 { $index }/{ $total }을(를) 스테이지했습니다(아직 저장되지 않음).
+change-discarded = 변경 { $index }/{ $total }을(를) 취소했습니다.
+change-already-staged = 변경 { $index }은(는) 이미 스테이지되어 있습니다.
+change-none-here = 캐럿 위치에 변경 사항이 없습니다.
+change-err-no-git = Git을 찾을 수 없습니다. 아무것도 변경되지 않았습니다.
+change-err-locked = Git이 다른 작업 중입니다(index.lock). 잠시 후 다시 시도하세요.
+change-err-conflict = 이 파일에는 병합 충돌이 있습니다. 먼저 해결하세요.
+change-err-failed = 변경 사항을 스테이지할 수 없습니다: { $reason }. 텍스트는 그대로입니다.
+change-err-encoding = UTF-8 파일만 스테이지할 수 있습니다. 아무것도 변경되지 않았습니다.
 settings-change-marks = 변경된 줄을 여백에 표시
 change-added = 변경 { $index }/{ $total }, { $count ->
     [1] { $first }행
@@ -926,3 +950,54 @@ vim-label-command = 명령줄
 vim-not-found = 패턴을 찾을 수 없습니다: { $pattern }
 vim-no-search = 이전 검색이 없습니다
 vim-not-a-command = Text³ 명령이 아닙니다: { $text }
+
+# Extension packages, data only (#942). A package is a folder in the
+# extensions folder; “package” and “extension” mean that, not a software
+# update or a spelling dictionary.
+extensions-open-folder = 확장 폴더 열기
+extensions-folder-failed = 확장 폴더를 열 수 없습니다: { $reason }
+extension-error-package = { $package }: { $reason }
+extension-error-manifest = package.toml이 없거나 올바르지 않습니다
+extension-error-id = 폴더 이름에는 a-z, 0-9, “-”만 쓸 수 있으며 최대 32자입니다
+extension-error-limit = { $max }개를 넘는 { $what }
+extension-what-packages = 패키지
+extension-what-files = 파일
+extension-error-link = “{ $file }”은(는) 링크입니다. 링크는 따라가지 않습니다
+extension-error-recipe = { $file }은(는) { $max }KB 이하의 UTF-8 텍스트가 아닙니다
+extension-error-clash = “{ $name }”은(는) 이미 사용 중입니다. 이 항목은 불러오지 않았습니다
+extension-error-claimed = “{ $name }”은(는) 기본 제공 언어가 이미 처리하는 파일 형식을 사용합니다. 이 항목은 불러오지 않았습니다
+extension-error-more = 외 { $count }개의 문제
+extension-what-recipe-mb = MB의 레시피 파일
+
+settings-icons = 아이콘
+settings-icons-default = Text³(기본값)
+icon-pack-error-size = 아이콘 팩 “{ $name }”이(가) { $max }KB보다 큽니다. 내장 아이콘을 사용합니다
+icon-pack-error-encoding = 아이콘 팩 “{ $name }”이(가) UTF-8 텍스트가 아닙니다. 내장 아이콘을 사용합니다
+icon-pack-error-read = 아이콘 팩 “{ $name }”을(를) 읽을 수 없습니다: { $reason }
+icon-pack-skipped = 아이콘 팩 “{ $name }”: { $count }개는 사용되지 않고 내장 아이콘이 그려집니다. 첫 문제는 { $line }번째 줄: { $reason }
+icon-pack-why-syntax = 이해할 수 없음
+icon-pack-why-range = 숫자가 -2에서 18 범위를 벗어났습니다(원 반지름은 0.1에서 10)
+icon-pack-why-size = 선분 또는 점이 너무 많음
+icon-pack-why-duplicate = 아이콘이 두 번 정의됨
+icon-pack-why-many = 처음 200개 아이콘만 읽습니다
+
+# Recipes (#956)
+menu-recipes = 레시피
+tools-run-recipe = 레시피 실행…
+tools-open-recipes-folder = 레시피 폴더 열기
+recipe-palette-entry = 레시피: { $name }
+recipe-pick-hint = 실행할 레시피를 선택하세요
+recipe-pick-none = 레시피가 아직 없습니다. .t3recipe.json 파일을 레시피 폴더에 넣으세요(도구 › 레시피 › 레시피 폴더 열기).
+recipe-error-step-failed = { $n }단계({ $action })를 실행할 수 없습니다: { $reason }. 텍스트는 변경되지 않았습니다.
+recipe-error-unknown-step = 이 레시피는 Text³에 없는 동작({ $id })을 사용합니다. 실행되지 않았습니다.
+recipe-error-invalid = 이 레시피 파일은 올바르지 않습니다. 텍스트는 변경되지 않았습니다.
+recipe-cancelled = 레시피가 취소되었습니다. 텍스트는 변경되지 않았습니다.
+recipe-done = 레시피가 완료되었습니다. 단계 수: { $count }. 실행 취소하면 되돌립니다.
+recipe-stale = 레시피가 실행되는 동안 텍스트가 바뀌었습니다. 텍스트는 변경되지 않았습니다.
+recipe-reason-too-large = 결과가 64MB보다 큽니다
+recipe-running = { $name } 실행 중…
+recipe-preview-title = 미리 보기: { $name }
+recipe-preview-confirm = 레시피 적용
+recipe-folder-failed = 레시피 폴더를 열 수 없습니다: { $reason }
+recipe-loading = 레시피 찾는 중…
+recipe-error-crashed = 레시피가 예기치 않게 중단되었습니다. 텍스트는 변경되지 않았습니다.

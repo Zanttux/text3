@@ -38,18 +38,227 @@ pub struct Palette {
     /// A high-contrast palette: thicker strokes and focus ring, no
     /// shadows, opaque selection.
     pub high_contrast: bool,
+    /// Optional colours a theme file may set on top of the base ones
+    /// (#934). Unset, everything draws as it did before they existed.
+    pub ui: UiKeys,
+}
+
+/// Optional UI colours of a theme (#934): a theme file sets them, the
+/// bundled themes leave them all unset. Each unset key falls back to what
+/// the colour was before the key existed, so an old theme looks the same.
+/// 22 keys of 5 bytes: 110 bytes on a palette, read when drawing, never
+/// computed per frame.
+#[derive(Debug, Clone, Copy, PartialEq, Default)]
+pub struct UiKeys {
+    pub tab_active: Option<Color32>,
+    pub tab_inactive: Option<Color32>,
+    pub tab_hover: Option<Color32>,
+    pub tab_accent: Option<Color32>,
+    pub gutter: Option<Color32>,
+    pub line_number_active: Option<Color32>,
+    pub current_line: Option<Color32>,
+    pub selection: Option<Color32>,
+    pub find_match: Option<Color32>,
+    pub find_match_current: Option<Color32>,
+    pub bracket_match: Option<Color32>,
+    // Batch B (#935).
+    pub sidebar: Option<Color32>,
+    pub toolbar: Option<Color32>,
+    pub statusbar: Option<Color32>,
+    pub minimap: Option<Color32>,
+    pub minimap_view: Option<Color32>,
+    pub diff_add: Option<Color32>,
+    pub diff_remove: Option<Color32>,
+    pub git_new: Option<Color32>,
+    pub git_modified: Option<Color32>,
+    pub git_deleted: Option<Color32>,
+    pub focus: Option<Color32>,
+    /// Bold, italic and underline per syntax colour (#936).
+    pub styles: SyntaxStyles,
+}
+
+/// Font styles of a token colour, as bits.
+pub mod font {
+    pub const BOLD: u8 = 1;
+    pub const ITALIC: u8 = 2;
+    pub const UNDERLINE: u8 = 4;
+}
+
+/// Font style bits ([`font`]) of the nine syntax colours, 9 bytes. All
+/// zero (the default, and every bundled theme) draws exactly as before.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
+pub struct SyntaxStyles {
+    pub keyword: u8,
+    pub string: u8,
+    pub escape: u8,
+    pub comment: u8,
+    pub number: u8,
+    pub function: u8,
+    pub type_: u8,
+    pub tag: u8,
+    pub attribute: u8,
+}
+
+impl SyntaxStyles {
+    pub const NONE: Self = Self {
+        keyword: 0,
+        string: 0,
+        escape: 0,
+        comment: 0,
+        number: 0,
+        function: 0,
+        type_: 0,
+        tag: 0,
+        attribute: 0,
+    };
+}
+
+impl UiKeys {
+    /// No key set.
+    pub const NONE: Self = Self {
+        tab_active: None,
+        tab_inactive: None,
+        tab_hover: None,
+        tab_accent: None,
+        gutter: None,
+        line_number_active: None,
+        current_line: None,
+        selection: None,
+        find_match: None,
+        find_match_current: None,
+        bracket_match: None,
+        styles: SyntaxStyles::NONE,
+        sidebar: None,
+        toolbar: None,
+        statusbar: None,
+        minimap: None,
+        minimap_view: None,
+        diff_add: None,
+        diff_remove: None,
+        git_new: None,
+        git_modified: None,
+        git_deleted: None,
+        focus: None,
+    };
 }
 
 impl Palette {
-    /// The selection fill behind text: the accent, faint; an opaque light
+    /// The active tab's background: `tab-active`, else the canvas.
+    pub fn tab_active_bg(&self) -> Color32 {
+        self.ui.tab_active.unwrap_or(self.canvas)
+    }
+
+    /// An inactive tab's background: `tab-inactive`, else the surface.
+    pub fn tab_inactive_bg(&self) -> Color32 {
+        self.ui.tab_inactive.unwrap_or(self.surface)
+    }
+
+    /// The line on top of the active tab: `tab-accent`, else the accent.
+    pub fn tab_accent_colour(&self) -> Color32 {
+        self.ui.tab_accent.unwrap_or(self.accent)
+    }
+
+    /// The line numbers of caret lines: `line-number-active`, else text.
+    pub fn line_number_active_colour(&self) -> Color32 {
+        self.ui.line_number_active.unwrap_or(self.text)
+    }
+
+    /// Find matches in the text: `match`, else the warning colour, faint.
+    pub fn find_match_bg(&self) -> Color32 {
+        self.ui
+            .find_match
+            .unwrap_or_else(|| self.warning.gamma_multiply(0.35))
+    }
+
+    /// A 1 px outline for find matches whose fill (the theme's `match`, or
+    /// the default) is under 3:1 on the canvas (#952, #965, WCAG 1.4.11):
+    /// the warning colour, or the text colour when that is under 3:1 too.
+    /// None when the fill already reaches 3:1. Computed once per paint.
+    pub fn find_match_outline(&self) -> Option<Color32> {
+        use crate::dialogbuttons::contrast;
+        let fill = self.find_match_bg();
+        if contrast(over(fill, self.canvas), self.canvas) >= 3.0 {
+            return None;
+        }
+        Some(if contrast(self.warning, self.canvas) >= 3.0 {
+            self.warning
+        } else {
+            self.text
+        })
+    }
+
+    /// The match the find bar is on: `match-current`, else the same as
+    /// the other matches.
+    pub fn find_match_current_bg(&self) -> Color32 {
+        self.ui
+            .find_match_current
+            .unwrap_or_else(|| self.find_match_bg())
+    }
+
+    /// The outline of a bracket pair: `bracket-match`, else muted.
+    pub fn bracket_match_colour(&self) -> Color32 {
+        self.ui.bracket_match.unwrap_or(self.muted)
+    }
+
+    /// The folder sidebar and outline: `sidebar`, else the surface.
+    pub fn sidebar_bg(&self) -> Color32 {
+        self.ui.sidebar.unwrap_or(self.surface)
+    }
+
+    /// The status bar: `statusbar`, else the surface.
+    pub fn statusbar_bg(&self) -> Color32 {
+        self.ui.statusbar.unwrap_or(self.surface)
+    }
+
+    /// The minimap strip: `minimap`, else the surface.
+    pub fn minimap_bg(&self) -> Color32 {
+        self.ui.minimap.unwrap_or(self.surface)
+    }
+
+    /// The diff view's added-line colour: `diff-add`, else the accent.
+    pub fn diff_add_colour(&self) -> Color32 {
+        self.ui.diff_add.unwrap_or(self.accent)
+    }
+
+    /// The diff view's removed-line colour: `diff-remove`, else error.
+    pub fn diff_remove_colour(&self) -> Color32 {
+        self.ui.diff_remove.unwrap_or(self.error)
+    }
+
+    /// The gutter bar of an added line: `git-new`, else the accent.
+    pub fn change_added_colour(&self) -> Color32 {
+        self.ui.git_new.unwrap_or(self.accent)
+    }
+
+    /// The gutter stripe of a changed line: `git-modified`, else the accent.
+    pub fn change_modified_colour(&self) -> Color32 {
+        self.ui.git_modified.unwrap_or(self.accent)
+    }
+
+    /// The gutter mark of deleted lines: `git-deleted`, else error.
+    pub fn change_deleted_colour(&self) -> Color32 {
+        self.ui.git_deleted.unwrap_or(self.error)
+    }
+
+    /// The selection fill behind text: `selection` when the theme sets
+    /// it; else the accent, faint; an opaque light
     /// tint in the light high-contrast palette, where any accent tint
     /// would take syntax colours below 7:1 (#246).
     pub fn selection(&self) -> Color32 {
-        if self.high_contrast && !self.dark {
+        if let Some(c) = self.ui.selection {
+            c
+        } else if self.high_contrast && !self.dark {
             hex(0xD6DFBF)
         } else {
             self.accent.gamma_multiply(0.3)
         }
+    }
+
+    /// [`Self::selection`] as it looks on the canvas, opaque: selected
+    /// text in the editor has one fill behind it, also on a find match
+    /// (#991).
+    pub fn text_selection(&self) -> Color32 {
+        over(self.selection(), self.canvas)
     }
 }
 
@@ -98,6 +307,7 @@ pub const LIGHT: Palette = Palette {
     warning: Color32::from_rgb(0x8A, 0x52, 0x00),
     syntax: TEXT3_LIGHT_SYNTAX,
     high_contrast: false,
+    ui: UiKeys::NONE,
 };
 
 /// Neutral dark grays with a light brand green (#191).
@@ -114,6 +324,7 @@ pub const DARK: Palette = Palette {
     warning: Color32::from_rgb(0xF6, 0xC6, 0x6D),
     syntax: TEXT3_DARK_SYNTAX,
     high_contrast: false,
+    ui: UiKeys::NONE,
 };
 
 /// High-contrast palette: pure black/white with a yellow accent.
@@ -130,6 +341,7 @@ pub const HIGH_CONTRAST: Palette = Palette {
     warning: Color32::from_rgb(0xFF, 0xD6, 0x0A),
     syntax: HC_DARK_SYNTAX,
     high_contrast: true,
+    ui: UiKeys::NONE,
 };
 
 /// The dark syntax colours with a lighter comment, so every colour is
@@ -165,6 +377,7 @@ pub const LIGHT_HIGH_CONTRAST: Palette = Palette {
         attribute: hex(0x2D3940),
     },
     high_contrast: true,
+    ui: UiKeys::NONE,
 };
 
 const fn shadow(y: i8, blur: u8, alpha: u8) -> egui::epaint::Shadow {
@@ -398,7 +611,7 @@ impl Palette {
         }
     }
 
-    /// The keyboard focus ring (#438): 2 px in the accent. A theme whose
+    /// The keyboard focus ring (#438): 2 px in `focus` or the accent. A theme whose
     /// accent is below 3:1 on its canvas, its surface or a selected row
     /// there rings in its text colour instead, or, should that fall short
     /// too (Solarized Light on a selected row), in black or white.
@@ -418,7 +631,7 @@ impl Palette {
         } else {
             Color32::WHITE
         };
-        let color = [self.accent, self.text]
+        let color = [self.ui.focus.unwrap_or(self.accent), self.accent, self.text]
             .into_iter()
             .find(|&c| under.iter().all(|&bg| contrast(c, bg) >= 3.0))
             .unwrap_or(extreme);
@@ -427,7 +640,7 @@ impl Palette {
 }
 
 /// Premultiplied colour `fg` painted over the opaque `bg`.
-fn over(fg: Color32, bg: Color32) -> Color32 {
+pub(crate) fn over(fg: Color32, bg: Color32) -> Color32 {
     let keep = 1.0 - f32::from(fg.a()) / 255.0;
     let mix = |c: u8, b: u8| (f32::from(c) + f32::from(b) * keep).round().min(255.0) as u8;
     Color32::from_rgb(
@@ -624,6 +837,40 @@ pub fn syntax(p: &Palette, style: text3_language::Style) -> Color32 {
         S::Variable => p.text,
         S::Operator | S::Punctuation => p.muted,
     }
+}
+
+/// Font style bits ([`font`]) for `style`: 0 unless the theme sets some.
+pub fn syntax_font(p: &Palette, style: text3_language::Style) -> u8 {
+    use text3_language::Style as S;
+    let c = &p.ui.styles;
+    match style {
+        S::Keyword => c.keyword,
+        S::String => c.string,
+        S::Escape => c.escape,
+        S::Comment => c.comment,
+        S::Number | S::Constant => c.number,
+        S::Function => c.function,
+        S::Type => c.type_,
+        S::Tag => c.tag,
+        S::Attribute | S::Property => c.attribute,
+        S::Variable | S::Operator | S::Punctuation => 0,
+    }
+}
+
+/// The text format of a syntax span in colour `color` with font style
+/// bits `bits`. The editor font has only a regular face, so bold draws
+/// as regular (the colour still applies); italic is egui's slant and
+/// underline a 1 px line in the token colour. With no bits this is the
+/// plain format, byte for byte what it was before (#936).
+pub fn token_format(font: &egui::FontId, color: Color32, bits: u8) -> egui::text::TextFormat {
+    let mut f = egui::text::TextFormat::simple(font.clone(), color);
+    if bits != 0 {
+        f.italics = bits & self::font::ITALIC != 0;
+        if bits & self::font::UNDERLINE != 0 {
+            f.underline = egui::Stroke::new(1.0, color);
+        }
+    }
+    f
 }
 
 #[cfg(test)]

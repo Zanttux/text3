@@ -124,6 +124,14 @@ settings-theme = Tema
 settings-theme-system = Sistemle aynı
 settings-theme-system-detail = Sistemin açık, koyu ve yüksek karşıtlık ayarlarını izler.
 settings-theme-open-folder = Tema Klasörünü Aç
+settings-theme-import = Tema içe aktar…
+settings-theme-import-hint = Bir TextMate .tmTheme dosyası veya VS Code renk teması (.json) seçin. Tema klasöründe bir kez .theme dosyasına dönüştürülür.
+settings-theme-import-done = { $file } olarak içe aktarıldı. Renkler: { $colours }. Kullanılmayan ayarlar: { $dropped }.
+settings-theme-import-failed = { $name } içe aktarılamadı: { $reason }
+settings-theme-import-too-large = Dosya 1 MiB'den büyük.
+settings-theme-import-invalid = Dosya ne TextMate .tmTheme ne de VS Code renk teması.
+settings-theme-import-no-colours = Temada Text³'ün kullanabileceği renk yok.
+settings-theme-import-no-folder = Ayarlar klasörü yok.
 # Settings › Appearance check box. The arrows scroll the row of open-file tabs sideways.
 settings-tab-scroll-arrows = Sekmeleri kaydırmak için okları göster
 settings-tab-scroll-arrows-detail = Tüm sekmeler sığmadığında oklar sekmelerin solunda görünür.
@@ -837,11 +845,15 @@ theme-error-line = { $file }, satır { $line }: { $reason }
 theme-error-format = anahtar = değer bekleniyordu
 theme-error-key = bilinmeyen anahtar “{ $key }”
 theme-error-color = “{ $key }” bir #RRGGBB rengi değil
+theme-error-style = “{ $key }” renkten sonra yalnızca bold, italic veya underline alabilir
 theme-error-name = { $file }: ad eksik
 theme-error-size = { $file } { $max } KB sınırını aşıyor
 theme-error-encoding = { $file } UTF-8 metni değil
 theme-error-read = { $file } okunamadı: { $reason }
 theme-error-too-many = { $file } okunmadı: yalnızca ilk { $max } tema dosyası okunur
+theme-error-kept = { $error }. Tema mevcut görünümünü korur; dosyayı düzeltip yeniden kaydedin.
+theme-file-missing = Tema dosyası yok ya da boş. Tema mevcut görünümünü korur; dosyayı geri yükleyip kaydedin.
+theme-contrast-low = Düşük karşıtlık: “{ $background }” üzerinde “{ $key }” { $ratio }:1. En az { $needed }:1 önerilir.
 
 file-print = Yazdır…
 file-export-pdf = PDF olarak dışa aktar…
@@ -918,6 +930,18 @@ tools-compare-committed = İşlenmiş sürümle karşılaştır
 compare-committed-label = İşlenmiş sürüm
 edit-next-change = Sonraki değişiklik
 edit-prev-change = Önceki değişiklik
+edit-stage-change = Değişikliği hazırla
+edit-discard-change = Değişikliği at
+change-staged = { $total } değişiklikten { $index }. hazırlandı.
+change-staged-unsaved = { $total } değişiklikten { $index }. düzenleyicideki metinden hazırlandı (henüz kaydedilmedi).
+change-discarded = { $total } değişiklikten { $index }. atıldı.
+change-already-staged = { $index }. değişiklik zaten hazırlanmış.
+change-none-here = İmleçte değişiklik yok.
+change-err-no-git = Git bulunamadı. Hiçbir şey değiştirilmedi.
+change-err-locked = Git başka bir işlemle meşgul (index.lock). Biraz sonra yeniden deneyin.
+change-err-conflict = Bu dosyada birleştirme çakışmaları var. Önce bunları çözün.
+change-err-failed = Değişiklik hazırlanamadı: { $reason }. Metniniz değişmedi.
+change-err-encoding = Yalnızca UTF-8 dosyaları hazırlanabilir. Hiçbir şey değiştirilmedi.
 settings-change-marks = Değişen satırları kenar boşluğunda işaretle
 change-added = Değişiklik { $index }/{ $total }, { $count ->
     [1] satır { $first }
@@ -955,3 +979,54 @@ vim-label-command = Komut satırı
 vim-not-found = Desen bulunamadı: { $pattern }
 vim-no-search = Önceki arama yok
 vim-not-a-command = Text³ komutu değil: { $text }
+
+# Extension packages, data only (#942). A package is a folder in the
+# extensions folder; “package” and “extension” mean that, not a software
+# update or a spelling dictionary.
+extensions-open-folder = Uzantılar klasörünü aç
+extensions-folder-failed = Uzantılar klasörü açılamadı: { $reason }
+extension-error-package = { $package }: { $reason }
+extension-error-manifest = package.toml eksik veya geçersiz
+extension-error-id = klasör adı yalnızca a-z, 0-9 ve “-” içerebilir, en çok 32 karakter
+extension-error-limit = { $max } üzerinde { $what }
+extension-what-packages = paket
+extension-what-files = dosya
+extension-error-link = “{ $file }” bir bağlantıdır; bağlantılar izlenmez
+extension-error-recipe = { $file }, en çok { $max } KB boyutunda UTF-8 metni değil
+extension-error-clash = “{ $name }” zaten kullanılıyor; bu yüklenmedi
+extension-error-claimed = “{ $name }”, yerleşik bir dilin zaten işlediği dosya türlerini kullanıyor; bu yüklenmedi
+extension-error-more = ve { $count } sorun daha
+extension-what-recipe-mb = MB tarif dosyası
+
+settings-icons = Simgeler
+settings-icons-default = Text³ (varsayılan)
+icon-pack-error-size = “{ $name }” simge paketi { $max } KB’tan büyük; yerleşik simgeler kullanılıyor
+icon-pack-error-encoding = “{ $name }” simge paketi UTF-8 metin değil; yerleşik simgeler kullanılıyor
+icon-pack-error-read = “{ $name }” simge paketi okunamadı: { $reason }
+icon-pack-skipped = “{ $name }” simge paketi: { $count } kullanılmıyor, yerine yerleşik simgeler çiziliyor. İlk sorun { $line }. satırda: { $reason }
+icon-pack-why-syntax = anlaşılamadı
+icon-pack-why-range = bir sayı -2 ile 18 aralığının dışında (daire yarıçapı 0,1 ile 10)
+icon-pack-why-size = çok fazla parça veya nokta
+icon-pack-why-duplicate = simge iki kez tanımlanmış
+icon-pack-why-many = yalnızca ilk 200 simge okunur
+
+# Recipes (#956)
+menu-recipes = Tarifler
+tools-run-recipe = Tarifi Çalıştır…
+tools-open-recipes-folder = Tarifler Klasörünü Aç
+recipe-palette-entry = Tarif: { $name }
+recipe-pick-hint = Çalıştırılacak bir tarif seçin
+recipe-pick-none = Henüz tarif yok. .t3recipe.json dosyalarını tarifler klasörüne koyun (Araçlar › Tarifler › Tarifler Klasörünü Aç).
+recipe-error-step-failed = { $n }. adım ({ $action }) çalıştırılamadı: { $reason }. Metniniz değiştirilmedi.
+recipe-error-unknown-step = Bu tarif Text³’ün bilmediği bir eylem kullanıyor ({ $id }). Çalıştırılmadı.
+recipe-error-invalid = Bu tarif dosyası geçerli değil. Metniniz değiştirilmedi.
+recipe-cancelled = Tarif iptal edildi. Metniniz değiştirilmedi.
+recipe-done = Tarif tamamlandı. Adım sayısı: { $count }. Geri al onu eski haline getirir.
+recipe-stale = Tarif çalışırken metin değişti. Metniniz değiştirilmedi.
+recipe-reason-too-large = sonuç 64 MB’tan büyük
+recipe-running = { $name } çalıştırılıyor…
+recipe-preview-title = Önizleme: { $name }
+recipe-preview-confirm = Tarifi Uygula
+recipe-folder-failed = Tarifler klasörü açılamadı: { $reason }
+recipe-loading = Tarifler aranıyor…
+recipe-error-crashed = Tarif beklenmedik şekilde durdu. Metniniz değiştirilmedi.

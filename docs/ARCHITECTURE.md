@@ -61,6 +61,7 @@ listed here updates this table (check a name with `grep -n "fn name" file`).
 | Load, save, encodings | `text3-io/src/file.rs`, `encoding.rs` | `load`, `load_as`, `save`, `save_replacing`, `write_atomic`, `decode`, `encode`, `TextEncoding` |
 | Save flow in the app | `A/editor.rs` | `Editor::open`, `open_as`, `save`, `save_as`, `save_overwrite`, `SaveOutcome` |
 | Recovery, history | `text3-io/src/recovery.rs`, `history.rs`, `A/recovery.rs` | `RecoveryStore`, `Snapshot`, `HistoryStore::record_save` |
+| Change marks, stage, discard | `text3-io/src/git.rs` (read-only), `gitindex.rs` (stage; the only place `git` is started), `text3-tools/src/changes.rs`, `A/gitmarks.rs`, `A/shell/changes.rs` | `Repo::file_at`, `changes`, `staged_text`, `discard_edit`, `gitindex::{read, write}`, `gitmarks::stage` |
 | Huge / log files | `text3-io/src/logfile.rs`, `A/logview.rs` | `LineIndex`, `starts_in`, `detect` |
 | Tabs, session, start-up | `A/workspace.rs`, `A/session.rs`, `A/main.rs` | `Workspace::startup`, `open_preloaded`, `Preload`, `main` |
 | Syntax highlighting | `text3-language/src/lib.rs`, `incremental.rs`, `layers.rs`, `lexer.rs`, `A/syntax.rs` | `Lang::from_path`, `Syntax`, `Layer`, `SyntaxWorker::submit` |

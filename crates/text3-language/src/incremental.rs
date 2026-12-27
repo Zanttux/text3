@@ -202,7 +202,7 @@ impl Syntax {
     /// from now on (its Markdown inline layers are no longer marked as
     /// updated from older trees), so the next edit does not need settling
     /// for them again. Returns `false` when a layer has a syntax error, or
-    /// had one since its last fresh parse in PowerShell, Diff or Tsx: its
+    /// had one since its last fresh parse in Diff or Tsx: its
     /// tree can still differ where the colours do not yet (#626), so it
     /// stays marked and callers keep the fresh analysis instead.
     #[must_use]
@@ -219,7 +219,7 @@ impl Syntax {
     /// Whether analysing the text again from scratch could give other
     /// spans or folds: an incremental result in which a layer has a syntax
     /// error (Tree-sitter's changed ranges can miss changes inside error
-    /// nodes) or, in PowerShell, Diff or Tsx, had one since it was last
+    /// nodes) or, in Diff or Tsx, had one since it was last
     /// parsed from scratch (what the error recovery built can outlast the
     /// error: node bounds, comment placement, #626), JavaScript (a comment's
     /// placement without any error, #594), or a Markdown inline layer
@@ -1133,9 +1133,6 @@ mod tests {
             Lang::Xml => {
                 "<item id=\"{i}\">\n  <!-- c -->\n  <name>t &amp; u</name>\n  <![CDATA[x < y]]>\n</item>\n"
             }
-            Lang::PowerShell => {
-                "# c\nfunction Get-A{i} {\n    param([string]$x = 'v')\n    if ($x -eq \"q{i}\") { Write-Output \"hi $x\" }\n    return @(1, 2)\n}\n\n"
-            }
             Lang::Makefile => {
                 "# c\ntarget{i}: dep.c\n\t$(CC) -o $@ $< # build\n\nVAR{i} := value $(OTHER)\n\n"
             }
@@ -1143,12 +1140,6 @@ mod tests {
             Lang::Diff => "@@ -1,3 +1,3 @@ fn x{i}\n context\n-old {i}\n+new {i}\n",
             Lang::Batch => {
                 "REM c\nset X{i}=1\nif \"%X{i}%\"==\"1\" (\n  echo hi {i}\n)\n:label{i}\n\n"
-            }
-            Lang::R => {
-                "# c\nf{i} <- function(x = 1) {\n  if (x > 2) return(paste0(\"v\", x))\n  c(1, 2, 3)\n}\n\n"
-            }
-            Lang::Zig => {
-                "// c\nfn f{i}(x: u32) u32 {\n    if (x > 1) return x * 2;\n    return {i};\n}\n\n"
             }
             Lang::CMake => {
                 "# c\nset(VAR{i} \"value\")\nif(VAR{i})\n  message(STATUS \"hi ${VAR{i}}\")\nendif()\n\n"
@@ -1294,7 +1285,7 @@ mod tests {
 
     /// The node extent quirk explaining why layers with the same named
     /// nodes (`ranged_dump`: every node's kind and byte range) differ, or
-    /// `None`: in PowerShell and Diff, Tree-sitter's incremental parse can
+    /// `None`: in Diff, Tree-sitter's incremental parse can
     /// give a node other bounds than a fresh parse, a space more or less
     /// (#626); every node's kind and order stay the same.
     fn extent_quirk(
@@ -1319,7 +1310,7 @@ mod tests {
             let kinds =
                 |l: &[(String, usize, usize)]| l.iter().map(|n| n.0.clone()).collect::<Vec<_>>();
             if a.0 != b.0
-                || !matches!(a.0, Grammar::Lang(Lang::PowerShell | Lang::Diff))
+                || !matches!(a.0, Grammar::Lang(Lang::Diff))
                 || a.1.len() != b.1.len()
                 || kinds(&a.1) != kinds(&b.1)
                 || !a
@@ -1336,7 +1327,7 @@ mod tests {
     }
 
     /// Every grammar parsed with Tree-sitter (#577 review).
-    const LANGS: [Lang; 29] = [
+    const LANGS: [Lang; 26] = [
         Lang::Rust,
         Lang::Json,
         Lang::Python,
@@ -1353,13 +1344,10 @@ mod tests {
         Lang::Java,
         Lang::Ruby,
         Lang::Xml,
-        Lang::PowerShell,
         Lang::Makefile,
         Lang::Ini,
         Lang::Diff,
         Lang::Batch,
-        Lang::R,
-        Lang::Zig,
         Lang::CMake,
         Lang::Tsx,
         // With injections.
@@ -1402,7 +1390,7 @@ mod tests {
     /// (#851): the stress test fails if they come back.
     #[derive(Debug, Clone, Copy, PartialEq, Eq)]
     enum Quirk {
-        /// PowerShell and Diff: a node's bounds differ by whitespace from a
+        /// Diff: a node's bounds differ by whitespace from a
         /// fresh parse (an operator taking the space before it, a hunk
         /// header leaving out the space after it), the same node kinds in
         /// the same order (#626). Only after a syntax error is fixed;
@@ -1794,18 +1782,16 @@ mod tests {
         let plain = "<p>Hi</p>\n<b>x</b>\n".repeat(10);
         let plain = update(&mut h, Lang::Html, &plain, "Hi", "Ho");
         assert!(!plain.may_differ_from_fresh(), "HTML without scripts");
-        // PowerShell, Diff and Tsx: trusted until a layer has a syntax
+        // Diff and Tsx: trusted until a layer has a syntax
         // error, and from then on until it is parsed from scratch, even
         // once the error is fixed (#626).
-        let ps = "function F { Write-Output 'a' }\n".repeat(10);
-        let clean = update(&mut h, Lang::PowerShell, &ps, "'a'", "'b'");
-        assert!(!clean.may_differ_from_fresh(), "clean PowerShell edit");
-        let broken = update(&mut h, Lang::PowerShell, &ps, "'a' }", "'a'");
+        let ps = "function F() { g('a'); }\n".repeat(10);
+        let clean = update(&mut h, Lang::Tsx, &ps, "'a'", "'b'");
+        assert!(!clean.may_differ_from_fresh(), "clean Tsx edit");
+        let broken = update(&mut h, Lang::Tsx, &ps, "'a'); }", "'a')");
         assert!(broken.may_differ_from_fresh(), "a missing brace");
         let fixed = ps.replacen("'a'", "'c'", 1);
-        let mut fixed = h
-            .analyze(Lang::PowerShell, fixed, Some(&broken), None)
-            .unwrap();
+        let mut fixed = h.analyze(Lang::Tsx, fixed, Some(&broken), None).unwrap();
         assert!(fixed.may_differ_from_fresh(), "fixed after an error");
         assert!(!fixed.confirm_settled(), "keep the fresh analysis");
         assert!(
@@ -1813,19 +1799,14 @@ mod tests {
             "settling does not vouch for it"
         );
         let again = h
-            .analyze(
-                Lang::PowerShell,
-                ps.replacen("'a'", "'d'", 1),
-                Some(&fixed),
-                None,
-            )
+            .analyze(Lang::Tsx, ps.replacen("'a'", "'d'", 1), Some(&fixed), None)
             .unwrap();
         assert!(again.may_differ_from_fresh(), "until parsed from scratch");
-        // The same in an injected layer that keeps its tree: PowerShell
+        // The same in an injected layer that keeps its tree: Tsx
         // in Markdown, above `DROP_TREE_MAX` (smaller ones are parsed from
         // scratch).
-        let md = format!("# T\n\n```powershell\n{}```\n", ps.repeat(20));
-        let broken = update(&mut h, Lang::Markdown, &md, "'a' }", "'a'");
+        let md = format!("# T\n\n```tsx\n{}```\n", ps.repeat(20));
+        let broken = update(&mut h, Lang::Markdown, &md, "'a'); }", "'a')");
         assert!(broken.may_differ_from_fresh(), "a missing brace in a fence");
         let fixed = h
             .analyze(
@@ -1841,8 +1822,8 @@ mod tests {
         // A fence taken away and put back with the error fixed: its layer
         // is built again from scratch, with nothing left of the error.
         let plain = md
-            .replacen("```powershell\n", "", 1)
-            .replacen("'a' }", "'a'", 1);
+            .replacen("```tsx\n", "", 1)
+            .replacen("'a'); }", "'a')", 1);
         let plain = h
             .analyze(Lang::Markdown, plain, Some(&broken), None)
             .unwrap();
@@ -3008,7 +2989,7 @@ mod tests {
     /// text3-language -- --ignored stress --nocapture`. Like the quick
     /// run, it fails on a tree unlike a fresh parse that is not a known
     /// [`Quirk`]; the known ones are counted (on 2026-12-23 with
-    /// Tree-sitter 0.27.3: PowerShell 24, Diff 6, Markdown 6, every other
+    /// Tree-sitter 0.27.3: Diff 6, Markdown 6, every other
     /// language 0; JavaScript was 81 before, #851).
     #[test]
     #[ignore = "slow; run in release"]
@@ -3105,7 +3086,7 @@ mod tests {
     /// cases: each needs a syntax error that a later edit fixes. With
     /// Tree-sitter alone, given the edits written out here (so our edit
     /// bookkeeping is not involved), the tree after the fix has other node
-    /// bounds (PowerShell, Diff) than a fresh parse; our analysis gives
+    /// bounds (Diff) than a fresh parse; our analysis gives
     /// Tree-sitter's tree and is settled because a layer had an error
     /// since its last fresh parse. Tsx's comment placement after an error
     /// was dropped when Tree-sitter 0.27.3 no longer reproduced it (#851).
@@ -3119,36 +3100,14 @@ mod tests {
             old_end_position: Point::new(0, at),
             new_end_position: Point::new(0, at + s.len()),
         };
-        let cases: [(Lang, &[&str], Vec<InputEdit>, Quirk); 2] = [
-            (
-                // The backtick (an error) replaced by `""}}`, a line break
-                // and `{f(`: `-eq`
-                // takes the space before it (21..25 instead of 22..25),
-                // and that space has the operator's colour.
-                Lang::PowerShell,
-                &[
-                    "{('')\nf(x){`$x -eq\"\"){\"\"}()}",
-                    "{('')\nf(x){\"\"}}\n{f($x -eq\"\"){\"\"}()}",
-                ],
-                vec![InputEdit {
-                    start_byte: 11,
-                    old_end_byte: 12,
-                    new_end_byte: 19,
-                    start_position: Point::new(1, 5),
-                    old_end_position: Point::new(1, 6),
-                    new_end_position: Point::new(2, 3),
-                }],
-                Quirk::NodeExtent,
-            ),
-            (
-                // A hunk header completed: `location` leaves out the space
-                // after `@@` (0..8 instead of 0..9).
-                Lang::Diff,
-                &["@@1@@ ", "@@-3+1@@ "],
-                vec![insert(2, "-3+")],
-                Quirk::NodeExtent,
-            ),
-        ];
+        let cases: [(Lang, &[&str], Vec<InputEdit>, Quirk); 1] = [(
+            // A hunk header completed: `location` leaves out the space
+            // after `@@` (0..8 instead of 0..9).
+            Lang::Diff,
+            &["@@1@@ ", "@@-3+1@@ "],
+            vec![insert(2, "-3+")],
+            Quirk::NodeExtent,
+        )];
         let ranged = |t: &tree_sitter::Tree| {
             let mut out = Vec::new();
             layers::ranged_nodes(t.root_node(), &mut out);
@@ -3193,26 +3152,6 @@ mod tests {
             );
             assert!(syn.may_differ_from_fresh(), "{lang:?}: settled");
         }
-    }
-
-    /// An edit that changes a pattern's match from a node before the
-    /// changed range: in R, `f <- function(…)` colours `f` as a function;
-    /// typing into `function` (the right-hand side on the next line, the
-    /// changed range reaching over several statements) must take that
-    /// colour away (#626).
-    #[test]
-    fn a_change_reaching_over_statements_rehighlights_their_start() {
-        let a = "x <- 1\nf25 <- \n    function(x = 1) {\n  x\n}\ny <- 2\n";
-        let b = a.replacen("function", "funcztion", 1);
-        let mut h = Highlighter::new();
-        let prev = h.analyze(Lang::R, a.into(), None, None).unwrap();
-        let syn = h.analyze(Lang::R, b.clone(), Some(&prev), None).unwrap();
-        let fresh = h.analyze(Lang::R, b.clone(), None, None).unwrap();
-        assert!(
-            syn.spans() == fresh.spans(),
-            "{}",
-            first_difference(syn.spans(), fresh.spans(), &b)
-        );
     }
 
     /// Only a difference of that kind is a known quirk.
@@ -3264,7 +3203,7 @@ mod tests {
         // Node bounds: only whitespace between the two bounds of a node.
         let ps = |op: (usize, usize)| {
             vec![(
-                Grammar::Lang(Lang::PowerShell),
+                Grammar::Lang(Lang::Diff),
                 vec![("program".to_owned(), 0, 9), ("op".to_owned(), op.0, op.1)],
             )]
         };

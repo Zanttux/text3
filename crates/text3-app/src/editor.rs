@@ -164,6 +164,16 @@ struct LineEndingCache {
     counts: Option<(text3_core::Revision, LineEndingCounts, ropey::Rope)>,
 }
 
+/// The text a recipe runs on (#956), taken by [`Editor::recipe_input`].
+#[derive(Debug, Clone)]
+pub struct RecipeInput {
+    pub ranges: Vec<std::ops::Range<usize>>,
+    pub texts: Vec<String>,
+    /// Nothing was selected: the one range is the whole document.
+    pub whole: bool,
+    pub revision: text3_core::Revision,
+}
+
 #[derive(Debug)]
 pub struct Editor {
     doc: Document,
@@ -211,6 +221,9 @@ struct VimVisual {
     anchor: usize,
     head: usize,
     line: bool,
+    /// The real selection this set (anchor, head). When the editor's is
+    /// another one, something else changed it and Visual mode is over.
+    real: (usize, usize),
 }
 
 impl VimVisual {
@@ -929,12 +942,74 @@ impl Editor {
         if after == before {
             return Ok(false);
         }
+        self.apply_each(&ranges, whole, after);
+        Ok(true)
+    }
+
+    /// What a recipe runs on (#956): every selection on its own, or the
+    /// whole document when nothing is selected, the same as
+    /// [`Self::convert_each`]. `None` for a read-only document.
+    pub fn recipe_input(&self) -> Option<RecipeInput> {
+        if self.doc.is_read_only() {
+            return None;
+        }
+        let whole = self.sels.iter().all(|s| s.is_empty());
+        let ranges: Vec<std::ops::Range<usize>> = if whole {
+            std::iter::once(0..self.doc.len_chars()).collect()
+        } else {
+            self.sels.iter().map(|s| s.range()).collect()
+        };
+        let texts = ranges
+            .iter()
+            .map(|r| self.doc.rope().slice(r.clone()).into())
+            .collect();
+        Some(RecipeInput {
+            ranges,
+            texts,
+            whole,
+            revision: self.doc.revision(),
+        })
+    }
+
+    /// Put a recipe's results back as one undoable edit. Returns false and
+    /// changes nothing when the text or selection changed since
+    /// [`Self::recipe_input`], or the result equals the input.
+    pub fn apply_recipe(&mut self, input: &RecipeInput, after: Vec<String>) -> bool {
+        let selection_changed = if input.whole {
+            self.sels.iter().any(|s| !s.is_empty())
+        } else {
+            !self
+                .sels
+                .iter()
+                .map(|s| s.range())
+                .eq(input.ranges.iter().cloned())
+        };
+        if self.doc.is_read_only()
+            || self.doc.revision() != input.revision
+            || selection_changed
+            || after.len() != input.ranges.len()
+            || after == input.texts
+        {
+            return false;
+        }
+        self.apply_each(&input.ranges, input.whole, after);
+        true
+    }
+
+    /// Replace each range with its text in one edit, keeping the results
+    /// selected (the whole document when nothing was selected).
+    fn apply_each(
+        &mut self,
+        ranges: &[std::ops::Range<usize>],
+        whole: bool,
+        mut after: Vec<String>,
+    ) {
         if whole {
             self.select(0..self.doc.len_chars());
             self.execute(Command::Insert(after.remove(0)));
             // The result stays selected, as when a selection is converted.
             self.select(0..self.doc.len_chars());
-            return Ok(true);
+            return;
         }
         // Selections stay selected around the results.
         let mut shift = 0isize;
@@ -952,7 +1027,25 @@ impl Editor {
             .unwrap_or(0);
         self.insert_at_cursors(&after);
         self.sels = Selections::new(next, primary, self.doc.len_chars());
-        Ok(true)
+    }
+
+    /// Leave Visual mode when the selection is not the one the Vim layer
+    /// set: a click, a menu command, Page Down or an edit changed it. The
+    /// layer may only act on text that is shown as selected.
+    pub fn vim_sync(&mut self, vim: &mut text3_core::vim::Vim) {
+        use text3_core::vim::Mode;
+        if !matches!(vim.mode(), Mode::Visual | Mode::VisualLine) {
+            return;
+        }
+        let cur = self.sels.primary();
+        let kept = self.sels.len() == 1
+            && self
+                .vim_visual
+                .is_some_and(|v| v.real == (cur.anchor, cur.head));
+        if !kept {
+            vim.reset();
+            self.vim_visual = None;
+        }
     }
 
     /// Feed one key to the Vim layer (#959) and apply its answer: edits as
@@ -961,12 +1054,9 @@ impl Editor {
     /// the caret from the history. Returns what the layer reported.
     pub fn vim_key(&mut self, vim: &mut text3_core::vim::Vim, key: text3_core::vim::Key) -> VimKey {
         use text3_core::vim::Action;
-        let cur = self.sels.primary();
+        self.vim_sync(vim);
         // In Visual mode the real head is one past the layer's.
-        let caret = match self.vim_visual {
-            Some(v) if v.selection(self.doc.rope()) == (cur.anchor, cur.head) => v.head,
-            _ => cur.head,
-        };
+        let caret = self.vim_visual.map_or(self.sels.primary().head, |v| v.head);
         let nl = self.newline();
         let feed = vim.feed(key, self.doc.rope(), caret, nl);
         let mut logical = None;
@@ -998,8 +1088,13 @@ impl Editor {
         let mode = vim.mode();
         if matches!(mode, Mode::Visual | Mode::VisualLine) {
             let line = mode == Mode::VisualLine;
-            let v = match (logical, self.vim_visual) {
-                (Some((anchor, head)), _) => VimVisual { anchor, head, line },
+            let mut v = match (logical, self.vim_visual) {
+                (Some((anchor, head)), _) => VimVisual {
+                    anchor,
+                    head,
+                    line,
+                    real: (anchor, head),
+                },
                 (None, Some(old)) => VimVisual { line, ..old },
                 (None, None) => {
                     let h = self.sels.primary().head;
@@ -1007,11 +1102,14 @@ impl Editor {
                         anchor: h,
                         head: h,
                         line,
+                        real: (h, h),
                     }
                 }
             };
             let (a, h) = v.selection(self.doc.rope());
             self.set_selection(a, h);
+            let set = self.sels.primary();
+            v.real = (set.anchor, set.head);
             self.vim_visual = Some(v);
         } else {
             self.vim_visual = None;
@@ -2367,6 +2465,65 @@ mod tests {
         assert_eq!(ed.convert_each(|t| Ok(c::url_encode(t))), Ok(true));
         assert_eq!(ed.document().text(), "Zm9v%20and%20YmFy%20and%20%21%21");
         assert_eq!(ed.selections().primary().range(), 0..32);
+    }
+
+    #[test]
+    fn recipe_result_is_one_undo_step_for_all_selections() {
+        let mut ed = Editor::new();
+        ed.execute(Command::Insert("Zm9v and YmFy".into()));
+        ed.sels = Selections::new(vec![Selection::new(0, 4), Selection::new(9, 13)], 0, 13);
+        let input = ed.recipe_input().unwrap();
+        assert!(!input.whole);
+        assert_eq!(input.texts, ["Zm9v", "YmFy"]);
+        assert!(ed.apply_recipe(&input, vec!["foo".into(), "bar".into()]));
+        assert_eq!(ed.document().text(), "foo and bar");
+        ed.execute(Command::Undo);
+        assert_eq!(ed.document().text(), "Zm9v and YmFy", "one step");
+    }
+
+    #[test]
+    fn recipe_without_selection_takes_the_whole_document() {
+        let mut ed = Editor::new();
+        ed.execute(Command::Insert("abc".into()));
+        ed.select(1..1);
+        let input = ed.recipe_input().unwrap();
+        assert!(input.whole);
+        assert_eq!(input.texts, ["abc"]);
+        assert!(ed.apply_recipe(&input, vec!["ABC".into()]));
+        assert_eq!(ed.document().text(), "ABC");
+        assert_eq!(ed.selections().primary().range(), 0..3);
+    }
+
+    #[test]
+    fn recipe_result_is_dropped_when_the_text_changed_or_is_read_only() {
+        let mut ed = Editor::new();
+        ed.execute(Command::Insert("abc".into()));
+        let input = ed.recipe_input().unwrap();
+        ed.execute(Command::Insert("d".into()));
+        assert!(!ed.apply_recipe(&input, vec!["X".into()]), "stale");
+        assert_eq!(ed.document().text(), "abcd");
+        let same = ed.recipe_input().unwrap();
+        assert!(!ed.apply_recipe(&same, same.texts.clone()), "no change");
+        ed.set_read_only(true);
+        assert!(ed.recipe_input().is_none());
+    }
+
+    #[test]
+    fn recipe_result_is_dropped_when_the_selection_moved() {
+        let mut ed = Editor::new();
+        ed.execute(Command::Insert("one two three".into()));
+        ed.select(0..3);
+        let input = ed.recipe_input().unwrap();
+        ed.select(4..7);
+        assert!(!ed.apply_recipe(&input, vec!["ONE".into()]));
+        assert_eq!(ed.document().text(), "one two three");
+        assert_eq!(ed.selections().primary().range(), 4..7);
+
+        ed.select(0..0);
+        let whole = ed.recipe_input().unwrap();
+        ed.select(8..13);
+        assert!(!ed.apply_recipe(&whole, vec!["changed".into()]));
+        assert_eq!(ed.document().text(), "one two three");
     }
 
     #[test]

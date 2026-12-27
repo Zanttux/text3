@@ -124,6 +124,14 @@ settings-theme = Design
 settings-theme-system = Wie System
 settings-theme-system-detail = Folgt den Systemeinstellungen für hell, dunkel und hohen Kontrast.
 settings-theme-open-folder = Designordner öffnen
+settings-theme-import = Design importieren…
+settings-theme-import-hint = Wählen Sie ein TextMate-.tmTheme oder ein VS-Code-Farbdesign (.json). Es wird einmalig in eine .theme-Datei im Designordner umgewandelt.
+settings-theme-import-done = Importiert als { $file }. Farben: { $colours }. Nicht verwendete Einstellungen: { $dropped }.
+settings-theme-import-failed = { $name } konnte nicht importiert werden: { $reason }
+settings-theme-import-too-large = Die Datei ist größer als 1 MiB.
+settings-theme-import-invalid = Die Datei ist weder ein TextMate-.tmTheme noch ein VS-Code-Farbdesign.
+settings-theme-import-no-colours = Das Design enthält keine Farben, die Text³ verwenden kann.
+settings-theme-import-no-folder = Es gibt keinen Einstellungsordner.
 # Settings › Appearance check box. The arrows scroll the row of open-file tabs sideways.
 settings-tab-scroll-arrows = Pfeile zum Blättern der Tabs anzeigen
 settings-tab-scroll-arrows-detail = Die Pfeile erscheinen links von den Tabs, wenn nicht alle Tabs Platz haben.
@@ -837,11 +845,15 @@ theme-error-line = { $file }, Zeile { $line }: { $reason }
 theme-error-format = Schlüssel = Wert erwartet
 theme-error-key = unbekannter Schlüssel „{ $key }“
 theme-error-color = „{ $key }“ ist keine #RRGGBB-Farbe
+theme-error-style = „{ $key }“ darf nach der Farbe nur bold, italic oder underline enthalten
 theme-error-name = { $file }: Der Name fehlt
 theme-error-size = { $file } ist größer als { $max } KB
 theme-error-encoding = { $file } ist kein UTF-8-Text
 theme-error-read = { $file } konnte nicht gelesen werden: { $reason }
 theme-error-too-many = { $file } wurde nicht gelesen: Nur die ersten { $max } Designdateien werden gelesen
+theme-error-kept = { $error }. Das Design behält sein aktuelles Aussehen; korrigiere die Datei und speichere erneut.
+theme-file-missing = Die Designdatei fehlt oder ist leer. Das Design behält sein aktuelles Aussehen; stelle die Datei wieder her und speichere sie.
+theme-contrast-low = Geringer Kontrast: „{ $key }“ auf „{ $background }“ erreicht { $ratio }:1. Empfohlen sind mindestens { $needed }:1.
 
 file-print = Drucken…
 file-export-pdf = Als PDF exportieren…
@@ -918,6 +930,18 @@ tools-compare-committed = Mit committeter Version vergleichen
 compare-committed-label = Committete Version
 edit-next-change = Nächste Änderung
 edit-prev-change = Vorherige Änderung
+edit-stage-change = Änderung vormerken
+edit-discard-change = Änderung verwerfen
+change-staged = Änderung { $index } von { $total } vorgemerkt.
+change-staged-unsaved = Änderung { $index } von { $total } aus dem Text im Editor vorgemerkt (noch nicht gespeichert).
+change-discarded = Änderung { $index } von { $total } verworfen.
+change-already-staged = Änderung { $index } ist schon vorgemerkt.
+change-none-here = An der Schreibmarke gibt es keine Änderung.
+change-err-no-git = Git wurde nicht gefunden. Es wurde nichts geändert.
+change-err-locked = Git ist mit einem anderen Vorgang beschäftigt (index.lock). Versuchen Sie es gleich noch einmal.
+change-err-conflict = Diese Datei hat Merge-Konflikte. Lösen Sie sie zuerst.
+change-err-failed = Die Änderung konnte nicht vorgemerkt werden: { $reason }. Ihr Text ist unverändert.
+change-err-encoding = Nur UTF-8-Dateien können vorgemerkt werden. Es wurde nichts geändert.
 settings-change-marks = Geänderte Zeilen am Rand markieren
 change-added = Änderung { $index } von { $total }, { $count ->
     [1] Zeile { $first }
@@ -955,3 +979,54 @@ vim-label-command = Befehlszeile
 vim-not-found = Muster nicht gefunden: { $pattern }
 vim-no-search = Keine vorherige Suche
 vim-not-a-command = Kein Text³-Befehl: { $text }
+
+# Extension packages, data only (#942). A package is a folder in the
+# extensions folder; “package” and “extension” mean that, not a software
+# update or a spelling dictionary.
+extensions-open-folder = Erweiterungsordner öffnen
+extensions-folder-failed = Der Erweiterungsordner konnte nicht geöffnet werden: { $reason }
+extension-error-package = { $package }: { $reason }
+extension-error-manifest = package.toml fehlt oder ist ungültig
+extension-error-id = der Ordnername darf nur a-z, 0-9 und „-“ enthalten, höchstens 32 Zeichen
+extension-error-limit = mehr als { $max } { $what }
+extension-what-packages = Pakete
+extension-what-files = Dateien
+extension-error-link = „{ $file }“ ist ein Link; Links werden nicht verfolgt
+extension-error-recipe = { $file } ist kein UTF-8-Text mit höchstens { $max } KB
+extension-error-clash = „{ $name }“ wird bereits verwendet; dieses wurde nicht geladen
+extension-error-claimed = „{ $name }“ nutzt Dateitypen, die eine eingebaute Sprache schon abdeckt; diese wurde nicht geladen
+extension-error-more = und { $count } weitere Probleme
+extension-what-recipe-mb = MB Rezeptdateien
+
+settings-icons = Symbole
+settings-icons-default = Text³ (Standard)
+icon-pack-error-size = Symbolpaket „{ $name }“ ist größer als { $max } KB; die eingebauten Symbole werden verwendet
+icon-pack-error-encoding = Symbolpaket „{ $name }“ ist kein UTF-8-Text; die eingebauten Symbole werden verwendet
+icon-pack-error-read = Symbolpaket „{ $name }“ konnte nicht gelesen werden: { $reason }
+icon-pack-skipped = Symbolpaket „{ $name }“: { $count } nicht verwendet, stattdessen werden die eingebauten Symbole gezeichnet. Erstes Problem in Zeile { $line }: { $reason }
+icon-pack-why-syntax = nicht verstanden
+icon-pack-why-range = eine Zahl liegt außerhalb von -2 bis 18 (Kreisradius 0,1 bis 10)
+icon-pack-why-size = zu viele Segmente oder Punkte
+icon-pack-why-duplicate = das Symbol ist doppelt definiert
+icon-pack-why-many = nur die ersten 200 Symbole werden gelesen
+
+# Recipes (#956)
+menu-recipes = Rezepte
+tools-run-recipe = Rezept ausführen…
+tools-open-recipes-folder = Rezeptordner öffnen
+recipe-palette-entry = Rezept: { $name }
+recipe-pick-hint = Rezept zum Ausführen wählen
+recipe-pick-none = Noch keine Rezepte. Lege .t3recipe.json-Dateien im Rezeptordner ab (Werkzeuge › Rezepte › Rezeptordner öffnen).
+recipe-error-step-failed = Schritt { $n } ({ $action }) konnte nicht ausgeführt werden: { $reason }. Dein Text wurde nicht geändert.
+recipe-error-unknown-step = Dieses Rezept nutzt eine Aktion, die Text³ nicht kennt ({ $id }). Es wurde nicht ausgeführt.
+recipe-error-invalid = Diese Rezeptdatei ist ungültig. Dein Text wurde nicht geändert.
+recipe-cancelled = Rezept abgebrochen. Dein Text wurde nicht geändert.
+recipe-done = Rezept abgeschlossen. Schritte: { $count }. Rückgängig macht es ungeschehen.
+recipe-stale = Der Text hat sich während des Rezepts geändert. Dein Text wurde nicht geändert.
+recipe-reason-too-large = das Ergebnis ist größer als 64 MB
+recipe-running = { $name } läuft…
+recipe-preview-title = Vorschau: { $name }
+recipe-preview-confirm = Rezept anwenden
+recipe-folder-failed = Der Rezeptordner konnte nicht geöffnet werden: { $reason }
+recipe-loading = Rezepte werden gesucht…
+recipe-error-crashed = Das Rezept wurde unerwartet beendet. Dein Text wurde nicht geändert.

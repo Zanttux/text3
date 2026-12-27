@@ -132,6 +132,14 @@ settings-theme = Motiv
 settings-theme-system = Podle systému
 settings-theme-system-detail = Řídí se systémovým nastavením světlého, tmavého a vysokého kontrastu.
 settings-theme-open-folder = Otevřít složku motivů
+settings-theme-import = Importovat motiv…
+settings-theme-import-hint = Vyberte TextMate .tmTheme nebo barevný motiv VS Code (.json). Jednou se převede na soubor .theme ve složce motivů.
+settings-theme-import-done = Importováno jako { $file }. Barvy: { $colours }. Nepoužitá nastavení: { $dropped }.
+settings-theme-import-failed = Soubor { $name } se nepodařilo importovat: { $reason }
+settings-theme-import-too-large = Soubor je větší než 1 MiB.
+settings-theme-import-invalid = Soubor není TextMate .tmTheme ani barevný motiv VS Code.
+settings-theme-import-no-colours = Motiv neobsahuje žádné barvy, které Text³ umí použít.
+settings-theme-import-no-folder = Složka nastavení neexistuje.
 # Settings › Appearance check box. The arrows scroll the row of open-file tabs sideways.
 settings-tab-scroll-arrows = Zobrazit šipky pro posouvání karet
 settings-tab-scroll-arrows-detail = Šipky se zobrazí vlevo od karet, když se nevejdou všechny karty.
@@ -891,11 +899,15 @@ theme-error-line = { $file }, řádek { $line }: { $reason }
 theme-error-format = očekáváno klíč = hodnota
 theme-error-key = neznámý klíč „{ $key }“
 theme-error-color = „{ $key }“ není barva ve formátu #RRGGBB
+theme-error-style = „{ $key }“ smí mít za barvou jen bold, italic nebo underline
 theme-error-name = { $file }: název chybí
 theme-error-size = { $file } je větší než { $max } KB
 theme-error-encoding = { $file } není text v kódování UTF-8
 theme-error-read = { $file } nelze přečíst: { $reason }
 theme-error-too-many = { $file } nebyl načten: čte se jen prvních { $max } souborů motivů
+theme-error-kept = { $error }. Motiv si ponechává dosavadní vzhled; opravte soubor a uložte znovu.
+theme-file-missing = Soubor motivu chybí nebo je prázdný. Motiv si ponechává dosavadní vzhled; obnovte soubor a uložte jej.
+theme-contrast-low = Nízký kontrast: „{ $key }“ na „{ $background }“ má { $ratio }:1. Doporučuje se alespoň { $needed }:1.
 
 file-print = Tisk…
 file-export-pdf = Exportovat do PDF…
@@ -972,6 +984,18 @@ tools-compare-committed = Porovnat s verzí v commitu
 compare-committed-label = Verze v commitu
 edit-next-change = Další změna
 edit-prev-change = Předchozí změna
+edit-stage-change = Připravit změnu k zapsání
+edit-discard-change = Zahodit změnu
+change-staged = Změna { $index } z { $total } připravena k zapsání.
+change-staged-unsaved = Změna { $index } z { $total } připravena z textu v editoru (zatím neuloženo).
+change-discarded = Změna { $index } z { $total } zahozena.
+change-already-staged = Změna { $index } je už připravena k zapsání.
+change-none-here = U kurzoru není žádná změna.
+change-err-no-git = Git nebyl nalezen. Nic se nezměnilo.
+change-err-locked = Git je zaneprázdněn jinou operací (index.lock). Zkuste to za chvíli znovu.
+change-err-conflict = Tento soubor má konflikty při slučování. Nejprve je vyřešte.
+change-err-failed = Změnu se nepodařilo připravit: { $reason }. Váš text zůstal beze změny.
+change-err-encoding = Připravit lze jen soubory UTF-8. Nic se nezměnilo.
 settings-change-marks = Označovat změněné řádky v okraji
 change-added = Změna { $index } z { $total }, { $count ->
     [1] řádek { $first }
@@ -1009,3 +1033,54 @@ vim-label-command = Příkazový řádek
 vim-not-found = Vzor nenalezen: { $pattern }
 vim-no-search = Žádné předchozí hledání
 vim-not-a-command = Toto není příkaz Text³: { $text }
+
+# Extension packages, data only (#942). A package is a folder in the
+# extensions folder; “package” and “extension” mean that, not a software
+# update or a spelling dictionary.
+extensions-open-folder = Otevřít složku rozšíření
+extensions-folder-failed = Složku rozšíření se nepodařilo otevřít: { $reason }
+extension-error-package = { $package }: { $reason }
+extension-error-manifest = package.toml chybí nebo je neplatný
+extension-error-id = název složky smí obsahovat jen a-z, 0-9 a „-“, nejvýše 32 znaků
+extension-error-limit = více než { $max } { $what }
+extension-what-packages = balíčků
+extension-what-files = souborů
+extension-error-link = „{ $file }“ je odkaz; odkazy se nenásledují
+extension-error-recipe = { $file } není text UTF-8 o velikosti nejvýše { $max } KB
+extension-error-clash = „{ $name }“ se už používá; tento nebyl načten
+extension-error-claimed = „{ $name }“ používá typy souborů, které už zpracovává vestavěný jazyk; tento nebyl načten
+extension-error-more = a dalších problémů: { $count }
+extension-what-recipe-mb = MB souborů receptů
+
+settings-icons = Ikony
+settings-icons-default = Text³ (výchozí)
+icon-pack-error-size = Sada ikon „{ $name }“ je větší než { $max } KB; použijí se vestavěné ikony
+icon-pack-error-encoding = Sada ikon „{ $name }“ není text UTF-8; použijí se vestavěné ikony
+icon-pack-error-read = Sadu ikon „{ $name }“ se nepodařilo přečíst: { $reason }
+icon-pack-skipped = Sada ikon „{ $name }“: { $count } nepoužito, místo nich se kreslí vestavěné ikony. První problém na řádku { $line }: { $reason }
+icon-pack-why-syntax = nerozumím
+icon-pack-why-range = číslo je mimo rozsah -2 až 18 (poloměr kruhu 0,1 až 10)
+icon-pack-why-size = příliš mnoho úseček nebo bodů
+icon-pack-why-duplicate = ikona je definována dvakrát
+icon-pack-why-many = čte se jen prvních 200 ikon
+
+# Recipes (#956)
+menu-recipes = Recepty
+tools-run-recipe = Spustit recept…
+tools-open-recipes-folder = Otevřít složku receptů
+recipe-palette-entry = Recept: { $name }
+recipe-pick-hint = Vyberte recept ke spuštění
+recipe-pick-none = Zatím žádné recepty. Vložte soubory .t3recipe.json do složky receptů (Nástroje › Recepty › Otevřít složku receptů).
+recipe-error-step-failed = Krok { $n } ({ $action }) se nepodařilo provést: { $reason }. Váš text nebyl změněn.
+recipe-error-unknown-step = Tento recept používá akci, kterou Text³ nezná ({ $id }). Nebyl spuštěn.
+recipe-error-invalid = Tento soubor receptu není platný. Váš text nebyl změněn.
+recipe-cancelled = Recept byl zrušen. Váš text nebyl změněn.
+recipe-done = Recept dokončen. Kroky: { $count }. Zpět jej vrátí.
+recipe-stale = Text se změnil během běhu receptu. Váš text nebyl změněn.
+recipe-reason-too-large = výsledek je větší než 64 MB
+recipe-running = Spouští se { $name }…
+recipe-preview-title = Náhled: { $name }
+recipe-preview-confirm = Použít recept
+recipe-folder-failed = Složku receptů se nepodařilo otevřít: { $reason }
+recipe-loading = Hledání receptů…
+recipe-error-crashed = Recept se nečekaně zastavil. Váš text nebyl změněn.

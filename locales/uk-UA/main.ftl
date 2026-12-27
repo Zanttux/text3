@@ -132,6 +132,14 @@ settings-theme = Тема
 settings-theme-system = Як у системі
 settings-theme-system-detail = Відповідає системним налаштуванням світлої, темної теми та високої контрастності.
 settings-theme-open-folder = Відкрити теку тем
+settings-theme-import = Імпорт теми…
+settings-theme-import-hint = Виберіть .tmTheme із TextMate або кольорову тему VS Code (.json). Її один раз перетворять на файл .theme у теці тем.
+settings-theme-import-done = Імпортовано як { $file }. Кольорів: { $colours }. Невикористаних налаштувань: { $dropped }.
+settings-theme-import-failed = Не вдалося імпортувати { $name }: { $reason }
+settings-theme-import-too-large = Файл більший за 1 МіБ.
+settings-theme-import-invalid = Файл не є ні .tmTheme із TextMate, ні кольоровою темою VS Code.
+settings-theme-import-no-colours = У темі немає кольорів, які може використати Text³.
+settings-theme-import-no-folder = Теки налаштувань немає.
 # Settings › Appearance check box. The arrows scroll the row of open-file tabs sideways.
 settings-tab-scroll-arrows = Показувати стрілки для прокручування вкладок
 settings-tab-scroll-arrows-detail = Стрілки з’являються ліворуч від вкладок, коли не всі вкладки вміщуються.
@@ -891,11 +899,15 @@ theme-error-line = { $file }, рядок { $line }: { $reason }
 theme-error-format = очікується ключ = значення
 theme-error-key = невідомий ключ «{ $key }»
 theme-error-color = «{ $key }» — не колір у форматі #RRGGBB
+theme-error-style = «{ $key }» після кольору допускає лише bold, italic або underline
 theme-error-name = { $file }: назва відсутня
 theme-error-size = { $file } більший за { $max } КБ
 theme-error-encoding = { $file } — не текст у UTF-8
 theme-error-read = Не вдалося прочитати { $file }: { $reason }
 theme-error-too-many = { $file } не прочитано: читаються лише перші { $max } файлів тем
+theme-error-kept = { $error }. Тема зберігає поточний вигляд; виправте файл і збережіть знову.
+theme-file-missing = Файл теми відсутній або порожній. Тема зберігає поточний вигляд; відновіть файл і збережіть його.
+theme-contrast-low = Низький контраст: «{ $key }» на «{ $background }» — { $ratio }:1. Рекомендовано щонайменше { $needed }:1.
 
 file-print = Друк…
 file-export-pdf = Експортувати як PDF…
@@ -972,6 +984,18 @@ tools-compare-committed = Порівняти із закоміченою вер�
 compare-committed-label = Закомічена версія
 edit-next-change = Наступна зміна
 edit-prev-change = Попередня зміна
+edit-stage-change = Додати зміну до індексу
+edit-discard-change = Скасувати зміну
+change-staged = Зміну { $index } з { $total } додано до індексу.
+change-staged-unsaved = Зміну { $index } з { $total } додано до індексу з тексту в редакторі (ще не збережено).
+change-discarded = Зміну { $index } з { $total } скасовано.
+change-already-staged = Зміна { $index } уже в індексі.
+change-none-here = Біля курсора немає зміни.
+change-err-no-git = Git не знайдено. Нічого не змінено.
+change-err-locked = Git зайнятий іншою операцією (index.lock). Спробуйте ще раз за мить.
+change-err-conflict = У цьому файлі є конфлікти злиття. Спершу розв’яжіть їх.
+change-err-failed = Не вдалося додати зміну до індексу: { $reason }. Ваш текст не змінено.
+change-err-encoding = До індексу можна додавати лише файли UTF-8. Нічого не змінено.
 settings-change-marks = Позначати змінені рядки на полях
 change-added = Зміна { $index } з { $total }, { $count ->
     [1] рядок { $first }
@@ -1009,3 +1033,54 @@ vim-label-command = Командний рядок
 vim-not-found = Шаблон не знайдено: { $pattern }
 vim-no-search = Немає попереднього пошуку
 vim-not-a-command = Це не команда Text³: { $text }
+
+# Extension packages, data only (#942). A package is a folder in the
+# extensions folder; “package” and “extension” mean that, not a software
+# update or a spelling dictionary.
+extensions-open-folder = Відкрити теку розширень
+extensions-folder-failed = Не вдалося відкрити теку розширень: { $reason }
+extension-error-package = { $package }: { $reason }
+extension-error-manifest = package.toml відсутній або недійсний
+extension-error-id = назва теки може містити лише a-z, 0-9 і «-», не більше 32 символів
+extension-error-limit = понад { $max } { $what }
+extension-what-packages = пакетів
+extension-what-files = файлів
+extension-error-link = «{ $file }» — посилання; посилання не відкриваються
+extension-error-recipe = { $file } не є текстом UTF-8 розміром не більше { $max } КБ
+extension-error-clash = «{ $name }» уже використовується; цей не завантажено
+extension-error-claimed = «{ $name }» використовує типи файлів, які вже обробляє вбудована мова; цей не завантажено
+extension-error-more = і ще проблем: { $count }
+extension-what-recipe-mb = МБ файлів рецептів
+
+settings-icons = Значки
+settings-icons-default = Text³ (типово)
+icon-pack-error-size = Набір значків «{ $name }» більший за { $max } КБ; використовуються вбудовані значки
+icon-pack-error-encoding = Набір значків «{ $name }» не є текстом UTF-8; використовуються вбудовані значки
+icon-pack-error-read = Не вдалося прочитати набір значків «{ $name }»: { $reason }
+icon-pack-skipped = Набір значків «{ $name }»: не використано { $count }, замість них малюються вбудовані значки. Перша проблема в рядку { $line }: { $reason }
+icon-pack-why-syntax = не зрозуміло
+icon-pack-why-range = число поза діапазоном від -2 до 18 (радіус кола від 0,1 до 10)
+icon-pack-why-size = забагато сегментів або точок
+icon-pack-why-duplicate = значок визначено двічі
+icon-pack-why-many = читаються лише перші 200 значків
+
+# Recipes (#956)
+menu-recipes = Рецепти
+tools-run-recipe = Запустити рецепт…
+tools-open-recipes-folder = Відкрити теку рецептів
+recipe-palette-entry = Рецепт: { $name }
+recipe-pick-hint = Виберіть рецепт для запуску
+recipe-pick-none = Рецептів поки немає. Покладіть файли .t3recipe.json у теку рецептів (Інструменти › Рецепти › Відкрити теку рецептів).
+recipe-error-step-failed = Крок { $n } ({ $action }) не виконано: { $reason }. Ваш текст не змінено.
+recipe-error-unknown-step = Цей рецепт використовує дію, якої немає в Text³ ({ $id }). Його не запущено.
+recipe-error-invalid = Цей файл рецепта недійсний. Ваш текст не змінено.
+recipe-cancelled = Рецепт скасовано. Ваш текст не змінено.
+recipe-done = Рецепт виконано. Кроків: { $count }. «Скасувати» поверне текст.
+recipe-stale = Текст змінився під час виконання рецепта. Ваш текст не змінено.
+recipe-reason-too-large = результат більший за 64 МБ
+recipe-running = Виконується { $name }…
+recipe-preview-title = Попередній перегляд: { $name }
+recipe-preview-confirm = Застосувати рецепт
+recipe-folder-failed = Не вдалося відкрити теку рецептів: { $reason }
+recipe-loading = Пошук рецептів…
+recipe-error-crashed = Рецепт несподівано зупинився. Ваш текст не змінено.

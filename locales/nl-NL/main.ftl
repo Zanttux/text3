@@ -124,6 +124,14 @@ settings-theme = Thema
 settings-theme-system = Volg systeem
 settings-theme-system-detail = Volgt de systeeminstellingen voor licht, donker en hoog contrast.
 settings-theme-open-folder = Themamap openen
+settings-theme-import = Thema importeren…
+settings-theme-import-hint = Kies een TextMate-.tmTheme of een VS Code-kleurthema (.json). Het wordt eenmalig omgezet naar een .theme-bestand in de themamap.
+settings-theme-import-done = Geïmporteerd als { $file }. Kleuren: { $colours }. Ongebruikte instellingen: { $dropped }.
+settings-theme-import-failed = { $name } kon niet worden geïmporteerd: { $reason }
+settings-theme-import-too-large = Het bestand is groter dan 1 MiB.
+settings-theme-import-invalid = Het bestand is geen TextMate-.tmTheme of VS Code-kleurthema.
+settings-theme-import-no-colours = Het thema heeft geen kleuren die Text³ kan gebruiken.
+settings-theme-import-no-folder = Er is geen instellingenmap.
 # Settings › Appearance check box. The arrows scroll the row of open-file tabs sideways.
 settings-tab-scroll-arrows = Pijlen tonen om door de tabbladen te scrollen
 settings-tab-scroll-arrows-detail = De pijlen verschijnen links van de tabbladen als niet alle tabbladen passen.
@@ -837,11 +845,15 @@ theme-error-line = { $file }, regel { $line }: { $reason }
 theme-error-format = sleutel = waarde verwacht
 theme-error-key = onbekende sleutel ‘{ $key }’
 theme-error-color = ‘{ $key }’ is geen #RRGGBB-kleur
+theme-error-style = ‘{ $key }’ mag na de kleur alleen bold, italic of underline hebben
 theme-error-name = { $file }: de naam ontbreekt
 theme-error-size = { $file } is groter dan { $max } KB
 theme-error-encoding = { $file } is geen UTF-8-tekst
 theme-error-read = { $file } kan niet worden gelezen: { $reason }
 theme-error-too-many = { $file } is niet gelezen: alleen de eerste { $max } themabestanden worden gelezen
+theme-error-kept = { $error }. Het thema behoudt zijn huidige uiterlijk; corrigeer het bestand en sla het opnieuw op.
+theme-file-missing = Het themabestand ontbreekt of is leeg. Het thema behoudt zijn huidige uiterlijk; herstel het bestand en sla het op.
+theme-contrast-low = Laag contrast: ‘{ $key }’ op ‘{ $background }’ is { $ratio }:1. Minimaal { $needed }:1 wordt aanbevolen.
 
 file-print = Afdrukken…
 file-export-pdf = Exporteren als PDF…
@@ -918,6 +930,18 @@ tools-compare-committed = Vergelijken met gecommitte versie
 compare-committed-label = Gecommitte versie
 edit-next-change = Volgende wijziging
 edit-prev-change = Vorige wijziging
+edit-stage-change = Wijziging stagen
+edit-discard-change = Wijziging verwerpen
+change-staged = Wijziging { $index } van { $total } gestaged.
+change-staged-unsaved = Wijziging { $index } van { $total } gestaged vanuit de tekst in de editor (nog niet opgeslagen).
+change-discarded = Wijziging { $index } van { $total } verworpen.
+change-already-staged = Wijziging { $index } is al gestaged.
+change-none-here = Er is geen wijziging bij de cursor.
+change-err-no-git = Git is niet gevonden. Er is niets gewijzigd.
+change-err-locked = Git is bezig met een andere bewerking (index.lock). Probeer het zo opnieuw.
+change-err-conflict = Dit bestand heeft samenvoegconflicten. Los ze eerst op.
+change-err-failed = De wijziging kon niet worden gestaged: { $reason }. Uw tekst is ongewijzigd.
+change-err-encoding = Alleen UTF-8-bestanden kunnen worden gestaged. Er is niets gewijzigd.
 settings-change-marks = Gewijzigde regels in de marge markeren
 change-added = Wijziging { $index } van { $total }, { $count ->
     [1] regel { $first }
@@ -955,3 +979,54 @@ vim-label-command = Opdrachtregel
 vim-not-found = Patroon niet gevonden: { $pattern }
 vim-no-search = Geen eerdere zoekopdracht
 vim-not-a-command = Geen Text³-opdracht: { $text }
+
+# Extension packages, data only (#942). A package is a folder in the
+# extensions folder; “package” and “extension” mean that, not a software
+# update or a spelling dictionary.
+extensions-open-folder = Map met extensies openen
+extensions-folder-failed = De map met extensies kon niet worden geopend: { $reason }
+extension-error-package = { $package }: { $reason }
+extension-error-manifest = package.toml ontbreekt of is ongeldig
+extension-error-id = de mapnaam mag alleen a-z, 0-9 en “-” bevatten, hoogstens 32 tekens
+extension-error-limit = meer dan { $max } { $what }
+extension-what-packages = pakketten
+extension-what-files = bestanden
+extension-error-link = “{ $file }” is een koppeling; koppelingen worden niet gevolgd
+extension-error-recipe = { $file } is geen UTF-8-tekst van hoogstens { $max } KB
+extension-error-clash = “{ $name }” is al in gebruik; deze is niet geladen
+extension-error-claimed = “{ $name }” gebruikt bestandstypen die een ingebouwde taal al afhandelt; deze is niet geladen
+extension-error-more = en nog { $count } problemen
+extension-what-recipe-mb = MB aan receptbestanden
+
+settings-icons = Pictogrammen
+settings-icons-default = Text³ (standaard)
+icon-pack-error-size = Pictogrammenset “{ $name }” is groter dan { $max } KB; de ingebouwde pictogrammen worden gebruikt
+icon-pack-error-encoding = Pictogrammenset “{ $name }” is geen UTF-8-tekst; de ingebouwde pictogrammen worden gebruikt
+icon-pack-error-read = Pictogrammenset “{ $name }” kon niet worden gelezen: { $reason }
+icon-pack-skipped = Pictogrammenset “{ $name }”: { $count } niet gebruikt, de ingebouwde pictogrammen worden getekend. Eerste probleem op regel { $line }: { $reason }
+icon-pack-why-syntax = niet begrepen
+icon-pack-why-range = een getal valt buiten -2 tot 18 (cirkelstraal 0,1 tot 10)
+icon-pack-why-size = te veel segmenten of punten
+icon-pack-why-duplicate = het pictogram is twee keer gedefinieerd
+icon-pack-why-many = alleen de eerste 200 pictogrammen worden gelezen
+
+# Recipes (#956)
+menu-recipes = Recepten
+tools-run-recipe = Recept uitvoeren…
+tools-open-recipes-folder = Receptenmap openen
+recipe-palette-entry = Recept: { $name }
+recipe-pick-hint = Kies een recept om uit te voeren
+recipe-pick-none = Nog geen recepten. Zet .t3recipe.json-bestanden in de receptenmap (Hulpmiddelen › Recepten › Receptenmap openen).
+recipe-error-step-failed = Stap { $n } ({ $action }) kon niet worden uitgevoerd: { $reason }. Je tekst is niet gewijzigd.
+recipe-error-unknown-step = Dit recept gebruikt een actie die Text³ niet heeft ({ $id }). Het is niet uitgevoerd.
+recipe-error-invalid = Dit receptbestand is ongeldig. Je tekst is niet gewijzigd.
+recipe-cancelled = Recept geannuleerd. Je tekst is niet gewijzigd.
+recipe-done = Recept klaar. Stappen: { $count }. Ongedaan maken herstelt het.
+recipe-stale = De tekst is gewijzigd terwijl het recept liep. Je tekst is niet gewijzigd.
+recipe-reason-too-large = het resultaat is groter dan 64 MB
+recipe-running = { $name } wordt uitgevoerd…
+recipe-preview-title = Voorbeeld: { $name }
+recipe-preview-confirm = Recept toepassen
+recipe-folder-failed = De receptenmap kon niet worden geopend: { $reason }
+recipe-loading = Recepten zoeken…
+recipe-error-crashed = Het recept is onverwacht gestopt. Je tekst is niet gewijzigd.

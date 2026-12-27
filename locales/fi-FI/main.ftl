@@ -124,6 +124,14 @@ settings-theme = Teema
 settings-theme-system = Järjestelmän mukaan
 settings-theme-system-detail = Seuraa järjestelmän vaaleaa, tummaa ja suuren kontrastin asetusta.
 settings-theme-open-folder = Avaa teemakansio
+settings-theme-import = Tuo teema…
+settings-theme-import-hint = Valitse TextMate-.tmTheme tai VS Coden väriteema (.json). Se muunnetaan kerran .theme-tiedostoksi teemakansioon.
+settings-theme-import-done = Tuotu nimellä { $file }. Värejä: { $colours }. Käyttämättömiä asetuksia: { $dropped }.
+settings-theme-import-failed = Tiedostoa { $name } ei voitu tuoda: { $reason }
+settings-theme-import-too-large = Tiedosto on suurempi kuin 1 MiB.
+settings-theme-import-invalid = Tiedosto ei ole TextMate-.tmTheme eikä VS Coden väriteema.
+settings-theme-import-no-colours = Teemassa ei ole värejä, joita Text³ voi käyttää.
+settings-theme-import-no-folder = Asetuskansiota ei ole.
 # Settings › Appearance check box. The arrows scroll the row of open-file tabs sideways.
 settings-tab-scroll-arrows = Näytä nuolet välilehtien vierittämiseen
 settings-tab-scroll-arrows-detail = Nuolet näkyvät välilehtien vasemmalla puolella, kun kaikki välilehdet eivät mahdu näkyviin.
@@ -840,11 +848,15 @@ theme-error-line = { $file }, rivi { $line }: { $reason }
 theme-error-format = odotettiin muotoa avain = arvo
 theme-error-key = tuntematon avain ”{ $key }”
 theme-error-color = ”{ $key }” ei ole #RRGGBB-väri
+theme-error-style = ”{ $key }” voi värin jälkeen saada vain määreet bold, italic tai underline
 theme-error-name = { $file }: nimi puuttuu
 theme-error-size = { $file } on suurempi kuin { $max } kt
 theme-error-encoding = { $file } ei ole UTF-8-tekstiä
 theme-error-read = Tiedostoa { $file } ei voitu lukea: { $reason }
 theme-error-too-many = Tiedostoa { $file } ei luettu: vain { $max } ensimmäistä teematiedostoa luetaan
+theme-error-kept = { $error }. Teema säilyttää nykyisen ulkoasunsa; korjaa tiedosto ja tallenna uudelleen.
+theme-file-missing = Teematiedosto puuttuu tai on tyhjä. Teema säilyttää nykyisen ulkoasunsa; palauta tiedosto ja tallenna se.
+theme-contrast-low = Heikko kontrasti: ”{ $key }” taustalla ”{ $background }” on { $ratio }:1. Suositus on vähintään { $needed }:1.
 
 file-print = Tulosta…
 file-export-pdf = Vie PDF-tiedostoksi…
@@ -921,6 +933,18 @@ tools-compare-committed = Vertaa kommitoituun versioon
 compare-committed-label = Kommitoitu versio
 edit-next-change = Seuraava muutos
 edit-prev-change = Edellinen muutos
+edit-stage-change = Vie muutos valmisteluun
+edit-discard-change = Hylkää muutos
+change-staged = Muutos { $index } / { $total } viety valmisteluun.
+change-staged-unsaved = Muutos { $index } / { $total } viety valmisteluun editorin tekstistä (ei vielä tallennettu).
+change-discarded = Muutos { $index } / { $total } hylätty.
+change-already-staged = Muutos { $index } on jo valmisteltu.
+change-none-here = Kohdistimen kohdalla ei ole muutosta.
+change-err-no-git = Gitiä ei löytynyt. Mitään ei muutettu.
+change-err-locked = Git on kiireinen toisen toiminnon takia (index.lock). Yritä hetken kuluttua uudelleen.
+change-err-conflict = Tiedostossa on yhdistämisristiriitoja. Ratkaise ne ensin.
+change-err-failed = Muutosta ei voitu viedä valmisteluun: { $reason }. Tekstisi on ennallaan.
+change-err-encoding = Vain UTF-8-tiedostoja voi viedä valmisteluun. Mitään ei muutettu.
 settings-change-marks = Merkitse muuttuneet rivit reunukseen
 change-added = Muutos { $index }/{ $total }, { $count ->
     [1] rivi { $first }
@@ -958,3 +982,54 @@ vim-label-command = Komentorivi
 vim-not-found = Hakua ei löytynyt: { $pattern }
 vim-no-search = Ei edellistä hakua
 vim-not-a-command = Ei ole Text³-komento: { $text }
+
+# Extension packages, data only (#942). A package is a folder in the
+# extensions folder; “package” and “extension” mean that, not a software
+# update or a spelling dictionary.
+extensions-open-folder = Avaa laajennuskansio
+extensions-folder-failed = Laajennuskansiota ei voitu avata: { $reason }
+extension-error-package = { $package }: { $reason }
+extension-error-manifest = package.toml puuttuu tai on virheellinen
+extension-error-id = kansion nimessä saa olla vain a-z, 0-9 ja ”-”, enintään 32 merkkiä
+extension-error-limit = yli { $max } { $what }
+extension-what-packages = pakettia
+extension-what-files = tiedostoa
+extension-error-link = ”{ $file }” on linkki; linkkejä ei seurata
+extension-error-recipe = { $file } ei ole UTF-8-tekstiä, jonka koko on enintään { $max } kt
+extension-error-clash = ”{ $name }” on jo käytössä; tätä ei ladattu
+extension-error-claimed = ”{ $name }” käyttää tiedostotyyppejä, jotka sisäänrakennettu kieli jo hoitaa; tätä ei ladattu
+extension-error-more = ja { $count } muuta ongelmaa
+extension-what-recipe-mb = Mt reseptitiedostoja
+
+settings-icons = Kuvakkeet
+settings-icons-default = Text³ (oletus)
+icon-pack-error-size = Kuvakepaketti ”{ $name }” on suurempi kuin { $max } kt; käytetään sisäänrakennettuja kuvakkeita
+icon-pack-error-encoding = Kuvakepaketti ”{ $name }” ei ole UTF-8-tekstiä; käytetään sisäänrakennettuja kuvakkeita
+icon-pack-error-read = Kuvakepakettia ”{ $name }” ei voitu lukea: { $reason }
+icon-pack-skipped = Kuvakepaketti ”{ $name }”: { $count } ei käytössä, tilalla ovat sisäänrakennetut kuvakkeet. Ensimmäinen ongelma rivillä { $line }: { $reason }
+icon-pack-why-syntax = ei ymmärretty
+icon-pack-why-range = luku on välin -2…18 ulkopuolella (ympyrän säde 0,1…10)
+icon-pack-why-size = liian monta osaa tai pistettä
+icon-pack-why-duplicate = kuvake on määritelty kahdesti
+icon-pack-why-many = vain 200 ensimmäistä kuvaketta luetaan
+
+# Recipes (#956)
+menu-recipes = Reseptit
+tools-run-recipe = Suorita resepti…
+tools-open-recipes-folder = Avaa reseptikansio
+recipe-palette-entry = Resepti: { $name }
+recipe-pick-hint = Valitse suoritettava resepti
+recipe-pick-none = Ei vielä reseptejä. Lisää .t3recipe.json-tiedostot reseptikansioon (Työkalut › Reseptit › Avaa reseptikansio).
+recipe-error-step-failed = Vaihe { $n } ({ $action }) ei onnistunut: { $reason }. Tekstiäsi ei muutettu.
+recipe-error-unknown-step = Tämä resepti käyttää toimintoa, jota Text³ ei tunne ({ $id }). Sitä ei suoritettu.
+recipe-error-invalid = Tämä reseptitiedosto ei kelpaa. Tekstiäsi ei muutettu.
+recipe-cancelled = Resepti peruttu. Tekstiäsi ei muutettu.
+recipe-done = Resepti valmis. Vaiheita: { $count }. Kumoa palauttaa muutoksen.
+recipe-stale = Teksti muuttui reseptin aikana. Tekstiäsi ei muutettu.
+recipe-reason-too-large = tulos on suurempi kuin 64 Mt
+recipe-running = Suoritetaan { $name }…
+recipe-preview-title = Esikatselu: { $name }
+recipe-preview-confirm = Käytä reseptiä
+recipe-folder-failed = Reseptikansiota ei voitu avata: { $reason }
+recipe-loading = Etsitään reseptejä…
+recipe-error-crashed = Resepti pysähtyi odottamatta. Tekstiäsi ei muutettu.
