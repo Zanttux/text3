@@ -189,7 +189,7 @@ mod linux {
         let mine = shared.join(uid.to_string());
         // Ours, if it exists: a folder owned by someone else is not.
         match std::fs::symlink_metadata(&mine) {
-            Ok(m) if private_dir(&m, uid) => Some(mine),
+            Ok(m) if private_dir(&m, uid, top) => Some(mine),
             Ok(_) => None,
             Err(e) if e.kind() == io::ErrorKind::NotFound => {
                 use std::os::unix::fs::DirBuilderExt;
@@ -202,10 +202,16 @@ mod linux {
 
     /// A real folder of ours that nobody else can write to: on a shared
     /// volume another user could have prepared it, or its `files` and
-    /// `info`, to redirect what is trashed.
-    fn private_dir(m: &std::fs::Metadata, uid: u32) -> bool {
+    /// `info`, to redirect what is trashed. Some mounts (NTFS, FAT, SMB)
+    /// store no modes and show every folder as writable by all, the
+    /// volume's top directory included; there the write bits say nothing.
+    /// A sticky top directory is a real shared one, so it stays strict.
+    fn private_dir(m: &std::fs::Metadata, uid: u32, top: &Path) -> bool {
         use std::os::unix::fs::{MetadataExt, PermissionsExt};
-        m.is_dir() && m.uid() == uid && m.permissions().mode() & 0o022 == 0
+        let unstored = std::fs::symlink_metadata(top)
+            .map(|t| t.permissions().mode())
+            .map_or(0, |t| if t & 0o1000 == 0 { t & 0o022 } else { 0 });
+        m.is_dir() && m.uid() == uid && m.permissions().mode() & 0o022 & !unstored == 0
     }
 
     /// `$topdir/.Trash-$uid`, made if needed; ours alone, not a link.
@@ -213,7 +219,7 @@ mod linux {
         use std::os::unix::fs::DirBuilderExt;
         let dir = top.join(format!(".Trash-{uid}"));
         match std::fs::symlink_metadata(&dir) {
-            Ok(m) if private_dir(&m, uid) => Ok(dir),
+            Ok(m) if private_dir(&m, uid, top) => Ok(dir),
             Ok(_) => Err(io::Error::other(
                 "the volume's trash folder is not a private folder",
             )),
@@ -448,6 +454,15 @@ mod linux {
             std::fs::create_dir(&own).unwrap();
             std::fs::set_permissions(&own, std::fs::Permissions::from_mode(0o777)).unwrap();
             assert!(own_trash(t2.path(), uid).is_err());
+            // A mount without modes shows the top directory the same way.
+            let mode = |p: &Path, m| {
+                std::fs::set_permissions(p, std::fs::Permissions::from_mode(m)).unwrap();
+            };
+            mode(t2.path(), 0o777);
+            assert_eq!(own_trash(t2.path(), uid).unwrap(), own);
+            mode(t2.path(), 0o1777);
+            assert!(own_trash(t2.path(), uid).is_err(), "a shared volume");
+            mode(t2.path(), 0o700);
             // Private, but another user's.
             std::fs::set_permissions(&own, std::fs::Permissions::from_mode(0o700)).unwrap();
             std::fs::rename(&own, t2.path().join(".Trash-4242")).unwrap();
