@@ -1019,6 +1019,12 @@ vim-announce-insert = Mod inserare
 vim-announce-visual = Mod vizual
 vim-announce-visual-line = Mod vizual pe linii
 vim-too-large = Acel număr ar produce prea mult text. Nu s-a schimbat nimic.
+vim-label-search = Căutare
+vim-label-search-back = Căutare înapoi
+vim-label-command = Linie de comandă
+vim-not-found = Modelul nu a fost găsit: { $pattern }
+vim-no-search = Nicio căutare anterioară
+vim-not-a-command = Nu este o comandă Text³: { $text }
 
 # Extension packages, data only (#942). A package is a folder in the
 # extensions folder; “package” and “extension” mean that, not a software

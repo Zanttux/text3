@@ -1001,6 +1001,12 @@ vim-announce-insert = Ekleme modu
 vim-announce-visual = Görsel mod
 vim-announce-visual-line = Görsel satır modu
 vim-too-large = Bu sayı çok fazla metin üretirdi. Hiçbir şey değiştirilmedi.
+vim-label-search = Ara
+vim-label-search-back = Geriye doğru ara
+vim-label-command = Komut satırı
+vim-not-found = Desen bulunamadı: { $pattern }
+vim-no-search = Önceki arama yok
+vim-not-a-command = Text³ komutu değil: { $text }
 
 # Extension packages, data only (#942). A package is a folder in the
 # extensions folder; “package” and “extension” mean that, not a software

@@ -964,6 +964,12 @@ vim-announce-insert = 插入模式
 vim-announce-visual = 可视模式
 vim-announce-visual-line = 可视行模式
 vim-too-large = 该次数会产生过多文本。未作任何更改。
+vim-label-search = 搜索
+vim-label-search-back = 向后搜索
+vim-label-command = 命令行
+vim-not-found = 未找到模式：{ $pattern }
+vim-no-search = 没有上一次搜索
+vim-not-a-command = 不是 Text³ 命令：{ $text }
 
 # Extension packages, data only (#942). A package is a folder in the
 # extensions folder; “package” and “extension” mean that, not a software

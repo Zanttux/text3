@@ -1055,6 +1055,12 @@ vim-announce-insert = Režim vkládání
 vim-announce-visual = Režim výběru
 vim-announce-visual-line = Režim výběru řádků
 vim-too-large = Takový počet by vytvořil příliš mnoho textu. Nic se nezměnilo.
+vim-label-search = Hledat
+vim-label-search-back = Hledat zpět
+vim-label-command = Příkazový řádek
+vim-not-found = Vzor nenalezen: { $pattern }
+vim-no-search = Žádné předchozí hledání
+vim-not-a-command = Toto není příkaz Text³: { $text }
 
 # Extension packages, data only (#942). A package is a folder in the
 # extensions folder; “package” and “extension” mean that, not a software

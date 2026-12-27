@@ -993,6 +993,12 @@ vim-announce-insert = Beszúrás mód
 vim-announce-visual = Vizuális mód
 vim-announce-visual-line = Vizuális sormód
 vim-too-large = Ez a szám túl sok szöveget hozna létre. Semmi sem változott.
+vim-label-search = Keresés
+vim-label-search-back = Keresés visszafelé
+vim-label-command = Parancssor
+vim-not-found = A minta nem található: { $pattern }
+vim-no-search = Nincs korábbi keresés
+vim-not-a-command = Nem Text³-parancs: { $text }
 
 # Extension packages, data only (#942). A package is a folder in the
 # extensions folder; “package” and “extension” mean that, not a software

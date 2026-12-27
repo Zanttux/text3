@@ -17,6 +17,7 @@ pub mod selection;
 pub mod stats;
 mod transaction;
 pub mod vim;
+pub mod vim_line;
 pub mod words;
 pub mod wrap;
 

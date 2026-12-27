@@ -1055,6 +1055,12 @@ vim-announce-insert = Режим вставки
 vim-announce-visual = Режим выделения
 vim-announce-visual-line = Режим выделения строк
 vim-too-large = Такое число создаст слишком много текста. Ничего не изменено.
+vim-label-search = Поиск
+vim-label-search-back = Поиск назад
+vim-label-command = Командная строка
+vim-not-found = Шаблон не найден: { $pattern }
+vim-no-search = Нет предыдущего поиска
+vim-not-a-command = Это не команда Text³: { $text }
 
 # Extension packages, data only (#942). A package is a folder in the
 # extensions folder; “package” and “extension” mean that, not a software

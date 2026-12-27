@@ -1018,6 +1018,12 @@ vim-announce-insert = Modo de inserção
 vim-announce-visual = Modo visual
 vim-announce-visual-line = Modo visual de linha
 vim-too-large = Essa quantidade produziria texto demais. Nada foi alterado.
+vim-label-search = Pesquisar
+vim-label-search-back = Pesquisar para trás
+vim-label-command = Linha de comando
+vim-not-found = Padrão não encontrado: { $pattern }
+vim-no-search = Nenhuma pesquisa anterior
+vim-not-a-command = Não é um comando do Text³: { $text }
 
 # Extension packages, data only (#942). A package is a folder in the
 # extensions folder; “package” and “extension” mean that, not a software

@@ -157,3 +157,257 @@ fn a_too_large_count_shows_a_status_notice() {
     let msg = w.shell.t("vim-too-large", &[]);
     assert_eq!(w.shell.status, Some((msg, true)));
 }
+
+// ---- search and the command line (#960) ----
+
+fn key(k: egui::Key) -> egui::Event {
+    egui::Event::Key {
+        key: k,
+        physical_key: None,
+        pressed: true,
+        repeat: false,
+        modifiers: egui::Modifiers::NONE,
+    }
+}
+
+impl Win {
+    fn with_text(text: &str) -> Self {
+        let mut w = Win::new(true);
+        w.shell
+            .editor_mut()
+            .execute(Command::Insert(text.to_owned()));
+        w.shell.editor_mut().set_selection(0, 0);
+        w.frame(Vec::new());
+        w
+    }
+
+    fn caret(&self) -> usize {
+        self.shell.editor().selections().primary().head
+    }
+
+    /// Type `text` into the open prompt, a frame per key, then Enter.
+    fn line(&mut self, opener: char, text: &str) {
+        self.type_char(opener);
+        self.frame(Vec::new());
+        for c in text.chars() {
+            self.type_char(c);
+        }
+        self.frame(Vec::new());
+        self.frame(vec![key(egui::Key::Enter)]);
+        self.frame(Vec::new());
+    }
+}
+
+#[test]
+fn slash_search_jumps_forward_and_wraps_with_n() {
+    let mut w = Win::with_text("foo a foo b foo");
+    w.line('/', "foo");
+    assert_eq!(w.caret(), 6, "the next match after the caret");
+    assert!(w.shell.vim_prompt.is_none());
+    w.type_char('n');
+    assert_eq!(w.caret(), 12);
+    w.type_char('n');
+    assert_eq!(w.caret(), 0, "wraps to the top");
+    w.type_char('N');
+    assert_eq!(w.caret(), 12, "N goes the other way and wraps");
+    assert_eq!(
+        w.shell.status,
+        Some((
+            w.shell.t(
+                "find-count-current",
+                &[("current", 3.into()), ("total", 3.into())]
+            ),
+            false
+        ))
+    );
+}
+
+#[test]
+fn question_mark_searches_backward_and_n_follows_it() {
+    let mut w = Win::with_text("foo a foo b foo");
+    w.shell.editor_mut().set_selection(13, 13);
+    w.frame(Vec::new());
+    w.line('?', "foo");
+    assert_eq!(w.caret(), 12);
+    w.type_char('n');
+    assert_eq!(w.caret(), 6, "n keeps the backward direction");
+    w.type_char('N');
+    assert_eq!(w.caret(), 12);
+}
+
+#[test]
+fn the_search_moves_as_you_type_and_esc_goes_back() {
+    let mut w = Win::with_text("one\ntwo\nthree");
+    w.shell.editor_mut().set_selection(1, 1);
+    w.frame(Vec::new());
+    w.type_char('/');
+    w.frame(Vec::new());
+    w.type_char('t');
+    w.type_char('h');
+    w.frame(Vec::new());
+    assert_eq!(w.caret(), 8, "incremental: already on `three`");
+    assert!(w.shell.find.open, "Find holds the matches and highlights");
+    w.frame(vec![key(egui::Key::Escape)]);
+    w.frame(Vec::new());
+    assert!(w.shell.vim_prompt.is_none());
+    assert_eq!(w.caret(), 1, "Esc cancels");
+    assert!(!w.shell.find.open, "Find is as it was");
+    assert_eq!(w.shell.editor().document().text(), "one\ntwo\nthree");
+}
+
+#[test]
+fn a_missing_pattern_says_so_and_stays_put() {
+    let mut w = Win::with_text("abc");
+    w.line('/', "zzz");
+    assert_eq!(w.caret(), 0);
+    assert_eq!(
+        w.shell.status,
+        Some((
+            w.shell.t("vim-not-found", &[("pattern", "zzz".into())]),
+            true
+        ))
+    );
+    // n with nothing found again says it as well.
+    w.type_char('n');
+    assert!(w.shell.status.as_ref().is_some_and(|(_, e)| *e));
+}
+
+#[test]
+fn n_without_a_search_says_there_is_none() {
+    let mut w = Win::with_text("abc");
+    w.type_char('n');
+    assert_eq!(
+        w.shell.status,
+        Some((w.shell.t("vim-no-search", &[]), true))
+    );
+}
+
+#[test]
+fn the_prompt_is_a_named_text_field_and_results_are_announced() {
+    let mut w = Win::with_text("foo foo");
+    w.type_char('/');
+    let labels = w.frame(Vec::new());
+    assert!(labels.iter().any(|l| l == "Search"), "{labels:?}");
+    w.type_char('f');
+    w.type_char('o');
+    w.frame(Vec::new());
+    let mut spoken = Vec::new();
+    for _ in 0..40 {
+        spoken = w.frame(Vec::new());
+        if spoken.iter().any(|l| l.contains('2')) {
+            break;
+        }
+    }
+    assert!(
+        spoken.iter().any(|l| l.contains('2')),
+        "count read out: {spoken:?}"
+    );
+    w.type_char('?');
+    // Esc, then the colon line has its own name.
+    w.frame(vec![key(egui::Key::Escape)]);
+    w.frame(Vec::new());
+    w.type_char(':');
+    let labels = w.frame(Vec::new());
+    assert!(labels.iter().any(|l| l == "Command line"), "{labels:?}");
+}
+
+#[test]
+fn colon_number_goes_to_the_line() {
+    let mut w = Win::with_text("a\nb\nc\nd\ne");
+    w.line(':', "4");
+    assert_eq!(w.caret(), 6);
+    w.line(':', "999");
+    assert_eq!(w.caret(), 8, "past the end is the last line");
+    w.line(':', "1");
+    assert_eq!(w.caret(), 0);
+}
+
+#[test]
+fn colon_w_saves_a_dirty_file() {
+    let dir = tempfile::tempdir().unwrap();
+    let path = dir.path().join("a.txt");
+    std::fs::write(&path, "old").unwrap();
+    let mut w = Win::new(true);
+    w.shell.open(&path);
+    w.frame(Vec::new());
+    w.type_char('A');
+    w.type_char('!');
+    w.frame(vec![key(egui::Key::Escape)]);
+    assert!(w.shell.editor().document().is_dirty());
+    w.line(':', "w");
+    assert_eq!(std::fs::read_to_string(&path).unwrap(), "old!");
+    assert!(!w.shell.editor().document().is_dirty());
+}
+
+#[test]
+fn colon_q_on_a_dirty_file_shows_the_dialog_and_discards_nothing() {
+    let mut w = Win::new(true);
+    w.type_char('i');
+    w.type_char('x');
+    w.frame(vec![key(egui::Key::Escape)]);
+    w.line(':', "q");
+    assert!(matches!(w.shell.dialog, Some(Dialog::Unsaved(_))));
+    assert_eq!(w.shell.editor().document().text(), "x");
+    // `:q!` is not a command: it must not discard.
+    w.shell.dialog = None;
+    w.line(':', "q!");
+    assert!(w.shell.dialog.is_none());
+    assert_eq!(w.shell.editor().document().text(), "x");
+}
+
+#[test]
+fn colon_q_on_a_clean_tab_closes_it_and_wq_saves_first() {
+    let dir = tempfile::tempdir().unwrap();
+    let path = dir.path().join("a.txt");
+    std::fs::write(&path, "old").unwrap();
+    let mut w = Win::new(true);
+    w.shell.open(&path);
+    w.frame(Vec::new());
+    let before = w.shell.ws.tabs().len();
+    w.type_char('x');
+    w.line(':', "wq");
+    assert_eq!(std::fs::read_to_string(&path).unwrap(), "ld");
+    assert!(w.shell.dialog.is_none());
+    assert_eq!(
+        w.shell.ws.tabs().len(),
+        before,
+        "closed; the last tab leaves a new empty one"
+    );
+    assert!(
+        w.shell.editor().file().is_none(),
+        "the saved file's tab is gone"
+    );
+}
+
+#[test]
+fn colon_e_opens_a_path() {
+    let dir = tempfile::tempdir().unwrap();
+    let path = dir.path().join("b.txt");
+    std::fs::write(&path, "bee").unwrap();
+    let mut w = Win::new(true);
+    w.line(':', &format!("e {}", path.display()));
+    assert_eq!(w.shell.editor().document().text(), "bee");
+}
+
+#[test]
+fn an_unknown_command_gets_a_localized_notice() {
+    let mut w = Win::with_text("abc");
+    w.line(':', "wat");
+    assert_eq!(
+        w.shell.status,
+        Some((
+            w.shell.t("vim-not-a-command", &[("text", "wat".into())]),
+            true
+        ))
+    );
+    assert_eq!(w.shell.editor().document().text(), "abc");
+}
+
+#[test]
+fn with_vim_off_the_keys_are_text_and_no_prompt_exists() {
+    let mut w = Win::new(false);
+    w.type_char('/');
+    w.type_char(':');
+    assert_eq!(w.shell.editor().document().text(), "/:");
+    assert!(w.shell.vim_prompt.is_none());
+}

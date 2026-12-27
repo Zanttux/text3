@@ -993,6 +993,12 @@ vim-announce-insert = Innsettingsmodus
 vim-announce-visual = Visuell modus
 vim-announce-visual-line = Visuell linjemodus
 vim-too-large = Det antallet ville gitt for mye tekst. Ingenting ble endret.
+vim-label-search = Søk
+vim-label-search-back = Søk bakover
+vim-label-command = Kommandolinje
+vim-not-found = Mønsteret ble ikke funnet: { $pattern }
+vim-no-search = Ingen tidligere søk
+vim-not-a-command = Ikke en Text³-kommando: { $text }
 
 # Extension packages, data only (#942). A package is a folder in the
 # extensions folder; “package” and “extension” mean that, not a software

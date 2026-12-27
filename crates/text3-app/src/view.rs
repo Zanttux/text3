@@ -723,6 +723,9 @@ pub struct EditorView {
     vim: Option<Box<text3_app::editor::VimLayer>>,
     /// A counted Vim command was refused as too large (the shell says so).
     pub vim_too_large: bool,
+    /// The last `/`, `?`, `:` or `n` key of the frame (#960): the shell
+    /// opens the prompt or steps through the matches.
+    pub vim_request: Option<text3_core::vim::Request>,
 }
 
 /// What the frame's events did, for the suggestion list.
@@ -1875,6 +1878,7 @@ impl EditorView {
                                 }
                                 let r = editor.vim_key(layer, key);
                                 self.vim_too_large |= r.too_large;
+                                self.vim_request = r.request.or(self.vim_request);
                                 vim_done = r.handled;
                             }
                         }

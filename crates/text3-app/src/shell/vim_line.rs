@@ -1,0 +1,284 @@
+//! Vim mode's `/` and `?` search and `:` command line (#960). Search hooks
+//! into the Find bar's own matches (so highlights, the count and the
+//! screen-reader announcements are Find's); the `:` line maps onto
+//! existing commands. Nothing here runs while Vim mode is off: the prompt
+//! only exists after a Normal-mode key opened it.
+
+use super::*;
+use text3_core::vim::{Prompt, Request};
+use text3_core::vim_line::{Ex, match_from, parse_ex};
+
+/// The open prompt: a real text field above the status bar.
+pub(super) struct VimPrompt {
+    kind: Prompt,
+    text: String,
+    tab: TabId,
+    /// Where the caret was; Esc and a miss go back there.
+    origin: usize,
+    /// The Find bar as it was, restored by Esc.
+    find_was_open: bool,
+    find_pattern: String,
+    /// The text last handed to Find.
+    applied: Option<String>,
+    /// A background search is running: jump when it is done.
+    jump_due: bool,
+    focus: bool,
+    announcer: crate::barwidgets::Announcer,
+}
+
+enum Outcome {
+    Keep,
+    Accept,
+    Cancel,
+}
+
+impl Shell {
+    /// What the Vim layer asked of the shell this frame.
+    pub(super) fn vim_request(&mut self, req: Request) {
+        match req {
+            Request::Prompt(kind) => {
+                let tab = self.ws.active().id;
+                self.vim_prompt = Some(VimPrompt {
+                    kind,
+                    text: String::new(),
+                    tab,
+                    origin: self.editor().selections().primary().head,
+                    find_was_open: self.find.open,
+                    find_pattern: self.find.query.pattern.clone(),
+                    applied: None,
+                    jump_due: false,
+                    focus: true,
+                    announcer: Default::default(),
+                });
+            }
+            Request::Step { backward, count } => {
+                if self.find.query.pattern.is_empty() {
+                    self.status = Some((self.t("vim-no-search", &[]), true));
+                    return;
+                }
+                self.find.open = true;
+                let tab = self.ws.active().id;
+                self.find.refresh(tab, &self.ws.active().editor, &self.ctx);
+                let from = self.editor().selections().primary().head;
+                self.vim_land(from, backward, count);
+            }
+        }
+    }
+
+    /// Put the caret on the `count`th match from `from`; say which one it
+    /// is, or that there is none (read out by screen readers as a status).
+    fn vim_land(&mut self, from: usize, backward: bool, count: usize) -> bool {
+        let ranges = &self.find.matches.ranges;
+        let Some(i) = match_from(ranges, from, backward, count) else {
+            let pattern = self.find.query.pattern.clone();
+            self.status = Some((
+                self.t("vim-not-found", &[("pattern", pattern.into())]),
+                true,
+            ));
+            return false;
+        };
+        let (start, total) = (ranges[i].start, ranges.len());
+        self.editor_mut().set_selection(start, start);
+        let id = self.ws.active().id;
+        self.active_view(id).reveal();
+        let args = [
+            ("current", (i as i64 + 1).into()),
+            ("total", (total as i64).into()),
+        ];
+        self.status = Some((self.t("find-count-current", &args), false));
+        true
+    }
+
+    /// Draw the prompt above the status bar and act on its keys.
+    pub(super) fn vim_prompt_ui(&mut self, ui: &mut egui::Ui) {
+        let Some(mut prompt) = self.vim_prompt.take() else {
+            return;
+        };
+        if prompt.tab != self.ws.active().id || self.dialog.is_some() {
+            self.vim_close_prompt(&prompt, false);
+            return;
+        }
+        let ctx = ui.ctx().clone();
+        let search = matches!(prompt.kind, Prompt::Search { .. });
+        let (glyph, name) = match prompt.kind {
+            Prompt::Search { backward: false } => ("/", "vim-label-search"),
+            Prompt::Search { backward: true } => ("?", "vim-label-search-back"),
+            Prompt::Command => (":", "vim-label-command"),
+        };
+        let name = self.t(name, &[]);
+        // A search started in a background thread lands when it is done.
+        if search && prompt.jump_due && !self.find.searching() {
+            prompt.jump_due = false;
+            self.vim_incremental_jump(&prompt);
+        }
+        let mut outcome = Outcome::Keep;
+        let mut edited = false;
+        let mut status = String::new();
+        if search && prompt.applied.is_some() {
+            status = self.vim_search_status(&prompt);
+        }
+        let p = theme::palette(&ctx);
+        egui::Panel::bottom("vim-prompt")
+            .frame(
+                egui::Frame::NONE
+                    .fill(p.surface)
+                    .inner_margin(egui::Margin::symmetric(4, 2)),
+            )
+            .show(ui, |ui| {
+                ui.horizontal(|ui| {
+                    ui.label(egui::RichText::new(glyph).monospace());
+                    let field = egui::TextEdit::singleline(&mut prompt.text)
+                        .id_salt("text3-vim-prompt")
+                        .font(egui::TextStyle::Monospace)
+                        .frame(egui::Frame::NONE)
+                        .desired_width(crate::barwidgets::field_width(ui));
+                    let r = ui.add(field);
+                    crate::barwidgets::name_field(ui, &r, &name);
+                    if std::mem::take(&mut prompt.focus) {
+                        r.request_focus();
+                    }
+                    edited = r.changed();
+                    let (enter, esc) = ui.input(|i| {
+                        (
+                            i.key_pressed(egui::Key::Enter),
+                            i.key_pressed(egui::Key::Escape),
+                        )
+                    });
+                    // The key is used up here: a dialog this very command
+                    // opens (`:q` on unsaved changes) must not take the
+                    // same Enter as its default button.
+                    let none = egui::Modifiers::NONE;
+                    if esc && (r.has_focus() || r.lost_focus()) {
+                        ui.input_mut(|i| i.consume_key(none, egui::Key::Escape));
+                        outcome = Outcome::Cancel;
+                    } else if enter && r.lost_focus() {
+                        ui.input_mut(|i| i.consume_key(none, egui::Key::Enter));
+                        outcome = Outcome::Accept;
+                    }
+                    if search {
+                        ui.label(egui::RichText::new(&status).color(p.muted));
+                        prompt
+                            .announcer
+                            .show(ui, egui::Id::unique("text3-vim-search"), &status);
+                    }
+                });
+            });
+        if edited && search {
+            self.vim_apply_text(&mut prompt, &ctx);
+        }
+        match outcome {
+            Outcome::Keep => self.vim_prompt = Some(prompt),
+            Outcome::Cancel => self.vim_close_prompt(&prompt, true),
+            Outcome::Accept => self.vim_accept(prompt, &ctx),
+        }
+    }
+
+    /// "3 of 12", "No results": Find's own words for the live result.
+    fn vim_search_status(&self, prompt: &VimPrompt) -> String {
+        if prompt.text.is_empty() || self.find.searching() {
+            return String::new();
+        }
+        let n = self.find.matches.ranges.len() as i64;
+        if n == 0 {
+            return self.t("find-no-results", &[]);
+        }
+        self.t("find-count", &[("total", n.into())])
+    }
+
+    /// Hand the typed text to Find (matches and highlights follow) and
+    /// show the first match from where the search began.
+    fn vim_apply_text(&mut self, prompt: &mut VimPrompt, ctx: &egui::Context) {
+        self.find.query.pattern.clone_from(&prompt.text);
+        self.find.open = true;
+        prompt.applied = Some(prompt.text.clone());
+        let tab = self.ws.active().id;
+        self.find.refresh(tab, &self.ws.active().editor, ctx);
+        if self.find.searching() {
+            prompt.jump_due = true;
+            ctx.request_repaint();
+        } else {
+            self.vim_incremental_jump(prompt);
+        }
+    }
+
+    fn vim_incremental_jump(&mut self, prompt: &VimPrompt) {
+        let Prompt::Search { backward } = prompt.kind else {
+            return;
+        };
+        let at = match_from(&self.find.matches.ranges, prompt.origin, backward, 1)
+            .map_or(prompt.origin, |i| self.find.matches.ranges[i].start);
+        self.editor_mut().set_selection(at, at);
+        let id = self.ws.active().id;
+        self.active_view(id).reveal();
+    }
+
+    /// Close the prompt; `restore`: put Find and the caret back (Esc).
+    fn vim_close_prompt(&mut self, prompt: &VimPrompt, restore: bool) {
+        if restore {
+            self.editor_mut()
+                .set_selection(prompt.origin, prompt.origin);
+            self.find.query.pattern.clone_from(&prompt.find_pattern);
+            self.find.open = prompt.find_was_open;
+        }
+        self.focus_active();
+    }
+
+    fn vim_accept(&mut self, mut prompt: VimPrompt, ctx: &egui::Context) {
+        match prompt.kind {
+            Prompt::Search { backward } => {
+                if prompt.text.is_empty() {
+                    return self.vim_close_prompt(&prompt, true);
+                }
+                if prompt.applied.as_deref() != Some(prompt.text.as_str()) {
+                    self.vim_apply_text(&mut prompt, ctx);
+                }
+                self.focus_active();
+                if !self.vim_land(prompt.origin, backward, 1) {
+                    self.editor_mut()
+                        .set_selection(prompt.origin, prompt.origin);
+                }
+            }
+            Prompt::Command => {
+                self.focus_active();
+                let ex = parse_ex(&prompt.text);
+                self.vim_ex(ex, ctx);
+            }
+        }
+    }
+
+    /// Run a command line: each command is an existing command, so unsaved
+    /// changes are asked about exactly as for Close Tab.
+    fn vim_ex(&mut self, ex: Ex, ctx: &egui::Context) {
+        match ex {
+            Ex::Write => {
+                self.save();
+            }
+            Ex::Quit => self.dispatch(MenuAction::CloseTab, ctx),
+            Ex::WriteQuit => {
+                // Only a save that went through closes; a Save As dialog
+                // that was dismissed leaves the tab as it is.
+                if self.save() {
+                    self.dispatch(MenuAction::CloseTab, ctx);
+                }
+            }
+            Ex::Edit(None) => self.dispatch(MenuAction::Open, ctx),
+            Ex::Edit(Some(path)) => {
+                let mut path = std::path::PathBuf::from(path);
+                if path.is_relative()
+                    && let Some(dir) = self.editor().file().and_then(|f| f.path.parent())
+                {
+                    path = dir.join(path);
+                }
+                self.open(&path);
+            }
+            Ex::Line(n) => {
+                self.go_to_line_column(n.saturating_sub(1), 0);
+                let id = self.ws.active().id;
+                self.active_view(id).reveal();
+            }
+            Ex::Unknown(text) => {
+                self.status = Some((self.t("vim-not-a-command", &[("text", text.into())]), true));
+            }
+        }
+    }
+}

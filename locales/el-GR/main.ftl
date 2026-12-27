@@ -993,6 +993,12 @@ vim-announce-insert = Λειτουργία εισαγωγής
 vim-announce-visual = Οπτική λειτουργία
 vim-announce-visual-line = Οπτική λειτουργία γραμμής
 vim-too-large = Αυτός ο αριθμός θα παρήγαγε υπερβολικά πολύ κείμενο. Δεν άλλαξε τίποτα.
+vim-label-search = Αναζήτηση
+vim-label-search-back = Αναζήτηση προς τα πίσω
+vim-label-command = Γραμμή εντολών
+vim-not-found = Το μοτίβο δεν βρέθηκε: { $pattern }
+vim-no-search = Καμία προηγούμενη αναζήτηση
+vim-not-a-command = Δεν είναι εντολή του Text³: { $text }
 
 # Extension packages, data only (#942). A package is a folder in the
 # extensions folder; “package” and “extension” mean that, not a software

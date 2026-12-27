@@ -1047,6 +1047,12 @@ vim-announce-insert = Tryb wstawiania
 vim-announce-visual = Tryb wizualny
 vim-announce-visual-line = Tryb wizualny wierszy
 vim-too-large = Ta liczba wygenerowałaby zbyt dużo tekstu. Nic nie zmieniono.
+vim-label-search = Szukaj
+vim-label-search-back = Szukaj wstecz
+vim-label-command = Wiersz poleceń
+vim-not-found = Nie znaleziono wzorca: { $pattern }
+vim-no-search = Brak poprzedniego wyszukiwania
+vim-not-a-command = To nie jest polecenie Text³: { $text }
 
 # Extension packages, data only (#942). A package is a folder in the
 # extensions folder; “package” and “extension” mean that, not a software

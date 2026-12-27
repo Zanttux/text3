@@ -993,6 +993,12 @@ vim-announce-insert = Einfügemodus
 vim-announce-visual = Visueller Modus
 vim-announce-visual-line = Visueller Zeilenmodus
 vim-too-large = Diese Anzahl würde zu viel Text erzeugen. Es wurde nichts geändert.
+vim-label-search = Suchen
+vim-label-search-back = Rückwärts suchen
+vim-label-command = Befehlszeile
+vim-not-found = Muster nicht gefunden: { $pattern }
+vim-no-search = Keine vorherige Suche
+vim-not-a-command = Kein Text³-Befehl: { $text }
 
 # Extension packages, data only (#942). A package is a folder in the
 # extensions folder; “package” and “extension” mean that, not a software

@@ -964,6 +964,12 @@ vim-announce-insert = Mode sisip
 vim-announce-visual = Mode visual
 vim-announce-visual-line = Mode baris visual
 vim-too-large = Jumlah itu akan menghasilkan terlalu banyak teks. Tidak ada yang diubah.
+vim-label-search = Cari
+vim-label-search-back = Cari mundur
+vim-label-command = Baris perintah
+vim-not-found = Pola tidak ditemukan: { $pattern }
+vim-no-search = Tidak ada pencarian sebelumnya
+vim-not-a-command = Bukan perintah Text³: { $text }
 
 # Extension packages, data only (#942). A package is a folder in the
 # extensions folder; “package” and “extension” mean that, not a software
