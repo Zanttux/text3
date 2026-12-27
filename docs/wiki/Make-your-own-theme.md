@@ -87,7 +87,7 @@ that folder.
 | `current-line` | The background of lines that hold the caret. Without it: none. |
 | `selection` | Selected text and highlighted list rows, as one solid colour. Without it: a see-through tint of `accent`. |
 | `match` | Find matches in the text. Without it: a faint `warning`. A colour close to `canvas` also gets a thin outline in `warning`. |
-| `match-current` | The find match the caret is on. Without it: the same as `match`. |
+| `match-current` | The find match the caret is on, also while it is selected. Without it: the same as `match`, and `selection` while it is selected. |
 | `bracket-match` | The outline of a bracket pair. Without it: `muted`. |
 | `sidebar` | The folder sidebar and the outline. Without it: `surface`. |
 | `toolbar` | The toolbar row. Without it: the window background (`surface`). |
@@ -250,10 +250,15 @@ the Theme list. An existing file is never overwritten: if the name is
 taken, `-2`, `-3` and so on are used.
 
 The line under the button tells how many colours were written and how
-many settings were not used: fonts and styles, semantic tokens, icon
-themes, `include`, token scopes Text³ has no key for, and the many other
-VS Code interface colours. Colours with a transparency are blended onto the
-editor background. If the theme has no side-bar, line-number or border
+many settings were not used: fonts, semantic tokens, icon themes,
+`include`, token scopes Text³ has no key for, and the many other VS Code
+interface colours. Bold, italic and underline come along, and so do the
+side bar, status bar, minimap, change mark, comparison and focus colours.
+A side bar or status bar colour on which the theme's text (under 4.5:1) or
+line number colour (under 3:1) would be hard to read is left out, unless it is about as faint on the
+editor background already. Colours with a transparency are blended
+onto the editor background; the two comparison colours are written without
+it, because Text³ draws them as a tint. If the theme has no side-bar, line-number or border
 colour, Text³ picks one that fits the background. Check the result with
 the contrast advice above, and open the file to adjust it. A file over
 1 MiB, or one that is not a theme, is refused with a message. Check the
