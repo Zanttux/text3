@@ -26,7 +26,7 @@ to ask questions and talk through an idea.
 3. Run the checks once, so you know they pass before you change anything.
 4. Pick an issue labelled
    [good first issue](https://github.com/Zanttux/text3/issues?q=is%3Aissue+is%3Aopen+label%3A%22good+first+issue%22)
-   and say in a comment that you are taking it.
+   and write `/claim` in a comment on it.
 5. Make the change on a branch, add a test and a changelog fragment, and
    open a pull request.
 
@@ -95,8 +95,13 @@ pull request instead.
 
 Issues labelled **good first issue** are small and can be done in a few
 hours. They are a mix of documentation, translations and small bugs.
-**help wanted** marks larger work where help is welcome. Comment on the
-issue before you start, so two people do not do the same work.
+**help wanted** marks larger work where help is welcome.
+
+To take one, write `/claim` in a comment on the issue. Within about an
+hour you are assigned to it and get a reply, so two people do not do the
+same work. The first person who asks gets it, and one person can hold two
+issues at a time. An issue that already has an assignee is taken. If you
+run out of time, say so in the issue and someone else can take it.
 The label **in-progress** means the project's own automation or an agent
 is already working on the issue; please pick another one.
 
