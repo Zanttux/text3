@@ -74,6 +74,11 @@ without it they are not shown and Go to Anything stays on Ctrl+P (see
 | Next Spelling Error | `F7` | `Cmd+;` |
 | Previous Spelling Error | `Shift+F7` | `Cmd+Shift+;` |
 
+On a Mac, a shortcut whose character needs Option on your keyboard gets
+another key from macOS, and the menus show it. On a Finnish keyboard, for
+example, Indent Lines is `Cmd+Ä` and Outdent Lines is `Cmd+Ö`. Tab and
+Shift+Tab indent and outdent selected lines on every keyboard.
+
 Bold, Italic, Inline Code and Link work in Markdown files
 (**Edit › Markdown**).
 
