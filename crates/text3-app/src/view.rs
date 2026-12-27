@@ -81,6 +81,20 @@ pub(crate) enum VimRoute {
     Feed(text3_core::vim::Key),
 }
 
+/// In Insert mode the layer types at one plain caret. Several carets and a
+/// selection to replace are the editor's; Esc ends the mode.
+fn vim_insert_owns(editor: &Editor, event: &Event) -> bool {
+    let cur = editor.selections().primary();
+    let esc = matches!(
+        event,
+        Event::Key {
+            key: Key::Escape,
+            ..
+        }
+    );
+    editor.selections().len() == 1 && (cur.anchor == cur.head || esc)
+}
+
 /// Route `event` for the Vim layer in `mode`. Cmd, Ctrl and Alt chords
 /// (the menus' and the palette's shortcuts) always pass, except Ctrl+R in
 /// Normal mode. Navigation keys pass, except that the arrows, Home and End
@@ -706,7 +720,7 @@ pub struct EditorView {
     words_rect: Option<Rect>,
     /// The Vim layer (#959): built when the mode is turned on, dropped
     /// when it is turned off; `None` costs one check a frame.
-    vim: Option<Box<text3_core::vim::Vim>>,
+    vim: Option<Box<text3_app::editor::VimLayer>>,
     /// A counted Vim command was refused as too large (the shell says so).
     pub vim_too_large: bool,
     /// The last `/`, `?`, `:` or `n` key of the frame (#960): the shell
@@ -1127,7 +1141,7 @@ impl EditorView {
 
     /// The Vim mode and the keys pending (`2d`), while the mode is on.
     pub fn vim_state(&self) -> Option<(text3_core::vim::Mode, String)> {
-        self.vim.as_ref().map(|v| (v.mode(), v.pending()))
+        self.vim.as_ref().map(|v| (v.vim.mode(), v.vim.pending()))
     }
 
     /// Native menu shortcuts may never produce an egui key event.
@@ -1826,25 +1840,15 @@ impl EditorView {
                     // The Vim layer (#959), not while composing (the IME owns
                     // the keys) and not for several carets typing in Insert.
                     let mut vim_done = false;
-                    if let Some(vim) = self.vim.as_deref_mut()
+                    if let Some(layer) = self.vim.as_deref_mut()
                         && self.preedit.is_empty()
-                        && (vim.mode() != text3_core::vim::Mode::Insert
-                            || editor.selections().len() == 1)
+                        && (layer.vim.mode() != text3_core::vim::Mode::Insert
+                            || vim_insert_owns(editor, &event))
                     {
-                        let before = vim.mode();
-                        match vim_route(&event, before) {
-                            VimRoute::Pass => {
-                                // Cut or paste ends a Visual selection.
-                                if matches!(event, Event::Cut | Event::Paste(_))
-                                    && matches!(
-                                        before,
-                                        text3_core::vim::Mode::Visual
-                                            | text3_core::vim::Mode::VisualLine
-                                    )
-                                {
-                                    vim.reset();
-                                }
-                            }
+                        // A selection made since the last key comes first.
+                        editor.vim_sync(layer);
+                        match vim_route(&event, layer.vim.mode()) {
+                            VimRoute::Pass => {}
                             VimRoute::Swallow => vim_done = true,
                             VimRoute::Feed(key) => {
                                 if key.code == text3_core::vim::KeyCode::Esc
@@ -1854,9 +1858,9 @@ impl EditorView {
                                 }
                                 // Home after a count is no digit of it.
                                 if matches!(event, Event::Key { key: Key::Home, .. }) {
-                                    vim.reset_pending();
+                                    layer.vim.reset_pending();
                                 }
-                                let r = editor.vim_key(vim, key);
+                                let r = editor.vim_key(layer, key);
                                 self.vim_too_large |= r.too_large;
                                 self.vim_request = r.request.or(self.vim_request);
                                 vim_done = r.handled;
@@ -1867,7 +1871,7 @@ impl EditorView {
                             moved_by_keyboard = true;
                             self.goal_x = None;
                             self.column_mode = None;
-                            if vim.mode() != text3_core::vim::Mode::Insert {
+                            if layer.vim.mode() != text3_core::vim::Mode::Insert {
                                 close_words = true;
                                 self.words = None;
                                 continue;
@@ -2123,7 +2127,7 @@ impl EditorView {
             if !response.has_focus() {
                 self.column_mode = None;
                 if let Some(v) = self.vim.as_deref_mut() {
-                    v.reset_pending();
+                    v.vim.reset_pending();
                 }
             }
             if changed && !moved_by_keyboard {
@@ -2147,15 +2151,17 @@ impl EditorView {
                 list.frame = frame_nr;
             }
 
-            // Visual mode ends with the selection it made.
-            if let Some(v) = self.vim.as_deref_mut() {
+            // The mode shown follows the selection, however it was made.
+            if let Some(v) = self.vim.as_deref_mut()
+                && response.has_focus()
+            {
                 editor.vim_sync(v);
             }
             // Block caret in the Vim Normal and Visual modes (#959).
             let vim_block = self
                 .vim
                 .as_deref()
-                .is_some_and(|v| v.mode() != text3_core::vim::Mode::Insert);
+                .is_some_and(|v| v.vim.mode() != text3_core::vim::Mode::Insert);
             // Paint visible rows. Text and folds may have changed. The
             // rows from before the frame's events are let go first: while
             // they share the wrap's rows, an edit's update copies them
@@ -2732,7 +2738,7 @@ impl EditorView {
                     status,
                     Sense::hover(),
                 );
-                let said = l.of(v.mode()).to_owned();
+                let said = l.of(v.vim.mode()).to_owned();
                 ui.ctx().accesskit_node_builder(status, |node| {
                     node.set_role(egui::accesskit::Role::Status);
                     node.set_label(said);
@@ -5045,8 +5051,12 @@ mod tests {
                         p.editor.execute(Command::SelectAll);
                     }
                 }
-                // Even when the next key comes in the very same frame.
                 p.frame(typed('d'));
+                if how == 2 {
+                    // Select All is shown as selected, so `d` deletes it.
+                    assert_eq!(p.editor.document().text(), "");
+                    continue;
+                }
                 assert_eq!(p.editor.document().text(), text, "{line} {how}");
                 let (mode, pending) = p.view.vim_state().unwrap();
                 assert_eq!((mode, pending.as_str()), (Mode::Normal, "d"));
@@ -5058,6 +5068,102 @@ mod tests {
         p.editor.set_selection(5, 5);
         p.frame(Vec::new());
         assert_eq!(p.view.vim_state().unwrap().0, Mode::Normal);
+    }
+
+    #[test]
+    fn vim_acts_on_a_selection_it_did_not_make() {
+        use text3_core::vim::Mode;
+        for (from, to) in [(1, 4), (4, 1)] {
+            let mut p = vim_probe("abcdef");
+            p.editor.set_selection(from, to);
+            p.frame(Vec::new());
+            assert_eq!(p.view.vim_state().unwrap().0, Mode::Visual);
+            assert_eq!(p.editor.copy().as_deref(), Some("bcd"));
+            type_str(&mut p, "x");
+            assert_eq!(p.editor.document().text(), "aef");
+            // Undo brings the text back and leaves a caret in Normal mode.
+            type_str(&mut p, "u");
+            assert_eq!(p.editor.document().text(), "abcdef");
+            assert_eq!(p.editor.copy(), None);
+            assert_eq!(p.view.vim_state().unwrap().0, Mode::Normal);
+        }
+        // In Insert mode the editor replaces or deletes the selection.
+        let mut p = vim_probe("abcdef");
+        type_str(&mut p, "i");
+        p.editor.set_selection(1, 4);
+        p.frame(vec![key_event(Key::Backspace, NONE)]);
+        assert_eq!(p.editor.document().text(), "aef");
+        p.editor.set_selection(1, 3);
+        p.frame(typed('Z'));
+        assert_eq!(p.editor.document().text(), "aZ");
+        p.editor.set_selection(0, 2);
+        p.frame(vec![key_event(Key::Escape, NONE)]);
+        assert_eq!(p.view.vim_state().unwrap().0, Mode::Normal);
+        assert_eq!(p.editor.copy(), None);
+    }
+
+    #[test]
+    fn vim_forgets_its_selection_after_cut_paste_and_turning_off() {
+        for how in 0..3 {
+            let mut p = vim_probe("abcdef\nsecond\n");
+            type_str(&mut p, "vl");
+            match how {
+                0 => {
+                    p.frame(vec![Event::Cut]);
+                }
+                1 => {
+                    p.frame(vec![Event::Paste("Q".into())]);
+                }
+                _ => {
+                    let labels = p.opts.vim.take();
+                    p.frame(Vec::new());
+                    p.opts.vim = labels;
+                }
+            }
+            let line = p.editor.document().text().find("second").unwrap();
+            p.editor.set_selection(line, line);
+            type_str(&mut p, "x");
+            let text = p.editor.document().text();
+            assert!(text.ends_with("\necond\n"), "{how} {text:?}");
+        }
+    }
+
+    #[test]
+    fn vim_in_two_panes_acts_on_the_selection_shown() {
+        let mut p = vim_probe("abcdefgh\n");
+        type_str(&mut p, "vlll");
+        let mut other = EditorView::default();
+        std::mem::swap(&mut p.view, &mut other);
+        p.frame(Vec::new());
+        // The other pane shows the same selection; make it another one.
+        p.frame(vec![key_event(Key::Escape, NONE)]);
+        type_str(&mut p, "v");
+        assert_eq!(p.editor.copy().as_deref(), Some("d"));
+        std::mem::swap(&mut p.view, &mut other);
+        type_str(&mut p, "d");
+        assert_eq!(p.editor.document().text(), "abcefgh\n");
+    }
+
+    #[test]
+    fn vim_past_the_end_of_a_line_and_on_a_crlf() {
+        for (text, append, delete) in [
+            ("abc\ndef", "abcZ\ndef", "abcdef"),
+            ("abc\r\ndef", "abcZ\r\ndef", "abcdef"),
+        ] {
+            // `v` there selects the break, and `d` takes all of it.
+            for (keys, want) in [("aZ", append), ("iZ", append), ("x", text), ("vd", delete)] {
+                let mut p = vim_probe(text);
+                p.frame(vec![key_event(Key::End, NONE)]);
+                type_str(&mut p, keys);
+                assert_eq!(p.editor.document().text(), want, "{keys}");
+            }
+        }
+        // An empty line's break is taken whole, in both directions.
+        for keys in ["jvd", "jvhd"] {
+            let mut p = vim_probe("a\r\n\r\nb\r\n");
+            type_str(&mut p, keys);
+            assert_eq!(p.editor.document().text(), "a\r\nb\r\n", "{keys}");
+        }
     }
 
     #[test]

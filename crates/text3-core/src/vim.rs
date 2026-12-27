@@ -301,6 +301,17 @@ fn norm(r: &Rope, p: usize) -> usize {
     }
 }
 
+/// One past the char at `i`, both chars of a CRLF: a selection that ends
+/// on the line break takes the whole of it.
+pub fn char_end(r: &Rope, i: usize) -> usize {
+    let n = len(r);
+    if at(r, i) == Some('\r') && at(r, i + 1) == Some('\n') {
+        i + 2
+    } else {
+        (i + 1).min(n)
+    }
+}
+
 fn first_nonblank(r: &Rope, l: Line) -> usize {
     let mut i = l.start;
     while i < l.end && matches!(at(r, i), Some(' ' | '\t')) {
@@ -474,6 +485,16 @@ impl Vim {
         self.no_repeat = false;
         self.merge_next = false;
         self.ins_text.clear();
+    }
+
+    /// Take over a selection made without the machine (mouse, Shift and an
+    /// arrow, Select All): Visual mode from `anchor`; the head is the caret
+    /// of the next [`Self::feed`].
+    pub fn select(&mut self, anchor: usize) {
+        self.reset();
+        self.mode.0 = Mode::Visual;
+        self.anchor = anchor;
+        self.expect_caret = None;
     }
 
     fn idle(&self) -> bool {
@@ -845,7 +866,7 @@ impl Vim {
         } else {
             Span {
                 from: lo,
-                to: (hi + 1).min(len(&ctx.rope)),
+                to: char_end(&ctx.rope, hi),
                 linewise: false,
             }
         }
@@ -858,12 +879,9 @@ impl Vim {
         match c {
             'i' => self.start_insert(ctx, ctx.caret, n),
             'a' => {
-                let p = if l.end > l.start {
-                    ctx.caret + 1
-                } else {
-                    ctx.caret
-                };
-                self.start_insert(ctx, p, n);
+                // The host's caret may already be past the last char (End,
+                // a click there): never step over the line break.
+                self.start_insert(ctx, (ctx.caret + 1).min(l.end), n);
             }
             'I' => {
                 let mut i = l.start;
