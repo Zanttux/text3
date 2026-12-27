@@ -1832,6 +1832,102 @@ mod tests {
     use super::*;
     use std::fs;
 
+    /// #959: whatever the keys, the arrows and the selections made outside
+    /// the Vim layer, a CRLF is never split, the caret is never inside one,
+    /// and `d` on a shown selection removes exactly that text.
+    #[test]
+    fn vim_random_keys_keep_crlf_and_delete_only_what_is_selected() {
+        use text3_core::vim::{Key, KeyCode, Mode};
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("a.txt");
+        fs::write(&path, "ab cd\r\n\r\nef.gh\r\n  x\r\n\r\nlast").unwrap();
+        let keys: Vec<char> = "hjklwbe0$gGdcyxpPiaIAoOvVu.123zq".chars().collect();
+        let lone = |t: &str| t.replace("\r\n", "").contains(['\r', '\n']);
+        let mut state = 7u64;
+        let mut next = |n: usize| {
+            state = state
+                .wrapping_mul(6364136223846793005)
+                .wrapping_add(1442695040888963407);
+            (state >> 33) as usize % n
+        };
+        for _ in 0..200 {
+            let mut e = Editor::open(&path).unwrap();
+            let mut layer = VimLayer::default();
+            let mut log = String::new();
+            for _ in 0..60 {
+                let before = e.document().text();
+                let step = next(40);
+                let mut deletes = None;
+                match step {
+                    0..=5 => {
+                        let extend = next(2) == 0;
+                        log.push_str(if extend { "<Sel" } else { "<Move" });
+                        log.push_str(&format!("{step}>"));
+                        e.execute(match step {
+                            0 => Command::LineEnd { extend },
+                            1 => Command::LineStart { extend },
+                            2 => Command::Down { extend },
+                            3 => Command::Up { extend },
+                            4 => Command::Left { extend },
+                            _ => Command::Right { extend },
+                        });
+                    }
+                    _ => {
+                        let key = match step {
+                            6 | 7 => Key::esc(),
+                            8 if layer.vim.mode() == Mode::Insert => Key::new(KeyCode::Enter),
+                            9 if layer.vim.mode() == Mode::Insert => Key::new(KeyCode::Backspace),
+                            10 => Key::ctrl('r'),
+                            _ => Key::ch(keys[next(keys.len())]),
+                        };
+                        let s = e.selections().primary();
+                        let insert = layer.vim.mode() == Mode::Insert;
+                        if insert && s.anchor != s.head && key != Key::esc() {
+                            // The view gives these to the editor.
+                            log.push_str("<Replace>");
+                            layer.vim.insert_edited_elsewhere();
+                            e.execute(Command::Insert("R".into()));
+                        } else {
+                            e.vim_sync(&mut layer);
+                            if layer.vim.mode() == Mode::Visual
+                                && layer.vim.pending().is_empty()
+                                && matches!(key.code, KeyCode::Char('d' | 'x'))
+                            {
+                                let shown = e.copy().unwrap_or_default();
+                                deletes = Some((before.chars().count(), shown));
+                            }
+                            match key.code {
+                                KeyCode::Char(c) if key.ctrl => log.push_str(&format!("<C-{c}>")),
+                                KeyCode::Char(c) => log.push(c),
+                                other => log.push_str(&format!("<{other:?}>")),
+                            }
+                            e.vim_key(&mut layer, key);
+                        }
+                    }
+                }
+                let text = e.document().text();
+                if !text.contains("\r\n") {
+                    break;
+                }
+                assert!(!lone(&text), "{log}: {before:?} -> {text:?}");
+                if let Some((n, shown)) = deletes {
+                    let left = n - shown.chars().count();
+                    assert_eq!(text.chars().count(), left, "{log}: {shown:?}");
+                }
+                let rope = e.document().rope();
+                for at in [
+                    e.selections().primary().anchor,
+                    e.selections().primary().head,
+                ] {
+                    let inside = at > 0
+                        && rope.get_char(at - 1) == Some('\r')
+                        && rope.get_char(at) == Some('\n');
+                    assert!(!inside, "{log}: caret {at} in {text:?}");
+                }
+            }
+        }
+    }
+
     /// #312: the line-ending style found while a file is read is what a
     /// scan of the opened text finds: LF, CRLF, CR, mixed, a lone CR,
     /// none, an empty file, BOM, UTF-16 LE and BE, and a "\r\n" cut
