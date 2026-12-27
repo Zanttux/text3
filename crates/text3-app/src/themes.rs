@@ -30,6 +30,74 @@ pub struct ThemeEntry {
     pub id: String,
     pub name: String,
     pub palette: &'static Palette,
+    /// The weakest colour pair of a user theme that is hard to read
+    /// (#966); `None` for a readable or a bundled theme, and until the
+    /// themes folder is read.
+    pub low_contrast: Option<LowContrast>,
+}
+
+/// A colour of a theme with too little contrast against the canvas.
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub struct LowContrast {
+    /// The colour's key in the theme file.
+    pub key: &'static str,
+    /// WCAG contrast ratio against `canvas`.
+    pub ratio: f32,
+    /// The ratio it should have.
+    pub needed: f32,
+}
+
+impl LowContrast {
+    /// The ratio with one decimal, rounded down: a ratio that is too low
+    /// never reads as the one needed.
+    pub fn ratio_text(&self) -> String {
+        format!("{:.1}", (self.ratio * 10.0).floor() / 10.0)
+    }
+}
+
+/// The weakest pair of `p` under its limit, by how much of the needed
+/// contrast it has: text 4.5:1, line numbers, controls and code colours
+/// 3:1, all on the canvas.
+pub fn low_contrast(p: &Palette) -> Option<LowContrast> {
+    let s = &p.syntax;
+    [
+        ("text", p.text, 4.5),
+        ("muted", p.muted, 3.0),
+        ("line-number-active", p.line_number_active_colour(), 3.0),
+        ("control", p.control, 3.0),
+        ("keyword", s.keyword, 3.0),
+        ("string", s.string, 3.0),
+        ("escape", s.escape, 3.0),
+        ("comment", s.comment, 3.0),
+        ("number", s.number, 3.0),
+        ("function", s.function, 3.0),
+        ("type", s.type_, 3.0),
+        ("tag", s.tag, 3.0),
+        ("attribute", s.attribute, 3.0),
+    ]
+    .into_iter()
+    .map(|(key, c, needed)| LowContrast {
+        key,
+        ratio: crate::dialogbuttons::contrast(c, p.canvas),
+        needed,
+    })
+    .filter(|l| l.ratio < l.needed)
+    .min_by(|a, b| (a.ratio / a.needed).total_cmp(&(b.ratio / b.needed)))
+}
+
+/// The colour for a warning drawn on `ground` in the theme it is about:
+/// `warning`, or `text`, or black or white, whichever is readable first.
+pub fn readable_warning(p: &Palette, ground: Color32) -> Color32 {
+    let contrast = crate::dialogbuttons::contrast;
+    let plain = if contrast(Color32::BLACK, ground) > contrast(Color32::WHITE, ground) {
+        Color32::BLACK
+    } else {
+        Color32::WHITE
+    };
+    [p.warning, p.text]
+        .into_iter()
+        .find(|c| contrast(*c, ground) >= 4.5)
+        .unwrap_or(plain)
 }
 
 const fn hex(v: u32) -> Color32 {
@@ -42,6 +110,17 @@ const fn with_find_match(p: Palette, c: u32) -> Palette {
         ui: UiKeys {
             find_match: Some(hex(c)),
             ..UiKeys::NONE
+        },
+        ..p
+    }
+}
+
+/// The palette with its selection colour set (`selection`).
+const fn with_selection(p: Palette, c: u32) -> Palette {
+    Palette {
+        ui: UiKeys {
+            selection: Some(hex(c)),
+            ..p.ui
         },
         ..p
     }
@@ -94,45 +173,53 @@ const fn theme(
 // themes: six match it exactly, One Dark is 3 levels and Gruvbox (its own
 // gray #928374) 4 levels away (#457).
 // syn: keyword, string, escape, comment, number, function, type, tag, attribute
-static SOLARIZED_DARK: Palette = with_find_match(
-    theme(
-        true,
-        0x002b36,
-        0x073642,
-        0x93a1a1,
-        0x839496,
-        0x268bd2,
-        0x0d4b5c,
-        0x638288,
-        0xdc322f,
-        0xb58900,
-        [
-            0x859900, 0x2aa198, 0xcb4b16, 0x6c8791, 0xd33682, 0x268bd2, 0xb58900, 0x268bd2,
-            0x6c71c4,
-        ],
+static SOLARIZED_DARK: Palette = with_selection(
+    with_find_match(
+        theme(
+            true,
+            0x002b36,
+            0x073642,
+            0x93a1a1,
+            0x839496,
+            0x268bd2,
+            0x0d4b5c,
+            0x638288,
+            0xdc322f,
+            0xb58900,
+            [
+                0x859900, 0x2aa198, 0xcb4b16, 0x6c8791, 0xd33682, 0x268bd2, 0xb58900, 0x268bd2,
+                0x6c71c4,
+            ],
+        ),
+        0x1d3a2d,
     ),
-    0x1d3a2d,
+    // #991: the accent tint made selected text 3.7:1; this keeps 4.5:1.
+    0x023a54,
 );
-static SOLARIZED_LIGHT: Palette = with_find_match(
-    theme(
-        false,
-        0xfdf6e3,
-        0xeee8d5,
-        // Solarized base01 (#586e75) darkened a step: 4.39:1 on the surface
-        // fell short of 4.5:1 for body text.
-        0x556a71,
-        0x6f8187,
-        0x1f6fb0,
-        0xd9d2c0,
-        0x778586,
-        0xc42a24,
-        0x8a6800,
-        [
-            0x6b7a00, 0x1f7a73, 0xb0410f, 0x76878d, 0xc42a72, 0x1f6fb0, 0x8a6800, 0x1f6fb0,
-            0x5a5fb0,
-        ],
+static SOLARIZED_LIGHT: Palette = with_selection(
+    with_find_match(
+        theme(
+            false,
+            0xfdf6e3,
+            0xeee8d5,
+            // Solarized base01 (#586e75) darkened a step: 4.39:1 on the surface
+            // fell short of 4.5:1 for body text.
+            0x556a71,
+            0x6f8187,
+            0x1f6fb0,
+            0xd9d2c0,
+            0x778586,
+            0xc42a24,
+            0x8a6800,
+            [
+                0x6b7a00, 0x1f7a73, 0xb0410f, 0x76878d, 0xc42a72, 0x1f6fb0, 0x8a6800, 0x1f6fb0,
+                0x5a5fb0,
+            ],
+        ),
+        0xf2e8cc,
     ),
-    0xf2e8cc,
+    // #991: 3.5:1 with the accent tint.
+    0xcfeafc,
 );
 static DRACULA: Palette = theme(
     true,
@@ -183,25 +270,29 @@ static GRUVBOX_DARK: Palette = theme(
         0xfb4934, 0xb8bb26, 0xfe8019, 0x928374, 0xd3869b, 0x8ec07c, 0xfabd2f, 0x83a598, 0x8ec07c,
     ],
 );
-static ONE_DARK: Palette = with_find_match(
-    theme(
-        true,
-        0x282c34,
-        0x21252b,
-        0xabb2bf,
-        0x848b98,
-        0x61afef,
-        0x3e4451,
-        0x737984,
-        0xe06c75,
-        0xe5c07b,
-        [
-            0xc678dd, 0x98c379, 0x56b6c2, 0x848b98, 0xd19a66, 0x61afef, 0xe5c07b, 0xe06c75,
-            0xd19a66,
-        ],
+static ONE_DARK: Palette = with_selection(
+    with_find_match(
+        theme(
+            true,
+            0x282c34,
+            0x21252b,
+            0xabb2bf,
+            0x848b98,
+            0x61afef,
+            0x3e4451,
+            0x737984,
+            0xe06c75,
+            0xe5c07b,
+            [
+                0xc678dd, 0x98c379, 0x56b6c2, 0x848b98, 0xd19a66, 0x61afef, 0xe5c07b, 0xe06c75,
+                0xd19a66,
+            ],
+        ),
+        // #952: the warning tint made text 2.9:1; this keeps 4.6:1.
+        0x4a4326,
     ),
-    // #952: the warning tint made text 2.9:1; this keeps 4.6:1.
-    0x4a4326,
+    // #991: 3.8:1 with the accent tint.
+    0x2f455c,
 );
 static TOMORROW_NIGHT: Palette = with_find_match(
     theme(
@@ -668,6 +759,7 @@ fn bundled() -> Vec<ThemeEntry> {
             id: (*id).to_owned(),
             name: (*name).to_owned(),
             palette: p,
+            low_contrast: None,
         })
         .collect()
 }
@@ -687,6 +779,7 @@ pub(crate) fn package_entry(package: &str, stem: &str, (name, p): (String, Palet
         id: format!("ext:{package}/{stem}"),
         name: format!("{name} ({package})"),
         palette: intern(p),
+        low_contrast: None,
     }
 }
 
@@ -695,6 +788,7 @@ fn user_entry(stem: &str, (name, p): (String, Palette)) -> ThemeEntry {
         id: format!("user:{stem}"),
         name,
         palette: intern(p),
+        low_contrast: None,
     }
 }
 
@@ -842,11 +936,24 @@ pub fn all(config_dir: Option<&Path>) -> (Vec<ThemeEntry>, Vec<ThemeError>) {
     (out, errors)
 }
 
+/// [`all_with_chosen`], each user theme checked for contrast (#966). Runs
+/// on the themes thread, never before the first frame.
+pub fn all_keeping(
+    config_dir: Option<&Path>,
+    keep: Option<&str>,
+) -> (Vec<ThemeEntry>, Vec<ThemeError>) {
+    let (mut out, errors) = all_with_chosen(config_dir, keep);
+    for t in out.iter_mut().filter(|t| t.id.starts_with("user:")) {
+        t.low_contrast = low_contrast(t.palette);
+    }
+    (out, errors)
+}
+
 /// [`all`], keeping the chosen user theme `keep` (#501): the first
 /// frame drew it from its own file ([`chosen`]), and it stays when the
 /// folder listing misses it: past the first [`MAX_FILES`] files, or its
 /// file name differs in case only (a case-insensitive file system).
-pub fn all_keeping(
+fn all_with_chosen(
     config_dir: Option<&Path>,
     keep: Option<&str>,
 ) -> (Vec<ThemeEntry>, Vec<ThemeError>) {
@@ -912,14 +1019,22 @@ mod tests {
             "nord",
             "tomorrow-night",
         ];
+        // And under 4.5:1 on the selection (#991).
+        const OWN_SELECTION: [&str; 3] = ["one-dark", "solarized-dark", "solarized-light"];
         for (id, _, p) in BUNDLED {
             if OWN_MATCH.contains(&id) {
-                // #952, #965: only a readable find match tint.
+                // #952, #965, #991: only readable tints behind text.
                 let own = UiKeys {
                     find_match: p.ui.find_match,
+                    selection: p.ui.selection,
                     ..UiKeys::NONE
                 };
-                assert_eq!(p.ui, own, "{id}: sets only `match`");
+                assert_eq!(p.ui, own, "{id}: sets only `match` and `selection`");
+                assert_eq!(
+                    p.ui.selection.is_some(),
+                    OWN_SELECTION.contains(&id),
+                    "{id}"
+                );
                 assert!(p.ui.find_match.is_some());
             } else {
                 assert_eq!(p.ui, UiKeys::NONE, "{id}: sets no UI key");
@@ -951,7 +1066,9 @@ mod tests {
             } else {
                 p.accent.gamma_multiply(0.3)
             };
-            assert_eq!(p.selection(), old_selection, "{id}");
+            if !OWN_SELECTION.contains(&id) {
+                assert_eq!(p.selection(), old_selection, "{id}");
+            }
         }
         // A file with only the old keys leaves the new ones unset.
         let (_, p) = parse("name = Old\ncanvas = #101010\naccent = #88AA66\n").unwrap();
@@ -1010,6 +1127,63 @@ mod tests {
         // Without match-current the current match looks like the others.
         let (_, q) = parse("name = N\nmatch = #191A1B\n").unwrap();
         assert_eq!(q.find_match_current_bg(), hex(0x191A1B));
+    }
+
+    /// #966: the weakest pair is named; bundled themes have none.
+    #[test]
+    fn low_contrast_names_the_weakest_pair() {
+        for (id, _, p) in BUNDLED {
+            assert_eq!(low_contrast(p), None, "{id}");
+        }
+        for p in [
+            &crate::theme::LIGHT,
+            &crate::theme::DARK,
+            &crate::theme::HIGH_CONTRAST,
+            &crate::theme::LIGHT_HIGH_CONTRAST,
+        ] {
+            assert_eq!(low_contrast(p), None);
+        }
+        let low = |t: &str| low_contrast(&parse(&format!("name = N\n{t}")).unwrap().1);
+        assert_eq!(low("canvas = #000000\ntext = #FFFFFF\n"), None);
+        // 2.9 of 3 is nearer its limit than text at 3.0 of 4.5.
+        let l = low("canvas = #000000\ncomment = #595959\ntext = #5D5D5D\n").unwrap();
+        assert_eq!((l.key, l.needed), ("text", 4.5));
+        let l = low("canvas = #000000\ncomment = #595959\n").unwrap();
+        assert_eq!((l.key, l.needed), ("comment", 3.0));
+        assert!(l.ratio < 3.0 && l.ratio > 2.9, "{}", l.ratio);
+        assert_eq!(l.ratio_text(), "2.9");
+        let near = LowContrast { ratio: 2.99, ..l };
+        assert_eq!(near.ratio_text(), "2.9", "never rounded up to 3.0");
+    }
+
+    /// The warning is readable in the theme it warns about.
+    #[test]
+    fn the_contrast_warning_itself_is_readable() {
+        let c = |a, b| crate::dialogbuttons::contrast(a, b);
+        for (canvas, text) in [("#101010", "#181818"), ("#F0F0F0", "#E8E8E8")] {
+            let (_, p) = parse(&format!(
+                "name = N\ncanvas = {canvas}\nsurface = {canvas}\ntext = {text}\nwarning = {text}\n"
+            ))
+            .unwrap();
+            assert!(c(readable_warning(&p, p.surface), p.surface) >= 4.5);
+        }
+        let p = crate::theme::DARK;
+        assert_eq!(readable_warning(&p, p.surface), p.warning);
+    }
+
+    /// Only the read of the folder checks: the chosen file read before the
+    /// first frame does not.
+    #[test]
+    fn contrast_is_checked_when_the_folder_is_read() {
+        let d = tempfile::tempdir().unwrap();
+        std::fs::create_dir(d.path().join("themes")).unwrap();
+        let file = d.path().join("themes/faint.theme");
+        std::fs::write(file, "name = Faint\ncanvas = #101010\ntext = #333333\n").unwrap();
+        let id = Some("user:faint");
+        let low = |list: Vec<ThemeEntry>| list.last().unwrap().low_contrast;
+        assert_eq!(low(chosen(Some(d.path()), id).0), None);
+        let l = low(all_keeping(Some(d.path()), id).0).unwrap();
+        assert_eq!(l.key, "text");
     }
 
     #[test]
@@ -1097,9 +1271,22 @@ mod tests {
                 None => r,
             };
             let text = contrast(p.text, fill);
-            println!("{id}: fill {r:.2} cue {cue:.2} text {text:.2}");
+            // Selected text, on a match or not, has the opaque selection
+            // behind it; the outline on top stays visible there (#991).
+            let sel = p.text_selection();
+            let selected = contrast(p.text, sel);
+            let sel_cue = p.find_match_outline().map_or(3.0, |o| contrast(o, sel));
+            println!(
+                "{id}: fill {r:.2} cue {cue:.2} text {text:.2} selected {selected:.2} cue {sel_cue:.2}"
+            );
             assert!(cue >= 3.0, "{id}: match cue {cue:.2}");
             assert!(text >= 4.5, "{id}: text on match {text:.2}");
+            assert!(sel.is_opaque(), "{id}");
+            assert!(selected >= 4.5, "{id}: selected text {selected:.2}");
+            assert!(
+                sel_cue >= 3.0,
+                "{id}: outline on the selection {sel_cue:.2}"
+            );
         }
     }
 

@@ -2062,6 +2062,8 @@ impl EditorView {
             // The rows' lines, read top to bottom (#311).
             let mut lines = LineWalker::new(rope);
             let match_outline = palette.find_match_outline();
+            // Opaque, so that a selected match does not mix two fills.
+            let selection_fill = palette.text_selection();
             for row in first..last {
                 let seg = rows.at(row);
                 let line = seg.line;
@@ -2119,17 +2121,25 @@ impl EditorView {
                         c,
                     );
                 }
+                // Find matches: fills under the selection, cues over it.
                 let first_hit = highlights.partition_point(|h| h.end <= start);
-                for (i, h) in highlights[first_hit..]
-                    .iter()
-                    .enumerate()
-                    .take_while(|(_, h)| h.start < row_end)
-                {
-                    let current = opts.current_match == Some(first_hit + i);
-                    let x0 = x_of(h.start.max(start));
-                    let x1 = x_of(h.end.min(seg_end)).max(x0 + 2.0);
+                let hits = || {
+                    highlights[first_hit..]
+                        .iter()
+                        .enumerate()
+                        .take_while(|(_, h)| h.start < row_end)
+                        .map(|(i, h)| {
+                            let x0 = x_of(h.start.max(start));
+                            let x1 = x_of(h.end.min(seg_end)).max(x0 + 2.0);
+                            (
+                                opts.current_match == Some(first_hit + i),
+                                Rect::from_min_max(pos2(x0, y), pos2(x1, y + row_h)),
+                            )
+                        })
+                };
+                for (current, at) in hits() {
                     painter.rect_filled(
-                        Rect::from_min_max(pos2(x0, y), pos2(x1, y + row_h)),
+                        at,
                         2.0,
                         if current {
                             palette.find_match_current_bg()
@@ -2137,14 +2147,6 @@ impl EditorView {
                             palette.find_match_bg()
                         },
                     );
-                    if let Some(c) = match_outline {
-                        painter.rect_stroke(
-                            Rect::from_min_max(pos2(x0, y), pos2(x1, y + row_h)),
-                            2.0,
-                            egui::Stroke::new(1.0, c),
-                            egui::StrokeKind::Inside,
-                        );
-                    }
                 }
 
                 for s in &sels {
@@ -2164,7 +2166,27 @@ impl EditorView {
                     painter.rect_filled(
                         Rect::from_min_max(pos2(x0, y), pos2(x1, y + row_h)),
                         0.0,
-                        palette.selection(),
+                        selection_fill,
+                    );
+                }
+                for (current, at) in hits() {
+                    // A theme's own `match-current` shows while selected.
+                    if let (true, Some(c)) = (current, palette.ui.find_match_current) {
+                        painter.rect_filled(at, 2.0, c);
+                    }
+                    // A fill that needs no outline still shows as one
+                    // where the selection covers it.
+                    let c = match_outline.unwrap_or(if current {
+                        palette.find_match_current_bg()
+                    } else {
+                        palette.find_match_bg()
+                    });
+                    let width = if current { 2.0 } else { 1.0 };
+                    painter.rect_stroke(
+                        at,
+                        2.0,
+                        egui::Stroke::new(width, c),
+                        egui::StrokeKind::Inside,
                     );
                 }
 
@@ -3238,6 +3260,83 @@ mod tests {
             }
             assert_eq!(editor.document().text(), "abQd\nxQ\nwxQz");
             assert!(view.column_mode.is_none());
+        }
+    }
+
+    /// #991: selected text has one opaque fill behind it, also on a find
+    /// match; the match outlines are drawn over it, the current match's
+    /// thicker. A theme's own `match-current` shows while selected.
+    #[test]
+    fn a_selected_match_has_one_fill_and_its_outline_on_top() {
+        let own = egui::Color32::from_rgb(1, 2, 3);
+        let mut with_current = crate::theme::DARK;
+        with_current.ui.find_match_current = Some(own);
+        // A fill clear enough to have no outline of its own.
+        let mut strong = crate::theme::DARK;
+        strong.ui.find_match = Some(egui::Color32::from_gray(150));
+        assert!(strong.find_match_outline().is_none());
+        for p in [
+            &crate::theme::DARK,
+            Box::leak(Box::new(with_current)),
+            Box::leak(Box::new(strong)),
+        ] {
+            let ctx = egui::Context::default();
+            crate::theme::install(&ctx);
+            crate::theme::set_override(&ctx, Some(p));
+            let mut editor = Editor::new();
+            editor.execute(Command::Insert("foo foo".into()));
+            editor.select(0..3);
+            let mut view = EditorView::default();
+            let opts = ViewOptions {
+                font_size: 16.0,
+                indent: "    ".into(),
+                tab_width: 4,
+                wrap: false,
+                menu: ContextLabels::default(),
+                marks: Vec::new(),
+                changes: None,
+                gutter: true,
+                current_match: Some(0),
+                spelling: Vec::new(),
+                spell_menu: None,
+                minimap: false,
+                words: Default::default(),
+            };
+            let mut out = ctx.run_ui(egui::RawInput::default(), |ui| {
+                view.show(ui, &mut editor, "Editor", &[0..3, 4..7], &[], &opts);
+            });
+            out.textures_delta.clear();
+            crate::theme::set_override(&ctx, None);
+            let rects: Vec<_> = out
+                .shapes
+                .iter()
+                .filter_map(|c| match &c.shape {
+                    egui::Shape::Rect(r) => Some(r),
+                    _ => None,
+                })
+                .collect();
+            let sel = rects
+                .iter()
+                .position(|r| r.fill == p.text_selection())
+                .expect("an opaque selection");
+            let outline = p
+                .find_match_outline()
+                .unwrap_or(egui::Color32::from_gray(150));
+            let on = |x: &&&egui::epaint::RectShape| x.rect.left() == rects[sel].rect.left();
+            // What is drawn on the selected match after the selection.
+            let over: Vec<_> = rects[sel + 1..].iter().filter(on).collect();
+            let cue = over.iter().find(|r| r.stroke.color == outline).unwrap();
+            assert_eq!(cue.stroke.width, 2.0, "the current match");
+            let fills: Vec<_> = over
+                .iter()
+                .map(|r| r.fill)
+                .filter(|f| *f != egui::Color32::TRANSPARENT)
+                .collect();
+            assert_eq!(fills, Vec::from_iter(p.ui.find_match_current));
+            let other = rects
+                .iter()
+                .filter(|r| r.stroke.color == outline && r.stroke.width == 1.0);
+            assert_eq!(other.count(), 1, "the other match");
         }
     }
 

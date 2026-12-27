@@ -179,7 +179,7 @@ fn open_file(path: &Path) -> io::Result<File> {
 }
 
 /// Read a whole file of at most `max` bytes.
-fn read_small(path: &Path, max: u64) -> io::Result<Vec<u8>> {
+pub fn read_small(path: &Path, max: u64) -> io::Result<Vec<u8>> {
     let f = open_file(path)?;
     let mut out = Vec::new();
     f.take(max + 1).read_to_end(&mut out)?;
@@ -259,6 +259,27 @@ impl Repo {
             common_dir,
             hash_len,
         })
+    }
+
+    /// The index file of this work tree.
+    pub(crate) fn index_file(&self) -> PathBuf {
+        self.git_dir.join("index")
+    }
+
+    /// The object database, shared by linked work trees.
+    pub(crate) fn objects_dir(&self) -> PathBuf {
+        self.common_dir.join("objects")
+    }
+
+    /// See [`shared_mode`].
+    pub(crate) fn shared_mode(&self) -> Option<String> {
+        let config = read_small(&self.common_dir.join("config"), LIST_FILE_MAX).ok()?;
+        shared_mode(&String::from_utf8_lossy(&config))
+    }
+
+    /// Whether object ids are SHA-256.
+    pub(crate) fn sha256(&self) -> bool {
+        self.hash_len == 32
     }
 
     /// The commit `HEAD` points at; none on an unborn branch.
@@ -392,6 +413,36 @@ fn object_format(config: &str) -> Option<usize> {
         }
     }
     Some(20)
+}
+
+/// `core.sharedRepository` as a mode for Git (`0660`, `0664`), when the
+/// repository is shared with a group or everyone; none otherwise, or for a
+/// value that is not a plain sharing mode. Only this one harmless setting
+/// is taken from a repository's `config`.
+fn shared_mode(config: &str) -> Option<String> {
+    let mut core = false;
+    let mut found = None;
+    for line in config.lines() {
+        let line = line.trim();
+        if let Some(rest) = line.strip_prefix('[') {
+            let name = rest.split(']').next().unwrap_or("");
+            core = name.trim().eq_ignore_ascii_case("core");
+        } else if core
+            && let Some((key, value)) = line.split_once('=')
+            && key.trim().eq_ignore_ascii_case("sharedrepository")
+        {
+            let v = value.trim().trim_matches('"').to_ascii_lowercase();
+            found = match v.as_str() {
+                "1" | "group" | "true" => Some("0660".to_owned()),
+                "2" | "all" | "world" | "everybody" => Some("0664".to_owned()),
+                _ => u32::from_str_radix(&v, 8)
+                    .ok()
+                    .filter(|m| v.len() == 4 && m & 0o600 == 0o600 && m & !0o666 == 0)
+                    .map(|_| v),
+            };
+        }
+    }
+    found
 }
 
 /// A ref name that stays inside the repository folder.
