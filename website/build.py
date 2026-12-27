@@ -144,7 +144,7 @@ T = {
         "product": "Text³",
         "skip": "Skip to content",
         "navigation": "Main navigation",
-        "github": "GitHub", "privacy_file": "PRIVACY.md", "sponsor": "Sponsor",
+        "github": "GitHub", "wiki": "Wiki", "privacy_file": "PRIVACY.md", "sponsor": "Sponsor",
         "featured": "Featured on ProductsBoost",
         "eyebrow": "Free and open source · Windows, macOS, Linux · {version} pre-alpha",
         "hero_h": "A native editor for text, code, Markdown and data.",
@@ -465,6 +465,7 @@ def page(t, tag, sb=None, direct=True):
     dl_release = (t["dl_release"][0], t["dl_release"][1].replace("{version}", version), t["dl_release"][2])
     ids = ["speed", "features", "download", "about"]
     nav = "".join(f'<a href="#{i}">{e(n)}</a>' for i, n in zip(ids, t["nav"]))
+    nav += f'<a href="{REPO}/wiki">{e(t["wiki"])}</a>'
     feats = "".join(
         f'<figure class="feat">{feature_shot(FEATURE_SHOTS[i][0], FEATURE_SHOTS[i][1], r, "(min-width: 64rem) 36rem, 100vw", " loading=\"lazy\" decoding=\"async\"")}'
         f"<figcaption><h3>{e(h)}</h3><p>{e(p)}</p></figcaption></figure>"
@@ -578,7 +579,7 @@ def page(t, tag, sb=None, direct=True):
 <footer><div class="wrap">
   <picture><source media="(prefers-color-scheme: dark)" srcset="{r}text3-lockup-dark.svg"><img class="lockup" src="{r}text3-lockup.svg" alt="{e(t['product'])}" width="201" height="60" loading="lazy"></picture>
   <p>{e(t['footer'])}</p>
-  <p class="links"><a href="{REPO}">{e(t['github'])}</a> <a href="{REPO}/blob/main/PRIVACY.md">{e(t['privacy_file'])}</a> <a href="https://github.com/sponsors/Zanttux">{e(t['sponsor'])}</a> <a href="https://productsboost.com/p/text3">{e(t['featured'])}</a></p>
+  <p class="links"><a href="{REPO}">{e(t['github'])}</a> <a href="{REPO}/wiki">{e(t['wiki'])}</a> <a href="{REPO}/blob/main/PRIVACY.md">{e(t['privacy_file'])}</a> <a href="https://github.com/sponsors/Zanttux">{e(t['sponsor'])}</a> <a href="https://productsboost.com/p/text3">{e(t['featured'])}</a></p>
 </div></footer>
 </body>
 </html>
