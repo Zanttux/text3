@@ -56,6 +56,16 @@ impl Entry {
             None => self.name.clone(),
         }
     }
+
+    /// [`Self::display`] with a long name cut: the package always shows
+    /// whole, so a name cannot pass for another package's.
+    pub fn short(&self) -> String {
+        let name = elide(&self.name);
+        match &self.label {
+            Some(p) => format!("{name} ({p})"),
+            None => name,
+        }
+    }
 }
 
 /// Read the recipe files of `sources` (sorted by name, user folder first

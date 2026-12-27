@@ -375,7 +375,9 @@ const FILE_DEPTH: usize = 3;
 /// following (`O_NOFOLLOW`) and no waiting on a pipe (`O_NONBLOCK`) on
 /// Unix; the type is checked on the open handle. Its `depth` folders are
 /// looked at again after the open, so one that became a link since the
-/// listing is refused before anything is read.
+/// listing is refused before anything is read. Not covered: a program that
+/// swaps a folder and swaps it back around the open. It needs write access
+/// to the settings folder, and what is read is only parsed as data.
 fn open_plain(path: &Path, depth: usize) -> std::io::Result<std::fs::File> {
     let mut options = std::fs::OpenOptions::new();
     options.read(true);

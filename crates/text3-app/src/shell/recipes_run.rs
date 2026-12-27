@@ -66,12 +66,16 @@ impl Shell {
         if self.recipe_list.is_none() {
             if self.recipe_listing.is_none() {
                 let sources = self.recipe_sources();
-                // Package recipes are read with their package; a package
-                // that changed shows them the next time.
+                // Package recipes are read with their package.
                 self.refresh_extensions();
                 self.recipe_listing = Some(Listing::start(sources));
             }
-            if let Some(mut list) = self.recipe_listing.as_ref().and_then(Listing::poll) {
+            // Both reads are done before the list is made, so it never
+            // misses a package or shows one as it was.
+            let packages_read = !self.ext.is_loading();
+            if packages_read
+                && let Some(mut list) = self.recipe_listing.as_ref().and_then(Listing::poll)
+            {
                 for p in &self.ext.packages {
                     list.extend(p.recipes.iter().cloned());
                 }
@@ -95,11 +99,7 @@ impl Shell {
     /// "Recipe: Name" rows for the command palette.
     pub(super) fn recipe_palette_entries(&mut self) -> Vec<Entry<PaletteCmd>> {
         let can_run = self.enabled(MenuAction::RunRecipe);
-        let names: Vec<String> = self
-            .recipe_entries()
-            .iter()
-            .map(|e| recipes::elide(&e.display()))
-            .collect();
+        let names: Vec<String> = self.recipe_entries().iter().map(|e| e.short()).collect();
         names
             .into_iter()
             .enumerate()
@@ -114,11 +114,7 @@ impl Shell {
 
     /// Tools › Recipes › Run Recipe…: the same list on its own.
     pub(super) fn recipe_picker(&mut self, ctx: &egui::Context) {
-        let names: Vec<String> = self
-            .recipe_entries()
-            .iter()
-            .map(|e| recipes::elide(&e.display()))
-            .collect();
+        let names: Vec<String> = self.recipe_entries().iter().map(|e| e.short()).collect();
         let entries: Vec<Entry<usize>> = names
             .into_iter()
             .enumerate()
@@ -186,7 +182,7 @@ impl Shell {
         self.recipe_job = Some(Running {
             job,
             tab: self.ws.active().id,
-            name: recipes::elide(&entry.display()),
+            name: entry.short(),
             input,
         });
         self.ctx.request_repaint();

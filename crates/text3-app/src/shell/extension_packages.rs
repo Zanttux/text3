@@ -21,7 +21,7 @@ use super::Shell;
 const MAX_LINES: usize = 32;
 
 /// The interface language and the lines made for it.
-type Lines = (String, Vec<(u8, String)>);
+type Lines = (String, Vec<(u8, String)>, [usize; 3]);
 
 #[derive(Default)]
 pub(super) struct Extensions {
@@ -43,7 +43,7 @@ pub(super) struct Extensions {
 }
 
 impl Extensions {
-    #[cfg(test)]
+    /// A read of the folder is running.
     pub(super) fn is_loading(&self) -> bool {
         self.loading.is_some()
     }
@@ -194,35 +194,40 @@ impl Shell {
     pub(super) fn extension_errors(&self, languages: bool, themes: bool) -> Vec<String> {
         let locale = self.l10n.locale();
         let mut cache = self.ext.lines.borrow_mut();
-        if cache.as_ref().is_none_or(|(l, _)| *l != locale) {
-            let lines = self
-                .ext
-                .errors
-                .iter()
-                .chain(&self.ext.clashes)
-                .map(|e| {
-                    let place = match e.reason {
-                        Reason::Language(_) | Reason::Clash { .. } | Reason::Claimed { .. } => 1,
-                        Reason::Theme(_) => 2,
-                        _ => 0,
-                    };
-                    (place, self.extension_error(e))
-                })
-                .collect();
-            *cache = Some((locale, lines));
+        if cache.as_ref().is_none_or(|(l, ..)| *l != locale) {
+            // At most MAX_LINES of a place can be shown: only those are
+            // localized, the rest is counted.
+            let mut counts = [0; 3];
+            let mut lines = Vec::new();
+            for e in self.ext.errors.iter().chain(&self.ext.clashes) {
+                let place: u8 = match e.reason {
+                    Reason::Language(_) | Reason::Clash { .. } | Reason::Claimed { .. } => 1,
+                    Reason::Theme(_) => 2,
+                    _ => 0,
+                };
+                let n = &mut counts[usize::from(place)];
+                *n += 1;
+                if *n <= MAX_LINES {
+                    lines.push((place, self.extension_error(e)));
+                }
+            }
+            *cache = Some((locale, lines, counts));
         }
-        let Some((_, lines)) = cache.as_ref() else {
+        let Some((_, lines, counts)) = cache.as_ref() else {
             return Vec::new();
         };
+        let on = [languages || themes, languages, themes];
         let mut shown: Vec<&(u8, String)> = lines
             .iter()
-            .filter(|(place, _)| match place {
-                1 => languages,
-                2 => themes,
-                _ => languages || themes,
-            })
+            .filter(|(place, _)| on[usize::from(*place)])
             .collect();
-        let more = shown.len().saturating_sub(MAX_LINES);
+        let total: usize = counts
+            .iter()
+            .zip(on)
+            .filter(|(_, on)| *on)
+            .map(|(n, _)| n)
+            .sum();
+        let more = total.saturating_sub(MAX_LINES);
         shown.truncate(MAX_LINES);
         let mut out: Vec<String> = shown.into_iter().map(|(_, t)| t.clone()).collect();
         if more > 0 {
@@ -232,7 +237,10 @@ impl Shell {
     }
 
     fn extension_error(&self, e: &ExtError) -> String {
-        let file = |f: &String| ("file", f.clone().into());
+        // Folder and file names are the package's: no control or
+        // bidirectional characters in a line shown.
+        let clean = |s: &str| text3_app::recipes::clean_label(s);
+        let file = |f: &String| ("file", clean(f).into());
         let reason = match &e.reason {
             Reason::Manifest => self.t("extension-error-manifest", &[]),
             Reason::BadId => self.t("extension-error-id", &[]),
@@ -255,16 +263,16 @@ impl Shell {
                 &[file(f), ("max", (extensions::MAX_FILE_KB as i64).into())],
             ),
             Reason::Claimed { name } => {
-                self.t("extension-error-claimed", &[("name", name.clone().into())])
+                self.t("extension-error-claimed", &[("name", clean(name).into())])
             }
             Reason::Clash { name } => {
-                self.t("extension-error-clash", &[("name", name.clone().into())])
+                self.t("extension-error-clash", &[("name", clean(name).into())])
             }
         };
         self.t(
             "extension-error-package",
             &[
-                ("package", e.package.clone().into()),
+                ("package", clean(&e.package).into()),
                 ("reason", reason.into()),
             ],
         )
