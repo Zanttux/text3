@@ -239,6 +239,14 @@ FEATURE_SHOTS = (
     ("csv", "A CSV file shown as a grid"),
 )
 
+# The same editor on the other systems (#375, #900): name, alt text, widths
+# of the WebP files, size of the original. Windows is the Microsoft Store
+# image, Linux comes from scripts/screenshots/shoot-linux.sh.
+PLATFORM_SHOTS = (
+    ("windows", "Windows", "Text³ on Windows 11 with two files side by side", (800, 1600), (1920, 1080)),
+    ("linux", "Linux", "Text³ on Linux with a Markdown file and its preview", (800, 1280), (1280, 837)),
+)
+
 
 def e(s):
     return html.escape(s, quote=True)
@@ -392,6 +400,13 @@ def shot(name, alt, r, sizes, extra=""):
             f'sizes="{sizes}" alt="{e(alt)}" width="{SHOT_W}" height="{SHOT_H}"{extra}>')
 
 
+def platform_shot(name, title, alt, widths, size, r):
+    files = ", ".join(f"{r}screenshots/{name}-{w}.webp {w}w" for w in widths)
+    return (f'<figure class="feat"><img src="{r}screenshots/{name}-{widths[-1]}.webp" srcset="{files}" '
+            f'sizes="(min-width: 64rem) 36rem, 100vw" alt="{e(alt)}" width="{size[0]}" height="{size[1]}" '
+            f'loading="lazy" decoding="async"><figcaption><h3>{e(title)}</h3></figcaption></figure>')
+
+
 def feature_shot(name, alt, r, sizes, extra=""):
     """The dark capture, with the light-theme one (<name>-light) for a light
     colour scheme (#921). Only one of the two files is fetched."""
@@ -451,6 +466,7 @@ def page(t, tag, sb=None, direct=True):
         f"<figcaption><h3>{e(h)}</h3><p>{e(p)}</p></figcaption></figure>"
         if i < len(FEATURE_SHOTS) else f'<div class="feat text"><h3>{e(h)}</h3><p>{e(p)}</p></div>'
         for i, (h, p) in enumerate(t["feats"]))
+    plats = "".join(platform_shot(*p, r) for p in PLATFORM_SHOTS)
     phil = "".join(f"<p>{e(p)}</p>" for p in t["phil"])
     words = e(t["hero_h"]).rsplit(" ", 1)
     h1 = f'{words[0]} <span class="last">{words[1]}<span class="caret" aria-hidden="true"></span></span>'
@@ -517,6 +533,7 @@ def page(t, tag, sb=None, direct=True):
 <section id="features" class="sec">
   <h2>{e(t['feat_h'])}</h2>
   <div class="feats">{feats}</div>
+  <div class="feats plats">{plats}</div>
 </section>
 
 <section id="philosophy" class="sec split">
