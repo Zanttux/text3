@@ -873,6 +873,7 @@ theme-error-read = Δεν ήταν δυνατή η ανάγνωση του { $fi
 theme-error-too-many = Το { $file } δεν διαβάστηκε: διαβάζονται μόνο τα πρώτα { $max } αρχεία θεμάτων
 theme-error-kept = { $error }. Το θέμα διατηρεί την τρέχουσα εμφάνισή του· διορθώστε το αρχείο και αποθηκεύστε ξανά.
 theme-file-missing = Το αρχείο θέματος λείπει ή είναι κενό. Το θέμα διατηρεί την τρέχουσα εμφάνισή του· επαναφέρετε το αρχείο και αποθηκεύστε το.
+theme-contrast-low = Χαμηλή αντίθεση: το «{ $key }» πάνω στο «{ $background }» έχει { $ratio }:1. Συνιστάται τουλάχιστον { $needed }:1.
 
 file-print = Εκτύπωση…
 file-export-pdf = Εξαγωγή ως PDF…
@@ -979,6 +980,25 @@ compare-committed-unavailable = Δεν ήταν δυνατή η έναρξη α�
 change-tip-added = Γραμμή που προστέθηκε
 change-tip-changed = Γραμμή που άλλαξε
 change-tip-deleted = Διαγραμμένες γραμμές από πάνω
+
+# Extension packages, data only (#942). A package is a folder in the
+# extensions folder; “package” and “extension” mean that, not a software
+# update or a spelling dictionary.
+extensions-open-folder = Άνοιγμα φακέλου επεκτάσεων
+extensions-folder-failed = Δεν ήταν δυνατό το άνοιγμα του φακέλου επεκτάσεων: { $reason }
+extension-error-package = { $package }: { $reason }
+extension-error-manifest = το package.toml λείπει ή δεν είναι έγκυρο
+extension-error-id = το όνομα του φακέλου επιτρέπεται να έχει μόνο a-z, 0-9 και «-», έως 32 χαρακτήρες
+extension-error-limit = περισσότερα από { $max } { $what }
+extension-what-packages = πακέτα
+extension-what-files = αρχεία
+extension-error-link = το «{ $file }» είναι σύνδεσμος· οι σύνδεσμοι δεν ακολουθούνται
+extension-error-recipe = το { $file } δεν είναι κείμενο UTF-8 έως { $max } KB
+extension-error-clash = το «{ $name }» χρησιμοποιείται ήδη· αυτό δεν φορτώθηκε
+extension-error-claimed = το «{ $name }» χρησιμοποιεί τύπους αρχείων που τους χειρίζεται ήδη ενσωματωμένη γλώσσα· δεν φορτώθηκε
+extension-error-more = και { $count } ακόμη προβλήματα
+extension-what-recipe-mb = MB αρχείων συνταγών
+
 settings-icons = Εικονίδια
 settings-icons-default = Text³ (προεπιλογή)
 icon-pack-error-size = Το πακέτο εικονιδίων «{ $name }» είναι μεγαλύτερο από { $max } KB· χρησιμοποιούνται τα ενσωματωμένα εικονίδια
@@ -990,3 +1010,24 @@ icon-pack-why-range = ένας αριθμός είναι εκτός του -2 έ
 icon-pack-why-size = πάρα πολλά τμήματα ή σημεία
 icon-pack-why-duplicate = το εικονίδιο ορίζεται δύο φορές
 icon-pack-why-many = διαβάζονται μόνο τα πρώτα 200 εικονίδια
+
+# Recipes (#956)
+menu-recipes = Συνταγές
+tools-run-recipe = Εκτέλεση συνταγής…
+tools-open-recipes-folder = Άνοιγμα φακέλου συνταγών
+recipe-palette-entry = Συνταγή: { $name }
+recipe-pick-hint = Επιλέξτε συνταγή για εκτέλεση
+recipe-pick-none = Δεν υπάρχουν ακόμη συνταγές. Βάλτε αρχεία .t3recipe.json στον φάκελο συνταγών (Εργαλεία › Συνταγές › Άνοιγμα φακέλου συνταγών).
+recipe-error-step-failed = Το βήμα { $n } ({ $action }) δεν εκτελέστηκε: { $reason }. Το κείμενό σας δεν άλλαξε.
+recipe-error-unknown-step = Αυτή η συνταγή χρησιμοποιεί ενέργεια που το Text³ δεν έχει ({ $id }). Δεν εκτελέστηκε.
+recipe-error-invalid = Αυτό το αρχείο συνταγής δεν είναι έγκυρο. Το κείμενό σας δεν άλλαξε.
+recipe-cancelled = Η συνταγή ακυρώθηκε. Το κείμενό σας δεν άλλαξε.
+recipe-done = Η συνταγή ολοκληρώθηκε. Βήματα: { $count }. Η αναίρεση την επαναφέρει.
+recipe-stale = Το κείμενο άλλαξε κατά την εκτέλεση της συνταγής. Το κείμενό σας δεν άλλαξε.
+recipe-reason-too-large = το αποτέλεσμα είναι μεγαλύτερο από 64 MB
+recipe-running = Εκτέλεση { $name }…
+recipe-preview-title = Προεπισκόπηση: { $name }
+recipe-preview-confirm = Εφαρμογή συνταγής
+recipe-folder-failed = Δεν ήταν δυνατό το άνοιγμα του φακέλου συνταγών: { $reason }
+recipe-loading = Αναζήτηση συνταγών…
+recipe-error-crashed = Η συνταγή σταμάτησε απροσδόκητα. Το κείμενό σας δεν άλλαξε.

@@ -898,6 +898,7 @@ theme-error-read = Impossible de lire { $file } : { $reason }
 theme-error-too-many = { $file } n’a pas été lu : seuls les { $max } premiers fichiers de thème sont lus
 theme-error-kept = { $error }. Le thème garde son apparence actuelle ; corrigez le fichier et enregistrez-le à nouveau.
 theme-file-missing = Le fichier du thème est absent ou vide. Le thème garde son apparence actuelle ; restaurez le fichier et enregistrez-le.
+theme-contrast-low = Contraste faible : « { $key } » sur « { $background } » est de { $ratio }:1. Au moins { $needed }:1 est recommandé.
 
 file-print = Imprimer…
 file-export-pdf = Exporter en PDF…
@@ -1004,6 +1005,25 @@ compare-committed-unavailable = Impossible de démarrer la lecture de la version
 change-tip-added = Ligne ajoutée
 change-tip-changed = Ligne modifiée
 change-tip-deleted = Lignes supprimées au-dessus
+
+# Extension packages, data only (#942). A package is a folder in the
+# extensions folder; “package” and “extension” mean that, not a software
+# update or a spelling dictionary.
+extensions-open-folder = Ouvrir le dossier des extensions
+extensions-folder-failed = Le dossier des extensions n’a pas pu être ouvert : { $reason }
+extension-error-package = { $package } : { $reason }
+extension-error-manifest = package.toml est absent ou invalide
+extension-error-id = le nom du dossier ne peut utiliser que a-z, 0-9 et « - », 32 caractères au plus
+extension-error-limit = plus de { $max } { $what }
+extension-what-packages = paquets
+extension-what-files = fichiers
+extension-error-link = « { $file } » est un lien ; les liens ne sont pas suivis
+extension-error-recipe = { $file } n’est pas du texte UTF-8 de { $max } Ko au plus
+extension-error-clash = « { $name } » est déjà utilisé ; celui-ci n’a pas été chargé
+extension-error-claimed = « { $name } » utilise des types de fichier qu’un langage intégré gère déjà ; celui-ci n’a pas été chargé
+extension-error-more = et { $count } autres problèmes
+extension-what-recipe-mb = Mo de fichiers de recettes
+
 settings-icons = Icônes
 settings-icons-default = Text³ (par défaut)
 icon-pack-error-size = Le jeu d’icônes « { $name } » dépasse { $max } Ko ; les icônes intégrées sont utilisées
@@ -1015,3 +1035,24 @@ icon-pack-why-range = un nombre est hors de -2 à 18 (rayon de cercle 0,1 à 10)
 icon-pack-why-size = trop de segments ou de points
 icon-pack-why-duplicate = l’icône est définie deux fois
 icon-pack-why-many = seules les 200 premières icônes sont lues
+
+# Recipes (#956)
+menu-recipes = Recettes
+tools-run-recipe = Exécuter une recette…
+tools-open-recipes-folder = Ouvrir le dossier des recettes
+recipe-palette-entry = Recette : { $name }
+recipe-pick-hint = Choisissez une recette à exécuter
+recipe-pick-none = Aucune recette pour l’instant. Placez des fichiers .t3recipe.json dans le dossier des recettes (Outils › Recettes › Ouvrir le dossier des recettes).
+recipe-error-step-failed = L’étape { $n } ({ $action }) n’a pas pu s’exécuter : { $reason }. Votre texte n’a pas été modifié.
+recipe-error-unknown-step = Cette recette utilise une action que Text³ ne connaît pas ({ $id }). Elle n’a pas été exécutée.
+recipe-error-invalid = Ce fichier de recette n’est pas valide. Votre texte n’a pas été modifié.
+recipe-cancelled = Recette annulée. Votre texte n’a pas été modifié.
+recipe-done = Recette terminée. Étapes : { $count }. Annuler la rétablit.
+recipe-stale = Le texte a changé pendant l’exécution de la recette. Votre texte n’a pas été modifié.
+recipe-reason-too-large = le résultat dépasse 64 Mo
+recipe-running = Exécution de { $name }…
+recipe-preview-title = Aperçu : { $name }
+recipe-preview-confirm = Appliquer la recette
+recipe-folder-failed = Le dossier des recettes n’a pas pu être ouvert : { $reason }
+recipe-loading = Recherche des recettes…
+recipe-error-crashed = La recette s’est arrêtée de façon inattendue. Votre texte n’a pas été modifié.

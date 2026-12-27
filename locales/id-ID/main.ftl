@@ -844,6 +844,7 @@ theme-error-read = { $file } tidak dapat dibaca: { $reason }
 theme-error-too-many = { $file } tidak dibaca: hanya { $max } file tema pertama yang dibaca
 theme-error-kept = { $error }. Tema mempertahankan tampilan saat ini; perbaiki file lalu simpan lagi.
 theme-file-missing = File tema hilang atau kosong. Tema mempertahankan tampilan saat ini; pulihkan file lalu simpan.
+theme-contrast-low = Kontras rendah: “{ $key }” pada “{ $background }” adalah { $ratio }:1. Disarankan minimal { $needed }:1.
 
 file-print = Cetak…
 file-export-pdf = Ekspor sebagai PDF…
@@ -950,6 +951,25 @@ compare-committed-unavailable = Tidak dapat memulai pembacaan versi yang di-comm
 change-tip-added = Baris ditambahkan
 change-tip-changed = Baris diubah
 change-tip-deleted = Baris dihapus di atas
+
+# Extension packages, data only (#942). A package is a folder in the
+# extensions folder; “package” and “extension” mean that, not a software
+# update or a spelling dictionary.
+extensions-open-folder = Buka folder ekstensi
+extensions-folder-failed = Folder ekstensi tidak dapat dibuka: { $reason }
+extension-error-package = { $package }: { $reason }
+extension-error-manifest = package.toml tidak ada atau tidak valid
+extension-error-id = nama folder hanya boleh memakai a-z, 0-9, dan “-”, paling banyak 32 karakter
+extension-error-limit = lebih dari { $max } { $what }
+extension-what-packages = paket
+extension-what-files = berkas
+extension-error-link = “{ $file }” adalah tautan; tautan tidak diikuti
+extension-error-recipe = { $file } bukan teks UTF-8 berukuran paling besar { $max } KB
+extension-error-clash = “{ $name }” sudah dipakai; yang ini tidak dimuat
+extension-error-claimed = “{ $name }” memakai jenis berkas yang sudah ditangani bahasa bawaan; yang ini tidak dimuat
+extension-error-more = dan { $count } masalah lagi
+extension-what-recipe-mb = MB berkas resep
+
 settings-icons = Ikon
 settings-icons-default = Text³ (bawaan)
 icon-pack-error-size = Paket ikon “{ $name }” lebih besar dari { $max } KB; ikon bawaan digunakan
@@ -961,3 +981,24 @@ icon-pack-why-range = angka di luar -2 sampai 18 (jari-jari lingkaran 0,1 sampai
 icon-pack-why-size = terlalu banyak segmen atau titik
 icon-pack-why-duplicate = ikon didefinisikan dua kali
 icon-pack-why-many = hanya 200 ikon pertama yang dibaca
+
+# Recipes (#956)
+menu-recipes = Resep
+tools-run-recipe = Jalankan Resep…
+tools-open-recipes-folder = Buka Folder Resep
+recipe-palette-entry = Resep: { $name }
+recipe-pick-hint = Pilih resep untuk dijalankan
+recipe-pick-none = Belum ada resep. Taruh berkas .t3recipe.json di folder resep (Alat › Resep › Buka Folder Resep).
+recipe-error-step-failed = Langkah { $n } ({ $action }) tidak dapat dijalankan: { $reason }. Teks Anda tidak diubah.
+recipe-error-unknown-step = Resep ini memakai tindakan yang tidak dimiliki Text³ ({ $id }). Resep tidak dijalankan.
+recipe-error-invalid = Berkas resep ini tidak valid. Teks Anda tidak diubah.
+recipe-cancelled = Resep dibatalkan. Teks Anda tidak diubah.
+recipe-done = Resep selesai. Langkah: { $count }. Urungkan mengembalikannya.
+recipe-stale = Teks berubah saat resep berjalan. Teks Anda tidak diubah.
+recipe-reason-too-large = hasilnya lebih besar dari 64 MB
+recipe-running = Menjalankan { $name }…
+recipe-preview-title = Pratinjau: { $name }
+recipe-preview-confirm = Terapkan Resep
+recipe-folder-failed = Folder resep tidak dapat dibuka: { $reason }
+recipe-loading = Mencari resep…
+recipe-error-crashed = Resep berhenti tiba-tiba. Teks Anda tidak diubah.

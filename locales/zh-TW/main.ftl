@@ -844,6 +844,7 @@ theme-error-read = 無法讀取 { $file }：{ $reason }
 theme-error-too-many = 未讀取 { $file }：只讀取前 { $max } 個佈景主題檔案
 theme-error-kept = { $error }。主題維持目前外觀；請修正檔案後重新儲存。
 theme-file-missing = 主題檔案遺失或為空。主題維持目前外觀；請還原檔案並儲存。
+theme-contrast-low = 對比度低：「{ $key }」在「{ $background }」上為 { $ratio }:1。建議至少 { $needed }:1。
 
 file-print = 列印…
 file-export-pdf = 匯出為 PDF…
@@ -950,6 +951,25 @@ compare-committed-unavailable = 無法開始讀取已提交的版本。
 change-tip-added = 已新增的行
 change-tip-changed = 已修改的行
 change-tip-deleted = 上方有已刪除的行
+
+# Extension packages, data only (#942). A package is a folder in the
+# extensions folder; “package” and “extension” mean that, not a software
+# update or a spelling dictionary.
+extensions-open-folder = 開啟擴充功能資料夾
+extensions-folder-failed = 無法開啟擴充功能資料夾：{ $reason }
+extension-error-package = { $package }：{ $reason }
+extension-error-manifest = package.toml 遺失或無效
+extension-error-id = 資料夾名稱只能使用 a-z、0-9 和「-」，最多 32 個字元
+extension-error-limit = 超過 { $max } 個{ $what }
+extension-what-packages = 套件
+extension-what-files = 檔案
+extension-error-link = 「{ $file }」是連結；不會跟隨連結
+extension-error-recipe = { $file } 不是不超過 { $max } KB 的 UTF-8 文字
+extension-error-clash = 「{ $name }」已被使用；此項未載入
+extension-error-claimed = 「{ $name }」使用內建語言已處理的檔案類型；此項未載入
+extension-error-more = 以及另外 { $count } 個問題
+extension-what-recipe-mb = MB 的配方檔案
+
 settings-icons = 圖示
 settings-icons-default = Text³（預設）
 icon-pack-error-size = 圖示包「{ $name }」超過 { $max } KB，將使用內建圖示
@@ -961,3 +981,24 @@ icon-pack-why-range = 數字超出 -2 到 18 的範圍（圓半徑 0.1 到 10）
 icon-pack-why-size = 線段或點太多
 icon-pack-why-duplicate = 圖示定義了兩次
 icon-pack-why-many = 只讀取前 200 個圖示
+
+# Recipes (#956)
+menu-recipes = 配方
+tools-run-recipe = 執行配方…
+tools-open-recipes-folder = 開啟配方資料夾
+recipe-palette-entry = 配方：{ $name }
+recipe-pick-hint = 選擇要執行的配方
+recipe-pick-none = 尚無配方。請將 .t3recipe.json 檔案放入配方資料夾（工具 › 配方 › 開啟配方資料夾）。
+recipe-error-step-failed = 第 { $n } 步（{ $action }）無法執行：{ $reason }。你的文字未變更。
+recipe-error-unknown-step = 此配方使用了 Text³ 沒有的動作（{ $id }），未執行。
+recipe-error-invalid = 此配方檔案無效。你的文字未變更。
+recipe-cancelled = 配方已取消。你的文字未變更。
+recipe-done = 配方已完成。步驟數：{ $count }。復原可還原。
+recipe-stale = 配方執行期間文字已變更。你的文字未變更。
+recipe-reason-too-large = 結果超過 64 MB
+recipe-running = 正在執行 { $name }…
+recipe-preview-title = 預覽：{ $name }
+recipe-preview-confirm = 套用配方
+recipe-folder-failed = 無法開啟配方資料夾：{ $reason }
+recipe-loading = 正在尋找配方…
+recipe-error-crashed = 配方意外停止。你的文字未變更。

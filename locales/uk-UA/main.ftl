@@ -935,6 +935,7 @@ theme-error-read = Не вдалося прочитати { $file }: { $reason }
 theme-error-too-many = { $file } не прочитано: читаються лише перші { $max } файлів тем
 theme-error-kept = { $error }. Тема зберігає поточний вигляд; виправте файл і збережіть знову.
 theme-file-missing = Файл теми відсутній або порожній. Тема зберігає поточний вигляд; відновіть файл і збережіть його.
+theme-contrast-low = Низький контраст: «{ $key }» на «{ $background }» — { $ratio }:1. Рекомендовано щонайменше { $needed }:1.
 
 file-print = Друк…
 file-export-pdf = Експортувати як PDF…
@@ -1041,6 +1042,25 @@ compare-committed-unavailable = Не вдалося почати читання 
 change-tip-added = Доданий рядок
 change-tip-changed = Змінений рядок
 change-tip-deleted = Видалені рядки вище
+
+# Extension packages, data only (#942). A package is a folder in the
+# extensions folder; “package” and “extension” mean that, not a software
+# update or a spelling dictionary.
+extensions-open-folder = Відкрити теку розширень
+extensions-folder-failed = Не вдалося відкрити теку розширень: { $reason }
+extension-error-package = { $package }: { $reason }
+extension-error-manifest = package.toml відсутній або недійсний
+extension-error-id = назва теки може містити лише a-z, 0-9 і «-», не більше 32 символів
+extension-error-limit = понад { $max } { $what }
+extension-what-packages = пакетів
+extension-what-files = файлів
+extension-error-link = «{ $file }» — посилання; посилання не відкриваються
+extension-error-recipe = { $file } не є текстом UTF-8 розміром не більше { $max } КБ
+extension-error-clash = «{ $name }» уже використовується; цей не завантажено
+extension-error-claimed = «{ $name }» використовує типи файлів, які вже обробляє вбудована мова; цей не завантажено
+extension-error-more = і ще проблем: { $count }
+extension-what-recipe-mb = МБ файлів рецептів
+
 settings-icons = Значки
 settings-icons-default = Text³ (типово)
 icon-pack-error-size = Набір значків «{ $name }» більший за { $max } КБ; використовуються вбудовані значки
@@ -1052,3 +1072,24 @@ icon-pack-why-range = число поза діапазоном від -2 до 18
 icon-pack-why-size = забагато сегментів або точок
 icon-pack-why-duplicate = значок визначено двічі
 icon-pack-why-many = читаються лише перші 200 значків
+
+# Recipes (#956)
+menu-recipes = Рецепти
+tools-run-recipe = Запустити рецепт…
+tools-open-recipes-folder = Відкрити теку рецептів
+recipe-palette-entry = Рецепт: { $name }
+recipe-pick-hint = Виберіть рецепт для запуску
+recipe-pick-none = Рецептів поки немає. Покладіть файли .t3recipe.json у теку рецептів (Інструменти › Рецепти › Відкрити теку рецептів).
+recipe-error-step-failed = Крок { $n } ({ $action }) не виконано: { $reason }. Ваш текст не змінено.
+recipe-error-unknown-step = Цей рецепт використовує дію, якої немає в Text³ ({ $id }). Його не запущено.
+recipe-error-invalid = Цей файл рецепта недійсний. Ваш текст не змінено.
+recipe-cancelled = Рецепт скасовано. Ваш текст не змінено.
+recipe-done = Рецепт виконано. Кроків: { $count }. «Скасувати» поверне текст.
+recipe-stale = Текст змінився під час виконання рецепта. Ваш текст не змінено.
+recipe-reason-too-large = результат більший за 64 МБ
+recipe-running = Виконується { $name }…
+recipe-preview-title = Попередній перегляд: { $name }
+recipe-preview-confirm = Застосувати рецепт
+recipe-folder-failed = Не вдалося відкрити теку рецептів: { $reason }
+recipe-loading = Пошук рецептів…
+recipe-error-crashed = Рецепт несподівано зупинився. Ваш текст не змінено.

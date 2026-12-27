@@ -844,6 +844,7 @@ theme-error-read = Không thể đọc { $file }: { $reason }
 theme-error-too-many = Chưa đọc { $file }: chỉ đọc { $max } tệp chủ đề đầu tiên
 theme-error-kept = { $error }. Chủ đề giữ nguyên giao diện hiện tại; hãy sửa tệp rồi lưu lại.
 theme-file-missing = Tệp chủ đề bị thiếu hoặc trống. Chủ đề giữ nguyên giao diện hiện tại; hãy khôi phục tệp rồi lưu lại.
+theme-contrast-low = Độ tương phản thấp: “{ $key }” trên “{ $background }” là { $ratio }:1. Nên đạt ít nhất { $needed }:1.
 
 file-print = In…
 file-export-pdf = Xuất dưới dạng PDF…
@@ -950,6 +951,25 @@ compare-committed-unavailable = Không thể bắt đầu đọc phiên bản đ
 change-tip-added = Dòng đã thêm
 change-tip-changed = Dòng đã sửa
 change-tip-deleted = Các dòng đã xóa ở trên
+
+# Extension packages, data only (#942). A package is a folder in the
+# extensions folder; “package” and “extension” mean that, not a software
+# update or a spelling dictionary.
+extensions-open-folder = Mở thư mục tiện ích mở rộng
+extensions-folder-failed = Không thể mở thư mục tiện ích mở rộng: { $reason }
+extension-error-package = { $package }: { $reason }
+extension-error-manifest = package.toml bị thiếu hoặc không hợp lệ
+extension-error-id = tên thư mục chỉ được dùng a-z, 0-9 và “-”, tối đa 32 ký tự
+extension-error-limit = hơn { $max } { $what }
+extension-what-packages = gói
+extension-what-files = tệp
+extension-error-link = “{ $file }” là một liên kết; liên kết không được theo
+extension-error-recipe = { $file } không phải văn bản UTF-8 tối đa { $max } KB
+extension-error-clash = “{ $name }” đã được dùng; mục này không được tải
+extension-error-claimed = “{ $name }” dùng loại tệp mà một ngôn ngữ tích hợp đã xử lý; mục này không được tải
+extension-error-more = và { $count } vấn đề nữa
+extension-what-recipe-mb = MB tệp công thức
+
 settings-icons = Biểu tượng
 settings-icons-default = Text³ (mặc định)
 icon-pack-error-size = Gói biểu tượng “{ $name }” lớn hơn { $max } KB; dùng biểu tượng tích hợp
@@ -961,3 +981,24 @@ icon-pack-why-range = một số nằm ngoài khoảng -2 đến 18 (bán kính 
 icon-pack-why-size = quá nhiều đoạn hoặc điểm
 icon-pack-why-duplicate = biểu tượng được định nghĩa hai lần
 icon-pack-why-many = chỉ đọc 200 biểu tượng đầu tiên
+
+# Recipes (#956)
+menu-recipes = Công thức
+tools-run-recipe = Chạy công thức…
+tools-open-recipes-folder = Mở thư mục công thức
+recipe-palette-entry = Công thức: { $name }
+recipe-pick-hint = Chọn công thức để chạy
+recipe-pick-none = Chưa có công thức. Hãy đặt tệp .t3recipe.json vào thư mục công thức (Công cụ › Công thức › Mở thư mục công thức).
+recipe-error-step-failed = Bước { $n } ({ $action }) không chạy được: { $reason }. Văn bản của bạn không bị thay đổi.
+recipe-error-unknown-step = Công thức này dùng một hành động mà Text³ không có ({ $id }). Công thức không được chạy.
+recipe-error-invalid = Tệp công thức này không hợp lệ. Văn bản của bạn không bị thay đổi.
+recipe-cancelled = Đã hủy công thức. Văn bản của bạn không bị thay đổi.
+recipe-done = Công thức đã xong. Số bước: { $count }. Hoàn tác sẽ khôi phục.
+recipe-stale = Văn bản đã thay đổi khi công thức đang chạy. Văn bản của bạn không bị thay đổi.
+recipe-reason-too-large = kết quả lớn hơn 64 MB
+recipe-running = Đang chạy { $name }…
+recipe-preview-title = Xem trước: { $name }
+recipe-preview-confirm = Áp dụng công thức
+recipe-folder-failed = Không thể mở thư mục công thức: { $reason }
+recipe-loading = Đang tìm công thức…
+recipe-error-crashed = Công thức dừng đột ngột. Văn bản của bạn không bị thay đổi.

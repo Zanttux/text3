@@ -873,6 +873,7 @@ theme-error-read = a(z) { $file } nem olvasható: { $reason }
 theme-error-too-many = a(z) { $file } nem lett beolvasva: csak az első { $max } témafájl kerül beolvasásra
 theme-error-kept = { $error }. A téma megtartja a jelenlegi megjelenését; javítsa ki a fájlt, és mentse újra.
 theme-file-missing = A témafájl hiányzik vagy üres. A téma megtartja a jelenlegi megjelenését; állítsa vissza a fájlt, és mentse.
+theme-contrast-low = Alacsony kontraszt: „{ $key }” ezen: „{ $background }” – { $ratio }:1. Legalább { $needed }:1 ajánlott.
 
 file-print = Nyomtatás…
 file-export-pdf = Exportálás PDF-be…
@@ -979,6 +980,25 @@ compare-committed-unavailable = A véglegesített verzió olvasását nem siker�
 change-tip-added = Hozzáadott sor
 change-tip-changed = Módosított sor
 change-tip-deleted = Fent törölt sorok
+
+# Extension packages, data only (#942). A package is a folder in the
+# extensions folder; “package” and “extension” mean that, not a software
+# update or a spelling dictionary.
+extensions-open-folder = Bővítmények mappájának megnyitása
+extensions-folder-failed = A bővítmények mappája nem nyitható meg: { $reason }
+extension-error-package = { $package }: { $reason }
+extension-error-manifest = a package.toml hiányzik vagy érvénytelen
+extension-error-id = a mappanév csak a-z, 0-9 és „-” karaktereket tartalmazhat, legfeljebb 32 karakter
+extension-error-limit = több mint { $max } { $what }
+extension-what-packages = csomag
+extension-what-files = fájl
+extension-error-link = „{ $file }” hivatkozás; a hivatkozásokat nem követjük
+extension-error-recipe = { $file } nem legfeljebb { $max } KB méretű UTF-8 szöveg
+extension-error-clash = „{ $name }” már használatban van; ez nem lett betöltve
+extension-error-claimed = „{ $name }” olyan fájltípusokat használ, amelyeket már egy beépített nyelv kezel; ez nem lett betöltve
+extension-error-more = és még { $count } probléma
+extension-what-recipe-mb = MB recept fájl
+
 settings-icons = Ikonok
 settings-icons-default = Text³ (alapértelmezett)
 icon-pack-error-size = A(z) „{ $name }” ikoncsomag nagyobb, mint { $max } KB; a beépített ikonok lesznek használatban
@@ -990,3 +1010,24 @@ icon-pack-why-range = egy szám kívül esik a -2 és 18 közötti tartományon 
 icon-pack-why-size = túl sok szakasz vagy pont
 icon-pack-why-duplicate = az ikon kétszer van megadva
 icon-pack-why-many = csak az első 200 ikon kerül beolvasásra
+
+# Recipes (#956)
+menu-recipes = Receptek
+tools-run-recipe = Recept futtatása…
+tools-open-recipes-folder = Receptek mappájának megnyitása
+recipe-palette-entry = Recept: { $name }
+recipe-pick-hint = Válassz egy futtatandó receptet
+recipe-pick-none = Még nincsenek receptek. Tegyél .t3recipe.json fájlokat a receptek mappájába (Eszközök › Receptek › Receptek mappájának megnyitása).
+recipe-error-step-failed = A(z) { $n }. lépés ({ $action }) nem futott le: { $reason }. A szöveg nem változott.
+recipe-error-unknown-step = Ez a recept olyan műveletet használ, amelyet a Text³ nem ismer ({ $id }). Nem futott le.
+recipe-error-invalid = Ez a receptfájl érvénytelen. A szöveg nem változott.
+recipe-cancelled = A recept megszakítva. A szöveg nem változott.
+recipe-done = A recept lefutott. Lépések: { $count }. A visszavonás visszaállítja.
+recipe-stale = A szöveg megváltozott a recept futása közben. A szöveg nem változott.
+recipe-reason-too-large = az eredmény nagyobb 64 MB-nál
+recipe-running = Futtatás: { $name }…
+recipe-preview-title = Előnézet: { $name }
+recipe-preview-confirm = Recept alkalmazása
+recipe-folder-failed = A receptek mappája nem nyitható meg: { $reason }
+recipe-loading = Receptek keresése…
+recipe-error-crashed = A recept váratlanul leállt. A szöveg nem változott.

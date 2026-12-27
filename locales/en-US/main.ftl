@@ -900,6 +900,7 @@ theme-error-read = { $file } could not be read: { $reason }
 theme-error-too-many = { $file } was not read: only the first { $max } theme files are read
 theme-error-kept = { $error }. The theme keeps its current look; fix the file and save again.
 theme-file-missing = The theme file is missing or empty. The theme keeps its current look; restore the file and save it.
+theme-contrast-low = Low contrast: “{ $key }” on “{ $background }” is { $ratio }:1. At least { $needed }:1 is recommended.
 
 # Printing (#468).
 # File menu item and command palette entry. Opens the system print dialog, so it ends in “…”.
@@ -1066,6 +1067,25 @@ compare-committed-unavailable = Could not start reading the committed version.
 change-tip-added = Added line
 change-tip-changed = Changed line
 change-tip-deleted = Deleted lines above
+
+# Extension packages, data only (#942). A package is a folder in the
+# extensions folder; “package” and “extension” mean that, not a software
+# update or a spelling dictionary.
+extensions-open-folder = Open Extensions Folder
+extensions-folder-failed = The extensions folder could not be opened: { $reason }
+extension-error-package = { $package }: { $reason }
+extension-error-manifest = package.toml is missing or invalid
+extension-error-id = the folder name may only use a-z, 0-9 and “-”, at most 32 characters
+extension-error-limit = more than { $max } { $what }
+extension-what-packages = packages
+extension-what-files = files
+extension-error-link = “{ $file }” is a link; links are not followed
+extension-error-recipe = { $file } is not UTF-8 text of at most { $max } KB
+extension-error-clash = “{ $name }” is already used; this one was not loaded
+extension-error-claimed = “{ $name }” uses file types that a built-in language already handles; this one was not loaded
+extension-error-more = and { $count } more problems
+extension-what-recipe-mb = MB of recipe files
+
 settings-icons = Icons
 settings-icons-default = Text³ (default)
 icon-pack-error-size = Icon pack “{ $name }” is larger than { $max } KB; the built-in icons are used
@@ -1077,3 +1097,27 @@ icon-pack-why-range = a number is outside -2 to 18 (circle radius 0.1 to 10)
 icon-pack-why-size = too many segments or points
 icon-pack-why-duplicate = the icon is defined twice
 icon-pack-why-many = only the first 200 icons are read
+
+# Recipes (#956)
+menu-recipes = Recipes
+tools-run-recipe = Run Recipe…
+tools-open-recipes-folder = Open Recipes Folder
+recipe-palette-entry = Recipe: { $name }
+recipe-pick-hint = Choose a recipe to run
+recipe-pick-none = No recipes yet. Put .t3recipe.json files in the recipes folder (Tools › Recipes › Open Recipes Folder).
+recipe-error-step-failed = Step { $n } ({ $action }) could not run: { $reason }. Your text was not changed.
+recipe-error-unknown-step = This recipe uses an action Text³ does not have ({ $id }). It was not run.
+recipe-error-invalid = This recipe file is not valid. Your text was not changed.
+recipe-cancelled = Recipe cancelled. Your text was not changed.
+recipe-done = Recipe finished, { $count ->
+    [one] { $count } step
+   *[other] { $count } steps
+}. Undo reverts it.
+recipe-stale = The text changed while the recipe ran. Your text was not changed.
+recipe-reason-too-large = the result is larger than 64 MB
+recipe-running = Running { $name }…
+recipe-preview-title = Preview: { $name }
+recipe-preview-confirm = Apply Recipe
+recipe-folder-failed = The recipes folder could not be opened: { $reason }
+recipe-loading = Looking for recipes…
+recipe-error-crashed = The recipe stopped unexpectedly. Your text was not changed.

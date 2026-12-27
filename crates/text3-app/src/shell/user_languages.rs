@@ -23,6 +23,10 @@ use crate::theme;
 pub(super) struct UserLanguages {
     /// Loaded languages, in file name order (detection order).
     pub list: Vec<Arc<UserLanguage>>,
+    /// The languages of the `languages` folder alone, without those of
+    /// extension packages (#942), so a package read can merge again.
+    own_list: Vec<Arc<UserLanguage>>,
+    own_files: Vec<String>,
     /// The same in name order, for the language menu.
     by_name: Vec<Arc<UserLanguage>>,
     /// The file name of each language in `list`.
@@ -74,6 +78,7 @@ impl Shell {
         if self.languages_dir().is_some_and(|d| d.is_dir()) {
             self.read_user_languages(true);
         }
+        self.start_extensions();
     }
 
     /// Read the folder on a background thread; unless `always`, only if
@@ -136,6 +141,7 @@ impl Shell {
         if exists || self.user_langs.stamp != Stamp::default() {
             self.read_user_languages(false);
         }
+        self.refresh_extensions();
     }
 
     /// Use a fresh read of the folder. Tabs on automatic detection detect
@@ -143,6 +149,9 @@ impl Shell {
     /// or goes back to automatic detection when it is gone.
     fn apply_user_languages(&mut self, mut loaded: Loaded) {
         languages::keep_unchanged(&mut loaded.languages, &self.user_langs.list);
+        self.user_langs.own_list = loaded.languages.clone();
+        self.user_langs.own_files = loaded.files.clone();
+        self.merge_extension_languages(&mut loaded);
         let new = &loaded.languages;
         self.lang_override.retain(|_, choice| {
             let Some(Language::User(u)) = choice else {
@@ -177,6 +186,18 @@ impl Shell {
         // Word completion's keywords follow the new rules (#494).
         self.words_languages_changed();
         self.ctx.request_repaint();
+    }
+
+    /// The package languages changed: merge them with the user's own
+    /// again, as after a read of the languages folder.
+    pub(super) fn merge_languages_again(&mut self) {
+        let loaded = Loaded {
+            languages: self.user_langs.own_list.clone(),
+            files: self.user_langs.own_files.clone(),
+            errors: self.user_langs.errors.clone(),
+            stamp: self.user_langs.stamp.clone(),
+        };
+        self.apply_user_languages(loaded);
     }
 
     /// Bundled and user languages in one list by name, for the language
@@ -310,12 +331,18 @@ impl Shell {
         // spaces of wrapped lines.
         ui.set_max_width(crate::view::MENU_TEXT_MAX_WIDTH);
         ui.with_layout(egui::Layout::top_down(egui::Align::Min), |ui| {
-            for (i, e) in self.user_langs.errors.iter().enumerate() {
+            let lines = self
+                .user_langs
+                .errors
+                .iter()
+                .map(|e| self.user_language_error(e))
+                .chain(self.extension_errors(true, false));
+            for (i, line) in lines.enumerate() {
                 // A little air between errors so wrapped ones stay apart.
                 if i > 0 {
                     ui.add_space(2.0);
                 }
-                let text = egui::RichText::new(self.user_language_error(e)).color(warning);
+                let text = egui::RichText::new(line).color(warning);
                 ui.add(egui::Label::new(text).wrap());
             }
         });
