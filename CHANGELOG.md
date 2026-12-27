@@ -4,6 +4,174 @@ All notable changes are listed here. Versions follow Semantic Versioning.
 
 ## [Unreleased]
 
+## [0.2.7] — 2026-12-28
+
+File operations in the folder sidebar, an optional Vim key mode, recipes, Git changes in the gutter, theme import and extension packages (data only).
+
+Thank you to the people who contributed code to this release: @jay23606 (Jay, #988), @Diego-Trigo-Iglesias (Diego Trigo, #1007), @vashisht-k (Vashisht Kalbhile, #1034, #1035) and @NeonKern3l (NeonKernel, #1036).
+
+### Security
+- Markdown preview: three images are decoded at a time, and decoded images
+  are kept within a memory limit. Images out of view are dropped first and
+  decoded again when you scroll back.
+- Saving: the temporary file with the new content can be read only by its
+  owner until it gets the original file's permissions.
+
+### Added
+- Vim key mode: `/` and `?` search (the matches are highlighted as you type, Enter jumps, Esc cancels), `n` and `N` step through them and wrap around the document, and the `:` command line runs `:w`, `:q`, `:wq` (also `:x`), `:e` (with or without a path) and `:42` (go to line). `:q` asks about unsaved changes like Close Tab; unknown commands say so in the status bar.
+- Folder sidebar: New File, New Folder, Rename and Move to Trash on the row
+  menu (right-click or the Menu key), F2 to rename and Delete (Cmd+Backspace
+  on macOS) to move to the Trash, and Rename File in the command palette.
+  The name is edited in the row; a path from the project folder moves the
+  item there. Nothing is replaced or deleted for good: a taken name is
+  refused, files go to the system Trash or Recycle Bin (a folder asks
+  first), and if the system cannot, the item stays and you are told.
+  Open tabs follow a rename or move with their unsaved changes, and local
+  history comes along.
+- Optional Vim key mode: choose Vim under Settings › Keyboard shortcuts › Key mode, or toggle it with the Vim Key Mode command (off by default). The status bar shows NORMAL, INSERT or VISUAL with the pending keys, the caret is a block in Normal and Visual mode and a bar in Insert mode, screen readers announce mode changes, and the layer steps aside while an input method is composing.
+- Recipes can remove empty lines with the new `lines.remove_empty` step.
+  Thanks to @vashisht-k (#1034).
+- Recipes can reverse the order of lines with the new `lines.reverse` step.
+  Thanks to @NeonKern3l (#1036).
+- README and website: screenshots of Text³ on Windows and Linux.
+- Website: links to the wiki in the header and the footer.
+- Settings › Appearance tells when the chosen theme of your own is hard to
+  read, and names the weakest colour and its contrast.
+- Import theme also takes the side bar, status bar, minimap, change mark,
+  comparison and focus colours, and bold, italic and underlined tokens,
+  from a VS Code or TextMate theme. A side bar or status bar colour that
+  would make its text hard to read is left out, as is any other colour the
+  import takes for panels.
+- Extension packages, step 1: a folder in `extensions/` with a `package.toml`, `.language`, `.theme` and `.t3recipe.json` files adds syntax languages, themes and recipes, listed as "Name (package)". Data only, no code runs. Tools › Open Extensions Folder opens it; there is no cost at start when the folder is absent.
+- Recipes: run a chain of Smart Actions from the command palette ("Recipe: Name") or Tools › Recipes. They work on each selection, or the whole document, in one undo step, with a preview for the whole document and large input, and a Cancel for long runs. Tools › Recipes › Open Recipes Folder opens the folder; the new Recipes wiki page explains the file format.
+- Edit › Go To › Stage Change and Discard Change, also in the editor's
+  right-click menu when the caret is in a changed line and in the command
+  palette. Discard puts the committed lines back as one undoable edit and
+  does not write the file; Stage writes only that change into the Git
+  index, from the text in the editor, and does not touch the file. The
+  status bar says what happened and why when it could not (no `git`, index
+  locked, merge conflicts, file not UTF-8).
+- Settings › Appearance › Import theme… converts a TextMate `.tmTheme` or a
+  VS Code colour theme `.json` once into a normal `.theme` file in the themes
+  folder. It never overwrites a file, and says how many colours it wrote and
+  how many settings were not used.
+- Tools › Convert: Base64 Encode and Decode, URL Encode and Decode, Convert
+  Timestamp (UTC) and (Local), and Insert UUID. They work on every selection
+  (the whole document when nothing is selected), in one undo step; if any
+  selection cannot be converted nothing changes and the status bar says why.
+- About says how Text³ is funded and links to GitHub Sponsors and to starring the project on GitHub (store builds show only the star link). After an update, never on a first install, one non-blocking "Support Text³" note appears once per new version; "Don't show this again" or Settings › General › Show the support note after updates turns it off. Nothing is sent until a link is clicked (#917).
+- Linux: the .deb installs an AppStream metainfo file, so software centres can show Text³ with a description in all 26 interface languages, screenshots, links and release history (#378).
+- In a file that is part of a Git repository, lines changed since the last commit are marked at the left edge of the gutter as you type: a solid bar for added lines, a striped bar for changed lines and a small red triangle where lines were deleted. Edit › Go To › Next Change and Previous Change move between them and say where you are, and Tools › Compare › Compare with Committed Version shows the file next to its committed version. Text³ reads the repository itself and never runs Git or anything a repository configures. Settings › Editor › “Mark changed lines in the gutter” turns the marks off.
+- Downloads for more platforms: the Package workflow now also builds Windows Arm64, Linux Arm64 and an Intel Mac package (signed and notarized like the Apple silicon one) natively on GitHub's runners. README and website list all six; the three new ones are built and tested in CI but not yet tried by a person.
+
+### Themes
+- Syntax colours in theme files can add `bold`, `italic` and `underline`, as in `keyword = #569cd6 italic` or `comment = italic`. Italic and underline are drawn; `bold` is read but draws as regular text until the editor fonts get a bold face. Older files look the same (#936).
+- A chosen user theme file is read again when you save it in Text³ or when
+  the window regains focus after another editor changed it, so edits show
+  without choosing the theme again. A bad edit keeps the current look and
+  the status bar and Settings show the error and its line.
+- Icon packs (#937): one text file of strokes (lines, polygons, curves, circles on the 16 px grid) in `icons/<pack>/pack.icons` redraws the toolbar and tab icons. Choose it in Settings › Appearance › Icons. The strokes follow the theme's colours and widths; an icon the pack lacks or gets wrong is drawn by the built-in one. Limits: 64 KB, 200 icons, 64 strokes per icon. Guide with every icon id and a small example: the wiki page "Make your own icon pack".
+- Theme files can set optional colours for the sidebar (`sidebar`), toolbar (`toolbar`), status bar (`statusbar`), minimap (`minimap`, `minimap-view`), comparison lines (`diff-add`, `diff-remove`), change marks in the gutter (`git-new`, `git-modified`, `git-deleted`) and the keyboard focus ring (`focus`). Files without them look as before (#935).
+- Theme files can set optional colours for tabs (`tab-active`, `tab-inactive`, `tab-hover`, `tab-accent`), the line-number column (`gutter`, `line-number-active`), the caret line (`current-line`), selected text (`selection`), find matches (`match`, `match-current`) and bracket pairs (`bracket-match`). Files without them look as before (#934).
+
+### Changed
+- Keyboard shortcuts page: how Indent Lines and Outdent Lines work on Mac
+  keyboards where `[` and `]` need Option.
+- Linux software centres show screenshots of Text³ on Linux.
+- Zig, R and PowerShell are highlighted by the small built-in lexer instead
+  of Tree-sitter grammars, which makes Text³ smaller to download. Colours
+  cover keywords, strings (Zig `\\` lines, R raw strings, PowerShell
+  here-strings), comments and numbers; folding follows braces. These three
+  languages no longer list symbols in Go to Anything (`@name`).
+- The website at text3.app has a new design: a white page with the Text³ window as its first picture, the measured editor comparison set large, screenshots of what the editor does, and a Download section with one card per system that links the release's files directly. It follows the system's light or dark appearance, works on phones and loads nothing from other sites.
+
+### Fixed
+- Floating windows (Settings, About, the support note, Set Up) stay centred when the main window is resized or restored right after opening, until you move them yourself.
+- Stage Change no longer uses a repository's own Git settings or hooks.
+- An `.editorconfig` file with very complicated patterns, or a very large
+  one, no longer slows down opening a file.
+- Selected text is readable on a find match in every theme: a selected
+  match has one colour behind the text instead of two mixed ones, and the
+  current match has a thicker outline. One Dark, Solarized Dark and
+  Solarized Light have their own selection colour.
+- Recipes leave the document untouched if the selection changes while a background recipe runs.
+- Spanish: the menus, the Settings window and the messages they show now
+  address you with "tú" and use the same word for the same thing.
+  Thanks to @Diego-Trigo-Iglesias (#1007).
+- A very slow trackpad scroll up from the end of the Markdown preview now moves it, also while a long document is still being laid out.
+- A bookmark on a changed line is easier to see: its dot no longer touches
+  the change mark beside it, also in the high-contrast themes.
+- Text on a find match is easier to read in Solarized Light, Solarized Dark,
+  Nord and Tomorrow Night (at least 4.5:1). Matches in Text³'s own light,
+  dark and high-contrast themes get the thin outline too.
+- Find matches are easy to see in every bundled theme: the match gets a
+  1 px outline where its fill is under 3:1 against the background (Classic,
+  Solarized, Dracula, Nord, Gruvbox Dark, Tomorrow Night). Text colours are
+  unchanged. Thanks to @jay23606 (#988).
+- One Dark: text on a find match is readable (4.6:1, was 2.9:1). The match
+  also gets a 1 px outline so it stays easy to see. Other themes are
+  unchanged.
+- Update check and support note: pre-release versions now compare numerically per SemVer, so `nightly.10` is newer than `nightly.9` (#925).
+- Notepad++ preset on macOS: Replace is Cmd+Option+F, no longer Cmd+H (the
+  system's Hide), and Fold and Unfold are Cmd+Option+Shift+F and
+  Cmd+Option+Shift+U, which work on Finnish, German and other layouts where
+  `[` and `]` need Option.
+- Compare with Committed Version now says "Could not start reading the committed version." if the background reader cannot start, instead of doing nothing.
+- Settings › Appearance › Theme: after the list closes, Up and Down move to the next or previous control again instead of staying on Theme.
+- View › Markdown checks the mode actually shown in distraction-free mode when a split pane other than the first was focused.
+- A text file that was once larger than 256 KiB shows the Markdown preview beside it when it is made smaller and saved as Markdown.
+- Settings › Appearance › Font size shows its unit in the interface language, for example “пт” in Russian and “磅” in Simplified Chinese, instead of always “pt”.
+- The Markdown preview no longer moves its last line by a pixel while a wheel glides to the end of a long document that is still being laid out: at the end, the end now stays exactly at the bottom of the view.
+- Linux: when GTK 3 is installed after Text³ was used without it, the first Ctrl+P prints and says once that Go to Anything is now Ctrl+T, as it does after an upgrade. Without GTK 3, a key you set for Print… no longer swallows the key press.
+- On a Mac, trackpad gestures (pinch, swipe, rotate, smart zoom) now end the short pacing wait between frames at once, like typing, clicking and scrolling already did.
+- On macOS, removing a command's shortcut, or recording a new shortcut in Settings › Keyboard shortcuts, now really frees the key in the menu bar: the menu no longer keeps showing and answering to the old shortcut.
+- Website: in the speed bars, a result in seconds is no longer compared as if it were in milliseconds (Linux, Open a 10 MB file showed Text³'s 1.1 s bar almost empty next to 750 ms).
+- The website moves to its own address, https://text3.app/; the old GitHub Pages address redirects there (#913).
+- The editor comparison now lists the long-line, find-in-100-MB and idle-CPU rows as "not measured yet" until a measured run exists, instead of leaving them out.
+- A test now guards that, without a GPU, a typed key redraws only a small part of the window; what a key and a Page Down still cost is recorded in docs/BENCHMARKS.md (#874).
+- The weekly editor comparison on Linux and Windows runners runs in two groups, so it finishes within the job time limit, and leaves a patch with the results, shown apart from local machines' rows (#775).
+- Tree-sitter 0.27.3: the syntax tests no longer tolerate JavaScript's and
+  TSX's comment placement or JavaScript's `<!--` line after an edit, which
+  this version no longer reproduces; any such difference now fails them.
+- The PDF export test no longer compiles its macOS wait out on other
+  systems, so CodeQL should be able to read the whole file.
+
+### Performance
+- Large Markdown files with a syntax error (such as a half-typed table):
+  after a typing pause, colours are checked from near the error on, not
+  from the start of the file again.
+- Typing in a large Markdown file on macOS keeps about half as much extra
+  memory as before (2 MiB file: about 4 MiB instead of 9).
+- Binary size: the cost of each Tree-sitter grammar in the release binary is now measured (all grammars 26.4 of 42.5 MB; C# alone 7.3 MB), with the options for shrinking it written up as a proposal.
+- The Text³ download is about 8.4 MB smaller: the C++, TypeScript, TSX, Ruby and PHP grammars' tables are stored compressed and unpacked the first time a file of that language is opened (0.5 to 1.6 ms). Other languages and plain text are not affected.
+- The Text³ download is about 6.7 MB smaller: the C# grammar's tables are stored compressed and unpacked the first time a C# file is opened (about 2.5 ms). Other languages and plain text are not affected.
+- Typing in a large Markdown file keeps less memory when the machine is busy: each key sends the
+  window only the colours it changed, not a new copy of the whole
+  document's colours and folds, and the highlighter reuses its buffers
+  between keys instead of making new ones.
+- Linux: Text³ keeps its window icon at 128 px instead of 256 px, which
+  uses 192 KiB less memory and decodes faster at start-up. It looks the
+  same.
+- In every language except English, Text³ uses about 0.5 MiB less memory and starts about half a millisecond sooner: it no longer keeps a second copy of the user interface's text in English alongside the translation.
+- Typing in a huge Markdown paragraph is fast: a key in one paragraph of 2 MiB is analysed in 13 ms instead of about 370 ms (15 ms instead of 1.4 s when the paragraph is a single line). Large lists and quote sections gain too (a 2 MiB numbered list in a quote: 2.5 ms instead of 129 ms). Colours far from the cursor are settled when typing pauses, as before (#760).
+- Large files open faster: the content check made while a file is read (it tells later whether another program changed the file) takes less than half the time. In a headless test on an Apple M5, a 100 MB file is open in 63 ms instead of 114 ms (part of #312).
+
+### Website
+- The website shows light-theme screenshots (split editor, find and replace, Markdown, CSV and the top image) to visitors whose system uses a light colour scheme; dark scheme visitors keep the dark ones. Only one of the two is downloaded.
+
+### Documentation
+- The README lists for each platform whether the download is signed, in the same words as the website: macOS is signed and notarized, Windows and Linux are not signed (#372).
+- README: five lines on why Text³ exists and where other editors currently win (Linux without a GPU, memory, plugins), linked to docs/PERFORMANCE.md.
+- README, website and store screenshots are retaken from the 0.2.6 build with the current interface and the T³ icon in the Windows title bar; the Windows screenshot script finds the right window again.
+- The website and README now say that the Microsoft Store and Mac App Store versions are support builds (same features, buying one supports development) and that the free download is always on GitHub.
+
+### Internal
+- The Microsoft Store listing texts (name, short description, description, what's new, features, search terms, copyright) now live in `store/msstore/<language>/` next to the screenshots, and `scripts/store/check_metadata.py` (already run in CI for the Mac App Store texts) checks them against the Partner Center limits (#410).
+- The Markdown preview's end-anchor tests also run at 1.25, 1.5 and 2.0
+  pixels per point, and with a half-point trackpad scroll up from the end.
+- The start-up measurement (`TEXT3_MEASURE_STARTUP`) also shows where the
+  time goes while the window and OpenGL are set up, on Windows and Linux.
+
 ## [0.2.6] — 2026-12-21
 
 Mac App Store build without private macOS window APIs (rejected 0.2.5 build); see Fixed below.
