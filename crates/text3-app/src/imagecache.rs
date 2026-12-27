@@ -45,6 +45,9 @@ struct Slot {
     bytes: usize,
     /// The poll it was last asked for in.
     used: u64,
+    /// Its place among the images asked for in that poll. A preview draws
+    /// what is on screen first and measures the rest after it.
+    order: usize,
     /// A note only because the budget was full: tried again when the
     /// image comes back into view.
     no_room: bool,
@@ -59,10 +62,16 @@ struct Waiting {
 pub struct ImageCache {
     map: HashMap<Key, Slot>,
     waiting: Vec<Waiting>,
+    /// Decodes running, and decoded images in `held`.
     decoding: usize,
+    /// Decoded, but the budget is full of images that were on screen a
+    /// moment ago: tried again until the poll given has passed.
+    held: Vec<(Key, Rgba, u64)>,
     /// Sum of the slots' `bytes`.
     bytes: usize,
     polls: u64,
+    /// Images asked for since the last poll.
+    asked: usize,
     full_bytes: usize,
     max_bytes: usize,
     tx: Sender<(Key, Result<Rgba, ImageError>)>,
@@ -76,8 +85,10 @@ impl Default for ImageCache {
             map: HashMap::new(),
             waiting: Vec::new(),
             decoding: 0,
+            held: Vec::new(),
             bytes: 0,
             polls: 0,
+            asked: 0,
             full_bytes: FULL_BYTES,
             max_bytes: MAX_BYTES,
             tx,
@@ -90,6 +101,10 @@ impl ImageCache {
     /// Turn finished decodes into textures.
     pub fn poll(&mut self, ctx: &egui::Context) {
         self.polls += 1;
+        self.asked = 0;
+        for (key, img, until) in std::mem::take(&mut self.held) {
+            self.place(ctx, key, img, until);
+        }
         while let Ok((key, result)) = self.rx.try_recv() {
             self.finish(ctx, key, result);
         }
@@ -104,40 +119,58 @@ impl ImageCache {
     }
 
     fn finish(&mut self, ctx: &egui::Context, key: Key, result: Result<Rgba, ImageError>) {
-        self.decoding = self.decoding.saturating_sub(1);
-        let mut no_room = false;
-        let (view, bytes) = match result {
+        match result {
             Ok(img) => {
                 let img = if self.bytes + img.pixels.len() > self.full_bytes {
                     images::fit(img, SMALL_SIDE)
                 } else {
                     img
                 };
-                let bytes = img.pixels.len();
-                if self.make_room(bytes) {
-                    let size = [img.width as usize, img.height as usize];
-                    let color = egui::ColorImage::from_rgba_unmultiplied(size, &img.pixels);
-                    let name = key.0.to_string_lossy().into_owned();
-                    let tex = ctx.load_texture(name, color, egui::TextureOptions::LINEAR);
-                    let [w, h] = img.natural;
-                    (ImageView::Ready(tex, egui::vec2(w as f32, h as f32)), bytes)
-                } else {
-                    // Everything kept is on screen.
-                    no_room = true;
-                    (ImageView::Note(ImageError::TooLarge.message_id()), 0)
-                }
+                // Long enough for what another tab showed to count as
+                // out of view.
+                self.place(ctx, key, img, self.polls + IN_VIEW + 1);
             }
-            Err(e) => (ImageView::Note(e.message_id()), 0),
-        };
-        let used = self.map.get(&key).map_or(self.polls, |s| s.used);
-        self.bytes += bytes;
-        let slot = Slot {
-            view,
-            bytes,
-            used,
-            no_room,
-        };
-        self.map.insert(key, slot);
+            Err(e) => self.set(ctx, &key, ImageView::Note(e.message_id()), 0, false),
+        }
+    }
+
+    /// Make `img` a texture if there is room, else hold it until the poll
+    /// `until`, and then show the note.
+    fn place(&mut self, ctx: &egui::Context, key: Key, img: Rgba, until: u64) {
+        let bytes = img.pixels.len();
+        if self.make_room(bytes) {
+            let size = [img.width as usize, img.height as usize];
+            let color = egui::ColorImage::from_rgba_unmultiplied(size, &img.pixels);
+            let name = key.0.to_string_lossy().into_owned();
+            let tex = ctx.load_texture(name, color, egui::TextureOptions::LINEAR);
+            let [w, h] = img.natural;
+            let view = ImageView::Ready(tex, egui::vec2(w as f32, h as f32));
+            self.set(ctx, &key, view, bytes, false);
+        } else if self.polls < until {
+            self.held.push((key, img, until));
+            ctx.request_repaint();
+        } else {
+            let note = ImageView::Note(ImageError::TooLarge.message_id());
+            self.set(ctx, &key, note, 0, true);
+        }
+    }
+
+    /// A decode is done: keep what to show and start the next one.
+    fn set(
+        &mut self,
+        ctx: &egui::Context,
+        key: &Key,
+        view: ImageView,
+        bytes: usize,
+        no_room: bool,
+    ) {
+        self.decoding = self.decoding.saturating_sub(1);
+        if let Some(slot) = self.map.get_mut(key) {
+            slot.view = view;
+            slot.bytes = bytes;
+            slot.no_room = no_room;
+            self.bytes += bytes;
+        }
         self.start_next(ctx);
     }
 
@@ -159,16 +192,16 @@ impl ImageCache {
         true
     }
 
-    /// Start waiting decodes while there is a free place, the image asked
-    /// for last first: what is on screen is asked for in every frame.
+    /// Start waiting decodes while there is a free place: what is on
+    /// screen first (see [`Slot::order`]).
     fn start_next(&mut self, ctx: &egui::Context) {
         while self.decoding < MAX_DECODES {
-            let used = |w: &Waiting| self.map.get(&w.key).map_or(0, |s| s.used);
-            // The first of equals, so images come in document order.
-            let Some(next) = (0..self.waiting.len())
-                .rev()
-                .max_by_key(|&i| used(&self.waiting[i]))
-            else {
+            let rank = |w: &Waiting| {
+                self.map
+                    .get(&w.key)
+                    .map(|s| (s.used + IN_VIEW < self.polls, s.order))
+            };
+            let Some(next) = (0..self.waiting.len()).min_by_key(|&i| rank(&self.waiting[i])) else {
                 return;
             };
             let Waiting { key, max_side } = self.waiting.remove(next);
@@ -178,7 +211,11 @@ impl ImageCache {
             let spawned = std::thread::Builder::new()
                 .name("text3-image".into())
                 .spawn(move || {
-                    let result = images::load(&job.0).map(|img| images::fit(img, max_side));
+                    // A decoder that panics must not keep its place.
+                    let result = std::panic::catch_unwind(|| {
+                        images::load(&job.0).map(|img| images::fit(img, max_side))
+                    })
+                    .unwrap_or(Err(ImageError::Unreadable));
                     let _ = tx.send((job, result));
                     repaint.request_repaint();
                 });
@@ -195,16 +232,22 @@ impl ImageCache {
     pub fn get(&mut self, ctx: &egui::Context, path: &Path) -> ImageView {
         let mtime = std::fs::metadata(path).and_then(|m| m.modified()).ok();
         let key = (path.to_owned(), mtime);
+        let order = self.asked;
+        self.asked += 1;
         if let Some(slot) = self.map.get_mut(&key)
             && !(slot.no_room && slot.used + IN_VIEW < self.polls)
         {
-            slot.used = self.polls;
+            if slot.used != self.polls {
+                slot.used = self.polls;
+                slot.order = order;
+            }
             return slot.view.clone();
         }
         let slot = Slot {
             view: ImageView::Loading,
             bytes: 0,
             used: self.polls,
+            order,
             no_room: false,
         };
         self.map.insert(key.clone(), slot);
@@ -241,12 +284,24 @@ mod tests {
         (dir, paths)
     }
 
-    fn settle(c: &mut ImageCache, ctx: &egui::Context) {
+    /// Frames that show `view` until nothing is being decoded.
+    fn settle(c: &mut ImageCache, ctx: &egui::Context, view: &[PathBuf]) {
         while c.decoding > 0 {
             assert!(c.decoding <= MAX_DECODES);
-            c.wait(ctx);
+            if c.held.len() == c.decoding {
+                frame(c, ctx, view);
+            } else {
+                c.wait(ctx);
+            }
         }
         assert!(c.waiting.is_empty());
+    }
+
+    fn frame(c: &mut ImageCache, ctx: &egui::Context, view: &[PathBuf]) {
+        c.poll(ctx);
+        for p in view {
+            c.get(ctx, p);
+        }
     }
 
     fn ready(c: &mut ImageCache, ctx: &egui::Context, p: &Path) -> bool {
@@ -262,24 +317,29 @@ mod tests {
             assert!(matches!(c.get(&ctx, p), ImageView::Loading));
         }
         assert_eq!((c.decoding, c.waiting.len()), (MAX_DECODES, 17));
-        settle(&mut c, &ctx);
+        settle(&mut c, &ctx, &[]);
         assert!(paths.iter().all(|p| ready(&mut c, &ctx, p)));
         assert_eq!(c.bytes, 20 * 40_000);
     }
 
+    /// Every image still loading is asked for in every frame, to measure
+    /// its block; those on screen come first.
     #[test]
     fn what_is_on_screen_is_decoded_before_what_was_asked_for_earlier() {
         let ctx = egui::Context::default();
         let (_d, paths) = images(10);
         let mut c = ImageCache::default();
-        for p in &paths {
+        frame(&mut c, &ctx, &paths);
+        // Scrolled to the end: 8 and 9 are drawn, then the rest measured.
+        c.polls += 1;
+        c.asked = 0;
+        for p in paths[8..].iter().chain(&paths[..8]) {
             c.get(&ctx, p);
         }
-        c.polls += 1;
-        c.get(&ctx, &paths[9]);
         c.wait(&ctx);
-        assert!(!c.waiting.iter().any(|w| w.key.0 == paths[9]));
-        assert!(c.waiting.iter().any(|w| w.key.0 == paths[4]));
+        c.wait(&ctx);
+        let left: Vec<_> = c.waiting.iter().map(|w| w.key.0.clone()).collect();
+        assert_eq!(left, paths[3..8]);
     }
 
     #[test]
@@ -290,36 +350,44 @@ mod tests {
             max_bytes: 4 * 40_000,
             ..ImageCache::default()
         };
-        for p in &paths[..4] {
-            c.get(&ctx, p);
-        }
-        settle(&mut c, &ctx);
+        frame(&mut c, &ctx, &paths[..4]);
+        settle(&mut c, &ctx, &paths[..4]);
         // On screen together: nothing is dropped, the fifth gets a note.
-        c.get(&ctx, &paths[4]);
-        settle(&mut c, &ctx);
+        frame(&mut c, &ctx, &paths[..5]);
+        settle(&mut c, &ctx, &paths[..5]);
         assert!(matches!(c.get(&ctx, &paths[4]), ImageView::Note(_)));
         assert!(paths[..4].iter().all(|p| ready(&mut c, &ctx, p)));
-        // Scrolled on: only 1 to 3 are still shown when the sixth comes.
-        for _ in 0..=IN_VIEW {
-            c.poll(&ctx);
-            for p in &paths[1..4] {
-                c.get(&ctx, p);
-            }
-        }
-        c.get(&ctx, &paths[5]);
-        settle(&mut c, &ctx);
-        assert!(paths[1..4].iter().all(|p| ready(&mut c, &ctx, p)));
-        assert!(ready(&mut c, &ctx, &paths[5]));
+        // Scrolled on: 0 goes when the sixth comes.
+        let view = [&paths[1..4], &paths[5..]].concat();
+        frame(&mut c, &ctx, &view);
+        settle(&mut c, &ctx, &view);
+        assert!(view.iter().all(|p| ready(&mut c, &ctx, p)));
         assert_eq!(c.bytes, 4 * 40_000);
+        // Back again: 0 is decoded anew and 4, which had no room, too.
+        let view = [paths[0].clone(), paths[4].clone()];
+        frame(&mut c, &ctx, &view);
         assert!(matches!(c.get(&ctx, &paths[0]), ImageView::Loading));
-        settle(&mut c, &ctx);
-        // The one that had no room is tried again.
-        for _ in 0..=IN_VIEW {
-            c.poll(&ctx);
-        }
         assert!(matches!(c.get(&ctx, &paths[4]), ImageView::Loading));
-        settle(&mut c, &ctx);
-        assert!(ready(&mut c, &ctx, &paths[4]));
+        settle(&mut c, &ctx, &view);
+        assert!(view.iter().all(|p| ready(&mut c, &ctx, p)));
+        assert_eq!(c.bytes, 4 * 40_000);
+    }
+
+    /// Another tab filled the budget a frame ago: its images still count
+    /// as on screen, so the new ones wait instead of getting the note.
+    #[test]
+    fn a_new_tab_takes_the_room_of_the_one_left() {
+        let ctx = egui::Context::default();
+        let (_d, paths) = images(8);
+        let mut c = ImageCache {
+            max_bytes: 4 * 40_000,
+            ..ImageCache::default()
+        };
+        frame(&mut c, &ctx, &paths[..4]);
+        settle(&mut c, &ctx, &paths[..4]);
+        frame(&mut c, &ctx, &paths[4..]);
+        settle(&mut c, &ctx, &paths[4..]);
+        assert!(paths[4..].iter().all(|p| ready(&mut c, &ctx, p)));
     }
 
     #[test]
@@ -333,7 +401,7 @@ mod tests {
             ..ImageCache::default()
         };
         c.get(&ctx, &p);
-        settle(&mut c, &ctx);
+        settle(&mut c, &ctx, &[]);
         let ImageView::Ready(tex, size) = c.get(&ctx, &p) else {
             panic!("not ready");
         };
