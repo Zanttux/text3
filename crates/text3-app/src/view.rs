@@ -1837,10 +1837,26 @@ impl EditorView {
                     // The Vim layer (#959), not while composing (the IME owns
                     // the keys) and not for several carets typing in Insert.
                     let mut vim_done = false;
+                    let vim_owns = self.vim.as_deref().is_some_and(|l| {
+                        l.vim.mode() != text3_core::vim::Mode::Insert
+                            || vim_insert_owns(editor, &event)
+                    });
+                    if let Some(layer) = self.vim.as_deref_mut()
+                        && !vim_owns
+                        && matches!(
+                            event,
+                            Event::Text(_)
+                                | Event::Paste(_)
+                                | Event::Cut
+                                | Event::Ime(ImeEvent::Commit(_))
+                                | Event::Key { pressed: true, .. }
+                        )
+                    {
+                        layer.vim.insert_edited_elsewhere();
+                    }
                     if let Some(layer) = self.vim.as_deref_mut()
                         && self.preedit.is_empty()
-                        && (layer.vim.mode() != text3_core::vim::Mode::Insert
-                            || vim_insert_owns(editor, &event))
+                        && vim_owns
                     {
                         // A selection made since the last key comes first.
                         editor.vim_sync(layer);
@@ -5096,6 +5112,33 @@ mod tests {
         p.frame(vec![key_event(Key::Escape, NONE)]);
         assert_eq!(p.view.vim_state().unwrap().0, Mode::Normal);
         assert_eq!(p.editor.copy(), None);
+    }
+
+    #[test]
+    fn vim_leaving_an_adopted_selection_keeps_a_crlf_whole() {
+        for (from, to) in [(0, 5), (5, 0)] {
+            for keys in ["viZ", "VViZ", "oviZ", "oVViZ"] {
+                let mut p = vim_probe("abc\r\ndef\r\n");
+                p.editor.set_selection(from, to);
+                p.frame(Vec::new());
+                type_str(&mut p, keys);
+                let text = p.editor.document().text();
+                assert_eq!(text.replace('Z', ""), "abc\r\ndef\r\n");
+                assert!(!text.contains("\rZ"), "{from} {keys} {text:?}");
+            }
+        }
+    }
+
+    #[test]
+    fn vim_count_and_dot_do_not_bring_replaced_text_back() {
+        let mut p = vim_probe("");
+        type_str(&mut p, "3iab");
+        p.editor.set_selection(0, 2);
+        type_str(&mut p, "Z");
+        p.frame(vec![key_event(Key::Escape, NONE)]);
+        assert_eq!(p.editor.document().text(), "Z");
+        type_str(&mut p, ".");
+        assert_eq!(p.editor.document().text(), "Z");
     }
 
     #[test]
