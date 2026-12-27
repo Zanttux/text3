@@ -21,6 +21,9 @@ The part before `## Status` goes under `## [Unreleased]` in CHANGELOG.md
 (merged into an existing `### Section name` there); the part after it
 goes at the top of `## Done` in docs/STATUS.md.
 
+A change from an outside contributor ends its entry with
+"Thanks to @login (#pull request)."; the maintainer adds it.
+
 A developer-only change (build, CI, tooling) with nothing for users
 leaves out the `### Section name` part: the fragment starts with
 `## Status` and adds nothing to CHANGELOG.md.
