@@ -17,6 +17,7 @@ impl Shell {
             Vec::new()
         };
         let theme_list = self.themes.list.clone();
+        let theme_contrast = self.theme_contrast_note();
         let theme_errors: Vec<String> = self
             .themes
             .errors
@@ -503,6 +504,14 @@ impl Shell {
                                                     &l("settings-theme-system-detail"),
                                                     0.0,
                                                 );
+                                            }
+                                            // In the theme it warns about, so
+                                            // in a colour readable there.
+                                            if let Some(note) = &theme_contrast {
+                                                let ground = ui.visuals().window_fill;
+                                                let p = theme::palette(ui.ctx());
+                                                let c = crate::themes::readable_warning(p, ground);
+                                                setting_note_at(ui, &r, note, c, 0.0);
                                             }
                                             ui.label("");
                                             ui.vertical(|ui| {
@@ -1386,9 +1395,20 @@ fn setting_detail(ui: &mut egui::Ui, control: &egui::Response, text: &str) {
 
 /// [`setting_detail`] with its own indent (0 under a combo box).
 fn setting_detail_at(ui: &mut egui::Ui, control: &egui::Response, text: &str, indent: f32) {
-    let p = theme::palette(ui.ctx());
+    let muted = theme::palette(ui.ctx()).muted;
+    setting_note_at(ui, control, text, muted, indent);
+}
+
+/// [`setting_detail_at`] in `color`.
+fn setting_note_at(
+    ui: &mut egui::Ui,
+    control: &egui::Response,
+    text: &str,
+    color: egui::Color32,
+    indent: f32,
+) {
     ui.label("");
-    detail_text_at(ui, text, p.muted, indent);
+    detail_text_at(ui, text, color, indent);
     ui.end_row();
     let text = text.to_owned();
     ui.ctx()

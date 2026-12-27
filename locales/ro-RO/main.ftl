@@ -879,6 +879,7 @@ theme-error-read = { $file } nu a putut fi citit: { $reason }
 theme-error-too-many = { $file } nu a fost citit: se citesc doar primele { $max } fișiere de temă
 theme-error-kept = { $error }. Tema își păstrează aspectul curent; corectează fișierul și salvează din nou.
 theme-file-missing = Fișierul temei lipsește sau este gol. Tema își păstrează aspectul curent; restaurează fișierul și salvează-l.
+theme-contrast-low = Contrast scăzut: „{ $key }” pe „{ $background }” are { $ratio }:1. Se recomandă cel puțin { $needed }:1.
 
 file-print = Tipărește…
 file-export-pdf = Exportă ca PDF…

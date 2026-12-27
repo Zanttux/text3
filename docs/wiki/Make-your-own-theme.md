@@ -129,8 +129,11 @@ Appearance. Any other word after a colour is an error naming the line.
 
 ## Readable colours
 
-Text³ does not stop you from choosing colours that are hard to read, so
-check the contrast of your colours with any WCAG contrast checker. The
+Text³ does not stop you from choosing colours that are hard to read.
+**Settings › Appearance** shows a line under the theme when `text` is under
+4.5:1, or `muted`, `line-number-active`, `control` or a syntax colour under
+3:1, on `canvas`; it names the weakest one. Check the other colours with
+any WCAG contrast checker. The
 bundled themes, and the example below, follow these rules, and we
 recommend them for your own:
 

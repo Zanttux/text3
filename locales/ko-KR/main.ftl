@@ -824,6 +824,7 @@ theme-error-read = { $file }을(를) 읽을 수 없습니다: { $reason }
 theme-error-too-many = { $file }을(를) 읽지 않았습니다: 처음 { $max }개의 테마 파일만 읽습니다
 theme-error-kept = { $error }. 테마는 현재 모양을 유지합니다. 파일을 수정한 뒤 다시 저장하세요.
 theme-file-missing = 테마 파일이 없거나 비어 있습니다. 테마는 현재 모양을 유지합니다. 파일을 복원한 뒤 저장하세요.
+theme-contrast-low = 낮은 대비: “{ $background }” 위의 “{ $key }” 대비가 { $ratio }:1입니다. { $needed }:1 이상을 권장합니다.
 
 file-print = 프린트…
 file-export-pdf = PDF로 내보내기…

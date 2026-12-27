@@ -856,6 +856,7 @@ theme-error-read = Tiedostoa { $file } ei voitu lukea: { $reason }
 theme-error-too-many = Tiedostoa { $file } ei luettu: vain { $max } ensimmäistä teematiedostoa luetaan
 theme-error-kept = { $error }. Teema säilyttää nykyisen ulkoasunsa; korjaa tiedosto ja tallenna uudelleen.
 theme-file-missing = Teematiedosto puuttuu tai on tyhjä. Teema säilyttää nykyisen ulkoasunsa; palauta tiedosto ja tallenna se.
+theme-contrast-low = Heikko kontrasti: ”{ $key }” taustalla ”{ $background }” on { $ratio }:1. Suositus on vähintään { $needed }:1.
 
 file-print = Tulosta…
 file-export-pdf = Vie PDF-tiedostoksi…

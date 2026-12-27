@@ -853,6 +853,7 @@ theme-error-read = { $file } kan niet worden gelezen: { $reason }
 theme-error-too-many = { $file } is niet gelezen: alleen de eerste { $max } themabestanden worden gelezen
 theme-error-kept = { $error }. Het thema behoudt zijn huidige uiterlijk; corrigeer het bestand en sla het opnieuw op.
 theme-file-missing = Het themabestand ontbreekt of is leeg. Het thema behoudt zijn huidige uiterlijk; herstel het bestand en sla het op.
+theme-contrast-low = Laag contrast: ‘{ $key }’ op ‘{ $background }’ is { $ratio }:1. Minimaal { $needed }:1 wordt aanbevolen.
 
 file-print = Afdrukken…
 file-export-pdf = Exporteren als PDF…

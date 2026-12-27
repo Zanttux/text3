@@ -112,8 +112,10 @@ tokens, icon themes, `include`, scopes with no key, other UI colours).
 The tab, gutter, line-highlight, selection, find-match and bracket-match
 colours map to the optional keys above. Colours with alpha are blended
 over the canvas, not dropped. The imported file is written in the format
-the user-theme parser reads (a test loads it back); Text³ does not check
-imported colours for contrast, see the contrast advice on the wiki page. Input is limited to
+the user-theme parser reads (a test loads it back); Text³ does not change
+imported colours for contrast; Settings › Appearance names the weakest
+colour of a user theme that is under 4.5:1 (`text`) or 3:1 (line numbers,
+`control` and code colours) on the canvas (#966). Input is limited to
 1 MiB, 32 levels of nesting, no DTD subset or entities; VS Code's
 comments and trailing commas are accepted. The code runs only on the
 click. It is written from the public format descriptions (clean room,

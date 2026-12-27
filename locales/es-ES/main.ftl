@@ -854,6 +854,7 @@ theme-error-read = No se ha podido leer { $file }: { $reason }
 theme-error-too-many = { $file } no se leyó: solo se leen los primeros { $max } archivos de tema
 theme-error-kept = { $error }. El tema conserva su aspecto actual; corrige el archivo y guarda de nuevo.
 theme-file-missing = Falta el archivo del tema o está vacío. El tema conserva su aspecto actual; restaura el archivo y guárdalo.
+theme-contrast-low = Contraste bajo: «{ $key }» sobre «{ $background }» es de { $ratio }:1. Se recomienda al menos { $needed }:1.
 
 file-print = Imprimir…
 file-export-pdf = Exportar como PDF…

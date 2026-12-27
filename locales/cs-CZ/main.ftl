@@ -907,6 +907,7 @@ theme-error-read = { $file } nelze přečíst: { $reason }
 theme-error-too-many = { $file } nebyl načten: čte se jen prvních { $max } souborů motivů
 theme-error-kept = { $error }. Motiv si ponechává dosavadní vzhled; opravte soubor a uložte znovu.
 theme-file-missing = Soubor motivu chybí nebo je prázdný. Motiv si ponechává dosavadní vzhled; obnovte soubor a uložte jej.
+theme-contrast-low = Nízký kontrast: „{ $key }“ na „{ $background }“ má { $ratio }:1. Doporučuje se alespoň { $needed }:1.
 
 file-print = Tisk…
 file-export-pdf = Exportovat do PDF…
