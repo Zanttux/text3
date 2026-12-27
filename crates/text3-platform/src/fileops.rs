@@ -177,7 +177,7 @@ mod linux {
     /// specification requires: a real folder (not a link) with the sticky
     /// bit. Anything else and it is not used.
     pub(crate) fn shared_trash(top: &Path, uid: u32) -> Option<PathBuf> {
-        use std::os::unix::fs::{MetadataExt, PermissionsExt};
+        use std::os::unix::fs::PermissionsExt;
         let shared = top.join(".Trash");
         let meta = std::fs::symlink_metadata(&shared).ok()?;
         if !meta.is_dir()
@@ -189,7 +189,7 @@ mod linux {
         let mine = shared.join(uid.to_string());
         // Ours, if it exists: a folder owned by someone else is not.
         match std::fs::symlink_metadata(&mine) {
-            Ok(m) if m.is_dir() && m.uid() == uid => Some(mine),
+            Ok(m) if private_dir(&m, uid) => Some(mine),
             Ok(_) => None,
             Err(e) if e.kind() == io::ErrorKind::NotFound => {
                 use std::os::unix::fs::DirBuilderExt;
@@ -200,14 +200,22 @@ mod linux {
         }
     }
 
-    /// `$topdir/.Trash-$uid`, made if needed; not a link.
+    /// A real folder of ours that nobody else can write to: on a shared
+    /// volume another user could have prepared it, or its `files` and
+    /// `info`, to redirect what is trashed.
+    fn private_dir(m: &std::fs::Metadata, uid: u32) -> bool {
+        use std::os::unix::fs::{MetadataExt, PermissionsExt};
+        m.is_dir() && m.uid() == uid && m.permissions().mode() & 0o022 == 0
+    }
+
+    /// `$topdir/.Trash-$uid`, made if needed; ours alone, not a link.
     pub(crate) fn own_trash(top: &Path, uid: u32) -> io::Result<PathBuf> {
         use std::os::unix::fs::DirBuilderExt;
         let dir = top.join(format!(".Trash-{uid}"));
         match std::fs::symlink_metadata(&dir) {
-            Ok(m) if m.is_dir() => Ok(dir),
+            Ok(m) if private_dir(&m, uid) => Ok(dir),
             Ok(_) => Err(io::Error::other(
-                "the volume's trash folder is not a folder",
+                "the volume's trash folder is not a private folder",
             )),
             Err(e) if e.kind() == io::ErrorKind::NotFound => {
                 std::fs::DirBuilder::new().mode(0o700).create(&dir)?;
@@ -427,12 +435,23 @@ mod linux {
             std::os::unix::fs::symlink(d.path(), t2.path().join(".Trash")).unwrap();
             assert!(shared_trash(t2.path(), uid).is_none());
             // The own folder is made once and never a link.
+            // The real user: an existing folder must be ours.
+            let uid = std::os::unix::fs::MetadataExt::uid(&std::fs::metadata(t2.path()).unwrap());
             let own = own_trash(t2.path(), uid).unwrap();
-            assert_eq!(own, t2.path().join(".Trash-4242"));
+            assert_eq!(own, t2.path().join(format!(".Trash-{uid}")));
             assert_eq!(own_trash(t2.path(), uid).unwrap(), own);
             std::fs::remove_dir(&own).unwrap();
             std::os::unix::fs::symlink(d.path(), &own).unwrap();
             assert!(own_trash(t2.path(), uid).is_err());
+            // Ours, but others could write into it.
+            std::fs::remove_file(&own).unwrap();
+            std::fs::create_dir(&own).unwrap();
+            std::fs::set_permissions(&own, std::fs::Permissions::from_mode(0o777)).unwrap();
+            assert!(own_trash(t2.path(), uid).is_err());
+            // Private, but another user's.
+            std::fs::set_permissions(&own, std::fs::Permissions::from_mode(0o700)).unwrap();
+            std::fs::rename(&own, t2.path().join(".Trash-4242")).unwrap();
+            assert!(own_trash(t2.path(), 4242).is_err());
         }
 
         #[test]

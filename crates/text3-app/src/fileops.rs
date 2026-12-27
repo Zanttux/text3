@@ -158,7 +158,8 @@ pub fn create_dir(path: &Path) -> Result<(), OpError> {
 ///
 /// [`OpError::Exists`] when `to` is taken; [`OpError::Outside`] when a
 /// folder would move into itself; the system's otherwise. On any error
-/// `from` is where it was.
+/// `from` is where it was, unless a case-only rename could not be undone;
+/// then the error names the temporary file.
 pub fn rename(from: &Path, to: &Path) -> Result<(), OpError> {
     if from == to {
         return Ok(());
@@ -184,6 +185,15 @@ fn same_item(a: &Path, b: &Path) -> bool {
             == b.file_name().map(|n| n.to_string_lossy().to_lowercase())
 }
 
+/// Put `temp` back at `from` after `cause`. If that fails too, the error
+/// names `temp`, so the user can find the file.
+fn undo_rename(temp: &Path, from: &Path, cause: io::Error) -> OpError {
+    match text3_platform::rename_noreplace(temp, from) {
+        Ok(()) => cause.into(),
+        Err(_) => OpError::Io(io::Error::other(format!("{cause}: {}", temp.display()))),
+    }
+}
+
 /// Two renames through a free temporary name; if the second fails, the
 /// first is undone.
 fn case_only_rename(from: &Path, to: &Path) -> Result<(), OpError> {
@@ -194,10 +204,7 @@ fn case_only_rename(from: &Path, to: &Path) -> Result<(), OpError> {
             Ok(()) => {
                 return match text3_platform::rename_noreplace(&temp, to) {
                     Ok(()) => Ok(()),
-                    Err(e) => {
-                        let _ = text3_platform::rename_noreplace(&temp, from);
-                        Err(e.into())
-                    }
+                    Err(e) => Err(undo_rename(&temp, from, e)),
                 };
             }
             Err(e) if e.kind() == io::ErrorKind::AlreadyExists => continue,
@@ -256,6 +263,19 @@ pub fn retarget(path: &Path, old: &Path, new: &Path) -> Option<PathBuf> {
 
 #[cfg(test)]
 mod tests {
+    #[test]
+    fn a_rename_that_cannot_be_undone_says_where_the_file_is() {
+        let d = tempfile::tempdir().unwrap();
+        let (temp, from) = (d.path().join(".temp"), d.path().join("a.txt"));
+        std::fs::write(&temp, "mine").unwrap();
+        std::fs::write(&from, "newer").unwrap();
+        let cause = io::Error::other("refused");
+        let e = super::undo_rename(&temp, &from, cause);
+        assert!(e.reason().contains(&temp.display().to_string()), "{e:?}");
+        assert_eq!(std::fs::read(&temp).unwrap(), b"mine");
+        assert_eq!(std::fs::read(&from).unwrap(), b"newer");
+    }
+
     use super::*;
 
     fn project() -> (tempfile::TempDir, PathBuf) {
