@@ -62,7 +62,7 @@ picked. Three more ids are in the tab strip and one on the toolbar:
 
 **File**
 
-`file.new`, `file.open`, `file.save`, `file.save-as`, `file.close-tab`, `file.reopen-tab`, `file.open-folder`, `file.reopen-encoding`, `file.save-encoding`, `file.local-history`, `file.clear-history`, `file.open-log`, `file.open-recent`, `file.save-all`, `file.revert`, `file.close-others`, `file.close-all`, `file.copy-path`, `file.print`, `file.export-pdf`, `file.reveal`
+`file.new`, `file.open`, `file.save`, `file.save-as`, `file.close-tab`, `file.reopen-tab`, `file.open-folder`, `file.reopen-encoding`, `file.save-encoding`, `file.local-history`, `file.clear-history`, `file.open-log`, `file.open-recent`, `file.save-all`, `file.revert`, `file.close-others`, `file.close-all`, `file.copy-path`, `file.print`, `file.export-pdf`, `file.reveal`, `file.rename`
 
 **Edit**
 

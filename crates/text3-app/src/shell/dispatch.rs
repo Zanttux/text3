@@ -154,6 +154,7 @@ impl Shell {
                 | MenuAction::Revert
                 | MenuAction::CopyPath
                 | MenuAction::Reveal => self.tab_path(self.ws.active().id).is_some(),
+                MenuAction::RenameFile => self.can_rename_active_file(),
                 MenuAction::PlayMacro | MenuAction::PlayMacroTimes => {
                     !self.macro_cmds.is_empty() && !self.editor().is_recording()
                 }
@@ -606,6 +607,10 @@ impl Shell {
             MenuAction::Reveal => {
                 let id = self.ws.active().id;
                 self.reveal(id);
+                return;
+            }
+            MenuAction::RenameFile => {
+                self.rename_active_file();
                 return;
             }
             MenuAction::ExportPdf => {
