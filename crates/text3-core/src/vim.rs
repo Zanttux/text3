@@ -896,6 +896,11 @@ impl Vim {
         self.count = count;
         for k in keys {
             self.handle(ctx, k);
+            // The command is over: at its last key, or because it failed
+            // here. Typed text left over must not run as commands.
+            if self.idle() {
+                break;
+            }
         }
         self.replaying = false;
         if !self.idle() || self.mode.0 != Mode::Normal {
@@ -1713,6 +1718,20 @@ mod tests {
             Action::SetSelection { head, .. } => *head <= 2,
             _ => true,
         }));
+    }
+
+    /// `.` after a change that is not possible here does nothing; what was
+    /// typed in it is text, not commands (`dd`) or another `.`.
+    #[test]
+    fn dot_stops_when_the_command_does() {
+        for typed in ["dd", ".", "x.dd"] {
+            let mut h = H::new("one\ntwo\nthree\nfour", "\n");
+            h.keys(&format!("cj{typed}<Esc>"));
+            let once = h.doc.text();
+            assert_eq!(once, format!("{typed}\nthree\nfour"));
+            h.keys("G.");
+            assert_eq!(h.doc.text(), once, "{typed}");
+        }
     }
 
     /// Every command and operator with every motion, from every place a
