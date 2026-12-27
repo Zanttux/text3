@@ -66,7 +66,9 @@ fn entry(s: &mut Shell, name: &str) -> text3_app::recipes::Entry {
 fn nothing_is_read_until_the_palette_needs_it() {
     let (_d, mut s) = with_recipe();
     assert!(s.recipe_list.is_none() && s.recipe_listing.is_none());
-    assert!(s.recipe_palette_entries().is_empty(), "still being read");
+    // The first question starts the reading; the thread may be done at once.
+    let _ = s.recipe_palette_entries();
+    assert!(s.recipe_list.is_some() || s.recipe_listing.is_some());
     listed(&mut s);
     let rows = s.recipe_palette_entries();
     let labels: Vec<_> = rows.iter().map(|e| e.label.as_str()).collect();

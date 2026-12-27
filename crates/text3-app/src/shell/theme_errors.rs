@@ -8,6 +8,21 @@ use super::Shell;
 
 impl Shell {
     /// The localized text of a theme file's error.
+    /// The line under the theme picker when the chosen user theme is hard
+    /// to read (#966).
+    pub(super) fn theme_contrast_note(&self) -> Option<String> {
+        let low = self.chosen_entry()?.low_contrast?;
+        Some(self.t(
+            "theme-contrast-low",
+            &[
+                ("key", low.key.into()),
+                ("background", "canvas".into()),
+                ("ratio", low.ratio_text().into()),
+                ("needed", low.needed.to_string().into()),
+            ],
+        ))
+    }
+
     pub(super) fn theme_error(&self, e: &ThemeError) -> String {
         let file = |f: &String| ("file", f.clone().into());
         match e {

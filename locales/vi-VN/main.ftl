@@ -824,6 +824,7 @@ theme-error-read = Không thể đọc { $file }: { $reason }
 theme-error-too-many = Chưa đọc { $file }: chỉ đọc { $max } tệp chủ đề đầu tiên
 theme-error-kept = { $error }. Chủ đề giữ nguyên giao diện hiện tại; hãy sửa tệp rồi lưu lại.
 theme-file-missing = Tệp chủ đề bị thiếu hoặc trống. Chủ đề giữ nguyên giao diện hiện tại; hãy khôi phục tệp rồi lưu lại.
+theme-contrast-low = Độ tương phản thấp: “{ $key }” trên “{ $background }” là { $ratio }:1. Nên đạt ít nhất { $needed }:1.
 
 file-print = In…
 file-export-pdf = Xuất dưới dạng PDF…
