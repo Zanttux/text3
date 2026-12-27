@@ -1014,6 +1014,25 @@ compare-committed-unavailable = Nie udało się rozpocząć odczytu zatwierdzone
 change-tip-added = Dodany wiersz
 change-tip-changed = Zmieniony wiersz
 change-tip-deleted = Usunięte wiersze powyżej
+
+# Extension packages, data only (#942). A package is a folder in the
+# extensions folder; “package” and “extension” mean that, not a software
+# update or a spelling dictionary.
+extensions-open-folder = Otwórz folder rozszerzeń
+extensions-folder-failed = Nie udało się otworzyć folderu rozszerzeń: { $reason }
+extension-error-package = { $package }: { $reason }
+extension-error-manifest = brak pliku package.toml lub jest nieprawidłowy
+extension-error-id = nazwa folderu może zawierać tylko a-z, 0-9 i „-”, najwyżej 32 znaki
+extension-error-limit = więcej niż { $max } { $what }
+extension-what-packages = pakietów
+extension-what-files = plików
+extension-error-link = „{ $file }” jest dowiązaniem; dowiązania nie są śledzone
+extension-error-recipe = { $file } nie jest tekstem UTF-8 o rozmiarze do { $max } KB
+extension-error-clash = „{ $name }” jest już używana; ta nie została wczytana
+extension-error-claimed = „{ $name }” używa typów plików, które obsługuje już język wbudowany; ten nie został wczytany
+extension-error-more = i jeszcze { $count } problemów
+extension-what-recipe-mb = MB plików przepisów
+
 settings-icons = Ikony
 settings-icons-default = Text³ (domyślne)
 icon-pack-error-size = Pakiet ikon „{ $name }” jest większy niż { $max } KB; używane są ikony wbudowane
@@ -1025,3 +1044,24 @@ icon-pack-why-range = liczba spoza zakresu od -2 do 18 (promień koła od 0,1 do
 icon-pack-why-size = zbyt wiele segmentów lub punktów
 icon-pack-why-duplicate = ikona jest zdefiniowana dwa razy
 icon-pack-why-many = odczytywane jest tylko pierwszych 200 ikon
+
+# Recipes (#956)
+menu-recipes = Przepisy
+tools-run-recipe = Uruchom przepis…
+tools-open-recipes-folder = Otwórz folder przepisów
+recipe-palette-entry = Przepis: { $name }
+recipe-pick-hint = Wybierz przepis do uruchomienia
+recipe-pick-none = Brak przepisów. Umieść pliki .t3recipe.json w folderze przepisów (Narzędzia › Przepisy › Otwórz folder przepisów).
+recipe-error-step-failed = Krok { $n } ({ $action }) nie mógł zostać wykonany: { $reason }. Tekst nie został zmieniony.
+recipe-error-unknown-step = Ten przepis używa akcji, której Text³ nie ma ({ $id }). Nie został uruchomiony.
+recipe-error-invalid = Ten plik przepisu jest nieprawidłowy. Tekst nie został zmieniony.
+recipe-cancelled = Przepis anulowany. Tekst nie został zmieniony.
+recipe-done = Przepis zakończony. Kroki: { $count }. Cofnij przywraca tekst.
+recipe-stale = Tekst zmienił się podczas działania przepisu. Tekst nie został zmieniony.
+recipe-reason-too-large = wynik jest większy niż 64 MB
+recipe-running = Uruchamianie: { $name }…
+recipe-preview-title = Podgląd: { $name }
+recipe-preview-confirm = Zastosuj przepis
+recipe-folder-failed = Nie udało się otworzyć folderu przepisów: { $reason }
+recipe-loading = Szukanie przepisów…
+recipe-error-crashed = Przepis nieoczekiwanie się zatrzymał. Tekst nie został zmieniony.

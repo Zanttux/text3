@@ -12,6 +12,7 @@
 mod barwidgets;
 mod dialogbuttons;
 mod diffview;
+mod extensions;
 mod find;
 mod floating;
 mod focus;

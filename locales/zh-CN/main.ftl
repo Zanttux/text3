@@ -931,6 +931,25 @@ compare-committed-unavailable = 无法开始读取已提交的版本。
 change-tip-added = 已添加的行
 change-tip-changed = 已修改的行
 change-tip-deleted = 上方有已删除的行
+
+# Extension packages, data only (#942). A package is a folder in the
+# extensions folder; “package” and “extension” mean that, not a software
+# update or a spelling dictionary.
+extensions-open-folder = 打开扩展文件夹
+extensions-folder-failed = 无法打开扩展文件夹：{ $reason }
+extension-error-package = { $package }：{ $reason }
+extension-error-manifest = package.toml 缺失或无效
+extension-error-id = 文件夹名称只能使用 a-z、0-9 和“-”，最多 32 个字符
+extension-error-limit = 超过 { $max } 个{ $what }
+extension-what-packages = 包
+extension-what-files = 文件
+extension-error-link = “{ $file }”是链接；不会跟随链接
+extension-error-recipe = { $file } 不是不超过 { $max } KB 的 UTF-8 文本
+extension-error-clash = “{ $name }”已被使用；此项未加载
+extension-error-claimed = “{ $name }”使用内置语言已处理的文件类型；此项未加载
+extension-error-more = 以及另外 { $count } 个问题
+extension-what-recipe-mb = MB 的配方文件
+
 settings-icons = 图标
 settings-icons-default = Text³（默认）
 icon-pack-error-size = 图标包“{ $name }”超过 { $max } KB，将使用内置图标
@@ -942,3 +961,24 @@ icon-pack-why-range = 数字超出 -2 到 18 的范围（圆半径 0.1 到 10）
 icon-pack-why-size = 线段或点太多
 icon-pack-why-duplicate = 图标定义了两次
 icon-pack-why-many = 只读取前 200 个图标
+
+# Recipes (#956)
+menu-recipes = 配方
+tools-run-recipe = 运行配方…
+tools-open-recipes-folder = 打开配方文件夹
+recipe-palette-entry = 配方：{ $name }
+recipe-pick-hint = 选择要运行的配方
+recipe-pick-none = 还没有配方。请把 .t3recipe.json 文件放入配方文件夹（工具 › 配方 › 打开配方文件夹）。
+recipe-error-step-failed = 第 { $n } 步（{ $action }）无法运行：{ $reason }。你的文本未更改。
+recipe-error-unknown-step = 此配方使用了 Text³ 没有的操作（{ $id }），未运行。
+recipe-error-invalid = 此配方文件无效。你的文本未更改。
+recipe-cancelled = 配方已取消。你的文本未更改。
+recipe-done = 配方已完成。步骤数：{ $count }。撤销可还原。
+recipe-stale = 配方运行期间文本发生了变化。你的文本未更改。
+recipe-reason-too-large = 结果超过 64 MB
+recipe-running = 正在运行 { $name }…
+recipe-preview-title = 预览：{ $name }
+recipe-preview-confirm = 应用配方
+recipe-folder-failed = 无法打开配方文件夹：{ $reason }
+recipe-loading = 正在查找配方…
+recipe-error-crashed = 配方意外停止。你的文本未更改。

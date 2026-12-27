@@ -960,6 +960,25 @@ compare-committed-unavailable = Det gick inte att starta läsningen av den commi
 change-tip-added = Tillagd rad
 change-tip-changed = Ändrad rad
 change-tip-deleted = Borttagna rader ovanför
+
+# Extension packages, data only (#942). A package is a folder in the
+# extensions folder; “package” and “extension” mean that, not a software
+# update or a spelling dictionary.
+extensions-open-folder = Öppna tilläggsmappen
+extensions-folder-failed = Tilläggsmappen kunde inte öppnas: { $reason }
+extension-error-package = { $package }: { $reason }
+extension-error-manifest = package.toml saknas eller är ogiltig
+extension-error-id = mappnamnet får bara använda a-z, 0-9 och ”-”, högst 32 tecken
+extension-error-limit = fler än { $max } { $what }
+extension-what-packages = paket
+extension-what-files = filer
+extension-error-link = ”{ $file }” är en länk; länkar följs inte
+extension-error-recipe = { $file } är inte UTF-8-text på högst { $max } kB
+extension-error-clash = ”{ $name }” används redan; den här lästes inte in
+extension-error-claimed = ”{ $name }” använder filtyper som ett inbyggt språk redan hanterar; den här lästes inte in
+extension-error-more = och { $count } problem till
+extension-what-recipe-mb = MB receptfiler
+
 settings-icons = Ikoner
 settings-icons-default = Text³ (standard)
 icon-pack-error-size = Ikonpaketet ”{ $name }” är större än { $max } KB; de inbyggda ikonerna används
@@ -971,3 +990,24 @@ icon-pack-why-range = ett tal ligger utanför -2 till 18 (cirkelradie 0,1 till 1
 icon-pack-why-size = för många segment eller punkter
 icon-pack-why-duplicate = ikonen är definierad två gånger
 icon-pack-why-many = bara de första 200 ikonerna läses
+
+# Recipes (#956)
+menu-recipes = Recept
+tools-run-recipe = Kör recept…
+tools-open-recipes-folder = Öppna receptmappen
+recipe-palette-entry = Recept: { $name }
+recipe-pick-hint = Välj ett recept att köra
+recipe-pick-none = Inga recept ännu. Lägg .t3recipe.json-filer i receptmappen (Verktyg › Recept › Öppna receptmappen).
+recipe-error-step-failed = Steg { $n } ({ $action }) kunde inte köras: { $reason }. Din text ändrades inte.
+recipe-error-unknown-step = Det här receptet använder en åtgärd som Text³ saknar ({ $id }). Det kördes inte.
+recipe-error-invalid = Den här receptfilen är inte giltig. Din text ändrades inte.
+recipe-cancelled = Receptet avbröts. Din text ändrades inte.
+recipe-done = Receptet är klart. Steg: { $count }. Ångra återställer det.
+recipe-stale = Texten ändrades medan receptet kördes. Din text ändrades inte.
+recipe-reason-too-large = resultatet är större än 64 MB
+recipe-running = Kör { $name }…
+recipe-preview-title = Förhandsvisning: { $name }
+recipe-preview-confirm = Använd recept
+recipe-folder-failed = Receptmappen kunde inte öppnas: { $reason }
+recipe-loading = Letar efter recept…
+recipe-error-crashed = Receptet stoppade oväntat. Din text ändrades inte.

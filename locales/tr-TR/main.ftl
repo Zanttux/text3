@@ -960,6 +960,25 @@ compare-committed-unavailable = Commit edilmiş sürümün okunması başlatıla
 change-tip-added = Eklenen satır
 change-tip-changed = Değiştirilen satır
 change-tip-deleted = Yukarıda silinen satırlar
+
+# Extension packages, data only (#942). A package is a folder in the
+# extensions folder; “package” and “extension” mean that, not a software
+# update or a spelling dictionary.
+extensions-open-folder = Uzantılar klasörünü aç
+extensions-folder-failed = Uzantılar klasörü açılamadı: { $reason }
+extension-error-package = { $package }: { $reason }
+extension-error-manifest = package.toml eksik veya geçersiz
+extension-error-id = klasör adı yalnızca a-z, 0-9 ve “-” içerebilir, en çok 32 karakter
+extension-error-limit = { $max } üzerinde { $what }
+extension-what-packages = paket
+extension-what-files = dosya
+extension-error-link = “{ $file }” bir bağlantıdır; bağlantılar izlenmez
+extension-error-recipe = { $file }, en çok { $max } KB boyutunda UTF-8 metni değil
+extension-error-clash = “{ $name }” zaten kullanılıyor; bu yüklenmedi
+extension-error-claimed = “{ $name }”, yerleşik bir dilin zaten işlediği dosya türlerini kullanıyor; bu yüklenmedi
+extension-error-more = ve { $count } sorun daha
+extension-what-recipe-mb = MB tarif dosyası
+
 settings-icons = Simgeler
 settings-icons-default = Text³ (varsayılan)
 icon-pack-error-size = “{ $name }” simge paketi { $max } KB’tan büyük; yerleşik simgeler kullanılıyor
@@ -971,3 +990,24 @@ icon-pack-why-range = bir sayı -2 ile 18 aralığının dışında (daire yarı
 icon-pack-why-size = çok fazla parça veya nokta
 icon-pack-why-duplicate = simge iki kez tanımlanmış
 icon-pack-why-many = yalnızca ilk 200 simge okunur
+
+# Recipes (#956)
+menu-recipes = Tarifler
+tools-run-recipe = Tarifi Çalıştır…
+tools-open-recipes-folder = Tarifler Klasörünü Aç
+recipe-palette-entry = Tarif: { $name }
+recipe-pick-hint = Çalıştırılacak bir tarif seçin
+recipe-pick-none = Henüz tarif yok. .t3recipe.json dosyalarını tarifler klasörüne koyun (Araçlar › Tarifler › Tarifler Klasörünü Aç).
+recipe-error-step-failed = { $n }. adım ({ $action }) çalıştırılamadı: { $reason }. Metniniz değiştirilmedi.
+recipe-error-unknown-step = Bu tarif Text³’ün bilmediği bir eylem kullanıyor ({ $id }). Çalıştırılmadı.
+recipe-error-invalid = Bu tarif dosyası geçerli değil. Metniniz değiştirilmedi.
+recipe-cancelled = Tarif iptal edildi. Metniniz değiştirilmedi.
+recipe-done = Tarif tamamlandı. Adım sayısı: { $count }. Geri al onu eski haline getirir.
+recipe-stale = Tarif çalışırken metin değişti. Metniniz değiştirilmedi.
+recipe-reason-too-large = sonuç 64 MB’tan büyük
+recipe-running = { $name } çalıştırılıyor…
+recipe-preview-title = Önizleme: { $name }
+recipe-preview-confirm = Tarifi Uygula
+recipe-folder-failed = Tarifler klasörü açılamadı: { $reason }
+recipe-loading = Tarifler aranıyor…
+recipe-error-crashed = Tarif beklenmedik şekilde durdu. Metniniz değiştirilmedi.

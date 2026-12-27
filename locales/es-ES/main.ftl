@@ -961,6 +961,25 @@ compare-committed-unavailable = No se ha podido iniciar la lectura de la versió
 change-tip-added = Línea añadida
 change-tip-changed = Línea modificada
 change-tip-deleted = Líneas eliminadas arriba
+
+# Extension packages, data only (#942). A package is a folder in the
+# extensions folder; “package” and “extension” mean that, not a software
+# update or a spelling dictionary.
+extensions-open-folder = Abrir carpeta de extensiones
+extensions-folder-failed = No se pudo abrir la carpeta de extensiones: { $reason }
+extension-error-package = { $package }: { $reason }
+extension-error-manifest = package.toml falta o no es válido
+extension-error-id = el nombre de la carpeta solo puede usar a-z, 0-9 y «-», hasta 32 caracteres
+extension-error-limit = más de { $max } { $what }
+extension-what-packages = paquetes
+extension-what-files = archivos
+extension-error-link = «{ $file }» es un enlace; los enlaces no se siguen
+extension-error-recipe = { $file } no es texto UTF-8 de como máximo { $max } KB
+extension-error-clash = «{ $name }» ya está en uso; este no se cargó
+extension-error-claimed = «{ $name }» usa tipos de archivo que un lenguaje integrado ya gestiona; este no se cargó
+extension-error-more = y { $count } problemas más
+extension-what-recipe-mb = MB de archivos de recetas
+
 settings-icons = Iconos
 settings-icons-default = Text³ (predeterminado)
 icon-pack-error-size = El paquete de iconos «{ $name }» supera { $max } KB; se usan los iconos integrados
@@ -972,3 +991,24 @@ icon-pack-why-range = un número está fuera de -2 a 18 (radio del círculo 0,1 
 icon-pack-why-size = demasiados segmentos o puntos
 icon-pack-why-duplicate = el icono está definido dos veces
 icon-pack-why-many = solo se leen los primeros 200 iconos
+
+# Recipes (#956)
+menu-recipes = Recetas
+tools-run-recipe = Ejecutar receta…
+tools-open-recipes-folder = Abrir carpeta de recetas
+recipe-palette-entry = Receta: { $name }
+recipe-pick-hint = Elige una receta para ejecutar
+recipe-pick-none = Aún no hay recetas. Coloca archivos .t3recipe.json en la carpeta de recetas (Herramientas › Recetas › Abrir carpeta de recetas).
+recipe-error-step-failed = El paso { $n } ({ $action }) no se pudo ejecutar: { $reason }. Tu texto no se ha modificado.
+recipe-error-unknown-step = Esta receta usa una acción que Text³ no tiene ({ $id }). No se ejecutó.
+recipe-error-invalid = Este archivo de receta no es válido. Tu texto no se ha modificado.
+recipe-cancelled = Receta cancelada. Tu texto no se ha modificado.
+recipe-done = Receta terminada. Pasos: { $count }. Deshacer la revierte.
+recipe-stale = El texto cambió mientras se ejecutaba la receta. Tu texto no se ha modificado.
+recipe-reason-too-large = el resultado supera los 64 MB
+recipe-running = Ejecutando { $name }…
+recipe-preview-title = Vista previa: { $name }
+recipe-preview-confirm = Aplicar receta
+recipe-folder-failed = No se pudo abrir la carpeta de recetas: { $reason }
+recipe-loading = Buscando recetas…
+recipe-error-crashed = La receta se detuvo inesperadamente. Tu texto no se ha modificado.

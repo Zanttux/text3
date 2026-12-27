@@ -960,6 +960,25 @@ compare-committed-unavailable = Kunne ikke starte lesingen av den committede ver
 change-tip-added = Lagt til linje
 change-tip-changed = Endret linje
 change-tip-deleted = Slettede linjer over
+
+# Extension packages, data only (#942). A package is a folder in the
+# extensions folder; “package” and “extension” mean that, not a software
+# update or a spelling dictionary.
+extensions-open-folder = Åpne utvidelsesmappen
+extensions-folder-failed = Utvidelsesmappen kunne ikke åpnes: { $reason }
+extension-error-package = { $package }: { $reason }
+extension-error-manifest = package.toml mangler eller er ugyldig
+extension-error-id = mappenavnet kan bare bruke a-z, 0-9 og «-», høyst 32 tegn
+extension-error-limit = mer enn { $max } { $what }
+extension-what-packages = pakker
+extension-what-files = filer
+extension-error-link = «{ $file }» er en lenke; lenker følges ikke
+extension-error-recipe = { $file } er ikke UTF-8-tekst på høyst { $max } KB
+extension-error-clash = «{ $name }» er allerede i bruk; denne ble ikke lastet
+extension-error-claimed = «{ $name }» bruker filtyper som et innebygd språk allerede håndterer; denne ble ikke lastet
+extension-error-more = og { $count } problemer til
+extension-what-recipe-mb = MB oppskriftsfiler
+
 settings-icons = Ikoner
 settings-icons-default = Text³ (standard)
 icon-pack-error-size = Ikonpakken «{ $name }» er større enn { $max } KB; de innebygde ikonene brukes
@@ -971,3 +990,24 @@ icon-pack-why-range = et tall er utenfor -2 til 18 (sirkelradius 0,1 til 10)
 icon-pack-why-size = for mange segmenter eller punkter
 icon-pack-why-duplicate = ikonet er definert to ganger
 icon-pack-why-many = bare de første 200 ikonene leses
+
+# Recipes (#956)
+menu-recipes = Oppskrifter
+tools-run-recipe = Kjør oppskrift…
+tools-open-recipes-folder = Åpne oppskriftsmappen
+recipe-palette-entry = Oppskrift: { $name }
+recipe-pick-hint = Velg en oppskrift å kjøre
+recipe-pick-none = Ingen oppskrifter ennå. Legg .t3recipe.json-filer i oppskriftsmappen (Verktøy › Oppskrifter › Åpne oppskriftsmappen).
+recipe-error-step-failed = Trinn { $n } ({ $action }) kunne ikke kjøres: { $reason }. Teksten din ble ikke endret.
+recipe-error-unknown-step = Denne oppskriften bruker en handling som Text³ ikke har ({ $id }). Den ble ikke kjørt.
+recipe-error-invalid = Denne oppskriftsfilen er ikke gyldig. Teksten din ble ikke endret.
+recipe-cancelled = Oppskriften ble avbrutt. Teksten din ble ikke endret.
+recipe-done = Oppskriften er ferdig. Trinn: { $count }. Angre tilbakestiller den.
+recipe-stale = Teksten ble endret mens oppskriften kjørte. Teksten din ble ikke endret.
+recipe-reason-too-large = resultatet er større enn 64 MB
+recipe-running = Kjører { $name }…
+recipe-preview-title = Forhåndsvisning: { $name }
+recipe-preview-confirm = Bruk oppskrift
+recipe-folder-failed = Oppskriftsmappen kunne ikke åpnes: { $reason }
+recipe-loading = Leter etter oppskrifter…
+recipe-error-crashed = Oppskriften stoppet uventet. Teksten din ble ikke endret.

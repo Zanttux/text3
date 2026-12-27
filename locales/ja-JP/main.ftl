@@ -931,6 +931,25 @@ compare-committed-unavailable = コミット済みバージョンの読み取り
 change-tip-added = 追加された行
 change-tip-changed = 変更された行
 change-tip-deleted = 上で削除された行
+
+# Extension packages, data only (#942). A package is a folder in the
+# extensions folder; “package” and “extension” mean that, not a software
+# update or a spelling dictionary.
+extensions-open-folder = 拡張機能フォルダーを開く
+extensions-folder-failed = 拡張機能フォルダーを開けませんでした: { $reason }
+extension-error-package = { $package }: { $reason }
+extension-error-manifest = package.toml がないか、無効です
+extension-error-id = フォルダー名には a-z、0-9、「-」だけを使え、32 文字までです
+extension-error-limit = { $max } 個を超える{ $what }
+extension-what-packages = パッケージ
+extension-what-files = ファイル
+extension-error-link = 「{ $file }」はリンクです。リンクはたどりません
+extension-error-recipe = { $file } は { $max } KB 以下の UTF-8 テキストではありません
+extension-error-clash = 「{ $name }」はすでに使われています。これは読み込まれませんでした
+extension-error-claimed = 「{ $name }」は組み込み言語がすでに扱っているファイル種別を使っています。これは読み込まれませんでした
+extension-error-more = ほか { $count } 件の問題
+extension-what-recipe-mb = MB のレシピファイル
+
 settings-icons = アイコン
 settings-icons-default = Text³（既定）
 icon-pack-error-size = アイコンパック「{ $name }」は { $max } KB を超えています。内蔵アイコンを使います
@@ -942,3 +961,24 @@ icon-pack-why-range = 数値が -2 から 18 の範囲外です（円の半径�
 icon-pack-why-size = 線分または点が多すぎます
 icon-pack-why-duplicate = アイコンが 2 回定義されています
 icon-pack-why-many = 読み込まれるのは先頭の 200 個のアイコンだけです
+
+# Recipes (#956)
+menu-recipes = レシピ
+tools-run-recipe = レシピを実行…
+tools-open-recipes-folder = レシピフォルダを開く
+recipe-palette-entry = レシピ: { $name }
+recipe-pick-hint = 実行するレシピを選択
+recipe-pick-none = レシピはまだありません。.t3recipe.json ファイルをレシピフォルダに置いてください（ツール › レシピ › レシピフォルダを開く）。
+recipe-error-step-failed = ステップ { $n }（{ $action }）を実行できませんでした: { $reason }。テキストは変更されていません。
+recipe-error-unknown-step = このレシピは Text³ にない操作（{ $id }）を使っています。実行されませんでした。
+recipe-error-invalid = このレシピファイルは無効です。テキストは変更されていません。
+recipe-cancelled = レシピをキャンセルしました。テキストは変更されていません。
+recipe-done = レシピが完了しました。ステップ数: { $count }。元に戻すで取り消せます。
+recipe-stale = レシピの実行中にテキストが変更されました。テキストは変更されていません。
+recipe-reason-too-large = 結果が 64 MB を超えています
+recipe-running = { $name } を実行中…
+recipe-preview-title = プレビュー: { $name }
+recipe-preview-confirm = レシピを適用
+recipe-folder-failed = レシピフォルダを開けませんでした: { $reason }
+recipe-loading = レシピを検索中…
+recipe-error-crashed = レシピが予期せず停止しました。テキストは変更されていません。
