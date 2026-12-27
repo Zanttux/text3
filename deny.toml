@@ -10,6 +10,12 @@ all-features = false
 # yanked crates are reported for review.
 unmaintained = "workspace"
 yanked = "warn"
+# An exception that no longer matches fails the check, so it cannot outlive
+# its reason.
+unused-ignored-advisory = "deny"
+ignore = [
+    { id = "RUSTSEC-2026-0724", reason = "#1037, D63: zbus 5 on Linux, through AccessKit only; no AccessKit or atspi release allows zbus 6.9 yet. Remove with the update to zbus 6.9" },
+]
 
 [licenses]
 # Permissive licenses compatible with distributing Text³ under MPL-2.0.

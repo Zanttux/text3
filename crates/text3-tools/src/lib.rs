@@ -97,6 +97,16 @@ pub fn unique_lines(text: &str) -> String {
     join(&lines, dominant_break(text), ends_with_break(text))
 }
 
+/// Remove lines that are empty or contain only spaces and tabs; every other line
+/// keeps its text and its own line break.
+pub fn remove_empty_lines(text: &str) -> String {
+    lines_with_breaks(text)
+        .into_iter()
+        .filter(|(l, _)| !l.bytes().all(|b| b == b' ' || b == b'\t'))
+        .map(|(l, b)| format!("{l}{b}"))
+        .collect()
+}
+
 /// Remove spaces and tabs at the end of every line; breaks are unchanged.
 pub fn trim_trailing_whitespace(text: &str) -> String {
     lines_with_breaks(text)
@@ -191,6 +201,16 @@ mod tests {
         assert_eq!(unique_lines("x\ny\nx\nz\ny"), "x\ny\nz");
         assert_eq!(sort_lines("", false), "");
         assert_eq!(sort_lines("Ä\na\nB", false), "B\na\nÄ", "code point order");
+    }
+
+    #[test]
+    fn remove_empty_lines_keeps_text_and_breaks() {
+        assert_eq!(remove_empty_lines("a\n\n  \t \nb\n"), "a\nb\n");
+        assert_eq!(remove_empty_lines("a\r\n\r\n\tb\r\n"), "a\r\n\tb\r\n");
+        assert_eq!(remove_empty_lines("a\r\n \n\tb\n\t\r\nc"), "a\r\n\tb\nc");
+        assert_eq!(remove_empty_lines("\n  \r\n\t"), "");
+        assert_eq!(remove_empty_lines("a\n\nb"), "a\nb");
+        assert_eq!(remove_empty_lines(""), "");
     }
 
     #[test]
