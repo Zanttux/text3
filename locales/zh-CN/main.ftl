@@ -824,6 +824,7 @@ theme-error-read = 无法读取 { $file }：{ $reason }
 theme-error-too-many = 未读取 { $file }：只读取前 { $max } 个主题文件
 theme-error-kept = { $error }。主题保持当前外观；请修正文件后重新保存。
 theme-file-missing = 主题文件缺失或为空。主题保持当前外观；请恢复文件并保存。
+theme-contrast-low = 对比度低：“{ $key }”在“{ $background }”上为 { $ratio }:1。建议至少 { $needed }:1。
 
 file-print = 打印…
 file-export-pdf = 导出为 PDF…

@@ -129,8 +129,11 @@ Appearance. Any other word after a colour is an error naming the line.
 
 ## Readable colours
 
-Text³ does not stop you from choosing colours that are hard to read, so
-check the contrast of your colours with any WCAG contrast checker. The
+Text³ does not stop you from choosing colours that are hard to read.
+**Settings › Appearance** shows a line under the theme when `text` is under
+4.5:1, or `muted`, `line-number-active`, `control` or a syntax colour under
+3:1, on `canvas`; it names the weakest one. Check the other colours with
+any WCAG contrast checker. The
 bundled themes, and the example below, follow these rules, and we
 recommend them for your own:
 
@@ -250,10 +253,15 @@ the Theme list. An existing file is never overwritten: if the name is
 taken, `-2`, `-3` and so on are used.
 
 The line under the button tells how many colours were written and how
-many settings were not used: fonts and styles, semantic tokens, icon
-themes, `include`, token scopes Text³ has no key for, and the many other
-VS Code interface colours. Colours with a transparency are blended onto the
-editor background. If the theme has no side-bar, line-number or border
+many settings were not used: fonts, semantic tokens, icon themes,
+`include`, token scopes Text³ has no key for, and the many other VS Code
+interface colours. Bold, italic and underline come along, and so do the
+side bar, status bar, minimap, change mark, comparison and focus colours.
+A side bar or status bar colour on which the theme's text (under 4.5:1) or
+line number colour (under 3:1) would be hard to read is left out, unless it is about as faint on the
+editor background already. Colours with a transparency are blended
+onto the editor background; the two comparison colours are written without
+it, because Text³ draws them as a tint. If the theme has no side-bar, line-number or border
 colour, Text³ picks one that fits the background. Check the result with
 the contrast advice above, and open the file to adjust it. A file over
 1 MiB, or one that is not a theme, is refused with a message. Check the

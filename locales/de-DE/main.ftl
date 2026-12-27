@@ -853,6 +853,7 @@ theme-error-read = { $file } konnte nicht gelesen werden: { $reason }
 theme-error-too-many = { $file } wurde nicht gelesen: Nur die ersten { $max } Designdateien werden gelesen
 theme-error-kept = { $error }. Das Design behält sein aktuelles Aussehen; korrigiere die Datei und speichere erneut.
 theme-file-missing = Die Designdatei fehlt oder ist leer. Das Design behält sein aktuelles Aussehen; stelle die Datei wieder her und speichere sie.
+theme-contrast-low = Geringer Kontrast: „{ $key }“ auf „{ $background }“ erreicht { $ratio }:1. Empfohlen sind mindestens { $needed }:1.
 
 file-print = Drucken…
 file-export-pdf = Als PDF exportieren…
