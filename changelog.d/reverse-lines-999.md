@@ -1,5 +1,6 @@
 ### Added
 - Recipes can reverse the order of lines with the new `lines.reverse` step.
+  Thanks to @NeonKern3l (#1036).
 
 ## Status
 - Reverse lines recipe step (#999): `reverse_lines` in text3-tools next to
