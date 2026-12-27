@@ -1,7 +1,7 @@
 //! Extension packages, step 1 (#942, ADR 0007): data only. A package is a
 //! folder `<config>/extensions/<id>/` with a `package.toml` and the
 //! folders `languages` (`.language` files), `themes` (`.theme` files) and
-//! `recipes` (`.recipe` files). No code runs, nothing is fetched and no
+//! `recipes` (`.t3recipe.json` files). No code runs, nothing is fetched and no
 //! path, URL or command in a manifest is ever followed: unknown manifest
 //! keys are an error.
 //!
@@ -9,10 +9,10 @@
 //! ([`exists`]); the folder is listed and read on a background thread
 //! only if it is there. Languages and themes use the parsers of the
 //! user's own `.language` and `.theme` files; their size limits win when
-//! lower than the package's. Recipes (#927) are checked to be readable
-//! text and counted, never run (#943).
+//! lower than the package's. Recipes (#956) are parsed here and listed
+//! with the user's own; one runs only when the user picks it.
 //!
-//! Limits, G6: manifest 4 KB, 32 packages, 64 files per package, 256 KB
+//! Limits, G6: manifest 4 KB, 32 packages, 64 files per package, 64 KB
 //! per file, folders two levels deep, and no symbolic links anywhere
 //! (never followed; opened with `O_NOFOLLOW` where the system has it).
 
@@ -21,6 +21,7 @@ use std::sync::Arc;
 use std::time::SystemTime;
 
 use text3_app::languages::{self, FileError};
+use text3_app::recipes;
 use text3_language::user;
 use text3_language::{Lang, UserLanguage};
 
@@ -31,7 +32,7 @@ pub const FOLDER: &str = "extensions";
 const MANIFEST: &str = "package.toml";
 pub const MAX_PACKAGES: usize = 32;
 pub const MAX_FILES: usize = 64;
-pub const MAX_FILE_KB: u64 = 256;
+pub const MAX_FILE_KB: u64 = 64;
 pub const MAX_MANIFEST_KB: u64 = 4;
 /// Recipe files read in one scan, together.
 pub const MAX_RECIPE_MB: u64 = 4;
@@ -75,7 +76,7 @@ pub enum Reason {
     },
     Language(FileError),
     Theme(ThemeError),
-    /// A recipe file that is not UTF-8 text of at most 256 KB.
+    /// A recipe file that is not UTF-8 text of at most 64 KB.
     Recipe {
         file: String,
     },
@@ -113,15 +114,15 @@ pub struct PackageLanguage {
     pub language: Arc<UserLanguage>,
 }
 
-/// A package that loaded. The recipe list and the manifest's details are
-/// kept for the recipe slice (#943); nothing shows them yet.
+/// A package that loaded. The manifest's details are kept for the settings
+/// page (#945); nothing shows them yet.
 #[allow(dead_code)]
 #[derive(Debug, Clone)]
 pub struct Package {
     pub id: String,
     pub manifest: Manifest,
-    /// Recipe files that are valid text. Listed only: running them is #943.
-    pub recipes: Vec<String>,
+    /// Its recipes for the palette, invalid ones too: picking one says why.
+    pub recipes: Vec<recipes::Entry>,
 }
 
 /// The result of reading the folder.
@@ -147,9 +148,9 @@ enum Kind {
 
 impl Kind {
     const ALL: [(Kind, &'static str, &'static str); 3] = [
-        (Kind::Language, "languages", "language"),
-        (Kind::Theme, "themes", "theme"),
-        (Kind::Recipe, "recipes", "recipe"),
+        (Kind::Language, "languages", ".language"),
+        (Kind::Theme, "themes", ".theme"),
+        (Kind::Recipe, "recipes", recipes::SUFFIX),
     ];
 }
 
@@ -324,7 +325,7 @@ fn scan_package(
                 break;
             }
             let name = name_of(&path);
-            if path.extension().is_none_or(|e| e != ext) {
+            if !name.ends_with(ext) || name.len() == ext.len() {
                 continue;
             }
             let Ok(meta) = std::fs::symlink_metadata(&path) else {
@@ -512,14 +513,14 @@ pub fn read(scan: Scan) -> Loaded {
             });
             continue;
         };
-        let mut recipes = Vec::new();
+        let mut found = Vec::new();
         for f in pkg.files {
-            read_file(&pkg.id, f, &mut recipes, &mut recipe_bytes, &mut out);
+            read_file(&pkg.id, f, &mut found, &mut recipe_bytes, &mut out);
         }
         out.packages.push(Package {
             id: pkg.id,
             manifest,
-            recipes,
+            recipes: found,
         });
     }
     out
@@ -562,37 +563,19 @@ fn claims_bundled(lang: &UserLanguage) -> bool {
             .any(|f| Lang::from_path(Path::new(f)).is_some())
 }
 
-/// Read `path` as UTF-8 text in small pieces, keeping none: its length if
-/// it is valid text of at most `max_kb` KB, else `None`.
-fn utf8_len(path: &Path, max_kb: u64) -> std::io::Result<Option<u64>> {
-    use std::io::Read;
-    let mut f = open_plain(path, FILE_DEPTH)?.take(max_kb * 1024 + 1);
-    let mut buf = [0u8; 8192];
-    let (mut total, mut carry) = (0u64, 0usize);
-    loop {
-        let n = f.read(&mut buf[carry..])?;
-        if n == 0 {
-            return Ok((carry == 0 && total <= max_kb * 1024).then_some(total));
-        }
-        total += n as u64;
-        let filled = carry + n;
-        match std::str::from_utf8(&buf[..filled]) {
-            Ok(_) => carry = 0,
-            Err(e) if e.error_len().is_none() => {
-                // A character cut by the end of the piece: keep its start.
-                let valid = e.valid_up_to();
-                buf.copy_within(valid..filled, 0);
-                carry = filled - valid;
-            }
-            Err(_) => return Ok(None),
-        }
+/// A recipe file's text: UTF-8, at most [`MAX_FILE_KB`].
+fn recipe_text(path: &Path) -> Option<String> {
+    let bytes = read_bounded(path, FILE_DEPTH, MAX_FILE_KB).ok()?;
+    if bytes.len() as u64 > MAX_FILE_KB * 1024 {
+        return None;
     }
+    String::from_utf8(bytes).ok()
 }
 
 fn read_file(
     package: &str,
     f: FileItem,
-    recipes: &mut Vec<String>,
+    found: &mut Vec<recipes::Entry>,
     recipe_bytes: &mut u64,
     out: &mut Loaded,
 ) {
@@ -699,12 +682,12 @@ fn read_file(
                     });
                 }
             } else {
-                match utf8_len(&f.path, MAX_FILE_KB) {
-                    Ok(Some(n)) if n <= cap - *recipe_bytes => {
-                        *recipe_bytes += n;
-                        recipes.push(f.name);
+                match recipe_text(&f.path) {
+                    Some(text) if text.len() as u64 <= cap - *recipe_bytes => {
+                        *recipe_bytes += text.len() as u64;
+                        found.push(recipes::package_entry(f.path, package, &text));
                     }
-                    Ok(Some(_)) => {
+                    Some(_) => {
                         // The file was checked, but accepting it would cross
                         // the total. Stop reading subsequent recipes.
                         *recipe_bytes = cap;
@@ -713,7 +696,7 @@ fn read_file(
                             what: What::RecipeMb,
                         });
                     }
-                    _ => fail(Reason::Recipe { file: f.name }),
+                    None => fail(Reason::Recipe { file: f.name }),
                 }
             }
         }
@@ -779,6 +762,12 @@ mod tests {
         d
     }
 
+    const TIDY: &str = r#"{"version":1,"name":"Tidy","steps":[{"id":"lines.trim_trailing"}]}"#;
+
+    fn names(l: &Loaded) -> Vec<&str> {
+        l.packages[0].recipes.iter().map(|e| &e.name[..]).collect()
+    }
+
     fn put(dir: &Path, sub: &str, file: &str, text: impl AsRef<[u8]>) {
         let d = dir.join(sub);
         fs::create_dir_all(&d).unwrap();
@@ -800,12 +789,13 @@ mod tests {
         let d = pkg(t.path(), "demo");
         put(&d, "languages", "a.language", "name = Ay\nextensions = ay");
         put(&d, "themes", "night.theme", "name = Night\ndark = true");
-        put(&d, "recipes", "r.recipe", "anything text");
+        put(&d, "recipes", "r.t3recipe.json", TIDY);
         let l = load(t.path());
         assert!(l.errors.is_empty(), "{:?}", l.errors);
         assert_eq!(l.packages.len(), 1);
         assert_eq!(l.packages[0].manifest.name, "Demo");
-        assert_eq!(l.packages[0].recipes, ["r.recipe"]);
+        assert_eq!(l.packages[0].recipes[0].display(), "Tidy (demo)");
+        assert!(l.packages[0].recipes[0].recipe.is_ok());
         assert_eq!(l.languages[0].language.name(), "Ay");
         assert_eq!(l.themes[0].id, "ext:demo/night");
         assert_eq!(l.themes[0].name, "Night (demo)");
@@ -914,7 +904,7 @@ mod tests {
         let t = tempfile::tempdir().unwrap();
         let d = pkg(t.path(), "many");
         for i in 0..70 {
-            put(&d, "recipes", &format!("r{i:02}.recipe"), "x");
+            put(&d, "recipes", &format!("r{i:02}.t3recipe.json"), "x");
         }
         let l = load(t.path());
         assert_eq!(l.packages[0].recipes.len(), MAX_FILES);
@@ -935,13 +925,18 @@ mod tests {
 
         let t = tempfile::tempdir().unwrap();
         let d = pkg(t.path(), "sizes");
-        put(&d, "recipes", "ok.recipe", vec![b'x'; 256 * 1024]);
-        put(&d, "recipes", "big.recipe", vec![b'x'; 256 * 1024 + 1]);
-        put(&d, "recipes", "bin.recipe", b"\xff\xfe");
+        put(&d, "recipes", "ok.t3recipe.json", vec![b'x'; 64 * 1024]);
+        put(
+            &d,
+            "recipes",
+            "big.t3recipe.json",
+            vec![b'x'; 64 * 1024 + 1],
+        );
+        put(&d, "recipes", "bin.t3recipe.json", b"\xff\xfe");
         put(&d, "languages", "big.language", "#".repeat(64 * 1024 + 1));
         put(&d, "themes", "big.theme", "#".repeat(64 * 1024 + 1));
         let l = load(t.path());
-        assert_eq!(l.packages[0].recipes, ["ok.recipe"]);
+        assert_eq!(names(&l), ["ok"]);
         assert_eq!(l.errors.len(), 4, "{:?}", l.errors);
     }
 
@@ -1027,7 +1022,7 @@ mod tests {
             let root = config.path().join(FOLDER);
             for (dir, name) in [(root.as_path(), "Inside"), (outside.path(), "Outside")] {
                 let p = pkg(dir, "demo");
-                put(&p, "themes", "night.theme", &format!("name = {name}"));
+                put(&p, "themes", "night.theme", format!("name = {name}"));
             }
             let listed = scan(&root);
             let link = root.join(swapped);
@@ -1203,45 +1198,33 @@ mod tests {
     }
 
     #[test]
-    fn recipes_have_a_total_cap_and_are_checked_in_pieces() {
+    fn recipes_have_a_total_cap() {
         let t = tempfile::tempdir().unwrap();
-        let d = pkg(t.path(), "demo");
-        for i in 0..24 {
-            put(
-                &d,
-                "recipes",
-                &format!("r{i:02}.recipe"),
-                vec![b'x'; 256 * 1024],
-            );
+        // 4 MB of recipes fit: one full package of 64 KB files.
+        for id in ["a", "b"] {
+            let d = pkg(t.path(), id);
+            for i in 0..MAX_FILES {
+                put(
+                    &d,
+                    "recipes",
+                    &format!("r{i:02}.t3recipe.json"),
+                    vec![b'x'; 64 * 1024],
+                );
+            }
         }
         let l = load(t.path());
-        assert_eq!(l.packages[0].recipes.len(), 16, "4 MiB fits exactly");
-        let over = l
+        let counts: Vec<_> = l.packages.iter().map(|p| p.recipes.len()).collect();
+        assert_eq!(counts, [MAX_FILES, 0]);
+        let over: Vec<_> = l
             .errors
             .iter()
-            .filter(|e| {
-                matches!(
-                    e.reason,
-                    Reason::Limit {
-                        what: What::RecipeMb,
-                        ..
-                    }
-                )
-            })
-            .count();
-        assert_eq!(over, 1);
-        // A multi-byte character cut by the read piece is still valid.
-        let t = tempfile::tempdir().unwrap();
-        let d = pkg(t.path(), "demo");
-        let mut text = "a".repeat(8191);
-        text.push_str("ääää");
-        put(&d, "recipes", "ok.recipe", &text);
-        let mut bad = text.clone().into_bytes();
-        bad.extend_from_slice(&[0xC3]);
-        put(&d, "recipes", "cut.recipe", bad);
-        let l = load(t.path());
-        assert_eq!(l.packages[0].recipes, ["ok.recipe"]);
-        assert_eq!(l.errors.len(), 1);
+            .map(|e| (&e.package[..], &e.reason))
+            .collect();
+        let limit = Reason::Limit {
+            max: MAX_RECIPE_MB as usize,
+            what: What::RecipeMb,
+        };
+        assert_eq!(over, [("b", &limit)], "one line");
     }
 
     #[test]

@@ -1014,3 +1014,24 @@ icon-pack-why-range = um número está fora de -2 a 18 (raio do círculo 0,1 a 1
 icon-pack-why-size = demasiados segmentos ou pontos
 icon-pack-why-duplicate = o ícone está definido duas vezes
 icon-pack-why-many = só são lidos os primeiros 200 ícones
+
+# Recipes (#956)
+menu-recipes = Receitas
+tools-run-recipe = Executar receita…
+tools-open-recipes-folder = Abrir pasta de receitas
+recipe-palette-entry = Receita: { $name }
+recipe-pick-hint = Escolha uma receita para executar
+recipe-pick-none = Ainda não há receitas. Coloque ficheiros .t3recipe.json na pasta de receitas (Ferramentas › Receitas › Abrir pasta de receitas).
+recipe-error-step-failed = O passo { $n } ({ $action }) não pôde ser executado: { $reason }. O seu texto não foi alterado.
+recipe-error-unknown-step = Esta receita usa uma ação que o Text³ não tem ({ $id }). Não foi executada.
+recipe-error-invalid = Este ficheiro de receita não é válido. O seu texto não foi alterado.
+recipe-cancelled = Receita cancelada. O seu texto não foi alterado.
+recipe-done = Receita concluída. Passos: { $count }. Anular reverte-a.
+recipe-stale = O texto mudou enquanto a receita era executada. O seu texto não foi alterado.
+recipe-reason-too-large = o resultado é maior que 64 MB
+recipe-running = A executar { $name }…
+recipe-preview-title = Pré-visualização: { $name }
+recipe-preview-confirm = Aplicar receita
+recipe-folder-failed = Não foi possível abrir a pasta de receitas: { $reason }
+recipe-loading = A procurar receitas…
+recipe-error-crashed = A receita parou inesperadamente. O seu texto não foi alterado.

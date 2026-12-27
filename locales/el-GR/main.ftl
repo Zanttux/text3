@@ -989,3 +989,24 @@ icon-pack-why-range = ένας αριθμός είναι εκτός του -2 έ
 icon-pack-why-size = πάρα πολλά τμήματα ή σημεία
 icon-pack-why-duplicate = το εικονίδιο ορίζεται δύο φορές
 icon-pack-why-many = διαβάζονται μόνο τα πρώτα 200 εικονίδια
+
+# Recipes (#956)
+menu-recipes = Συνταγές
+tools-run-recipe = Εκτέλεση συνταγής…
+tools-open-recipes-folder = Άνοιγμα φακέλου συνταγών
+recipe-palette-entry = Συνταγή: { $name }
+recipe-pick-hint = Επιλέξτε συνταγή για εκτέλεση
+recipe-pick-none = Δεν υπάρχουν ακόμη συνταγές. Βάλτε αρχεία .t3recipe.json στον φάκελο συνταγών (Εργαλεία › Συνταγές › Άνοιγμα φακέλου συνταγών).
+recipe-error-step-failed = Το βήμα { $n } ({ $action }) δεν εκτελέστηκε: { $reason }. Το κείμενό σας δεν άλλαξε.
+recipe-error-unknown-step = Αυτή η συνταγή χρησιμοποιεί ενέργεια που το Text³ δεν έχει ({ $id }). Δεν εκτελέστηκε.
+recipe-error-invalid = Αυτό το αρχείο συνταγής δεν είναι έγκυρο. Το κείμενό σας δεν άλλαξε.
+recipe-cancelled = Η συνταγή ακυρώθηκε. Το κείμενό σας δεν άλλαξε.
+recipe-done = Η συνταγή ολοκληρώθηκε. Βήματα: { $count }. Η αναίρεση την επαναφέρει.
+recipe-stale = Το κείμενο άλλαξε κατά την εκτέλεση της συνταγής. Το κείμενό σας δεν άλλαξε.
+recipe-reason-too-large = το αποτέλεσμα είναι μεγαλύτερο από 64 MB
+recipe-running = Εκτέλεση { $name }…
+recipe-preview-title = Προεπισκόπηση: { $name }
+recipe-preview-confirm = Εφαρμογή συνταγής
+recipe-folder-failed = Δεν ήταν δυνατό το άνοιγμα του φακέλου συνταγών: { $reason }
+recipe-loading = Αναζήτηση συνταγών…
+recipe-error-crashed = Η συνταγή σταμάτησε απροσδόκητα. Το κείμενό σας δεν άλλαξε.
