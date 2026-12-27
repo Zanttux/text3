@@ -37,8 +37,9 @@ USB and already-added printers working.
 
 ## What Text³ keeps on your computer
 
-- **Settings** (`settings`), your themes, spell check words, macros and
-  recent files.
+- **Settings** (`settings`), your themes, extension packages (data only,
+  copied by you into the `extensions` folder), spell check words, macros
+  and recent files.
 - **Crash recovery**: unsaved text, checkpointed so it survives a crash
   or a quit with hot exit. A copy is deleted when the document is saved
   or its changes are discarded.

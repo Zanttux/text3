@@ -120,6 +120,14 @@ settings-theme = Chủ đề
 settings-theme-system = Theo hệ thống
 settings-theme-system-detail = Theo cài đặt sáng, tối và độ tương phản cao của hệ thống.
 settings-theme-open-folder = Mở thư mục chủ đề
+settings-theme-import = Nhập giao diện…
+settings-theme-import-hint = Chọn tệp .tmTheme của TextMate hoặc giao diện màu VS Code (.json). Nó được chuyển đổi một lần thành tệp .theme trong thư mục giao diện.
+settings-theme-import-done = Đã nhập thành { $file }. Màu: { $colours }. Cài đặt không dùng: { $dropped }.
+settings-theme-import-failed = Không thể nhập { $name }: { $reason }
+settings-theme-import-too-large = Tệp lớn hơn 1 MiB.
+settings-theme-import-invalid = Tệp không phải .tmTheme của TextMate hay giao diện màu VS Code.
+settings-theme-import-no-colours = Giao diện không có màu nào Text³ dùng được.
+settings-theme-import-no-folder = Không có thư mục cài đặt.
 # Settings › Appearance check box. The arrows scroll the row of open-file tabs sideways.
 settings-tab-scroll-arrows = Hiện mũi tên để cuộn các thẻ
 settings-tab-scroll-arrows-detail = Mũi tên xuất hiện bên trái các thẻ khi không đủ chỗ cho tất cả các thẻ.
@@ -808,11 +816,15 @@ theme-error-line = { $file }, dòng { $line }: { $reason }
 theme-error-format = cần dạng khóa = giá trị
 theme-error-key = khóa không xác định “{ $key }”
 theme-error-color = “{ $key }” không phải màu #RRGGBB
+theme-error-style = “{ $key }” sau màu chỉ có thể là bold, italic hoặc underline
 theme-error-name = { $file }: thiếu tên
 theme-error-size = { $file } lớn hơn { $max } KB
 theme-error-encoding = { $file } không phải văn bản UTF-8
 theme-error-read = Không thể đọc { $file }: { $reason }
 theme-error-too-many = Chưa đọc { $file }: chỉ đọc { $max } tệp chủ đề đầu tiên
+theme-error-kept = { $error }. Chủ đề giữ nguyên giao diện hiện tại; hãy sửa tệp rồi lưu lại.
+theme-file-missing = Tệp chủ đề bị thiếu hoặc trống. Chủ đề giữ nguyên giao diện hiện tại; hãy khôi phục tệp rồi lưu lại.
+theme-contrast-low = Độ tương phản thấp: “{ $key }” trên “{ $background }” là { $ratio }:1. Nên đạt ít nhất { $needed }:1.
 
 file-print = In…
 file-export-pdf = Xuất dưới dạng PDF…
@@ -889,6 +901,18 @@ tools-compare-committed = So sánh với phiên bản đã commit
 compare-committed-label = Phiên bản đã commit
 edit-next-change = Thay đổi tiếp theo
 edit-prev-change = Thay đổi trước
+edit-stage-change = Stage thay đổi
+edit-discard-change = Hủy thay đổi
+change-staged = Đã stage thay đổi { $index }/{ $total }.
+change-staged-unsaved = Đã stage thay đổi { $index }/{ $total } từ văn bản trong trình soạn thảo (chưa lưu).
+change-discarded = Đã hủy thay đổi { $index }/{ $total }.
+change-already-staged = Thay đổi { $index } đã được stage.
+change-none-here = Không có thay đổi tại vị trí con trỏ.
+change-err-no-git = Không tìm thấy Git. Không có gì bị thay đổi.
+change-err-locked = Git đang bận với thao tác khác (index.lock). Hãy thử lại sau giây lát.
+change-err-conflict = Tệp này có xung đột hợp nhất. Hãy giải quyết chúng trước.
+change-err-failed = Không thể stage thay đổi: { $reason }. Văn bản của bạn không đổi.
+change-err-encoding = Chỉ có thể stage tệp UTF-8. Không có gì bị thay đổi.
 settings-change-marks = Đánh dấu dòng đã thay đổi ở lề
 change-added = Thay đổi { $index }/{ $total }, { $count ->
     [1] dòng { $first }
@@ -920,3 +944,54 @@ vim-announce-insert = Chế độ chèn
 vim-announce-visual = Chế độ trực quan
 vim-announce-visual-line = Chế độ trực quan dòng
 vim-too-large = Số lần đó sẽ tạo ra quá nhiều văn bản. Không có gì bị thay đổi.
+
+# Extension packages, data only (#942). A package is a folder in the
+# extensions folder; “package” and “extension” mean that, not a software
+# update or a spelling dictionary.
+extensions-open-folder = Mở thư mục tiện ích mở rộng
+extensions-folder-failed = Không thể mở thư mục tiện ích mở rộng: { $reason }
+extension-error-package = { $package }: { $reason }
+extension-error-manifest = package.toml bị thiếu hoặc không hợp lệ
+extension-error-id = tên thư mục chỉ được dùng a-z, 0-9 và “-”, tối đa 32 ký tự
+extension-error-limit = hơn { $max } { $what }
+extension-what-packages = gói
+extension-what-files = tệp
+extension-error-link = “{ $file }” là một liên kết; liên kết không được theo
+extension-error-recipe = { $file } không phải văn bản UTF-8 tối đa { $max } KB
+extension-error-clash = “{ $name }” đã được dùng; mục này không được tải
+extension-error-claimed = “{ $name }” dùng loại tệp mà một ngôn ngữ tích hợp đã xử lý; mục này không được tải
+extension-error-more = và { $count } vấn đề nữa
+extension-what-recipe-mb = MB tệp công thức
+
+settings-icons = Biểu tượng
+settings-icons-default = Text³ (mặc định)
+icon-pack-error-size = Gói biểu tượng “{ $name }” lớn hơn { $max } KB; dùng biểu tượng tích hợp
+icon-pack-error-encoding = Gói biểu tượng “{ $name }” không phải văn bản UTF-8; dùng biểu tượng tích hợp
+icon-pack-error-read = Không đọc được gói biểu tượng “{ $name }”: { $reason }
+icon-pack-skipped = Gói biểu tượng “{ $name }”: { $count } không dùng, thay bằng biểu tượng tích hợp. Vấn đề đầu tiên ở dòng { $line }: { $reason }
+icon-pack-why-syntax = không hiểu
+icon-pack-why-range = một số nằm ngoài khoảng -2 đến 18 (bán kính hình tròn 0,1 đến 10)
+icon-pack-why-size = quá nhiều đoạn hoặc điểm
+icon-pack-why-duplicate = biểu tượng được định nghĩa hai lần
+icon-pack-why-many = chỉ đọc 200 biểu tượng đầu tiên
+
+# Recipes (#956)
+menu-recipes = Công thức
+tools-run-recipe = Chạy công thức…
+tools-open-recipes-folder = Mở thư mục công thức
+recipe-palette-entry = Công thức: { $name }
+recipe-pick-hint = Chọn công thức để chạy
+recipe-pick-none = Chưa có công thức. Hãy đặt tệp .t3recipe.json vào thư mục công thức (Công cụ › Công thức › Mở thư mục công thức).
+recipe-error-step-failed = Bước { $n } ({ $action }) không chạy được: { $reason }. Văn bản của bạn không bị thay đổi.
+recipe-error-unknown-step = Công thức này dùng một hành động mà Text³ không có ({ $id }). Công thức không được chạy.
+recipe-error-invalid = Tệp công thức này không hợp lệ. Văn bản của bạn không bị thay đổi.
+recipe-cancelled = Đã hủy công thức. Văn bản của bạn không bị thay đổi.
+recipe-done = Công thức đã xong. Số bước: { $count }. Hoàn tác sẽ khôi phục.
+recipe-stale = Văn bản đã thay đổi khi công thức đang chạy. Văn bản của bạn không bị thay đổi.
+recipe-reason-too-large = kết quả lớn hơn 64 MB
+recipe-running = Đang chạy { $name }…
+recipe-preview-title = Xem trước: { $name }
+recipe-preview-confirm = Áp dụng công thức
+recipe-folder-failed = Không thể mở thư mục công thức: { $reason }
+recipe-loading = Đang tìm công thức…
+recipe-error-crashed = Công thức dừng đột ngột. Văn bản của bạn không bị thay đổi.

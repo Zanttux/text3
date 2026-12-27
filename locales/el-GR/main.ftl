@@ -124,6 +124,14 @@ settings-theme = Θέμα
 settings-theme-system = Όπως το σύστημα
 settings-theme-system-detail = Ακολουθεί τις ρυθμίσεις φωτεινού, σκοτεινού και υψηλής αντίθεσης του συστήματος.
 settings-theme-open-folder = Άνοιγμα φακέλου θεμάτων
+settings-theme-import = Εισαγωγή θέματος…
+settings-theme-import-hint = Επιλέξτε ένα TextMate .tmTheme ή ένα θέμα χρωμάτων VS Code (.json). Μετατρέπεται μία φορά σε αρχείο .theme στον φάκελο θεμάτων.
+settings-theme-import-done = Εισήχθη ως { $file }. Χρώματα: { $colours }. Ρυθμίσεις που δεν χρησιμοποιήθηκαν: { $dropped }.
+settings-theme-import-failed = Δεν ήταν δυνατή η εισαγωγή του { $name }: { $reason }
+settings-theme-import-too-large = Το αρχείο είναι μεγαλύτερο από 1 MiB.
+settings-theme-import-invalid = Το αρχείο δεν είναι TextMate .tmTheme ούτε θέμα χρωμάτων VS Code.
+settings-theme-import-no-colours = Το θέμα δεν έχει χρώματα που μπορεί να χρησιμοποιήσει το Text³.
+settings-theme-import-no-folder = Δεν υπάρχει φάκελος ρυθμίσεων.
 # Settings › Appearance check box. The arrows scroll the row of open-file tabs sideways.
 settings-tab-scroll-arrows = Εμφάνιση βελών για κύλιση των καρτελών
 settings-tab-scroll-arrows-detail = Τα βέλη εμφανίζονται αριστερά από τις καρτέλες όταν δεν χωρούν όλες οι καρτέλες.
@@ -837,11 +845,15 @@ theme-error-line = { $file }, γραμμή { $line }: { $reason }
 theme-error-format = αναμενόταν κλειδί = τιμή
 theme-error-key = άγνωστο κλειδί «{ $key }»
 theme-error-color = το «{ $key }» δεν είναι χρώμα #RRGGBB
+theme-error-style = το «{ $key }» δέχεται μετά το χρώμα μόνο bold, italic ή underline
 theme-error-name = { $file }: το όνομα λείπει
 theme-error-size = το { $file } είναι μεγαλύτερο από { $max } KB
 theme-error-encoding = Το { $file } δεν είναι κείμενο UTF-8
 theme-error-read = Δεν ήταν δυνατή η ανάγνωση του { $file }: { $reason }
 theme-error-too-many = Το { $file } δεν διαβάστηκε: διαβάζονται μόνο τα πρώτα { $max } αρχεία θεμάτων
+theme-error-kept = { $error }. Το θέμα διατηρεί την τρέχουσα εμφάνισή του· διορθώστε το αρχείο και αποθηκεύστε ξανά.
+theme-file-missing = Το αρχείο θέματος λείπει ή είναι κενό. Το θέμα διατηρεί την τρέχουσα εμφάνισή του· επαναφέρετε το αρχείο και αποθηκεύστε το.
+theme-contrast-low = Χαμηλή αντίθεση: το «{ $key }» πάνω στο «{ $background }» έχει { $ratio }:1. Συνιστάται τουλάχιστον { $needed }:1.
 
 file-print = Εκτύπωση…
 file-export-pdf = Εξαγωγή ως PDF…
@@ -918,6 +930,18 @@ tools-compare-committed = Σύγκριση με την έκδοση του commi
 compare-committed-label = Έκδοση του commit
 edit-next-change = Επόμενη αλλαγή
 edit-prev-change = Προηγούμενη αλλαγή
+edit-stage-change = Προσθήκη αλλαγής στο στάδιο
+edit-discard-change = Απόρριψη αλλαγής
+change-staged = Η αλλαγή { $index } από { $total } προστέθηκε στο στάδιο.
+change-staged-unsaved = Η αλλαγή { $index } από { $total } προστέθηκε στο στάδιο από το κείμενο του επεξεργαστή (δεν έχει αποθηκευτεί).
+change-discarded = Η αλλαγή { $index } από { $total } απορρίφθηκε.
+change-already-staged = Η αλλαγή { $index } είναι ήδη στο στάδιο.
+change-none-here = Δεν υπάρχει αλλαγή στη θέση του δρομέα.
+change-err-no-git = Το Git δεν βρέθηκε. Δεν άλλαξε τίποτα.
+change-err-locked = Το Git είναι απασχολημένο με άλλη λειτουργία (index.lock). Δοκιμάστε ξανά σε λίγο.
+change-err-conflict = Αυτό το αρχείο έχει συγκρούσεις συγχώνευσης. Επιλύστε τις πρώτα.
+change-err-failed = Δεν ήταν δυνατή η προσθήκη της αλλαγής στο στάδιο: { $reason }. Το κείμενό σας δεν άλλαξε.
+change-err-encoding = Μόνο αρχεία UTF-8 μπορούν να προστεθούν στο στάδιο. Δεν άλλαξε τίποτα.
 settings-change-marks = Σήμανση αλλαγμένων γραμμών στο περιθώριο
 change-added = Αλλαγή { $index } από { $total }, { $count ->
     [1] γραμμή { $first }
@@ -949,3 +973,54 @@ vim-announce-insert = Λειτουργία εισαγωγής
 vim-announce-visual = Οπτική λειτουργία
 vim-announce-visual-line = Οπτική λειτουργία γραμμής
 vim-too-large = Αυτός ο αριθμός θα παρήγαγε υπερβολικά πολύ κείμενο. Δεν άλλαξε τίποτα.
+
+# Extension packages, data only (#942). A package is a folder in the
+# extensions folder; “package” and “extension” mean that, not a software
+# update or a spelling dictionary.
+extensions-open-folder = Άνοιγμα φακέλου επεκτάσεων
+extensions-folder-failed = Δεν ήταν δυνατό το άνοιγμα του φακέλου επεκτάσεων: { $reason }
+extension-error-package = { $package }: { $reason }
+extension-error-manifest = το package.toml λείπει ή δεν είναι έγκυρο
+extension-error-id = το όνομα του φακέλου επιτρέπεται να έχει μόνο a-z, 0-9 και «-», έως 32 χαρακτήρες
+extension-error-limit = περισσότερα από { $max } { $what }
+extension-what-packages = πακέτα
+extension-what-files = αρχεία
+extension-error-link = το «{ $file }» είναι σύνδεσμος· οι σύνδεσμοι δεν ακολουθούνται
+extension-error-recipe = το { $file } δεν είναι κείμενο UTF-8 έως { $max } KB
+extension-error-clash = το «{ $name }» χρησιμοποιείται ήδη· αυτό δεν φορτώθηκε
+extension-error-claimed = το «{ $name }» χρησιμοποιεί τύπους αρχείων που τους χειρίζεται ήδη ενσωματωμένη γλώσσα· δεν φορτώθηκε
+extension-error-more = και { $count } ακόμη προβλήματα
+extension-what-recipe-mb = MB αρχείων συνταγών
+
+settings-icons = Εικονίδια
+settings-icons-default = Text³ (προεπιλογή)
+icon-pack-error-size = Το πακέτο εικονιδίων «{ $name }» είναι μεγαλύτερο από { $max } KB· χρησιμοποιούνται τα ενσωματωμένα εικονίδια
+icon-pack-error-encoding = Το πακέτο εικονιδίων «{ $name }» δεν είναι κείμενο UTF-8· χρησιμοποιούνται τα ενσωματωμένα εικονίδια
+icon-pack-error-read = Δεν ήταν δυνατή η ανάγνωση του πακέτου εικονιδίων «{ $name }»: { $reason }
+icon-pack-skipped = Πακέτο εικονιδίων «{ $name }»: { $count } δεν χρησιμοποιούνται, σχεδιάζονται τα ενσωματωμένα εικονίδια. Πρώτο πρόβλημα στη γραμμή { $line }: { $reason }
+icon-pack-why-syntax = δεν κατανοήθηκε
+icon-pack-why-range = ένας αριθμός είναι εκτός του -2 έως 18 (ακτίνα κύκλου 0,1 έως 10)
+icon-pack-why-size = πάρα πολλά τμήματα ή σημεία
+icon-pack-why-duplicate = το εικονίδιο ορίζεται δύο φορές
+icon-pack-why-many = διαβάζονται μόνο τα πρώτα 200 εικονίδια
+
+# Recipes (#956)
+menu-recipes = Συνταγές
+tools-run-recipe = Εκτέλεση συνταγής…
+tools-open-recipes-folder = Άνοιγμα φακέλου συνταγών
+recipe-palette-entry = Συνταγή: { $name }
+recipe-pick-hint = Επιλέξτε συνταγή για εκτέλεση
+recipe-pick-none = Δεν υπάρχουν ακόμη συνταγές. Βάλτε αρχεία .t3recipe.json στον φάκελο συνταγών (Εργαλεία › Συνταγές › Άνοιγμα φακέλου συνταγών).
+recipe-error-step-failed = Το βήμα { $n } ({ $action }) δεν εκτελέστηκε: { $reason }. Το κείμενό σας δεν άλλαξε.
+recipe-error-unknown-step = Αυτή η συνταγή χρησιμοποιεί ενέργεια που το Text³ δεν έχει ({ $id }). Δεν εκτελέστηκε.
+recipe-error-invalid = Αυτό το αρχείο συνταγής δεν είναι έγκυρο. Το κείμενό σας δεν άλλαξε.
+recipe-cancelled = Η συνταγή ακυρώθηκε. Το κείμενό σας δεν άλλαξε.
+recipe-done = Η συνταγή ολοκληρώθηκε. Βήματα: { $count }. Η αναίρεση την επαναφέρει.
+recipe-stale = Το κείμενο άλλαξε κατά την εκτέλεση της συνταγής. Το κείμενό σας δεν άλλαξε.
+recipe-reason-too-large = το αποτέλεσμα είναι μεγαλύτερο από 64 MB
+recipe-running = Εκτέλεση { $name }…
+recipe-preview-title = Προεπισκόπηση: { $name }
+recipe-preview-confirm = Εφαρμογή συνταγής
+recipe-folder-failed = Δεν ήταν δυνατό το άνοιγμα του φακέλου συνταγών: { $reason }
+recipe-loading = Αναζήτηση συνταγών…
+recipe-error-crashed = Η συνταγή σταμάτησε απροσδόκητα. Το κείμενό σας δεν άλλαξε.

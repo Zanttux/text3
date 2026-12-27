@@ -128,6 +128,14 @@ settings-theme = Tema
 settings-theme-system = Igual ao sistema
 settings-theme-system-detail = Segue as definições claro, escuro e alto contraste do sistema.
 settings-theme-open-folder = Abrir pasta de temas
+settings-theme-import = Importar tema…
+settings-theme-import-hint = Escolha um .tmTheme do TextMate ou um tema de cores do VS Code (.json). É convertido uma vez num ficheiro .theme na pasta de temas.
+settings-theme-import-done = Importado como { $file }. Cores: { $colours }. Definições não usadas: { $dropped }.
+settings-theme-import-failed = Não foi possível importar { $name }: { $reason }
+settings-theme-import-too-large = O ficheiro é maior do que 1 MiB.
+settings-theme-import-invalid = O ficheiro não é um .tmTheme do TextMate nem um tema de cores do VS Code.
+settings-theme-import-no-colours = O tema não tem cores que o Text³ possa usar.
+settings-theme-import-no-folder = Não existe pasta de definições.
 # Settings › Appearance check box. The arrows scroll the row of open-file tabs sideways.
 settings-tab-scroll-arrows = Mostrar setas para deslocar os separadores
 settings-tab-scroll-arrows-detail = As setas aparecem à esquerda dos separadores quando nem todos os separadores cabem.
@@ -862,11 +870,15 @@ theme-error-line = { $file }, linha { $line }: { $reason }
 theme-error-format = esperado chave = valor
 theme-error-key = chave desconhecida «{ $key }»
 theme-error-color = «{ $key }» não é uma cor #RRGGBB
+theme-error-style = «{ $key }» só admite bold, italic ou underline depois da cor
 theme-error-name = { $file }: o nome está em falta
 theme-error-size = { $file } é maior do que { $max } KB
 theme-error-encoding = { $file } não é texto UTF-8
 theme-error-read = Não foi possível ler { $file }: { $reason }
 theme-error-too-many = { $file } não foi lido: só são lidos os primeiros { $max } ficheiros de tema
+theme-error-kept = { $error }. O tema mantém o aspeto atual; corrija o ficheiro e guarde novamente.
+theme-file-missing = O ficheiro do tema está em falta ou vazio. O tema mantém o aspeto atual; restaure o ficheiro e guarde-o.
+theme-contrast-low = Contraste baixo: «{ $key }» sobre «{ $background }» é de { $ratio }:1. Recomenda-se pelo menos { $needed }:1.
 
 file-print = Imprimir…
 file-export-pdf = Exportar como PDF…
@@ -943,6 +955,18 @@ tools-compare-committed = Comparar com a versão confirmada
 compare-committed-label = Versão confirmada
 edit-next-change = Alteração seguinte
 edit-prev-change = Alteração anterior
+edit-stage-change = Preparar alteração
+edit-discard-change = Descartar alteração
+change-staged = Alteração { $index } de { $total } preparada.
+change-staged-unsaved = Alteração { $index } de { $total } preparada a partir do texto no editor (ainda não guardado).
+change-discarded = Alteração { $index } de { $total } descartada.
+change-already-staged = A alteração { $index } já está preparada.
+change-none-here = Não há nenhuma alteração no cursor.
+change-err-no-git = O Git não foi encontrado. Nada foi alterado.
+change-err-locked = O Git está ocupado com outra operação (index.lock). Tente novamente dentro de instantes.
+change-err-conflict = Este ficheiro tem conflitos de fusão. Resolva-os primeiro.
+change-err-failed = Não foi possível preparar a alteração: { $reason }. O seu texto não foi alterado.
+change-err-encoding = Só é possível preparar ficheiros UTF-8. Nada foi alterado.
 settings-change-marks = Marcar linhas alteradas na margem
 change-added = Alteração { $index } de { $total }, { $count ->
     [1] linha { $first }
@@ -974,3 +998,54 @@ vim-announce-insert = Modo de inserção
 vim-announce-visual = Modo visual
 vim-announce-visual-line = Modo visual de linha
 vim-too-large = Essa quantidade produziria texto a mais. Nada foi alterado.
+
+# Extension packages, data only (#942). A package is a folder in the
+# extensions folder; “package” and “extension” mean that, not a software
+# update or a spelling dictionary.
+extensions-open-folder = Abrir pasta de extensões
+extensions-folder-failed = Não foi possível abrir a pasta de extensões: { $reason }
+extension-error-package = { $package }: { $reason }
+extension-error-manifest = package.toml está em falta ou é inválido
+extension-error-id = o nome da pasta só pode usar a-z, 0-9 e “-”, no máximo 32 carateres
+extension-error-limit = mais de { $max } { $what }
+extension-what-packages = pacotes
+extension-what-files = ficheiros
+extension-error-link = “{ $file }” é uma ligação; as ligações não são seguidas
+extension-error-recipe = { $file } não é texto UTF-8 de no máximo { $max } KB
+extension-error-clash = “{ $name }” já está em uso; este não foi carregado
+extension-error-claimed = “{ $name }” usa tipos de ficheiro que uma linguagem integrada já trata; este não foi carregado
+extension-error-more = e mais { $count } problemas
+extension-what-recipe-mb = MB de ficheiros de receitas
+
+settings-icons = Ícones
+settings-icons-default = Text³ (predefinição)
+icon-pack-error-size = O pacote de ícones “{ $name }” é maior que { $max } KB; são usados os ícones integrados
+icon-pack-error-encoding = O pacote de ícones “{ $name }” não é texto UTF-8; são usados os ícones integrados
+icon-pack-error-read = Não foi possível ler o pacote de ícones “{ $name }”: { $reason }
+icon-pack-skipped = Pacote de ícones “{ $name }”: { $count } não utilizados, são desenhados os ícones integrados. Primeiro problema na linha { $line }: { $reason }
+icon-pack-why-syntax = não compreendido
+icon-pack-why-range = um número está fora de -2 a 18 (raio do círculo 0,1 a 10)
+icon-pack-why-size = demasiados segmentos ou pontos
+icon-pack-why-duplicate = o ícone está definido duas vezes
+icon-pack-why-many = só são lidos os primeiros 200 ícones
+
+# Recipes (#956)
+menu-recipes = Receitas
+tools-run-recipe = Executar receita…
+tools-open-recipes-folder = Abrir pasta de receitas
+recipe-palette-entry = Receita: { $name }
+recipe-pick-hint = Escolha uma receita para executar
+recipe-pick-none = Ainda não há receitas. Coloque ficheiros .t3recipe.json na pasta de receitas (Ferramentas › Receitas › Abrir pasta de receitas).
+recipe-error-step-failed = O passo { $n } ({ $action }) não pôde ser executado: { $reason }. O seu texto não foi alterado.
+recipe-error-unknown-step = Esta receita usa uma ação que o Text³ não tem ({ $id }). Não foi executada.
+recipe-error-invalid = Este ficheiro de receita não é válido. O seu texto não foi alterado.
+recipe-cancelled = Receita cancelada. O seu texto não foi alterado.
+recipe-done = Receita concluída. Passos: { $count }. Anular reverte-a.
+recipe-stale = O texto mudou enquanto a receita era executada. O seu texto não foi alterado.
+recipe-reason-too-large = o resultado é maior que 64 MB
+recipe-running = A executar { $name }…
+recipe-preview-title = Pré-visualização: { $name }
+recipe-preview-confirm = Aplicar receita
+recipe-folder-failed = Não foi possível abrir a pasta de receitas: { $reason }
+recipe-loading = A procurar receitas…
+recipe-error-crashed = A receita parou inesperadamente. O seu texto não foi alterado.

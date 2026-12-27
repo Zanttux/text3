@@ -124,6 +124,14 @@ settings-theme = Téma
 settings-theme-system = Rendszerbeállítás szerint
 settings-theme-system-detail = A rendszer világos, sötét és nagy kontrasztú beállítását követi.
 settings-theme-open-folder = Témák mappájának megnyitása
+settings-theme-import = Téma importálása…
+settings-theme-import-hint = Válasszon egy TextMate .tmTheme fájlt vagy egy VS Code színtémát (.json). Egyszer .theme fájllá alakul a témák mappájában.
+settings-theme-import-done = Importálva ezen a néven: { $file }. Színek: { $colours }. Fel nem használt beállítások: { $dropped }.
+settings-theme-import-failed = Nem sikerült importálni: { $name }: { $reason }
+settings-theme-import-too-large = A fájl nagyobb 1 MiB-nál.
+settings-theme-import-invalid = A fájl nem TextMate .tmTheme és nem VS Code színtéma.
+settings-theme-import-no-colours = A témában nincs olyan szín, amelyet a Text³ használni tud.
+settings-theme-import-no-folder = Nincs beállítások mappa.
 # Settings › Appearance check box. The arrows scroll the row of open-file tabs sideways.
 settings-tab-scroll-arrows = Nyilak megjelenítése a lapok görgetéséhez
 settings-tab-scroll-arrows-detail = A nyilak a lapoktól balra jelennek meg, ha nem fér el minden lap.
@@ -837,11 +845,15 @@ theme-error-line = { $file }, { $line }. sor: { $reason }
 theme-error-format = kulcs = érték formátum várható
 theme-error-key = ismeretlen kulcs: „{ $key }”
 theme-error-color = a(z) „{ $key }” nem #RRGGBB szín
+theme-error-style = a(z) „{ $key }” a szín után csak bold, italic vagy underline értéket kaphat
 theme-error-name = { $file }: a név hiányzik
 theme-error-size = a(z) { $file } nagyobb, mint { $max } KB
 theme-error-encoding = a(z) { $file } nem UTF-8 szöveg
 theme-error-read = a(z) { $file } nem olvasható: { $reason }
 theme-error-too-many = a(z) { $file } nem lett beolvasva: csak az első { $max } témafájl kerül beolvasásra
+theme-error-kept = { $error }. A téma megtartja a jelenlegi megjelenését; javítsa ki a fájlt, és mentse újra.
+theme-file-missing = A témafájl hiányzik vagy üres. A téma megtartja a jelenlegi megjelenését; állítsa vissza a fájlt, és mentse.
+theme-contrast-low = Alacsony kontraszt: „{ $key }” ezen: „{ $background }” – { $ratio }:1. Legalább { $needed }:1 ajánlott.
 
 file-print = Nyomtatás…
 file-export-pdf = Exportálás PDF-be…
@@ -918,6 +930,18 @@ tools-compare-committed = Összehasonlítás a véglegesített verzióval
 compare-committed-label = Véglegesített verzió
 edit-next-change = Következő változás
 edit-prev-change = Előző változás
+edit-stage-change = Változás előkészítése
+edit-discard-change = Változás elvetése
+change-staged = A(z) { $index }. változás ({ $total }-ból) előkészítve.
+change-staged-unsaved = A(z) { $index }. változás ({ $total }-ból) előkészítve a szerkesztő szövegéből (még nincs mentve).
+change-discarded = A(z) { $index }. változás ({ $total }-ból) elvetve.
+change-already-staged = A(z) { $index }. változás már elő van készítve.
+change-none-here = A kurzornál nincs változás.
+change-err-no-git = A Git nem található. Semmi sem változott.
+change-err-locked = A Git másik művelettel van elfoglalva (index.lock). Próbálja újra egy pillanat múlva.
+change-err-conflict = Ebben a fájlban egyesítési ütközések vannak. Először oldja fel őket.
+change-err-failed = A változást nem sikerült előkészíteni: { $reason }. A szöveg változatlan.
+change-err-encoding = Csak UTF-8 fájlok készíthetők elő. Semmi sem változott.
 settings-change-marks = Módosított sorok jelölése a margón
 change-added = { $index }. változás ({ $total } közül), { $count ->
     [1] { $first }. sor
@@ -949,3 +973,54 @@ vim-announce-insert = Beszúrás mód
 vim-announce-visual = Vizuális mód
 vim-announce-visual-line = Vizuális sormód
 vim-too-large = Ez a szám túl sok szöveget hozna létre. Semmi sem változott.
+
+# Extension packages, data only (#942). A package is a folder in the
+# extensions folder; “package” and “extension” mean that, not a software
+# update or a spelling dictionary.
+extensions-open-folder = Bővítmények mappájának megnyitása
+extensions-folder-failed = A bővítmények mappája nem nyitható meg: { $reason }
+extension-error-package = { $package }: { $reason }
+extension-error-manifest = a package.toml hiányzik vagy érvénytelen
+extension-error-id = a mappanév csak a-z, 0-9 és „-” karaktereket tartalmazhat, legfeljebb 32 karakter
+extension-error-limit = több mint { $max } { $what }
+extension-what-packages = csomag
+extension-what-files = fájl
+extension-error-link = „{ $file }” hivatkozás; a hivatkozásokat nem követjük
+extension-error-recipe = { $file } nem legfeljebb { $max } KB méretű UTF-8 szöveg
+extension-error-clash = „{ $name }” már használatban van; ez nem lett betöltve
+extension-error-claimed = „{ $name }” olyan fájltípusokat használ, amelyeket már egy beépített nyelv kezel; ez nem lett betöltve
+extension-error-more = és még { $count } probléma
+extension-what-recipe-mb = MB recept fájl
+
+settings-icons = Ikonok
+settings-icons-default = Text³ (alapértelmezett)
+icon-pack-error-size = A(z) „{ $name }” ikoncsomag nagyobb, mint { $max } KB; a beépített ikonok lesznek használatban
+icon-pack-error-encoding = A(z) „{ $name }” ikoncsomag nem UTF-8 szöveg; a beépített ikonok lesznek használatban
+icon-pack-error-read = A(z) „{ $name }” ikoncsomag nem olvasható: { $reason }
+icon-pack-skipped = „{ $name }” ikoncsomag: { $count } nincs használatban, helyettük a beépített ikonok jelennek meg. Az első hiba a(z) { $line }. sorban: { $reason }
+icon-pack-why-syntax = nem érthető
+icon-pack-why-range = egy szám kívül esik a -2 és 18 közötti tartományon (a kör sugara 0,1 és 10 között)
+icon-pack-why-size = túl sok szakasz vagy pont
+icon-pack-why-duplicate = az ikon kétszer van megadva
+icon-pack-why-many = csak az első 200 ikon kerül beolvasásra
+
+# Recipes (#956)
+menu-recipes = Receptek
+tools-run-recipe = Recept futtatása…
+tools-open-recipes-folder = Receptek mappájának megnyitása
+recipe-palette-entry = Recept: { $name }
+recipe-pick-hint = Válassz egy futtatandó receptet
+recipe-pick-none = Még nincsenek receptek. Tegyél .t3recipe.json fájlokat a receptek mappájába (Eszközök › Receptek › Receptek mappájának megnyitása).
+recipe-error-step-failed = A(z) { $n }. lépés ({ $action }) nem futott le: { $reason }. A szöveg nem változott.
+recipe-error-unknown-step = Ez a recept olyan műveletet használ, amelyet a Text³ nem ismer ({ $id }). Nem futott le.
+recipe-error-invalid = Ez a receptfájl érvénytelen. A szöveg nem változott.
+recipe-cancelled = A recept megszakítva. A szöveg nem változott.
+recipe-done = A recept lefutott. Lépések: { $count }. A visszavonás visszaállítja.
+recipe-stale = A szöveg megváltozott a recept futása közben. A szöveg nem változott.
+recipe-reason-too-large = az eredmény nagyobb 64 MB-nál
+recipe-running = Futtatás: { $name }…
+recipe-preview-title = Előnézet: { $name }
+recipe-preview-confirm = Recept alkalmazása
+recipe-folder-failed = A receptek mappája nem nyitható meg: { $reason }
+recipe-loading = Receptek keresése…
+recipe-error-crashed = A recept váratlanul leállt. A szöveg nem változott.

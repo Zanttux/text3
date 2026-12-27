@@ -124,6 +124,14 @@ settings-theme = Tema
 settings-theme-system = Følg systemet
 settings-theme-system-detail = Følger systemets indstillinger for lys, mørk og høj kontrast.
 settings-theme-open-folder = Åbn temamappen
+settings-theme-import = Importér tema…
+settings-theme-import-hint = Vælg et TextMate .tmTheme eller et VS Code-farvetema (.json). Det konverteres én gang til en .theme-fil i temamappen.
+settings-theme-import-done = Importeret som { $file }. Farver: { $colours }. Ubrugte indstillinger: { $dropped }.
+settings-theme-import-failed = Kunne ikke importere { $name }: { $reason }
+settings-theme-import-too-large = Filen er større end 1 MiB.
+settings-theme-import-invalid = Filen er ikke et TextMate .tmTheme eller et VS Code-farvetema.
+settings-theme-import-no-colours = Temaet har ingen farver, som Text³ kan bruge.
+settings-theme-import-no-folder = Der er ingen indstillingsmappe.
 # Settings › Appearance check box. The arrows scroll the row of open-file tabs sideways.
 settings-tab-scroll-arrows = Vis pile til at rulle fanerne
 settings-tab-scroll-arrows-detail = Pilene vises til venstre for fanerne, når der ikke er plads til alle faner.
@@ -837,11 +845,15 @@ theme-error-line = { $file }, linje { $line }: { $reason }
 theme-error-format = forventede nøgle = værdi
 theme-error-key = ukendt nøgle “{ $key }”
 theme-error-color = “{ $key }” er ikke en #RRGGBB-farve
+theme-error-style = “{ $key }” kan efter farven kun følges af bold, italic eller underline
 theme-error-name = { $file }: navnet mangler
 theme-error-size = { $file } er større end { $max } KB
 theme-error-encoding = { $file } er ikke UTF-8-tekst
 theme-error-read = { $file } kunne ikke læses: { $reason }
 theme-error-too-many = { $file } blev ikke læst: kun de første { $max } temafiler læses
+theme-error-kept = { $error }. Temaet beholder sit nuværende udseende; ret filen, og gem igen.
+theme-file-missing = Temafilen mangler eller er tom. Temaet beholder sit nuværende udseende; gendan filen, og gem den.
+theme-contrast-low = Lav kontrast: “{ $key }” på “{ $background }” er { $ratio }:1. Mindst { $needed }:1 anbefales.
 
 file-print = Udskriv…
 file-export-pdf = Eksportér som PDF…
@@ -918,6 +930,18 @@ tools-compare-committed = Sammenlign med committet version
 compare-committed-label = Committet version
 edit-next-change = Næste ændring
 edit-prev-change = Forrige ændring
+edit-stage-change = Stage ændring
+edit-discard-change = Kassér ændring
+change-staged = Ændring { $index } af { $total } er staget.
+change-staged-unsaved = Ændring { $index } af { $total } er staget fra teksten i editoren (ikke gemt endnu).
+change-discarded = Ændring { $index } af { $total } er kasseret.
+change-already-staged = Ændring { $index } er allerede staget.
+change-none-here = Der er ingen ændring ved markøren.
+change-err-no-git = Git blev ikke fundet. Intet blev ændret.
+change-err-locked = Git er optaget af en anden handling (index.lock). Prøv igen om lidt.
+change-err-conflict = Filen har flettekonflikter. Løs dem først.
+change-err-failed = Ændringen kunne ikke stages: { $reason }. Din tekst er uændret.
+change-err-encoding = Kun UTF-8-filer kan stages. Intet blev ændret.
 settings-change-marks = Markér ændrede linjer i margenen
 change-added = Ændring { $index } af { $total }, { $count ->
     [1] linje { $first }
@@ -949,3 +973,54 @@ vim-announce-insert = Indsæt-tilstand
 vim-announce-visual = Visuel tilstand
 vim-announce-visual-line = Visuel linjetilstand
 vim-too-large = Det antal ville give for meget tekst. Intet blev ændret.
+
+# Extension packages, data only (#942). A package is a folder in the
+# extensions folder; “package” and “extension” mean that, not a software
+# update or a spelling dictionary.
+extensions-open-folder = Åbn mappen med udvidelser
+extensions-folder-failed = Mappen med udvidelser kunne ikke åbnes: { $reason }
+extension-error-package = { $package }: { $reason }
+extension-error-manifest = package.toml mangler eller er ugyldig
+extension-error-id = mappenavnet må kun bruge a-z, 0-9 og “-”, højst 32 tegn
+extension-error-limit = mere end { $max } { $what }
+extension-what-packages = pakker
+extension-what-files = filer
+extension-error-link = “{ $file }” er et link; links følges ikke
+extension-error-recipe = { $file } er ikke UTF-8-tekst på højst { $max } KB
+extension-error-clash = “{ $name }” bruges allerede; denne blev ikke indlæst
+extension-error-claimed = “{ $name }” bruger filtyper, som et indbygget sprog allerede håndterer; denne blev ikke indlæst
+extension-error-more = og { $count } problemer mere
+extension-what-recipe-mb = MB opskriftsfiler
+
+settings-icons = Ikoner
+settings-icons-default = Text³ (standard)
+icon-pack-error-size = Ikonpakken “{ $name }” er større end { $max } KB; de indbyggede ikoner bruges
+icon-pack-error-encoding = Ikonpakken “{ $name }” er ikke UTF-8-tekst; de indbyggede ikoner bruges
+icon-pack-error-read = Ikonpakken “{ $name }” kunne ikke læses: { $reason }
+icon-pack-skipped = Ikonpakken “{ $name }”: { $count } bruges ikke, de indbyggede ikoner tegnes i stedet. Første problem i linje { $line }: { $reason }
+icon-pack-why-syntax = blev ikke forstået
+icon-pack-why-range = et tal ligger uden for -2 til 18 (cirkelradius 0,1 til 10)
+icon-pack-why-size = for mange segmenter eller punkter
+icon-pack-why-duplicate = ikonet er defineret to gange
+icon-pack-why-many = kun de første 200 ikoner læses
+
+# Recipes (#956)
+menu-recipes = Opskrifter
+tools-run-recipe = Kør opskrift…
+tools-open-recipes-folder = Åbn opskriftsmappen
+recipe-palette-entry = Opskrift: { $name }
+recipe-pick-hint = Vælg en opskrift at køre
+recipe-pick-none = Ingen opskrifter endnu. Læg .t3recipe.json-filer i opskriftsmappen (Værktøjer › Opskrifter › Åbn opskriftsmappen).
+recipe-error-step-failed = Trin { $n } ({ $action }) kunne ikke køres: { $reason }. Din tekst blev ikke ændret.
+recipe-error-unknown-step = Denne opskrift bruger en handling, som Text³ ikke har ({ $id }). Den blev ikke kørt.
+recipe-error-invalid = Denne opskriftsfil er ikke gyldig. Din tekst blev ikke ændret.
+recipe-cancelled = Opskriften blev annulleret. Din tekst blev ikke ændret.
+recipe-done = Opskriften er færdig. Trin: { $count }. Fortryd gendanner den.
+recipe-stale = Teksten blev ændret, mens opskriften kørte. Din tekst blev ikke ændret.
+recipe-reason-too-large = resultatet er større end 64 MB
+recipe-running = Kører { $name }…
+recipe-preview-title = Forhåndsvisning: { $name }
+recipe-preview-confirm = Anvend opskrift
+recipe-folder-failed = Opskriftsmappen kunne ikke åbnes: { $reason }
+recipe-loading = Leder efter opskrifter…
+recipe-error-crashed = Opskriften stoppede uventet. Din tekst blev ikke ændret.

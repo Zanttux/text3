@@ -120,6 +120,14 @@ settings-theme = Tema
 settings-theme-system = Ikuti sistem
 settings-theme-system-detail = Mengikuti pengaturan terang, gelap, dan kontras tinggi sistem.
 settings-theme-open-folder = Buka Folder Tema
+settings-theme-import = Impor tema…
+settings-theme-import-hint = Pilih .tmTheme TextMate atau tema warna VS Code (.json). Tema dikonversi sekali menjadi berkas .theme di folder tema.
+settings-theme-import-done = Diimpor sebagai { $file }. Warna: { $colours }. Pengaturan tidak dipakai: { $dropped }.
+settings-theme-import-failed = Tidak dapat mengimpor { $name }: { $reason }
+settings-theme-import-too-large = Berkas lebih besar dari 1 MiB.
+settings-theme-import-invalid = Berkas ini bukan .tmTheme TextMate atau tema warna VS Code.
+settings-theme-import-no-colours = Tema tidak memiliki warna yang dapat dipakai Text³.
+settings-theme-import-no-folder = Folder pengaturan tidak ada.
 # Settings › Appearance check box. The arrows scroll the row of open-file tabs sideways.
 settings-tab-scroll-arrows = Tampilkan panah untuk menggulir tab
 settings-tab-scroll-arrows-detail = Panah muncul di sebelah kiri tab jika tidak semua tab muat.
@@ -808,11 +816,15 @@ theme-error-line = { $file }, baris { $line }: { $reason }
 theme-error-format = diharapkan kunci = nilai
 theme-error-key = kunci tidak dikenal “{ $key }”
 theme-error-color = “{ $key }” bukan warna #RRGGBB
+theme-error-style = “{ $key }” setelah warna hanya boleh bold, italic atau underline
 theme-error-name = { $file }: nama tidak ada
 theme-error-size = { $file } lebih besar dari { $max } KB
 theme-error-encoding = { $file } bukan teks UTF-8
 theme-error-read = { $file } tidak dapat dibaca: { $reason }
 theme-error-too-many = { $file } tidak dibaca: hanya { $max } file tema pertama yang dibaca
+theme-error-kept = { $error }. Tema mempertahankan tampilan saat ini; perbaiki file lalu simpan lagi.
+theme-file-missing = File tema hilang atau kosong. Tema mempertahankan tampilan saat ini; pulihkan file lalu simpan.
+theme-contrast-low = Kontras rendah: “{ $key }” pada “{ $background }” adalah { $ratio }:1. Disarankan minimal { $needed }:1.
 
 file-print = Cetak…
 file-export-pdf = Ekspor sebagai PDF…
@@ -889,6 +901,18 @@ tools-compare-committed = Bandingkan dengan Versi Commit
 compare-committed-label = Versi commit
 edit-next-change = Perubahan Berikutnya
 edit-prev-change = Perubahan Sebelumnya
+edit-stage-change = Stage Perubahan
+edit-discard-change = Buang Perubahan
+change-staged = Perubahan { $index } dari { $total } di-stage.
+change-staged-unsaved = Perubahan { $index } dari { $total } di-stage dari teks di editor (belum disimpan).
+change-discarded = Perubahan { $index } dari { $total } dibuang.
+change-already-staged = Perubahan { $index } sudah di-stage.
+change-none-here = Tidak ada perubahan di posisi kursor.
+change-err-no-git = Git tidak ditemukan. Tidak ada yang diubah.
+change-err-locked = Git sedang sibuk dengan operasi lain (index.lock). Coba lagi sebentar lagi.
+change-err-conflict = File ini memiliki konflik merge. Selesaikan dulu.
+change-err-failed = Perubahan tidak dapat di-stage: { $reason }. Teks Anda tidak berubah.
+change-err-encoding = Hanya file UTF-8 yang dapat di-stage. Tidak ada yang diubah.
 settings-change-marks = Tandai baris yang berubah di margin
 change-added = Perubahan { $index } dari { $total }, { $count ->
     [1] baris { $first }
@@ -920,3 +944,54 @@ vim-announce-insert = Mode sisip
 vim-announce-visual = Mode visual
 vim-announce-visual-line = Mode baris visual
 vim-too-large = Jumlah itu akan menghasilkan terlalu banyak teks. Tidak ada yang diubah.
+
+# Extension packages, data only (#942). A package is a folder in the
+# extensions folder; “package” and “extension” mean that, not a software
+# update or a spelling dictionary.
+extensions-open-folder = Buka folder ekstensi
+extensions-folder-failed = Folder ekstensi tidak dapat dibuka: { $reason }
+extension-error-package = { $package }: { $reason }
+extension-error-manifest = package.toml tidak ada atau tidak valid
+extension-error-id = nama folder hanya boleh memakai a-z, 0-9, dan “-”, paling banyak 32 karakter
+extension-error-limit = lebih dari { $max } { $what }
+extension-what-packages = paket
+extension-what-files = berkas
+extension-error-link = “{ $file }” adalah tautan; tautan tidak diikuti
+extension-error-recipe = { $file } bukan teks UTF-8 berukuran paling besar { $max } KB
+extension-error-clash = “{ $name }” sudah dipakai; yang ini tidak dimuat
+extension-error-claimed = “{ $name }” memakai jenis berkas yang sudah ditangani bahasa bawaan; yang ini tidak dimuat
+extension-error-more = dan { $count } masalah lagi
+extension-what-recipe-mb = MB berkas resep
+
+settings-icons = Ikon
+settings-icons-default = Text³ (bawaan)
+icon-pack-error-size = Paket ikon “{ $name }” lebih besar dari { $max } KB; ikon bawaan digunakan
+icon-pack-error-encoding = Paket ikon “{ $name }” bukan teks UTF-8; ikon bawaan digunakan
+icon-pack-error-read = Paket ikon “{ $name }” tidak dapat dibaca: { $reason }
+icon-pack-skipped = Paket ikon “{ $name }”: { $count } tidak dipakai, ikon bawaan digambar sebagai gantinya. Masalah pertama di baris { $line }: { $reason }
+icon-pack-why-syntax = tidak dipahami
+icon-pack-why-range = angka di luar -2 sampai 18 (jari-jari lingkaran 0,1 sampai 10)
+icon-pack-why-size = terlalu banyak segmen atau titik
+icon-pack-why-duplicate = ikon didefinisikan dua kali
+icon-pack-why-many = hanya 200 ikon pertama yang dibaca
+
+# Recipes (#956)
+menu-recipes = Resep
+tools-run-recipe = Jalankan Resep…
+tools-open-recipes-folder = Buka Folder Resep
+recipe-palette-entry = Resep: { $name }
+recipe-pick-hint = Pilih resep untuk dijalankan
+recipe-pick-none = Belum ada resep. Taruh berkas .t3recipe.json di folder resep (Alat › Resep › Buka Folder Resep).
+recipe-error-step-failed = Langkah { $n } ({ $action }) tidak dapat dijalankan: { $reason }. Teks Anda tidak diubah.
+recipe-error-unknown-step = Resep ini memakai tindakan yang tidak dimiliki Text³ ({ $id }). Resep tidak dijalankan.
+recipe-error-invalid = Berkas resep ini tidak valid. Teks Anda tidak diubah.
+recipe-cancelled = Resep dibatalkan. Teks Anda tidak diubah.
+recipe-done = Resep selesai. Langkah: { $count }. Urungkan mengembalikannya.
+recipe-stale = Teks berubah saat resep berjalan. Teks Anda tidak diubah.
+recipe-reason-too-large = hasilnya lebih besar dari 64 MB
+recipe-running = Menjalankan { $name }…
+recipe-preview-title = Pratinjau: { $name }
+recipe-preview-confirm = Terapkan Resep
+recipe-folder-failed = Folder resep tidak dapat dibuka: { $reason }
+recipe-loading = Mencari resep…
+recipe-error-crashed = Resep berhenti tiba-tiba. Teks Anda tidak diubah.

@@ -32,6 +32,8 @@ pub struct ViewOptions {
     pub changes: Option<ChangeMarks>,
     /// Line numbers and fold markers (hidden in distraction-free mode).
     pub gutter: bool,
+    /// Index in `highlights` of the match the find bar is on (#934).
+    pub current_match: Option<usize>,
     /// The minimap strip at the right edge (View › Minimap).
     pub minimap: bool,
     /// Misspelled words (absolute char ranges, ascending), underlined.
@@ -81,10 +83,12 @@ pub(crate) enum VimRoute {
 
 /// Route `event` for the Vim layer in `mode`. Cmd, Ctrl and Alt chords
 /// (the menus' and the palette's shortcuts) always pass, except Ctrl+R in
-/// Normal mode; navigation keys pass in every mode.
+/// Normal mode. Navigation keys pass, except that the arrows, Home and End
+/// are motions in Visual mode, so that they extend the selection.
 pub(crate) fn vim_route(event: &Event, mode: text3_core::vim::Mode) -> VimRoute {
     use text3_core::vim::{Key as VKey, KeyCode, Mode};
     let insert = mode == Mode::Insert;
+    let visual = matches!(mode, Mode::Visual | Mode::VisualLine);
     match event {
         Event::Text(t) => {
             let mut chars = t.chars();
@@ -110,6 +114,12 @@ pub(crate) fn vim_route(event: &Event, mode: text3_core::vim::Mode) -> VimRoute 
                 Key::Escape => VimRoute::Feed(VKey::esc()),
                 Key::Enter if insert => VimRoute::Feed(VKey::new(KeyCode::Enter)),
                 Key::Backspace if insert => VimRoute::Feed(VKey::new(KeyCode::Backspace)),
+                Key::ArrowUp if visual => VimRoute::Feed(VKey::ch('k')),
+                Key::ArrowDown if visual => VimRoute::Feed(VKey::ch('j')),
+                Key::ArrowLeft if visual => VimRoute::Feed(VKey::ch('h')),
+                Key::ArrowRight if visual => VimRoute::Feed(VKey::ch('l')),
+                Key::Home if visual => VimRoute::Feed(VKey::ch('0')),
+                Key::End if visual => VimRoute::Feed(VKey::ch('$')),
                 Key::ArrowUp
                 | Key::ArrowDown
                 | Key::ArrowLeft
@@ -156,6 +166,29 @@ pub struct ChangeMarks {
     pub tips: [String; 3],
 }
 
+/// The width of a change bar; `wide` in high contrast.
+const fn change_bar_width(wide: bool) -> f32 {
+    if wide { 4.0 } else { 3.0 }
+}
+
+/// The room left of the line numbers: 1.5 columns, or what a change bar
+/// and a bookmark dot need where the font is small (#899).
+fn number_margin(char_w: f32, wide: bool) -> f32 {
+    (1.5 * char_w).max(change_bar_width(wide) + 4.0)
+}
+
+/// The bookmark dot's centre and radius, from the gutter's left edge:
+/// at `x`, or further right to stay clear of a change bar (#899). Where
+/// the line numbers, which start at `numbers`, leave little room (small
+/// fonts), the dot shrinks to fit between the two.
+fn bookmark_dot(x: f32, numbers: f32, wide: bool) -> (f32, f32) {
+    let bar = change_bar_width(wide);
+    let room = numbers - bar;
+    let r = ((room - 2.0) / 2.0).clamp(1.5, 2.5);
+    let gap = (room - 2.0 * r - 0.5).clamp(0.5, 1.5);
+    (x.max(bar + gap + r), r)
+}
+
 /// Paint a change mark (#466 G1) for a row, `row` starting at the
 /// gutter's left edge: a solid bar for added lines, a striped one (3 on, 2 off,
 /// in document coordinates from `top`) for changed ones, both in the
@@ -169,7 +202,7 @@ fn change_bar(
     color: egui::Color32,
 ) {
     let (x, y, h) = (row.left(), row.top(), row.height());
-    let w = if wide { 4.0 } else { 3.0 };
+    let w = change_bar_width(wide);
     if kind == text3_tools::changes::MarkKind::Added {
         painter.rect_filled(Rect::from_min_size(pos2(x, y), vec2(w, h)), 0.0, color);
         return;
@@ -218,6 +251,10 @@ pub struct ContextLabels {
     pub copy: String,
     pub paste: String,
     pub select_all: String,
+    /// Stage Change and Discard Change, shown with a change at the caret
+    /// (#929).
+    pub stage_change: String,
+    pub discard_change: String,
 }
 
 /// The widest text in a popup menu (points): a spelling suggestion in
@@ -638,6 +675,9 @@ pub struct EditorView {
     pub long_parts: Vec<std::ops::Range<usize>>,
     /// Add to Dictionary / Ignore chosen in the right-click menu.
     pub spell_action: Option<SpellAction>,
+    /// Stage (true) or Discard Change chosen in the right-click menu
+    /// (#929); the shell runs it.
+    pub change_action: Option<bool>,
     /// The spelling part (word and suggestions) the right-click menu was
     /// last drawn with, while it is open: when it changes the menu is
     /// measured again before it is shown (#413).
@@ -1164,7 +1204,7 @@ impl EditorView {
             }
         };
         let painter = ui.painter_at(strip.expand2(vec2(1.0, 0.0)));
-        painter.rect_filled(strip, 0.0, palette.surface);
+        painter.rect_filled(strip, 0.0, palette.minimap_bg());
         painter.vline(
             strip.left() - 0.5,
             strip.y_range(),
@@ -1181,7 +1221,16 @@ impl EditorView {
             ),
             vec2(MINI_W, (on_screen * MINI_PITCH).max(2.0)),
         );
-        if palette.high_contrast {
+        if let Some(c) = palette.ui.minimap_view {
+            // The theme's own colour (#935): a faint fill, a solid outline.
+            painter.rect(
+                view,
+                0.0,
+                c.gamma_multiply(0.25),
+                Stroke::new(if palette.high_contrast { 2.0 } else { 1.0 }, c),
+                egui::StrokeKind::Inside,
+            );
+        } else if palette.high_contrast {
             painter.rect_stroke(
                 view,
                 0.0,
@@ -1296,7 +1345,7 @@ impl EditorView {
         let digits = line_count0.to_string().len().max(3) as f32;
         // Line numbers, then a fold marker column.
         let gutter_w = if opts.gutter {
-            (digits + 3.5) * char_w
+            number_margin(char_w, palette.high_contrast) + (digits + 2.0) * char_w
         } else {
             char_w
         };
@@ -1584,6 +1633,7 @@ impl EditorView {
             let has_selection = editor.selections().iter().any(|s| !s.is_empty());
             let caret = editor.selections().primary().head;
             let mut spell_action = None;
+            let mut change_action = None;
             let spell_menu = opts
                 .spell_menu
                 .as_ref()
@@ -1669,6 +1719,28 @@ impl EditorView {
                     editor.execute(Command::SelectAll);
                     done = true;
                 }
+                // A change at the caret: Stage and Discard (#929).
+                let in_change = opts.changes.as_ref().is_some_and(|c| {
+                    let rope = editor.document().rope();
+                    text3_tools::changes::at_line(
+                        &c.list,
+                        rope.len_lines(),
+                        rope.char_to_line(caret),
+                    )
+                    .is_some()
+                });
+                if in_change {
+                    ui.separator();
+                    if !labels.stage_change.is_empty() && ui.button(&labels.stage_change).clicked()
+                    {
+                        change_action = Some(true);
+                        done = true;
+                    }
+                    if ui.button(&labels.discard_change).clicked() {
+                        change_action = Some(false);
+                        done = true;
+                    }
+                }
                 if done {
                     changed = true;
                     response.request_focus();
@@ -1679,6 +1751,9 @@ impl EditorView {
 
             if spell_action.is_some() {
                 self.spell_action = spell_action;
+            }
+            if change_action.is_some() {
+                self.change_action = change_action;
             }
             if !response.dragged() {
                 self.block_from = None;
@@ -1773,6 +1848,10 @@ impl EditorView {
                                     && editor.selections().len() > 1
                                 {
                                     editor.execute(Command::SingleSelection);
+                                }
+                                // Home after a count is no digit of it.
+                                if matches!(event, Event::Key { key: Key::Home, .. }) {
+                                    vim.reset_pending();
                                 }
                                 let r = editor.vim_key(vim, key);
                                 self.vim_too_large |= r.too_large;
@@ -2064,6 +2143,10 @@ impl EditorView {
                 list.frame = frame_nr;
             }
 
+            // Visual mode ends with the selection it made.
+            if let Some(v) = self.vim.as_deref_mut() {
+                editor.vim_sync(v);
+            }
             // Block caret in the Vim Normal and Visual modes (#959).
             let vim_block = self
                 .vim
@@ -2139,9 +2222,20 @@ impl EditorView {
                 .then(|| text3_core::selection::matching_bracket(rope, primary_head, 20_000))
                 .flatten();
             let mut caret_rect = None;
+            // A theme's own gutter background (#934); none unless set.
+            if let (true, Some(c)) = (opts.gutter, palette.ui.gutter) {
+                painter.rect_filled(
+                    Rect::from_min_max(origin, pos2(text_x, origin.y + content_h)),
+                    0.0,
+                    c,
+                );
+            }
             self.long_parts.clear();
             // The rows' lines, read top to bottom (#311).
             let mut lines = LineWalker::new(rope);
+            let match_outline = palette.find_match_outline();
+            // Opaque, so that a selected match does not mix two fills.
+            let selection_fill = palette.text_selection();
             for row in first..last {
                 let seg = rows.at(row);
                 let line = seg.line;
@@ -2188,17 +2282,42 @@ impl EditorView {
                     gx + galley.pos_from_cursor(CCursor::new(col)).min.x
                 };
 
-                let first_hit = highlights.partition_point(|h| h.end <= start);
-                for h in highlights[first_hit..]
-                    .iter()
-                    .take_while(|h| h.start < row_end)
+                // A theme's current-line colour (#934); none unless set.
+                if let Some(c) = palette.ui.current_line
+                    && caret_lines.contains(&line)
+                    && seg.start == 0
                 {
-                    let x0 = x_of(h.start.max(start));
-                    let x1 = x_of(h.end.min(seg_end)).max(x0 + 2.0);
                     painter.rect_filled(
-                        Rect::from_min_max(pos2(x0, y), pos2(x1, y + row_h)),
+                        Rect::from_min_max(pos2(text_x, y), pos2(rect.right(), y + row_h)),
+                        0.0,
+                        c,
+                    );
+                }
+                // Find matches: fills under the selection, cues over it.
+                let first_hit = highlights.partition_point(|h| h.end <= start);
+                let hits = || {
+                    highlights[first_hit..]
+                        .iter()
+                        .enumerate()
+                        .take_while(|(_, h)| h.start < row_end)
+                        .map(|(i, h)| {
+                            let x0 = x_of(h.start.max(start));
+                            let x1 = x_of(h.end.min(seg_end)).max(x0 + 2.0);
+                            (
+                                opts.current_match == Some(first_hit + i),
+                                Rect::from_min_max(pos2(x0, y), pos2(x1, y + row_h)),
+                            )
+                        })
+                };
+                for (current, at) in hits() {
+                    painter.rect_filled(
+                        at,
                         2.0,
-                        palette.warning.gamma_multiply(0.35),
+                        if current {
+                            palette.find_match_current_bg()
+                        } else {
+                            palette.find_match_bg()
+                        },
                     );
                 }
 
@@ -2219,22 +2338,39 @@ impl EditorView {
                     painter.rect_filled(
                         Rect::from_min_max(pos2(x0, y), pos2(x1, y + row_h)),
                         0.0,
-                        palette.selection(),
+                        selection_fill,
+                    );
+                }
+                for (current, at) in hits() {
+                    // A theme's own `match-current` shows while selected.
+                    if let (true, Some(c)) = (current, palette.ui.find_match_current) {
+                        painter.rect_filled(at, 2.0, c);
+                    }
+                    // A fill that needs no outline still shows as one
+                    // where the selection covers it.
+                    let c = match_outline.unwrap_or(if current {
+                        palette.find_match_current_bg()
+                    } else {
+                        palette.find_match_bg()
+                    });
+                    let width = if current { 2.0 } else { 1.0 };
+                    painter.rect_stroke(
+                        at,
+                        2.0,
+                        egui::Stroke::new(width, c),
+                        egui::StrokeKind::Inside,
                     );
                 }
 
                 let caret_line = caret_lines.contains(&line);
                 // Bookmark: a small accent dot in the margin left of the
-                // number, first row of the line only; the gutter keeps its
-                // width.
+                // number, first row of the line only.
                 if seg.start == 0 && opts.gutter && opts.marks.binary_search(&line).is_ok() {
                     let digits_w = (line_count0.to_string().len().max(3)) as f32 * char_w;
-                    let x = text_x - 2.0 * char_w - digits_w - 0.6 * char_w;
-                    painter.circle_filled(
-                        pos2(x.max(origin.x + 6.0), y + row_h / 2.0),
-                        3.0,
-                        palette.accent,
-                    );
+                    let numbers = text_x - 2.0 * char_w - digits_w - origin.x;
+                    let (x, r) =
+                        bookmark_dot(numbers - 0.6 * char_w, numbers, palette.high_contrast);
+                    painter.circle_filled(pos2(origin.x + x, y + row_h / 2.0), r, palette.accent);
                 }
                 // Change marks (#466): every row of the line; a folded
                 // row stands for the lines it hides.
@@ -2258,17 +2394,28 @@ impl EditorView {
                     let gx0 = origin.x;
                     if let Some(k) = kind {
                         let row_rect = Rect::from_min_size(pos2(gx0, y), vec2(0.0, row_h));
-                        change_bar(&painter, k, row_rect, origin.y, wide, palette.accent);
+                        let c = if k == text3_tools::changes::MarkKind::Added {
+                            palette.change_added_colour()
+                        } else {
+                            palette.change_modified_colour()
+                        };
+                        change_bar(&painter, k, row_rect, origin.y, wide, c);
                     }
                     let deleted_here = seg.start == 0 && deleted_before(&ch.list, line);
                     let deleted_end = seg.last
                         && line + 1 == line_count0
                         && deleted_before(&ch.list, line_count0);
                     if deleted_here {
-                        deleted_mark(&painter, gx0, y, wide, palette.error);
+                        deleted_mark(&painter, gx0, y, wide, palette.change_deleted_colour());
                     }
                     if deleted_end {
-                        deleted_mark(&painter, gx0, y + row_h, wide, palette.error);
+                        deleted_mark(
+                            &painter,
+                            gx0,
+                            y + row_h,
+                            wide,
+                            palette.change_deleted_colour(),
+                        );
                     }
                     if let Some(p) = gutter_pointer
                         && p.x < gx0 + 8.0
@@ -2296,7 +2443,7 @@ impl EditorView {
                         (line + 1).to_string(),
                         font.clone(),
                         if caret_line {
-                            palette.text
+                            palette.line_number_active_colour()
                         } else {
                             palette.muted
                         },
@@ -2366,7 +2513,7 @@ impl EditorView {
                             painter.rect_stroke(
                                 r,
                                 2.0,
-                                Stroke::new(1.0, palette.muted),
+                                Stroke::new(1.0, palette.bracket_match_colour()),
                                 egui::StrokeKind::Inside,
                             );
                         }
@@ -3026,7 +3173,13 @@ fn line_job(
         if a > cursor {
             job.append(&text[cursor..a], 0.0, plain.clone());
         }
-        let fmt = TextFormat::simple(font.clone(), theme::syntax(palette, s.style));
+        let color = theme::syntax(palette, s.style);
+        let bits = theme::syntax_font(palette, s.style);
+        let fmt = if bits == 0 {
+            TextFormat::simple(font.clone(), color)
+        } else {
+            theme::token_format(font, color, bits)
+        };
         job.append(&text[a..b], 0.0, fmt);
         cursor = b;
     }
@@ -3039,6 +3192,54 @@ fn line_job(
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// The bookmark dot touches neither the change bar nor the line
+    /// number (#899), also in the narrowest font at the smallest size
+    /// (4 pt columns).
+    #[test]
+    fn bookmark_dot_is_clear_of_the_change_bar_and_the_number() {
+        for wide in [false, true] {
+            for char_w in [4.0, 4.8, 5.4, 7.2, 12.0, 30.0] {
+                let numbers = number_margin(char_w, wide);
+                let (x, r) = bookmark_dot(numbers - 0.6 * char_w, numbers, wide);
+                let bar = change_bar_width(wide);
+                assert!(x - r >= bar + 0.5, "{char_w} {wide}: bar");
+                assert!(x + r <= numbers - 0.49, "{char_w} {wide}: number");
+            }
+            assert_eq!(bookmark_dot(36.0, 40.0, wide), (36.0, 2.5));
+        }
+    }
+
+    /// Font styles reach the layout job (#936): none set gives the plain
+    /// format (same galley cache key as before), italic and underline
+    /// differ, bold alone draws as regular.
+    #[test]
+    fn line_job_applies_token_font_styles() {
+        use crate::theme::{SyntaxStyles, font};
+        use text3_language::Style;
+        let font_id = FontId::monospace(14.0);
+        let spans = [CharSpan {
+            range: 0..2,
+            style: Style::Keyword,
+        }];
+        let base = theme::DARK;
+        let plain = line_job("fn x".into(), 0, &spans, &font_id, &base);
+        let want = egui::text::TextFormat::simple(font_id.clone(), base.syntax.keyword);
+        assert_eq!(plain.sections[0].format, want);
+        let mut p = base;
+        p.ui.styles = SyntaxStyles {
+            keyword: font::ITALIC | font::UNDERLINE,
+            ..SyntaxStyles::NONE
+        };
+        let job = line_job("fn x".into(), 0, &spans, &font_id, &p);
+        let f = &job.sections[0].format;
+        assert!(f.italics);
+        assert_eq!(f.underline.color, base.syntax.keyword);
+        assert!(!job.sections[1].format.italics, "plain text stays plain");
+        p.ui.styles.keyword = font::BOLD;
+        let job = line_job("fn x".into(), 0, &spans, &font_id, &p);
+        assert_eq!(job.sections[0].format, want, "bold alone: regular face");
+    }
 
     /// Minimap blocks: runs of non-blank characters per display row, tabs
     /// to the next stop, folded lines skipped.
@@ -3221,6 +3422,7 @@ mod tests {
                 marks: Vec::new(),
                 changes: None,
                 gutter: true,
+                current_match: None,
                 spelling: Vec::new(),
                 spell_menu: None,
                 minimap: false,
@@ -3256,6 +3458,84 @@ mod tests {
         }
     }
 
+    /// #991: selected text has one opaque fill behind it, also on a find
+    /// match; the match outlines are drawn over it, the current match's
+    /// thicker. A theme's own `match-current` shows while selected.
+    #[test]
+    fn a_selected_match_has_one_fill_and_its_outline_on_top() {
+        let own = egui::Color32::from_rgb(1, 2, 3);
+        let mut with_current = crate::theme::DARK;
+        with_current.ui.find_match_current = Some(own);
+        // A fill clear enough to have no outline of its own.
+        let mut strong = crate::theme::DARK;
+        strong.ui.find_match = Some(egui::Color32::from_gray(150));
+        assert!(strong.find_match_outline().is_none());
+        for p in [
+            &crate::theme::DARK,
+            Box::leak(Box::new(with_current)),
+            Box::leak(Box::new(strong)),
+        ] {
+            let ctx = egui::Context::default();
+            crate::theme::install(&ctx);
+            crate::theme::set_override(&ctx, Some(p));
+            let mut editor = Editor::new();
+            editor.execute(Command::Insert("foo foo".into()));
+            editor.select(0..3);
+            let mut view = EditorView::default();
+            let opts = ViewOptions {
+                font_size: 16.0,
+                indent: "    ".into(),
+                tab_width: 4,
+                wrap: false,
+                menu: ContextLabels::default(),
+                marks: Vec::new(),
+                changes: None,
+                gutter: true,
+                current_match: Some(0),
+                spelling: Vec::new(),
+                spell_menu: None,
+                minimap: false,
+                words: Default::default(),
+                vim: None,
+            };
+            let mut out = ctx.run_ui(egui::RawInput::default(), |ui| {
+                view.show(ui, &mut editor, "Editor", &[0..3, 4..7], &[], &opts);
+            });
+            out.textures_delta.clear();
+            crate::theme::set_override(&ctx, None);
+            let rects: Vec<_> = out
+                .shapes
+                .iter()
+                .filter_map(|c| match &c.shape {
+                    egui::Shape::Rect(r) => Some(r),
+                    _ => None,
+                })
+                .collect();
+            let sel = rects
+                .iter()
+                .position(|r| r.fill == p.text_selection())
+                .expect("an opaque selection");
+            let outline = p
+                .find_match_outline()
+                .unwrap_or(egui::Color32::from_gray(150));
+            let on = |x: &&&egui::epaint::RectShape| x.rect.left() == rects[sel].rect.left();
+            // What is drawn on the selected match after the selection.
+            let over: Vec<_> = rects[sel + 1..].iter().filter(on).collect();
+            let cue = over.iter().find(|r| r.stroke.color == outline).unwrap();
+            assert_eq!(cue.stroke.width, 2.0, "the current match");
+            let fills: Vec<_> = over
+                .iter()
+                .map(|r| r.fill)
+                .filter(|f| *f != egui::Color32::TRANSPARENT)
+                .collect();
+            assert_eq!(fills, Vec::from_iter(p.ui.find_match_current));
+            let other = rects
+                .iter()
+                .filter(|r| r.stroke.color == outline && r.stroke.width == 1.0);
+            assert_eq!(other.count(), 1, "the other match");
+        }
+    }
+
     /// Change marks (#466 G1): a solid accent bar for an added line, a
     /// striped one for a changed line, a triangle in the error colour for
     /// deleted lines, all at the gutter's left edge; nothing without marks.
@@ -3276,6 +3556,7 @@ mod tests {
                 marks: Vec::new(),
                 changes,
                 gutter: true,
+                current_match: None,
                 spelling: Vec::new(),
                 spell_menu: None,
                 minimap: false,
@@ -3311,14 +3592,17 @@ mod tests {
             Change {
                 lines: 0..1,
                 kind: MarkKind::Added,
+                base: 0..0,
             },
             Change {
                 lines: 1..2,
                 kind: MarkKind::Changed,
+                base: 1..2,
             },
             Change {
                 lines: 3..3,
                 kind: MarkKind::Deleted,
+                base: 3..4,
             },
         ];
         let (bars, triangles) = shapes(Some(ChangeMarks {
@@ -3518,6 +3802,7 @@ mod tests {
                     marks: Vec::new(),
                     changes: None,
                     gutter: true,
+                    current_match: None,
                     spelling: Vec::new(),
                     spell_menu: None,
                     minimap: false,
@@ -4715,6 +5000,72 @@ mod tests {
         assert_eq!(p.editor.copy().as_deref(), Some("one\ntwo\n"));
         type_str(&mut p, "d");
         assert_eq!(p.editor.document().text(), "three\n");
+    }
+
+    #[test]
+    fn vim_arrows_home_and_end_extend_the_visual_selection() {
+        let mut p = vim_probe("abcdef\nxyz");
+        type_str(&mut p, "vll");
+        p.frame(vec![key_event(Key::ArrowRight, NONE)]);
+        assert_eq!(p.editor.copy().as_deref(), Some("abcd"));
+        p.frame(vec![key_event(Key::ArrowLeft, NONE)]);
+        assert_eq!(p.editor.copy().as_deref(), Some("abc"));
+        p.frame(vec![key_event(Key::End, NONE)]);
+        assert_eq!(p.editor.copy().as_deref(), Some("abcdef"));
+        // Home is a key of its own, not the digit in a count.
+        type_str(&mut p, "2");
+        p.frame(vec![key_event(Key::Home, NONE)]);
+        assert_eq!(p.editor.copy().as_deref(), Some("a"));
+        p.frame(vec![key_event(Key::ArrowDown, NONE)]);
+        assert_eq!(p.editor.copy().as_deref(), Some("abcdef\nx"));
+        p.frame(vec![key_event(Key::ArrowUp, NONE)]);
+        type_str(&mut p, "d");
+        assert_eq!(p.editor.document().text(), "bcdef\nxyz");
+    }
+
+    #[test]
+    fn vim_visual_ends_when_something_else_changes_the_selection() {
+        use text3_core::vim::Mode;
+        for line in [false, true] {
+            // Page Down, a click and a command from a menu.
+            for how in 0..3 {
+                let text = numbered_lines(100);
+                let mut p = vim_probe(&text);
+                type_str(&mut p, if line { "Vj" } else { "vll" });
+                match how {
+                    0 => {
+                        p.frame(vec![key_event(Key::PageDown, NONE)]);
+                    }
+                    1 => p.editor.set_selection(20, 20),
+                    _ => {
+                        p.editor.execute(Command::SelectAll);
+                    }
+                }
+                // Even when the next key comes in the very same frame.
+                p.frame(typed('d'));
+                assert_eq!(p.editor.document().text(), text, "{line} {how}");
+                let (mode, pending) = p.view.vim_state().unwrap();
+                assert_eq!((mode, pending.as_str()), (Mode::Normal, "d"));
+            }
+        }
+        // The mode shown follows at once, without another key.
+        let mut p = vim_probe("abcdef");
+        type_str(&mut p, "vll");
+        p.editor.set_selection(5, 5);
+        p.frame(Vec::new());
+        assert_eq!(p.view.vim_state().unwrap().0, Mode::Normal);
+    }
+
+    #[test]
+    fn vim_pending_operator_is_dropped_when_the_caret_moves_otherwise() {
+        let mut p = vim_probe("one two three four");
+        type_str(&mut p, "d");
+        p.frame(vec![key_event(Key::ArrowRight, NONE)]);
+        type_str(&mut p, "w");
+        assert_eq!(p.editor.document().text(), "one two three four");
+        // And it is not part of what `.` repeats.
+        type_str(&mut p, "x.");
+        assert_eq!(p.editor.document().text(), "one o three four");
     }
 
     #[test]

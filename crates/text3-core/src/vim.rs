@@ -487,6 +487,12 @@ impl Vim {
         };
         if self.expect_caret != Some(ctx.caret) {
             self.want_col = None;
+            // The caret moved without the machine: a pending operator was
+            // meant for the old place and must not act on the new one.
+            if self.mode.0 != Mode::Insert && !self.idle() && self.expect_caret.is_some() {
+                self.reset_pending();
+                self.rec.clear();
+            }
         }
         let start = (ctx.caret, self.anchor, self.mode.0);
         self.handle(&mut ctx, key);

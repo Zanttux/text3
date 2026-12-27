@@ -5,8 +5,9 @@ they come from this project and were not changed afterwards (D28, #174).
 
 - macOS: Developer ID signing and Apple notarization through the
   maintainer's Apple Developer account. In use since 2026-11-28.
-- Windows: applied for through the SignPath Foundation's free signing for
-  open-source projects. Once the project is accepted, this page will carry
+- Windows: not signed yet. The SignPath Foundation's free signing for
+  open-source projects declined Text³ on 2026-12-03 as too new; the project
+  will apply again after the launch. If it is accepted, this page will carry
   the statement SignPath requires: "Free code signing provided by
   [SignPath.io](https://about.signpath.io), certificate by
   [SignPath Foundation](https://signpath.org)". Until then, Windows builds

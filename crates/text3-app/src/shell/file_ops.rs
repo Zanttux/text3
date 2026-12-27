@@ -60,6 +60,7 @@ impl Shell {
                 // A `.language` file: load it and say how that went.
                 if let Some(path) = &path {
                     self.user_language_saved(path);
+                    self.theme_file_saved(path);
                 }
                 return true;
             }

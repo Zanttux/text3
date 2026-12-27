@@ -132,6 +132,14 @@ settings-theme = Theme
 settings-theme-system = Match system
 settings-theme-system-detail = Follows your system’s light, dark and high-contrast settings.
 settings-theme-open-folder = Open Themes Folder
+settings-theme-import = Import theme…
+settings-theme-import-hint = Choose a TextMate .tmTheme or a VS Code colour theme .json. It is converted once into a .theme file in the themes folder.
+settings-theme-import-done = Imported as { $file }. Colours: { $colours }. Settings not used: { $dropped }.
+settings-theme-import-failed = Could not import { $name }: { $reason }
+settings-theme-import-too-large = The file is larger than 1 MiB.
+settings-theme-import-invalid = The file is not a TextMate .tmTheme or a VS Code colour theme.
+settings-theme-import-no-colours = The theme has no colours Text³ can use.
+settings-theme-import-no-folder = There is no settings folder.
 # Settings › Appearance check box. The arrows scroll the row of open-file tabs sideways.
 settings-tab-scroll-arrows = Show arrows to scroll the tabs
 settings-tab-scroll-arrows-detail = The arrows appear at the left of the tabs when not all tabs fit.
@@ -864,11 +872,15 @@ theme-error-line = { $file }, line { $line }: { $reason }
 theme-error-format = expected key = value
 theme-error-key = unknown key “{ $key }”
 theme-error-color = “{ $key }” is not a #RRGGBB color
+theme-error-style = “{ $key }” can only be followed by bold, italic or underline after its color
 theme-error-name = { $file }: the name is missing
 theme-error-size = { $file } is larger than { $max } KB
 theme-error-encoding = { $file } is not UTF-8 text
 theme-error-read = { $file } could not be read: { $reason }
 theme-error-too-many = { $file } was not read: only the first { $max } theme files are read
+theme-error-kept = { $error }. The theme keeps its current look; fix the file and save again.
+theme-file-missing = The theme file is missing or empty. The theme keeps its current look; restore the file and save it.
+theme-contrast-low = Low contrast: “{ $key }” on “{ $background }” is { $ratio }:1. At least { $needed }:1 is recommended.
 
 # Printing (#468).
 # File menu item and command palette entry. Opens the system print dialog, so it ends in “…”.
@@ -1005,6 +1017,18 @@ tools-compare-committed = Compare with Committed Version
 compare-committed-label = Committed version
 edit-next-change = Next Change
 edit-prev-change = Previous Change
+edit-stage-change = Stage Change
+edit-discard-change = Discard Change
+change-staged = Staged change { $index } of { $total }.
+change-staged-unsaved = Staged change { $index } of { $total } from the text in the editor (not saved yet).
+change-discarded = Discarded change { $index } of { $total }.
+change-already-staged = Change { $index } is already staged.
+change-none-here = There is no change at the caret.
+change-err-no-git = Git was not found. Nothing was changed.
+change-err-locked = Git is busy with another operation (index.lock). Try again in a moment.
+change-err-conflict = This file has merge conflicts. Resolve them first.
+change-err-failed = Could not stage the change: { $reason }. Your text is unchanged.
+change-err-encoding = Only UTF-8 files can be staged. Nothing was changed.
 settings-change-marks = Mark changed lines in the gutter
 change-added = Change { $index } of { $total }, { $count ->
     [1] line { $first }
@@ -1036,3 +1060,57 @@ vim-announce-insert = Insert mode
 vim-announce-visual = Visual mode
 vim-announce-visual-line = Visual line mode
 vim-too-large = That count would produce too much text. Nothing was changed.
+
+# Extension packages, data only (#942). A package is a folder in the
+# extensions folder; “package” and “extension” mean that, not a software
+# update or a spelling dictionary.
+extensions-open-folder = Open Extensions Folder
+extensions-folder-failed = The extensions folder could not be opened: { $reason }
+extension-error-package = { $package }: { $reason }
+extension-error-manifest = package.toml is missing or invalid
+extension-error-id = the folder name may only use a-z, 0-9 and “-”, at most 32 characters
+extension-error-limit = more than { $max } { $what }
+extension-what-packages = packages
+extension-what-files = files
+extension-error-link = “{ $file }” is a link; links are not followed
+extension-error-recipe = { $file } is not UTF-8 text of at most { $max } KB
+extension-error-clash = “{ $name }” is already used; this one was not loaded
+extension-error-claimed = “{ $name }” uses file types that a built-in language already handles; this one was not loaded
+extension-error-more = and { $count } more problems
+extension-what-recipe-mb = MB of recipe files
+
+settings-icons = Icons
+settings-icons-default = Text³ (default)
+icon-pack-error-size = Icon pack “{ $name }” is larger than { $max } KB; the built-in icons are used
+icon-pack-error-encoding = Icon pack “{ $name }” is not UTF-8 text; the built-in icons are used
+icon-pack-error-read = Icon pack “{ $name }” could not be read: { $reason }
+icon-pack-skipped = Icon pack “{ $name }”: { $count } not used, the built-in icons are drawn instead. First problem on line { $line }: { $reason }
+icon-pack-why-syntax = not understood
+icon-pack-why-range = a number is outside -2 to 18 (circle radius 0.1 to 10)
+icon-pack-why-size = too many segments or points
+icon-pack-why-duplicate = the icon is defined twice
+icon-pack-why-many = only the first 200 icons are read
+
+# Recipes (#956)
+menu-recipes = Recipes
+tools-run-recipe = Run Recipe…
+tools-open-recipes-folder = Open Recipes Folder
+recipe-palette-entry = Recipe: { $name }
+recipe-pick-hint = Choose a recipe to run
+recipe-pick-none = No recipes yet. Put .t3recipe.json files in the recipes folder (Tools › Recipes › Open Recipes Folder).
+recipe-error-step-failed = Step { $n } ({ $action }) could not run: { $reason }. Your text was not changed.
+recipe-error-unknown-step = This recipe uses an action Text³ does not have ({ $id }). It was not run.
+recipe-error-invalid = This recipe file is not valid. Your text was not changed.
+recipe-cancelled = Recipe cancelled. Your text was not changed.
+recipe-done = Recipe finished, { $count ->
+    [one] { $count } step
+   *[other] { $count } steps
+}. Undo reverts it.
+recipe-stale = The text changed while the recipe ran. Your text was not changed.
+recipe-reason-too-large = the result is larger than 64 MB
+recipe-running = Running { $name }…
+recipe-preview-title = Preview: { $name }
+recipe-preview-confirm = Apply Recipe
+recipe-folder-failed = The recipes folder could not be opened: { $reason }
+recipe-loading = Looking for recipes…
+recipe-error-crashed = The recipe stopped unexpectedly. Your text was not changed.

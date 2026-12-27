@@ -120,6 +120,14 @@ settings-theme = 主題
 settings-theme-system = 跟隨系統
 settings-theme-system-detail = 跟隨系統的淺色、深色與高對比設定。
 settings-theme-open-folder = 開啟主題資料夾
+settings-theme-import = 匯入佈景主題…
+settings-theme-import-hint = 選擇 TextMate 的 .tmTheme 或 VS Code 色彩主題 (.json)。它會一次性轉換為佈景主題資料夾中的 .theme 檔案。
+settings-theme-import-done = 已匯入為 { $file }。顏色：{ $colours }。未使用的設定：{ $dropped }。
+settings-theme-import-failed = 無法匯入 { $name }：{ $reason }
+settings-theme-import-too-large = 檔案大於 1 MiB。
+settings-theme-import-invalid = 此檔案不是 TextMate .tmTheme，也不是 VS Code 色彩主題。
+settings-theme-import-no-colours = 主題中沒有 Text³ 可用的顏色。
+settings-theme-import-no-folder = 沒有設定資料夾。
 # Settings › Appearance check box. The arrows scroll the row of open-file tabs sideways.
 settings-tab-scroll-arrows = 顯示捲動標籤頁的箭頭
 settings-tab-scroll-arrows-detail = 標籤頁放不下時，箭頭會顯示在標籤頁左側。
@@ -808,11 +816,15 @@ theme-error-line = { $file }，第 { $line } 行：{ $reason }
 theme-error-format = 應為「鍵 = 值」
 theme-error-key = 未知的鍵「{ $key }」
 theme-error-color = 「{ $key }」不是 #RRGGBB 色彩
+theme-error-style = 「{ $key }」的色彩之後只能是 bold、italic 或 underline
 theme-error-name = { $file }：缺少名稱
 theme-error-size = { $file } 大於 { $max } KB
 theme-error-encoding = { $file } 不是 UTF-8 文字
 theme-error-read = 無法讀取 { $file }：{ $reason }
 theme-error-too-many = 未讀取 { $file }：只讀取前 { $max } 個佈景主題檔案
+theme-error-kept = { $error }。主題維持目前外觀；請修正檔案後重新儲存。
+theme-file-missing = 主題檔案遺失或為空。主題維持目前外觀；請還原檔案並儲存。
+theme-contrast-low = 對比度低：「{ $key }」在「{ $background }」上為 { $ratio }:1。建議至少 { $needed }:1。
 
 file-print = 列印…
 file-export-pdf = 匯出為 PDF…
@@ -889,6 +901,18 @@ tools-compare-committed = 與已提交版本比較
 compare-committed-label = 已提交版本
 edit-next-change = 下一處變更
 edit-prev-change = 上一處變更
+edit-stage-change = 暫存變更
+edit-discard-change = 捨棄變更
+change-staged = 已暫存第 { $index } 處變更（共 { $total } 處）。
+change-staged-unsaved = 已從編輯器中的文字暫存第 { $index } 處變更（共 { $total } 處，尚未儲存）。
+change-discarded = 已捨棄第 { $index } 處變更（共 { $total } 處）。
+change-already-staged = 第 { $index } 處變更已暫存。
+change-none-here = 游標處沒有變更。
+change-err-no-git = 找不到 Git。未做任何變更。
+change-err-locked = Git 正忙於其他作業（index.lock）。請稍後再試。
+change-err-conflict = 此檔案有合併衝突。請先解決。
+change-err-failed = 無法暫存該變更：{ $reason }。您的文字未改變。
+change-err-encoding = 只能暫存 UTF-8 檔案。未做任何變更。
 settings-change-marks = 在邊欄標示已變更的行
 change-added = 第 { $index }/{ $total } 處變更，{ $count ->
     [1] 第 { $first } 行
@@ -920,3 +944,54 @@ vim-announce-insert = 插入模式
 vim-announce-visual = 視覺模式
 vim-announce-visual-line = 視覺行模式
 vim-too-large = 該次數會產生過多文字。未做任何變更。
+
+# Extension packages, data only (#942). A package is a folder in the
+# extensions folder; “package” and “extension” mean that, not a software
+# update or a spelling dictionary.
+extensions-open-folder = 開啟擴充功能資料夾
+extensions-folder-failed = 無法開啟擴充功能資料夾：{ $reason }
+extension-error-package = { $package }：{ $reason }
+extension-error-manifest = package.toml 遺失或無效
+extension-error-id = 資料夾名稱只能使用 a-z、0-9 和「-」，最多 32 個字元
+extension-error-limit = 超過 { $max } 個{ $what }
+extension-what-packages = 套件
+extension-what-files = 檔案
+extension-error-link = 「{ $file }」是連結；不會跟隨連結
+extension-error-recipe = { $file } 不是不超過 { $max } KB 的 UTF-8 文字
+extension-error-clash = 「{ $name }」已被使用；此項未載入
+extension-error-claimed = 「{ $name }」使用內建語言已處理的檔案類型；此項未載入
+extension-error-more = 以及另外 { $count } 個問題
+extension-what-recipe-mb = MB 的配方檔案
+
+settings-icons = 圖示
+settings-icons-default = Text³（預設）
+icon-pack-error-size = 圖示包「{ $name }」超過 { $max } KB，將使用內建圖示
+icon-pack-error-encoding = 圖示包「{ $name }」不是 UTF-8 文字，將使用內建圖示
+icon-pack-error-read = 無法讀取圖示包「{ $name }」：{ $reason }
+icon-pack-skipped = 圖示包「{ $name }」：{ $count } 個未使用，改為繪製內建圖示。第一個問題在第 { $line } 行：{ $reason }
+icon-pack-why-syntax = 無法理解
+icon-pack-why-range = 數字超出 -2 到 18 的範圍（圓半徑 0.1 到 10）
+icon-pack-why-size = 線段或點太多
+icon-pack-why-duplicate = 圖示定義了兩次
+icon-pack-why-many = 只讀取前 200 個圖示
+
+# Recipes (#956)
+menu-recipes = 配方
+tools-run-recipe = 執行配方…
+tools-open-recipes-folder = 開啟配方資料夾
+recipe-palette-entry = 配方：{ $name }
+recipe-pick-hint = 選擇要執行的配方
+recipe-pick-none = 尚無配方。請將 .t3recipe.json 檔案放入配方資料夾（工具 › 配方 › 開啟配方資料夾）。
+recipe-error-step-failed = 第 { $n } 步（{ $action }）無法執行：{ $reason }。你的文字未變更。
+recipe-error-unknown-step = 此配方使用了 Text³ 沒有的動作（{ $id }），未執行。
+recipe-error-invalid = 此配方檔案無效。你的文字未變更。
+recipe-cancelled = 配方已取消。你的文字未變更。
+recipe-done = 配方已完成。步驟數：{ $count }。復原可還原。
+recipe-stale = 配方執行期間文字已變更。你的文字未變更。
+recipe-reason-too-large = 結果超過 64 MB
+recipe-running = 正在執行 { $name }…
+recipe-preview-title = 預覽：{ $name }
+recipe-preview-confirm = 套用配方
+recipe-folder-failed = 無法開啟配方資料夾：{ $reason }
+recipe-loading = 正在尋找配方…
+recipe-error-crashed = 配方意外停止。你的文字未變更。

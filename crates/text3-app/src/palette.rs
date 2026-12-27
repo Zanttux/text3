@@ -36,6 +36,8 @@ pub enum Mode {
     Language,
     /// Pick a command to add to the toolbar (#548).
     AddToToolbar,
+    /// Pick a recipe to run (#956).
+    Recipes,
 }
 
 /// One runnable entry as shown in the palette.

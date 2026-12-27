@@ -126,6 +126,7 @@ table.score { border-collapse: collapse; width: 100%; min-width: 44rem; font-siz
 
 /* Features: flat screenshots with captions. */
 .feats { display: grid; grid-template-columns: 1fr 1fr; gap: var(--s12) var(--s8); }
+.plats { margin-top: var(--s12); }
 .feat img { display: block; border: 1px solid var(--line); border-radius: 10px; margin-bottom: var(--s4); }
 .feat p { color: var(--mute); margin-top: var(--s1); max-width: 34rem; }
 .feat.text { border-top: 1px solid var(--line); padding-top: var(--s4); }

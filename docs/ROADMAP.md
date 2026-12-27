@@ -11,7 +11,7 @@
 | M7 | Stable v1 | All P0 gates and human release approval |
 | M8 | Logs, history, macros, optional AI/plugins | Separate ADR and threat model per feature |
 
-No calendar promises. Each milestone is split into small PR-sized tasks. First vertical slice: open UTF-8 file, edit, undo, save atomically, reopen and verify bytes. Do not build all crates upfront; add boundaries as needed. Track requirement IDs and evidence in STATUS.md.
+What the beta (M6) still needs is in [BETA.md](BETA.md). No calendar promises. Each milestone is split into small PR-sized tasks. First vertical slice: open UTF-8 file, edit, undo, save atomically, reopen and verify bytes. Do not build all crates upfront; add boundaries as needed. Track requirement IDs and evidence in STATUS.md.
 
 ## Requested by the owner (2026-11-26)
 - Done (2026-11-26, #78; default apps #164): shell integration — "Open with Text³" and the Explorer context menu from the Windows installer (optional task, per user, ProgID `Text3.Document`), Finder Open With and default app (Info.plist document types, Launch Services), Linux `.desktop` entry with MIME types. Reversible, no elevation by default.
@@ -28,16 +28,23 @@ No calendar promises. Each milestone is split into small PR-sized tasks. First v
   - Done (2026-11-29): line bookmarks (toggle, next/previous, list, clear; follow edits; kept in the session).
   - Done (2026-11-29): minimap (View › Minimap: the document's shape in syntax colours, click or drag to move; off by default).
   - Done (2026-11-29): distraction-free mode (View › Distraction-Free Mode: full screen, chrome hidden, centred column; Esc leaves last).
-  - Done (2026-11-30): more highlighted languages, 22 → 39 (Notepad++ ships about 90): Tree-sitter for Batch, CMake, Diff, INI, Makefile, R and Zig; a small lexer for SQL, Kotlin, Swift, Dart, Scala, Haskell, Elixir, Perl, Objective-C and Dockerfile, whose grammars would add 3–13 MB each.
+  - Done (2026-11-30): more highlighted languages, 22 → 39 (Notepad++ ships about 90): Tree-sitter for Batch, CMake, Diff, INI and Makefile; a small lexer for SQL, Kotlin, Swift, Dart, Scala, Haskell, Elixir, Perl, Objective-C and Dockerfile, whose grammars would add 3–13 MB each (R, Zig and PowerShell moved from Tree-sitter to the lexer later, #975: no symbols for them any more).
   - Done (2026-11-29): Markdown formatting commands (Edit › Markdown: bold, italic, inline code, link, heading, lists, quote) in source view.
   - Extensions (E16): ADR 0007 accepted 2026-12-25 (D58); engine spike started ahead of M8. Optional local/BYOK writing tools stay M8.
 - (2026-12-03) Gaps from the top-5 competitor map (PRODUCT.md, adds VS Code and TextEdit; #357), by priority:
-  - Proposed, awaiting owner approval: extensions ADR and threat model (#464, docs/adr/0007-extensions.md).
+  - Done (2026-12-25): extensions ADR and threat model accepted (#464, docs/adr/0007-extensions.md, D58); follow-ups #941–#945.
   - Done (2026-12-04): word and keyword completion (#465; PRs #476, #500, #517).
-  - Open: Git change marks (#466).
+  - Done (2026-12-24): Git change marks, Next/Previous Change and Compare with Committed Version (#466, #896; D55).
   - Done (2026-12-03): user-defined syntax highlighting from `.language` files (#467; PR #480); Tools › Choose Syntax Language… (2026-12-04, #499).
-  - In progress: print (#468): ADR 0005 and D46 (#534, merged), macOS print panel (#540, merged), Windows print dialog (#536, PR #607), PDF export on macOS and Windows (#537), Linux (#538).
-- (2026-12-04) Toolbar (#548), status bar visual refresh with Sublime Text as reference (#549), optional arrows at the left of the tab strip (#550); each needs a G1 design first.
+  - Done (2026-12-25): print (#468): ADR 0005 and D46 (#534), macOS print panel (#540), Windows print dialog (#536, PR #607), PDF export on macOS and Windows (#537), Linux GTK printing (#538). The owner verified printing on macOS and Windows on 2026-12-25; Linux printing is not yet verified on a real desktop.
+- Done (2026-12-04 onward): toolbar (#548), status bar visual refresh with Sublime Text as reference (#549), optional arrows at the left of the tab strip (#550); each had a G1 design first.
+- Done: macro recording and playback (Tools › Macros; saved macros, run many times). E15's search across directories is Find in Folder.
+- (2026-12-25) Gaps from the competitor research (PRODUCT.md "Competitor research 2026-12-25"), by priority:
+  - Extensions: ADR accepted (#464, D58); engine spike #941, data packages #942, install #943, WASM commands #944, settings #945. Language servers later as a separate opt-in host feature.
+  - Open: folder sidebar file operations (#928).
+  - Done (2026-12-26): Stage Change and Discard Change at the caret (#929, #950; docs/wiki/Change-marks.md).
+  - Open: optional Vim key mode, off by default (#930).
+  - Done (2026-12-25): Smart Actions Base64, URL, UUID and timestamp (#926, PR #940). Open: reusable pipelines (#927).
 
 ## Cross-cutting gates
 M0: name clearance/competition review, brand approval, i18n spike, repository governance approval. M1 onward: localized UI keys and regression tests on every slice. M6: launch locale review, GitHub ruleset verification, security and release dry run. M7: owner-approved name, license, actual funding accounts and verified release artifacts.

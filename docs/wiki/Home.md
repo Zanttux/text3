@@ -19,8 +19,10 @@ every change; see [[Install]].
 ## Guides
 
 - [[Make your own theme]]: write a colour theme file.
+- [[Make your own icon pack]]: redraw the toolbar and tab icons.
 - [[Make your own language]]: highlight a language Text³ does not
   know yet.
+- [[Extension packages]]: share languages and themes as a folder.
 - [[Languages]]: interface languages and syntax highlighting.
 - [[Markdown]]: source, preview, diagrams and formatting commands.
 - [[Large files and logs]]: the log viewer and very large files.

@@ -93,7 +93,9 @@ impl Shell {
                     self.editor().file().is_some() && self.history.is_some()
                 }
                 MenuAction::ClearHistory => self.history.is_some(),
-                MenuAction::OpenLanguagesFolder => self.settings_dir.is_some(),
+                MenuAction::OpenLanguagesFolder | MenuAction::OpenExtensionsFolder => {
+                    self.settings_dir.is_some()
+                }
                 MenuAction::GoToHeading => Self::is_markdown(self.editor()),
                 // Not in the grid or tree (F2 edits a cell there) nor in a
                 // preview on its own.
@@ -130,6 +132,18 @@ impl Shell {
                             PaneContent::Editor | PaneContent::EditorAndPreview
                         )
                 }
+                // The same, and a change at the caret (#929).
+                MenuAction::StageChange | MenuAction::DiscardChange => {
+                    let id = self.ws.active().id;
+                    self.tab_path(id).is_some()
+                        && !self.logs.contains_key(&id)
+                        && !self.changes.known_none(id)
+                        && matches!(
+                            self.pane_mode(id, None),
+                            PaneContent::Editor | PaneContent::EditorAndPreview
+                        )
+                        && self.change_command_enabled(action == MenuAction::StageChange)
+                }
                 MenuAction::CompareCommitted => {
                     let id = self.ws.active().id;
                     self.tab_path(id).is_some()
@@ -144,6 +158,10 @@ impl Shell {
                     !self.macro_cmds.is_empty() && !self.editor().is_recording()
                 }
                 MenuAction::SaveMacro | MenuAction::PlaySavedMacro => !self.editor().is_recording(),
+                MenuAction::RunRecipe => {
+                    !self.editor().document().is_read_only() && self.recipe_job.is_none()
+                }
+                MenuAction::OpenRecipesFolder => self.settings_dir.is_some(),
                 MenuAction::UnpinTab => self.ws.active().pinned,
                 MenuAction::NextSpellingError | MenuAction::PrevSpellingError => {
                     self.spell_enabled(self.ws.active().id)
@@ -339,6 +357,12 @@ impl Shell {
             MenuAction::OpenLanguagesFolder => {
                 if let Some(dir) = self.languages_dir() {
                     self.open_settings_folder(&dir, "language-folder-failed");
+                }
+                return;
+            }
+            MenuAction::OpenExtensionsFolder => {
+                if let Some(dir) = self.extensions_dir() {
+                    self.open_settings_folder(&dir, "extensions-folder-failed");
                 }
                 return;
             }
@@ -758,6 +782,10 @@ impl Shell {
                 self.next_change(action == MenuAction::NextChange);
                 return;
             }
+            MenuAction::StageChange | MenuAction::DiscardChange => {
+                self.change_command(action == MenuAction::StageChange);
+                return;
+            }
             MenuAction::CompareClipboard => {
                 match arboard::Clipboard::new().and_then(|mut c| c.get_text()) {
                     Ok(text) => {
@@ -898,6 +926,14 @@ impl Shell {
             }
             MenuAction::DeleteSavedMacro => {
                 self.palette.open(crate::palette::Mode::MacroDeleteSaved);
+                return;
+            }
+            MenuAction::RunRecipe => {
+                self.palette.open(crate::palette::Mode::Recipes);
+                return;
+            }
+            MenuAction::OpenRecipesFolder => {
+                self.open_recipes_folder();
                 return;
             }
             MenuAction::GoToHeading => {

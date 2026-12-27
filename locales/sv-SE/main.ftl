@@ -124,6 +124,14 @@ settings-theme = Tema
 settings-theme-system = Följ systemet
 settings-theme-system-detail = Följer systemets inställningar för ljust, mörkt och hög kontrast.
 settings-theme-open-folder = Öppna temamappen
+settings-theme-import = Importera tema…
+settings-theme-import-hint = Välj en TextMate .tmTheme eller ett VS Code-färgtema (.json). Det konverteras en gång till en .theme-fil i temamappen.
+settings-theme-import-done = Importerat som { $file }. Färger: { $colours }. Oanvända inställningar: { $dropped }.
+settings-theme-import-failed = Kunde inte importera { $name }: { $reason }
+settings-theme-import-too-large = Filen är större än 1 MiB.
+settings-theme-import-invalid = Filen är varken en TextMate .tmTheme eller ett VS Code-färgtema.
+settings-theme-import-no-colours = Temat har inga färger som Text³ kan använda.
+settings-theme-import-no-folder = Det finns ingen inställningsmapp.
 # Settings › Appearance check box. The arrows scroll the row of open-file tabs sideways.
 settings-tab-scroll-arrows = Visa pilar för att rulla flikarna
 settings-tab-scroll-arrows-detail = Pilarna visas till vänster om flikarna när alla flikar inte får plats.
@@ -837,11 +845,15 @@ theme-error-line = { $file }, rad { $line }: { $reason }
 theme-error-format = förväntade nyckel = värde
 theme-error-key = okänd nyckel ”{ $key }”
 theme-error-color = ”{ $key }” är inte en #RRGGBB-färg
+theme-error-style = ”{ $key }” kan efter färgen bara följas av bold, italic eller underline
 theme-error-name = { $file }: namnet saknas
 theme-error-size = { $file } är större än { $max } kB
 theme-error-encoding = { $file } är inte UTF-8-text
 theme-error-read = { $file } kunde inte läsas: { $reason }
 theme-error-too-many = { $file } lästes inte: bara de första { $max } temafilerna läses
+theme-error-kept = { $error }. Temat behåller sitt nuvarande utseende; rätta filen och spara igen.
+theme-file-missing = Temafilen saknas eller är tom. Temat behåller sitt nuvarande utseende; återställ filen och spara den.
+theme-contrast-low = Låg kontrast: ”{ $key }” på ”{ $background }” är { $ratio }:1. Minst { $needed }:1 rekommenderas.
 
 file-print = Skriv ut…
 file-export-pdf = Exportera som PDF…
@@ -918,6 +930,18 @@ tools-compare-committed = Jämför med incheckad version
 compare-committed-label = Incheckad version
 edit-next-change = Nästa ändring
 edit-prev-change = Föregående ändring
+edit-stage-change = Köa ändring
+edit-discard-change = Kassera ändring
+change-staged = Ändring { $index } av { $total } köad.
+change-staged-unsaved = Ändring { $index } av { $total } köad från texten i editorn (inte sparad ännu).
+change-discarded = Ändring { $index } av { $total } kasserad.
+change-already-staged = Ändring { $index } är redan köad.
+change-none-here = Det finns ingen ändring vid markören.
+change-err-no-git = Git hittades inte. Inget ändrades.
+change-err-locked = Git är upptaget med en annan åtgärd (index.lock). Försök igen om en stund.
+change-err-conflict = Filen har sammanfogningskonflikter. Lös dem först.
+change-err-failed = Ändringen kunde inte köas: { $reason }. Din text är oförändrad.
+change-err-encoding = Bara UTF-8-filer kan köas. Inget ändrades.
 settings-change-marks = Markera ändrade rader i marginalen
 change-added = Ändring { $index } av { $total }, { $count ->
     [1] rad { $first }
@@ -949,3 +973,54 @@ vim-announce-insert = Infogningsläge
 vim-announce-visual = Visuellt läge
 vim-announce-visual-line = Visuellt radläge
 vim-too-large = Det antalet skulle ge för mycket text. Ingenting ändrades.
+
+# Extension packages, data only (#942). A package is a folder in the
+# extensions folder; “package” and “extension” mean that, not a software
+# update or a spelling dictionary.
+extensions-open-folder = Öppna tilläggsmappen
+extensions-folder-failed = Tilläggsmappen kunde inte öppnas: { $reason }
+extension-error-package = { $package }: { $reason }
+extension-error-manifest = package.toml saknas eller är ogiltig
+extension-error-id = mappnamnet får bara använda a-z, 0-9 och ”-”, högst 32 tecken
+extension-error-limit = fler än { $max } { $what }
+extension-what-packages = paket
+extension-what-files = filer
+extension-error-link = ”{ $file }” är en länk; länkar följs inte
+extension-error-recipe = { $file } är inte UTF-8-text på högst { $max } kB
+extension-error-clash = ”{ $name }” används redan; den här lästes inte in
+extension-error-claimed = ”{ $name }” använder filtyper som ett inbyggt språk redan hanterar; den här lästes inte in
+extension-error-more = och { $count } problem till
+extension-what-recipe-mb = MB receptfiler
+
+settings-icons = Ikoner
+settings-icons-default = Text³ (standard)
+icon-pack-error-size = Ikonpaketet ”{ $name }” är större än { $max } KB; de inbyggda ikonerna används
+icon-pack-error-encoding = Ikonpaketet ”{ $name }” är inte UTF-8-text; de inbyggda ikonerna används
+icon-pack-error-read = Ikonpaketet ”{ $name }” kunde inte läsas: { $reason }
+icon-pack-skipped = Ikonpaketet ”{ $name }”: { $count } används inte, de inbyggda ikonerna ritas i stället. Första problemet på rad { $line }: { $reason }
+icon-pack-why-syntax = förstods inte
+icon-pack-why-range = ett tal ligger utanför -2 till 18 (cirkelradie 0,1 till 10)
+icon-pack-why-size = för många segment eller punkter
+icon-pack-why-duplicate = ikonen är definierad två gånger
+icon-pack-why-many = bara de första 200 ikonerna läses
+
+# Recipes (#956)
+menu-recipes = Recept
+tools-run-recipe = Kör recept…
+tools-open-recipes-folder = Öppna receptmappen
+recipe-palette-entry = Recept: { $name }
+recipe-pick-hint = Välj ett recept att köra
+recipe-pick-none = Inga recept ännu. Lägg .t3recipe.json-filer i receptmappen (Verktyg › Recept › Öppna receptmappen).
+recipe-error-step-failed = Steg { $n } ({ $action }) kunde inte köras: { $reason }. Din text ändrades inte.
+recipe-error-unknown-step = Det här receptet använder en åtgärd som Text³ saknar ({ $id }). Det kördes inte.
+recipe-error-invalid = Den här receptfilen är inte giltig. Din text ändrades inte.
+recipe-cancelled = Receptet avbröts. Din text ändrades inte.
+recipe-done = Receptet är klart. Steg: { $count }. Ångra återställer det.
+recipe-stale = Texten ändrades medan receptet kördes. Din text ändrades inte.
+recipe-reason-too-large = resultatet är större än 64 MB
+recipe-running = Kör { $name }…
+recipe-preview-title = Förhandsvisning: { $name }
+recipe-preview-confirm = Använd recept
+recipe-folder-failed = Receptmappen kunde inte öppnas: { $reason }
+recipe-loading = Letar efter recept…
+recipe-error-crashed = Receptet stoppade oväntat. Din text ändrades inte.
