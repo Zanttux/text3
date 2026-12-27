@@ -56,6 +56,16 @@ impl Entry {
             None => self.name.clone(),
         }
     }
+
+    /// [`Self::display`] with a long name cut: the package always shows
+    /// whole, so a name cannot pass for another package's.
+    pub fn short(&self) -> String {
+        let name = elide(&self.name);
+        match &self.label {
+            Some(p) => format!("{name} ({p})"),
+            None => name,
+        }
+    }
 }
 
 /// Read the recipe files of `sources` (sorted by name, user folder first
@@ -80,27 +90,11 @@ pub fn list(sources: &[Source]) -> Vec<Entry> {
         files.sort();
         files.truncate(MAX_FILES);
         for path in files {
-            let stem = path
-                .file_name()
-                .and_then(|n| n.to_str())
-                .map(|n| n.trim_end_matches(SUFFIX).to_owned())
-                .unwrap_or_default();
             let recipe = read(&path);
-            let name = clean_label(&recipe.as_ref().map_or(stem, |r| r.name.clone()));
-            let name = if name.is_empty() {
-                "?".to_owned()
-            } else {
-                name
-            };
-            out.push(Entry {
-                path,
-                name,
-                label: src.label.clone(),
-                recipe,
-            });
+            out.push(entry(path, src.label.clone(), recipe));
         }
     }
-    out.sort_by_cached_key(|e| (e.name.to_lowercase(), e.label.is_some()));
+    sort(&mut out);
     out
 }
 
@@ -130,7 +124,37 @@ fn read(path: &Path) -> Result<Recipe, RecipeError> {
         return Err(RecipeError::TooLarge);
     }
     let text = std::str::from_utf8(&bytes).map_err(|_| RecipeError::Malformed)?;
+    parse_text(text)
+}
+
+fn parse_text(text: &str) -> Result<Recipe, RecipeError> {
     recipe::parse(text.strip_prefix('\u{feff}').unwrap_or(text))
+}
+
+/// The entry for a recipe file of an extension package (#942), from its
+/// text: the package loader has read it under its own rules.
+pub fn package_entry(path: PathBuf, package: &str, text: &str) -> Entry {
+    entry(path, Some(package.to_owned()), parse_text(text))
+}
+
+fn entry(path: PathBuf, label: Option<String>, recipe: Result<Recipe, RecipeError>) -> Entry {
+    let stem = path
+        .file_name()
+        .and_then(|n| n.to_str())
+        .map(|n| n.trim_end_matches(SUFFIX).to_owned())
+        .unwrap_or_default();
+    let name = clean_label(&recipe.as_ref().map_or(stem, |r| r.name.clone()));
+    Entry {
+        path,
+        name: if name.is_empty() { "?".into() } else { name },
+        label,
+        recipe,
+    }
+}
+
+/// By name; the user's own before a package's of the same name.
+pub fn sort(entries: &mut [Entry]) {
+    entries.sort_by_cached_key(|e| (e.name.to_lowercase(), e.label.is_some()));
 }
 
 /// Longest label kept by [`clean_label`], in characters.
