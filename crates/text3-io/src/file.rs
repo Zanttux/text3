@@ -584,11 +584,12 @@ pub fn write_atomic(
         .parent()
         .filter(|p| !p.as_os_str().is_empty())
         .unwrap_or(Path::new("."));
-    let tmp = TempFile::create_in(dir)?;
+    let tmp = TempFile::create_in(dir, permissions.is_some())?;
     let mut file = &tmp.file;
     file.write_all(bytes)?;
+    // After the content: writing would clear a set-user-ID bit again.
     if let Some(perms) = permissions {
-        fs::set_permissions(&tmp.path, perms)?;
+        tmp.file.set_permissions(perms)?;
     }
     tmp.file.sync_all()?;
     let meta = tmp.file.metadata()?;
@@ -616,11 +617,12 @@ pub fn write_new(
     permissions: Option<fs::Permissions>,
     names: impl IntoIterator<Item = PathBuf>,
 ) -> io::Result<PathBuf> {
-    let tmp = TempFile::create_in(dir)?;
+    let tmp = TempFile::create_in(dir, permissions.is_some())?;
     let mut file = &tmp.file;
     file.write_all(bytes)?;
+    // After the content: writing would clear a set-user-ID bit again.
     if let Some(perms) = permissions {
-        fs::set_permissions(&tmp.path, perms)?;
+        tmp.file.set_permissions(perms)?;
     }
     tmp.file.sync_all()?;
     for target in names {
@@ -647,7 +649,8 @@ pub fn write_new(
 
 /// A temporary file next to the target, removed on drop unless persisted.
 /// Created with default permissions (0666 minus umask on Unix) so new files
-/// get the same mode any other program would give them.
+/// get the same mode any other program would give them; when the caller sets
+/// permissions afterwards, only the owner can read it until then (#1020).
 struct TempFile {
     path: PathBuf,
     file: fs::File,
@@ -655,7 +658,7 @@ struct TempFile {
 }
 
 impl TempFile {
-    fn create_in(dir: &Path) -> io::Result<Self> {
+    fn create_in(dir: &Path, private: bool) -> io::Result<Self> {
         use std::sync::atomic::{AtomicU64, Ordering};
         static COUNTER: AtomicU64 = AtomicU64::new(0);
         let nanos = SystemTime::now()
@@ -667,11 +670,15 @@ impl TempFile {
                 ".text3-save-{}-{n}-{nanos:x}.tmp",
                 std::process::id()
             ));
-            match fs::OpenOptions::new()
-                .write(true)
-                .create_new(true)
-                .open(&path)
-            {
+            let mut options = fs::OpenOptions::new();
+            options.write(true).create_new(true);
+            #[cfg(unix)]
+            if private {
+                std::os::unix::fs::OpenOptionsExt::mode(&mut options, 0o600);
+            }
+            #[cfg(not(unix))]
+            let _ = private;
+            match options.open(&path) {
                 Ok(file) => {
                     return Ok(Self {
                         path,
@@ -1090,6 +1097,34 @@ mod tests {
         #[test]
         fn streamed_load_matches_on_text(s in "\\PC{0,40}") {
             check(s.as_bytes());
+        }
+    }
+
+    /// The temporary file holding new content is the owner's alone until it
+    /// gets the target's mode (#1020), and the final mode is unchanged.
+    #[cfg(unix)]
+    #[test]
+    fn the_temporary_file_is_private_until_it_gets_its_mode() {
+        use std::os::unix::fs::PermissionsExt;
+        let dir = tempfile::tempdir().unwrap();
+        let mode = |p: &Path| fs::metadata(p).unwrap().permissions().mode() & 0o7777;
+        let tmp = TempFile::create_in(dir.path(), true).unwrap();
+        assert_eq!(mode(&tmp.path) & 0o177, 0);
+        drop(tmp);
+        // A new file without a mode to copy gets the usual one.
+        let plain = dir.path().join("plain");
+        fs::write(&plain, "x").unwrap();
+        let tmp = TempFile::create_in(dir.path(), false).unwrap();
+        assert_eq!(mode(&tmp.path), mode(&plain));
+        drop(tmp);
+        for m in [0o600, 0o644, 0o755, 0o4755] {
+            let target = dir.path().join(format!("f{m:o}"));
+            let perms = Some(fs::Permissions::from_mode(m));
+            write_atomic(&target, b"new", perms.clone()).unwrap();
+            assert_eq!(mode(&target), m, "write_atomic {m:o}");
+            let copy = dir.path().join(format!("n{m:o}"));
+            write_new(dir.path(), b"new", perms, [copy.clone()]).unwrap();
+            assert_eq!(mode(&copy), m, "write_new {m:o}");
         }
     }
 }
