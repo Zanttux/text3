@@ -824,6 +824,7 @@ theme-error-read = { $file } を読み込めませんでした: { $reason }
 theme-error-too-many = { $file } は読み込まれませんでした: 読み込むのは最初の { $max } 個のテーマファイルだけです
 theme-error-kept = { $error }。テーマは現在の見た目のままです。ファイルを修正して保存し直してください。
 theme-file-missing = テーマファイルが見つからないか空です。テーマは現在の見た目のままです。ファイルを復元して保存してください。
+theme-contrast-low = コントラスト不足: 「{ $background }」上の「{ $key }」は { $ratio }:1 です。{ $needed }:1 以上を推奨します。
 
 file-print = プリント…
 file-export-pdf = PDF として書き出す…

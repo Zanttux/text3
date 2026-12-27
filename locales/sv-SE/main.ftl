@@ -853,6 +853,7 @@ theme-error-read = { $file } kunde inte läsas: { $reason }
 theme-error-too-many = { $file } lästes inte: bara de första { $max } temafilerna läses
 theme-error-kept = { $error }. Temat behåller sitt nuvarande utseende; rätta filen och spara igen.
 theme-file-missing = Temafilen saknas eller är tom. Temat behåller sitt nuvarande utseende; återställ filen och spara den.
+theme-contrast-low = Låg kontrast: ”{ $key }” på ”{ $background }” är { $ratio }:1. Minst { $needed }:1 rekommenderas.
 
 file-print = Skriv ut…
 file-export-pdf = Exportera som PDF…

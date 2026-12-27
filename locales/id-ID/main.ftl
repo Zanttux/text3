@@ -824,6 +824,7 @@ theme-error-read = { $file } tidak dapat dibaca: { $reason }
 theme-error-too-many = { $file } tidak dibaca: hanya { $max } file tema pertama yang dibaca
 theme-error-kept = { $error }. Tema mempertahankan tampilan saat ini; perbaiki file lalu simpan lagi.
 theme-file-missing = File tema hilang atau kosong. Tema mempertahankan tampilan saat ini; pulihkan file lalu simpan.
+theme-contrast-low = Kontras rendah: “{ $key }” pada “{ $background }” adalah { $ratio }:1. Disarankan minimal { $needed }:1.
 
 file-print = Cetak…
 file-export-pdf = Ekspor sebagai PDF…
