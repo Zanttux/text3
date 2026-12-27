@@ -47,6 +47,17 @@ const fn with_find_match(p: Palette, c: u32) -> Palette {
     }
 }
 
+/// The palette with its selection colour set (`selection`).
+const fn with_selection(p: Palette, c: u32) -> Palette {
+    Palette {
+        ui: UiKeys {
+            selection: Some(hex(c)),
+            ..p.ui
+        },
+        ..p
+    }
+}
+
 #[allow(clippy::too_many_arguments)]
 const fn theme(
     dark: bool,
@@ -94,45 +105,53 @@ const fn theme(
 // themes: six match it exactly, One Dark is 3 levels and Gruvbox (its own
 // gray #928374) 4 levels away (#457).
 // syn: keyword, string, escape, comment, number, function, type, tag, attribute
-static SOLARIZED_DARK: Palette = with_find_match(
-    theme(
-        true,
-        0x002b36,
-        0x073642,
-        0x93a1a1,
-        0x839496,
-        0x268bd2,
-        0x0d4b5c,
-        0x638288,
-        0xdc322f,
-        0xb58900,
-        [
-            0x859900, 0x2aa198, 0xcb4b16, 0x6c8791, 0xd33682, 0x268bd2, 0xb58900, 0x268bd2,
-            0x6c71c4,
-        ],
+static SOLARIZED_DARK: Palette = with_selection(
+    with_find_match(
+        theme(
+            true,
+            0x002b36,
+            0x073642,
+            0x93a1a1,
+            0x839496,
+            0x268bd2,
+            0x0d4b5c,
+            0x638288,
+            0xdc322f,
+            0xb58900,
+            [
+                0x859900, 0x2aa198, 0xcb4b16, 0x6c8791, 0xd33682, 0x268bd2, 0xb58900, 0x268bd2,
+                0x6c71c4,
+            ],
+        ),
+        0x1d3a2d,
     ),
-    0x1d3a2d,
+    // #991: the accent tint made selected text 3.7:1; this keeps 4.5:1.
+    0x023a54,
 );
-static SOLARIZED_LIGHT: Palette = with_find_match(
-    theme(
-        false,
-        0xfdf6e3,
-        0xeee8d5,
-        // Solarized base01 (#586e75) darkened a step: 4.39:1 on the surface
-        // fell short of 4.5:1 for body text.
-        0x556a71,
-        0x6f8187,
-        0x1f6fb0,
-        0xd9d2c0,
-        0x778586,
-        0xc42a24,
-        0x8a6800,
-        [
-            0x6b7a00, 0x1f7a73, 0xb0410f, 0x76878d, 0xc42a72, 0x1f6fb0, 0x8a6800, 0x1f6fb0,
-            0x5a5fb0,
-        ],
+static SOLARIZED_LIGHT: Palette = with_selection(
+    with_find_match(
+        theme(
+            false,
+            0xfdf6e3,
+            0xeee8d5,
+            // Solarized base01 (#586e75) darkened a step: 4.39:1 on the surface
+            // fell short of 4.5:1 for body text.
+            0x556a71,
+            0x6f8187,
+            0x1f6fb0,
+            0xd9d2c0,
+            0x778586,
+            0xc42a24,
+            0x8a6800,
+            [
+                0x6b7a00, 0x1f7a73, 0xb0410f, 0x76878d, 0xc42a72, 0x1f6fb0, 0x8a6800, 0x1f6fb0,
+                0x5a5fb0,
+            ],
+        ),
+        0xf2e8cc,
     ),
-    0xf2e8cc,
+    // #991: 3.5:1 with the accent tint.
+    0xcfeafc,
 );
 static DRACULA: Palette = theme(
     true,
@@ -183,25 +202,29 @@ static GRUVBOX_DARK: Palette = theme(
         0xfb4934, 0xb8bb26, 0xfe8019, 0x928374, 0xd3869b, 0x8ec07c, 0xfabd2f, 0x83a598, 0x8ec07c,
     ],
 );
-static ONE_DARK: Palette = with_find_match(
-    theme(
-        true,
-        0x282c34,
-        0x21252b,
-        0xabb2bf,
-        0x848b98,
-        0x61afef,
-        0x3e4451,
-        0x737984,
-        0xe06c75,
-        0xe5c07b,
-        [
-            0xc678dd, 0x98c379, 0x56b6c2, 0x848b98, 0xd19a66, 0x61afef, 0xe5c07b, 0xe06c75,
-            0xd19a66,
-        ],
+static ONE_DARK: Palette = with_selection(
+    with_find_match(
+        theme(
+            true,
+            0x282c34,
+            0x21252b,
+            0xabb2bf,
+            0x848b98,
+            0x61afef,
+            0x3e4451,
+            0x737984,
+            0xe06c75,
+            0xe5c07b,
+            [
+                0xc678dd, 0x98c379, 0x56b6c2, 0x848b98, 0xd19a66, 0x61afef, 0xe5c07b, 0xe06c75,
+                0xd19a66,
+            ],
+        ),
+        // #952: the warning tint made text 2.9:1; this keeps 4.6:1.
+        0x4a4326,
     ),
-    // #952: the warning tint made text 2.9:1; this keeps 4.6:1.
-    0x4a4326,
+    // #991: 3.8:1 with the accent tint.
+    0x2f455c,
 );
 static TOMORROW_NIGHT: Palette = with_find_match(
     theme(
@@ -901,14 +924,22 @@ mod tests {
             "nord",
             "tomorrow-night",
         ];
+        // And under 4.5:1 on the selection (#991).
+        const OWN_SELECTION: [&str; 3] = ["one-dark", "solarized-dark", "solarized-light"];
         for (id, _, p) in BUNDLED {
             if OWN_MATCH.contains(&id) {
-                // #952, #965: only a readable find match tint.
+                // #952, #965, #991: only readable tints behind text.
                 let own = UiKeys {
                     find_match: p.ui.find_match,
+                    selection: p.ui.selection,
                     ..UiKeys::NONE
                 };
-                assert_eq!(p.ui, own, "{id}: sets only `match`");
+                assert_eq!(p.ui, own, "{id}: sets only `match` and `selection`");
+                assert_eq!(
+                    p.ui.selection.is_some(),
+                    OWN_SELECTION.contains(&id),
+                    "{id}"
+                );
                 assert!(p.ui.find_match.is_some());
             } else {
                 assert_eq!(p.ui, UiKeys::NONE, "{id}: sets no UI key");
@@ -940,7 +971,9 @@ mod tests {
             } else {
                 p.accent.gamma_multiply(0.3)
             };
-            assert_eq!(p.selection(), old_selection, "{id}");
+            if !OWN_SELECTION.contains(&id) {
+                assert_eq!(p.selection(), old_selection, "{id}");
+            }
         }
         // A file with only the old keys leaves the new ones unset.
         let (_, p) = parse("name = Old\ncanvas = #101010\naccent = #88AA66\n").unwrap();
@@ -1086,9 +1119,22 @@ mod tests {
                 None => r,
             };
             let text = contrast(p.text, fill);
-            println!("{id}: fill {r:.2} cue {cue:.2} text {text:.2}");
+            // Selected text, on a match or not, has the opaque selection
+            // behind it; the outline on top stays visible there (#991).
+            let sel = p.text_selection();
+            let selected = contrast(p.text, sel);
+            let sel_cue = p.find_match_outline().map_or(3.0, |o| contrast(o, sel));
+            println!(
+                "{id}: fill {r:.2} cue {cue:.2} text {text:.2} selected {selected:.2} cue {sel_cue:.2}"
+            );
             assert!(cue >= 3.0, "{id}: match cue {cue:.2}");
             assert!(text >= 4.5, "{id}: text on match {text:.2}");
+            assert!(sel.is_opaque(), "{id}");
+            assert!(selected >= 4.5, "{id}: selected text {selected:.2}");
+            assert!(
+                sel_cue >= 3.0,
+                "{id}: outline on the selection {sel_cue:.2}"
+            );
         }
     }
 
