@@ -294,9 +294,13 @@ impl Job {
         self.started.elapsed() >= PROGRESS_AFTER
     }
 
-    /// The result, once there is one.
+    /// The result, once there is one. After [`Self::cancel`] it is never a
+    /// text, even if the worker finished just before the click.
     pub fn poll(&self) -> Option<Result<Done, Failure>> {
         match self.rx.try_recv() {
+            Ok(Ok(_)) if self.cancel.load(Ordering::Relaxed) => {
+                Some(Err(Failure::Run(RunError::Cancelled)))
+            }
             Ok(r) => Some(r),
             Err(TryRecvError::Empty) => None,
             Err(TryRecvError::Disconnected) => Some(Err(if self.cancel.load(Ordering::Relaxed) {
@@ -490,6 +494,24 @@ mod tests {
             Arc::new(AtomicBool::new(true)),
         );
         assert_eq!(wait(&job), Err(Failure::Run(RunError::Cancelled)));
+    }
+
+    #[test]
+    fn cancel_wins_over_a_result_that_is_already_waiting() {
+        let (tx, rx) = channel::<Result<Done, Failure>>();
+        tx.send(Ok(Done {
+            after: vec!["foo".into()],
+            lines: Vec::new(),
+        }))
+        .unwrap();
+        let job = Job {
+            started: Instant::now(),
+            cancel: Arc::new(AtomicBool::new(false)),
+            rx,
+            steps: 1,
+        };
+        job.cancel();
+        assert_eq!(job.poll(), Some(Err(Failure::Run(RunError::Cancelled))));
     }
 
     #[test]
