@@ -203,6 +203,9 @@ Decision D41 in [docs/DECISIONS.md](docs/DECISIONS.md):
   and Linux, an independent code review, and a design review for visible
   changes.
 - The aim is a first response within 24 hours.
+- You stay the author of the commit. After the merge you are added to
+  [CONTRIBUTORS.md](CONTRIBUTORS.md) and named in the changelog entry and
+  the release notes; say so in the pull request if you do not want that.
 - The project's owner can veto any merge.
 
 Each new commit is first reviewed automatically; CI for a first
