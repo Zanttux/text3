@@ -481,6 +481,8 @@ impl Vim {
         self.ins_count = 1;
         self.ins_text.clear();
         self.no_repeat = true;
+        // Nor may `.` run the command before this one instead.
+        self.last.clear();
     }
 
     /// Take over a selection made without the machine (mouse, Shift and an
@@ -674,7 +676,10 @@ impl Vim {
                     }
                     self.edit(ctx, from, ctx.caret, "");
                     ctx.caret = from;
-                    self.ins_text.pop();
+                    // The same chars from what a count and `.` repeat.
+                    if self.ins_text.pop() == Some('\n') && self.ins_text.ends_with('\r') {
+                        self.ins_text.pop();
+                    }
                 }
             }
             KeyCode::Esc => {
@@ -931,7 +936,6 @@ impl Vim {
                 let _ = visual;
             }
             Some(op) => {
-                let n = len(&ctx.rope);
                 let span = match mv.kind {
                     Kind::Line => Span {
                         from: caret.min(mv.to),
@@ -945,7 +949,12 @@ impl Vim {
                     },
                     Kind::Incl => Span {
                         from: caret.min(mv.to),
-                        to: (caret.max(mv.to) + 1).min(n),
+                        // A caret past the last char is not on one.
+                        to: if caret > mv.to {
+                            caret
+                        } else {
+                            char_end(&ctx.rope, mv.to)
+                        },
                         linewise: false,
                     },
                 };
@@ -1257,8 +1266,9 @@ impl Vim {
             };
             ctx.caret = first_nonblank(&ctx.rope, bounds(&ctx.rope, first));
         } else {
-            let pos = if after && l.end > l.start {
-                ctx.caret + 1
+            let pos = if after {
+                // The caret may already be past the last char.
+                (ctx.caret + 1).min(l.end)
             } else {
                 ctx.caret
             };

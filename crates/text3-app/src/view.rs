@@ -5139,6 +5139,14 @@ mod tests {
         assert_eq!(p.editor.document().text(), "Z");
         type_str(&mut p, ".");
         assert_eq!(p.editor.document().text(), "Z");
+        // Nor does `.` run the command before the insert.
+        let mut p = vim_probe("one\ntwo\nthree\n");
+        type_str(&mut p, "ddi");
+        p.editor.set_selection(0, 3);
+        type_str(&mut p, "Z");
+        p.frame(vec![key_event(Key::Escape, NONE)]);
+        type_str(&mut p, ".");
+        assert_eq!(p.editor.document().text(), "Z\nthree\n");
     }
 
     #[test]
@@ -5190,6 +5198,16 @@ mod tests {
             ("abc\r\ndef", "abcZ\r\ndef", "abcdef"),
         ] {
             // `v` there selects the break, and `d` takes all of it.
+            assert_eq!(
+                {
+                    let mut p = vim_probe(text);
+                    type_str(&mut p, "yl");
+                    p.frame(vec![key_event(Key::End, NONE)]);
+                    type_str(&mut p, "p");
+                    p.editor.document().text()
+                },
+                append.replace('Z', "a")
+            );
             for (keys, want) in [("aZ", append), ("iZ", append), ("x", text), ("vd", delete)] {
                 let mut p = vim_probe(text);
                 p.frame(vec![key_event(Key::End, NONE)]);
