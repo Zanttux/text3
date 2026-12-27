@@ -856,6 +856,7 @@ theme-error-read = Tiedostoa { $file } ei voitu lukea: { $reason }
 theme-error-too-many = Tiedostoa { $file } ei luettu: vain { $max } ensimmäistä teematiedostoa luetaan
 theme-error-kept = { $error }. Teema säilyttää nykyisen ulkoasunsa; korjaa tiedosto ja tallenna uudelleen.
 theme-file-missing = Teematiedosto puuttuu tai on tyhjä. Teema säilyttää nykyisen ulkoasunsa; palauta tiedosto ja tallenna se.
+theme-contrast-low = Heikko kontrasti: ”{ $key }” taustalla ”{ $background }” on { $ratio }:1. Suositus on vähintään { $needed }:1.
 
 file-print = Tulosta…
 file-export-pdf = Vie PDF-tiedostoksi…
@@ -962,6 +963,25 @@ compare-committed-unavailable = Kommitoidun version lukemista ei voitu aloittaa.
 change-tip-added = Lisätty rivi
 change-tip-changed = Muutettu rivi
 change-tip-deleted = Rivejä poistettu yläpuolelta
+
+# Extension packages, data only (#942). A package is a folder in the
+# extensions folder; “package” and “extension” mean that, not a software
+# update or a spelling dictionary.
+extensions-open-folder = Avaa laajennuskansio
+extensions-folder-failed = Laajennuskansiota ei voitu avata: { $reason }
+extension-error-package = { $package }: { $reason }
+extension-error-manifest = package.toml puuttuu tai on virheellinen
+extension-error-id = kansion nimessä saa olla vain a-z, 0-9 ja ”-”, enintään 32 merkkiä
+extension-error-limit = yli { $max } { $what }
+extension-what-packages = pakettia
+extension-what-files = tiedostoa
+extension-error-link = ”{ $file }” on linkki; linkkejä ei seurata
+extension-error-recipe = { $file } ei ole UTF-8-tekstiä, jonka koko on enintään { $max } kt
+extension-error-clash = ”{ $name }” on jo käytössä; tätä ei ladattu
+extension-error-claimed = ”{ $name }” käyttää tiedostotyyppejä, jotka sisäänrakennettu kieli jo hoitaa; tätä ei ladattu
+extension-error-more = ja { $count } muuta ongelmaa
+extension-what-recipe-mb = Mt reseptitiedostoja
+
 settings-icons = Kuvakkeet
 settings-icons-default = Text³ (oletus)
 icon-pack-error-size = Kuvakepaketti ”{ $name }” on suurempi kuin { $max } kt; käytetään sisäänrakennettuja kuvakkeita
@@ -973,3 +993,24 @@ icon-pack-why-range = luku on välin -2…18 ulkopuolella (ympyrän säde 0,1…
 icon-pack-why-size = liian monta osaa tai pistettä
 icon-pack-why-duplicate = kuvake on määritelty kahdesti
 icon-pack-why-many = vain 200 ensimmäistä kuvaketta luetaan
+
+# Recipes (#956)
+menu-recipes = Reseptit
+tools-run-recipe = Suorita resepti…
+tools-open-recipes-folder = Avaa reseptikansio
+recipe-palette-entry = Resepti: { $name }
+recipe-pick-hint = Valitse suoritettava resepti
+recipe-pick-none = Ei vielä reseptejä. Lisää .t3recipe.json-tiedostot reseptikansioon (Työkalut › Reseptit › Avaa reseptikansio).
+recipe-error-step-failed = Vaihe { $n } ({ $action }) ei onnistunut: { $reason }. Tekstiäsi ei muutettu.
+recipe-error-unknown-step = Tämä resepti käyttää toimintoa, jota Text³ ei tunne ({ $id }). Sitä ei suoritettu.
+recipe-error-invalid = Tämä reseptitiedosto ei kelpaa. Tekstiäsi ei muutettu.
+recipe-cancelled = Resepti peruttu. Tekstiäsi ei muutettu.
+recipe-done = Resepti valmis. Vaiheita: { $count }. Kumoa palauttaa muutoksen.
+recipe-stale = Teksti muuttui reseptin aikana. Tekstiäsi ei muutettu.
+recipe-reason-too-large = tulos on suurempi kuin 64 Mt
+recipe-running = Suoritetaan { $name }…
+recipe-preview-title = Esikatselu: { $name }
+recipe-preview-confirm = Käytä reseptiä
+recipe-folder-failed = Reseptikansiota ei voitu avata: { $reason }
+recipe-loading = Etsitään reseptejä…
+recipe-error-crashed = Resepti pysähtyi odottamatta. Tekstiäsi ei muutettu.

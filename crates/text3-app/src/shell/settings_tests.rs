@@ -925,6 +925,7 @@ fn theme_rows_are_grouped() {
         id: "user:mine".into(),
         name: "Mine".into(),
         palette: &theme::DARK,
+        low_contrast: None,
     });
     let rows = theme_rows(&with_user, &|id: &str| id.to_owned());
     assert_eq!(rows.len(), 5 + themes.len() + 1);
@@ -1726,4 +1727,74 @@ fn match_system_follows_system_contrast() {
         None,
         "an explicit choice wins"
     );
+}
+
+/// #966: a user theme that is hard to read has one line under the picker,
+/// also as the picker's description; a readable one has none.
+#[test]
+fn a_faint_user_theme_has_a_contrast_line() {
+    let d = tempfile::tempdir().unwrap();
+    std::fs::create_dir(d.path().join("themes")).unwrap();
+    let put = |name: &str, text: &str| {
+        let body = format!("name = {name}\ncanvas = #101010\ntext = {text}\n");
+        std::fs::write(d.path().join(format!("themes/{name}.theme")), body).unwrap();
+    };
+    put("faint", "#555555");
+    put("clear", "#EEEEEE");
+    let labels = |chosen: &str| {
+        let mut s = Shell::new(
+            Workspace::new(None),
+            Localizer::new(&["en-US"]).unwrap(),
+            Vec::new(),
+            0,
+            None,
+            Settings {
+                color_theme: Some(chosen.to_owned()),
+                ..Settings::default()
+            },
+            Some(d.path().to_path_buf()),
+        );
+        s.reload_themes();
+        s.settings_open = true;
+        s.settings_tab = SettingsTab::Appearance;
+        let ctx = egui::Context::default();
+        theme::install(&ctx);
+        ctx.enable_accesskit();
+        let mut nodes = Vec::new();
+        for _ in 0..3 {
+            let mut out = ctx.run_ui(egui::RawInput::default(), |ui| {
+                let ctx = ui.ctx().clone();
+                s.settings_window(&ctx);
+            });
+            out.textures_delta.clear();
+            nodes = out.platform_output.accesskit_update.unwrap().nodes;
+        }
+        let picker = s.t("settings-theme", &[]);
+        let described = nodes
+            .iter()
+            .find(|(_, n)| {
+                n.label() == Some(&picker) && n.role() == egui::accesskit::Role::ComboBox
+            })
+            .and_then(|(_, n)| n.description().map(str::to_owned));
+        let shown = nodes
+            .iter()
+            .filter(|(_, n)| n.role() == egui::accesskit::Role::Label)
+            .filter_map(|(_, n)| n.value().or(n.label()).map(str::to_owned))
+            .find(|t| t.starts_with("Low contrast"));
+        (shown, described)
+    };
+    let (shown, described) = labels("user:faint");
+    let plain: String = shown
+        .clone()
+        .unwrap()
+        .chars()
+        .filter(|c| !matches!(c, '\u{2068}' | '\u{2069}'))
+        .collect();
+    assert_eq!(
+        plain,
+        "Low contrast: “text” on “canvas” is 2.5:1. At least 4.5:1 is recommended."
+    );
+    assert_eq!(described, shown);
+    assert_eq!(labels("user:clear"), (None, None));
+    assert_eq!(labels("nord"), (None, None));
 }

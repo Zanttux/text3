@@ -55,6 +55,8 @@ verification and the public launch.
   (#947), icon packs (#972), readable One Dark find matches (#961).
 - New: Base64, URL, UUID and timestamp actions (#940); recipe schema and
   runner (#962) and Vim key-state machine (#963), neither in the UI yet.
+- PR #967: recipe results are discarded if the selection moves while a
+  background run is in progress; regression coverage guards the document.
 - Binary size: C#, C++, TypeScript, Ruby and PHP parse tables packed and
   inflated on first use (#983, #985), 42.5 to 27.4 MB on macOS arm64.
 - Fixes: floating windows stay centred (#948), pre-release version compare

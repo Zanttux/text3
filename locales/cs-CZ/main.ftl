@@ -907,6 +907,7 @@ theme-error-read = { $file } nelze přečíst: { $reason }
 theme-error-too-many = { $file } nebyl načten: čte se jen prvních { $max } souborů motivů
 theme-error-kept = { $error }. Motiv si ponechává dosavadní vzhled; opravte soubor a uložte znovu.
 theme-file-missing = Soubor motivu chybí nebo je prázdný. Motiv si ponechává dosavadní vzhled; obnovte soubor a uložte jej.
+theme-contrast-low = Nízký kontrast: „{ $key }“ na „{ $background }“ má { $ratio }:1. Doporučuje se alespoň { $needed }:1.
 
 file-print = Tisk…
 file-export-pdf = Exportovat do PDF…
@@ -1013,6 +1014,25 @@ compare-committed-unavailable = Čtení potvrzené verze se nepodařilo spustit.
 change-tip-added = Přidaný řádek
 change-tip-changed = Změněný řádek
 change-tip-deleted = Smazané řádky výše
+
+# Extension packages, data only (#942). A package is a folder in the
+# extensions folder; “package” and “extension” mean that, not a software
+# update or a spelling dictionary.
+extensions-open-folder = Otevřít složku rozšíření
+extensions-folder-failed = Složku rozšíření se nepodařilo otevřít: { $reason }
+extension-error-package = { $package }: { $reason }
+extension-error-manifest = package.toml chybí nebo je neplatný
+extension-error-id = název složky smí obsahovat jen a-z, 0-9 a „-“, nejvýše 32 znaků
+extension-error-limit = více než { $max } { $what }
+extension-what-packages = balíčků
+extension-what-files = souborů
+extension-error-link = „{ $file }“ je odkaz; odkazy se nenásledují
+extension-error-recipe = { $file } není text UTF-8 o velikosti nejvýše { $max } KB
+extension-error-clash = „{ $name }“ se už používá; tento nebyl načten
+extension-error-claimed = „{ $name }“ používá typy souborů, které už zpracovává vestavěný jazyk; tento nebyl načten
+extension-error-more = a dalších problémů: { $count }
+extension-what-recipe-mb = MB souborů receptů
+
 settings-icons = Ikony
 settings-icons-default = Text³ (výchozí)
 icon-pack-error-size = Sada ikon „{ $name }“ je větší než { $max } KB; použijí se vestavěné ikony
@@ -1024,3 +1044,24 @@ icon-pack-why-range = číslo je mimo rozsah -2 až 18 (poloměr kruhu 0,1 až 1
 icon-pack-why-size = příliš mnoho úseček nebo bodů
 icon-pack-why-duplicate = ikona je definována dvakrát
 icon-pack-why-many = čte se jen prvních 200 ikon
+
+# Recipes (#956)
+menu-recipes = Recepty
+tools-run-recipe = Spustit recept…
+tools-open-recipes-folder = Otevřít složku receptů
+recipe-palette-entry = Recept: { $name }
+recipe-pick-hint = Vyberte recept ke spuštění
+recipe-pick-none = Zatím žádné recepty. Vložte soubory .t3recipe.json do složky receptů (Nástroje › Recepty › Otevřít složku receptů).
+recipe-error-step-failed = Krok { $n } ({ $action }) se nepodařilo provést: { $reason }. Váš text nebyl změněn.
+recipe-error-unknown-step = Tento recept používá akci, kterou Text³ nezná ({ $id }). Nebyl spuštěn.
+recipe-error-invalid = Tento soubor receptu není platný. Váš text nebyl změněn.
+recipe-cancelled = Recept byl zrušen. Váš text nebyl změněn.
+recipe-done = Recept dokončen. Kroky: { $count }. Zpět jej vrátí.
+recipe-stale = Text se změnil během běhu receptu. Váš text nebyl změněn.
+recipe-reason-too-large = výsledek je větší než 64 MB
+recipe-running = Spouští se { $name }…
+recipe-preview-title = Náhled: { $name }
+recipe-preview-confirm = Použít recept
+recipe-folder-failed = Složku receptů se nepodařilo otevřít: { $reason }
+recipe-loading = Hledání receptů…
+recipe-error-crashed = Recept se nečekaně zastavil. Váš text nebyl změněn.

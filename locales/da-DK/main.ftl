@@ -853,6 +853,7 @@ theme-error-read = { $file } kunne ikke læses: { $reason }
 theme-error-too-many = { $file } blev ikke læst: kun de første { $max } temafiler læses
 theme-error-kept = { $error }. Temaet beholder sit nuværende udseende; ret filen, og gem igen.
 theme-file-missing = Temafilen mangler eller er tom. Temaet beholder sit nuværende udseende; gendan filen, og gem den.
+theme-contrast-low = Lav kontrast: “{ $key }” på “{ $background }” er { $ratio }:1. Mindst { $needed }:1 anbefales.
 
 file-print = Udskriv…
 file-export-pdf = Eksportér som PDF…
@@ -959,6 +960,25 @@ compare-committed-unavailable = Læsningen af den committede version kunne ikke 
 change-tip-added = Tilføjet linje
 change-tip-changed = Ændret linje
 change-tip-deleted = Slettede linjer ovenfor
+
+# Extension packages, data only (#942). A package is a folder in the
+# extensions folder; “package” and “extension” mean that, not a software
+# update or a spelling dictionary.
+extensions-open-folder = Åbn mappen med udvidelser
+extensions-folder-failed = Mappen med udvidelser kunne ikke åbnes: { $reason }
+extension-error-package = { $package }: { $reason }
+extension-error-manifest = package.toml mangler eller er ugyldig
+extension-error-id = mappenavnet må kun bruge a-z, 0-9 og “-”, højst 32 tegn
+extension-error-limit = mere end { $max } { $what }
+extension-what-packages = pakker
+extension-what-files = filer
+extension-error-link = “{ $file }” er et link; links følges ikke
+extension-error-recipe = { $file } er ikke UTF-8-tekst på højst { $max } KB
+extension-error-clash = “{ $name }” bruges allerede; denne blev ikke indlæst
+extension-error-claimed = “{ $name }” bruger filtyper, som et indbygget sprog allerede håndterer; denne blev ikke indlæst
+extension-error-more = og { $count } problemer mere
+extension-what-recipe-mb = MB opskriftsfiler
+
 settings-icons = Ikoner
 settings-icons-default = Text³ (standard)
 icon-pack-error-size = Ikonpakken “{ $name }” er større end { $max } KB; de indbyggede ikoner bruges
@@ -970,3 +990,24 @@ icon-pack-why-range = et tal ligger uden for -2 til 18 (cirkelradius 0,1 til 10)
 icon-pack-why-size = for mange segmenter eller punkter
 icon-pack-why-duplicate = ikonet er defineret to gange
 icon-pack-why-many = kun de første 200 ikoner læses
+
+# Recipes (#956)
+menu-recipes = Opskrifter
+tools-run-recipe = Kør opskrift…
+tools-open-recipes-folder = Åbn opskriftsmappen
+recipe-palette-entry = Opskrift: { $name }
+recipe-pick-hint = Vælg en opskrift at køre
+recipe-pick-none = Ingen opskrifter endnu. Læg .t3recipe.json-filer i opskriftsmappen (Værktøjer › Opskrifter › Åbn opskriftsmappen).
+recipe-error-step-failed = Trin { $n } ({ $action }) kunne ikke køres: { $reason }. Din tekst blev ikke ændret.
+recipe-error-unknown-step = Denne opskrift bruger en handling, som Text³ ikke har ({ $id }). Den blev ikke kørt.
+recipe-error-invalid = Denne opskriftsfil er ikke gyldig. Din tekst blev ikke ændret.
+recipe-cancelled = Opskriften blev annulleret. Din tekst blev ikke ændret.
+recipe-done = Opskriften er færdig. Trin: { $count }. Fortryd gendanner den.
+recipe-stale = Teksten blev ændret, mens opskriften kørte. Din tekst blev ikke ændret.
+recipe-reason-too-large = resultatet er større end 64 MB
+recipe-running = Kører { $name }…
+recipe-preview-title = Forhåndsvisning: { $name }
+recipe-preview-confirm = Anvend opskrift
+recipe-folder-failed = Opskriftsmappen kunne ikke åbnes: { $reason }
+recipe-loading = Leder efter opskrifter…
+recipe-error-crashed = Opskriften stoppede uventet. Din tekst blev ikke ændret.

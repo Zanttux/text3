@@ -92,7 +92,9 @@ impl Shell {
                     self.editor().file().is_some() && self.history.is_some()
                 }
                 MenuAction::ClearHistory => self.history.is_some(),
-                MenuAction::OpenLanguagesFolder => self.settings_dir.is_some(),
+                MenuAction::OpenLanguagesFolder | MenuAction::OpenExtensionsFolder => {
+                    self.settings_dir.is_some()
+                }
                 MenuAction::GoToHeading => Self::is_markdown(self.editor()),
                 // Not in the grid or tree (F2 edits a cell there) nor in a
                 // preview on its own.
@@ -155,6 +157,10 @@ impl Shell {
                     !self.macro_cmds.is_empty() && !self.editor().is_recording()
                 }
                 MenuAction::SaveMacro | MenuAction::PlaySavedMacro => !self.editor().is_recording(),
+                MenuAction::RunRecipe => {
+                    !self.editor().document().is_read_only() && self.recipe_job.is_none()
+                }
+                MenuAction::OpenRecipesFolder => self.settings_dir.is_some(),
                 MenuAction::UnpinTab => self.ws.active().pinned,
                 MenuAction::NextSpellingError | MenuAction::PrevSpellingError => {
                     self.spell_enabled(self.ws.active().id)
@@ -350,6 +356,12 @@ impl Shell {
             MenuAction::OpenLanguagesFolder => {
                 if let Some(dir) = self.languages_dir() {
                     self.open_settings_folder(&dir, "language-folder-failed");
+                }
+                return;
+            }
+            MenuAction::OpenExtensionsFolder => {
+                if let Some(dir) = self.extensions_dir() {
+                    self.open_settings_folder(&dir, "extensions-folder-failed");
                 }
                 return;
             }
@@ -913,6 +925,14 @@ impl Shell {
             }
             MenuAction::DeleteSavedMacro => {
                 self.palette.open(crate::palette::Mode::MacroDeleteSaved);
+                return;
+            }
+            MenuAction::RunRecipe => {
+                self.palette.open(crate::palette::Mode::Recipes);
+                return;
+            }
+            MenuAction::OpenRecipesFolder => {
+                self.open_recipes_folder();
                 return;
             }
             MenuAction::GoToHeading => {

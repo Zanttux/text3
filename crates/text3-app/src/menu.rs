@@ -108,6 +108,7 @@ pub enum MenuAction {
     PinTab,
     UnpinTab,
     OpenLanguagesFolder,
+    OpenExtensionsFolder,
     AddCursorAbove,
     AddCursorBelow,
     WordWrap,
@@ -138,6 +139,8 @@ pub enum MenuAction {
     SaveMacro,
     PlaySavedMacro,
     DeleteSavedMacro,
+    RunRecipe,
+    OpenRecipesFolder,
     CompareSaved,
     CompareCommitted,
     CompareClipboard,
@@ -179,7 +182,7 @@ pub enum MenuAction {
 }
 
 impl MenuAction {
-    pub const ALL: [MenuAction; 149] = [
+    pub const ALL: [MenuAction; 152] = [
         Self::New,
         Self::Open,
         Self::Save,
@@ -261,6 +264,7 @@ impl MenuAction {
         Self::PinTab,
         Self::UnpinTab,
         Self::OpenLanguagesFolder,
+        Self::OpenExtensionsFolder,
         Self::AddCursorAbove,
         Self::AddCursorBelow,
         Self::WordWrap,
@@ -291,6 +295,8 @@ impl MenuAction {
         Self::SaveMacro,
         Self::PlaySavedMacro,
         Self::DeleteSavedMacro,
+        Self::RunRecipe,
+        Self::OpenRecipesFolder,
         Self::CompareSaved,
         Self::CompareCommitted,
         Self::CompareClipboard,
@@ -415,6 +421,7 @@ impl MenuAction {
             Self::PinTab => "window.pin-tab",
             Self::UnpinTab => "window.unpin-tab",
             Self::OpenLanguagesFolder => "view.open-languages-folder",
+            Self::OpenExtensionsFolder => "tools.open-extensions-folder",
             Self::AddCursorAbove => "edit.add-cursor-above",
             Self::AddCursorBelow => "edit.add-cursor-below",
             Self::WordWrap => "view.word-wrap",
@@ -445,6 +452,8 @@ impl MenuAction {
             Self::SaveMacro => "tools.save-macro",
             Self::PlaySavedMacro => "tools.play-saved-macro",
             Self::DeleteSavedMacro => "tools.delete-saved-macro",
+            Self::RunRecipe => "tools.run-recipe",
+            Self::OpenRecipesFolder => "tools.open-recipes-folder",
             Self::CompareSaved => "tools.compare-saved",
             Self::CompareClipboard => "tools.compare-clipboard",
             Self::CompareCommitted => "tools.compare-committed",
@@ -586,6 +595,7 @@ impl MenuAction {
             Self::PinTab => "tab-pin",
             Self::UnpinTab => "tab-unpin",
             Self::OpenLanguagesFolder => "language-open-folder",
+            Self::OpenExtensionsFolder => "extensions-open-folder",
             Self::AddCursorAbove => "edit-add-cursor-above",
             Self::AddCursorBelow => "edit-add-cursor-below",
             Self::WordWrap => "view-word-wrap",
@@ -616,6 +626,8 @@ impl MenuAction {
             Self::SaveMacro => "tools-save-macro",
             Self::PlaySavedMacro => "tools-play-saved-macro",
             Self::DeleteSavedMacro => "tools-delete-saved-macro",
+            Self::RunRecipe => "tools-run-recipe",
+            Self::OpenRecipesFolder => "tools-open-recipes-folder",
             Self::CompareSaved => "tools-compare-saved",
             Self::CompareClipboard => "tools-compare-clipboard",
             Self::CompareCommitted => "tools-compare-committed",
@@ -827,6 +839,7 @@ impl MenuAction {
             | Self::PinTab
             | Self::UnpinTab
             | Self::OpenLanguagesFolder
+            | Self::OpenExtensionsFolder
             | Self::WordWrap
             | Self::Minimap
             | Self::About
@@ -850,6 +863,8 @@ impl MenuAction {
             | Self::SaveMacro
             | Self::PlaySavedMacro
             | Self::DeleteSavedMacro
+            | Self::RunRecipe
+            | Self::OpenRecipesFolder
             | Self::SplitDown
             | Self::ClosePane
             | Self::FocusNextPane
@@ -950,6 +965,19 @@ pub const REVEAL_LABEL: &str = if cfg!(target_os = "macos") {
 } else {
     "file-reveal-other"
 };
+
+/// Whether the Tools menu holds `action` (tests).
+#[cfg(test)]
+pub fn tools_contains(action: MenuAction) -> bool {
+    fn has(items: &[Item], a: MenuAction) -> bool {
+        items.iter().any(|i| match i {
+            Item::A(x) => *x == a,
+            Item::Sub(_, sub) => has(sub, a),
+            Item::Sep => false,
+        })
+    }
+    has(TOOLS_ITEMS, action)
+}
 
 /// A menu entry: a command, a separator, or a one-level submenu (#188).
 #[derive(Clone, Copy)]
@@ -1060,6 +1088,7 @@ const MACRO_ITEMS: &[Item] = &[
     A(MenuAction::PlaySavedMacro),
     A(MenuAction::DeleteSavedMacro),
 ];
+const RECIPE_ITEMS: &[Item] = &[A(MenuAction::RunRecipe), A(MenuAction::OpenRecipesFolder)];
 const TOOLS_ITEMS: &[Item] = &[
     Sub("menu-format", FORMAT_ITEMS),
     Sub("menu-clean-lines", CLEAN_ITEMS),
@@ -1071,6 +1100,9 @@ const TOOLS_ITEMS: &[Item] = &[
     Sep,
     Sub("menu-compare", COMPARE_ITEMS),
     Sub("menu-macros", MACRO_ITEMS),
+    Sub("menu-recipes", RECIPE_ITEMS),
+    Sep,
+    A(MenuAction::OpenExtensionsFolder),
 ];
 const FOLDING_ITEMS: &[Item] = &[
     A(MenuAction::Fold),
@@ -1777,6 +1809,7 @@ mod native {
             | MenuAction::PinTab
             | MenuAction::UnpinTab
             | MenuAction::OpenLanguagesFolder
+            | MenuAction::OpenExtensionsFolder
             | MenuAction::WordWrap
             | MenuAction::Minimap
             | MenuAction::About
@@ -1800,6 +1833,8 @@ mod native {
             | MenuAction::SaveMacro
             | MenuAction::PlaySavedMacro
             | MenuAction::DeleteSavedMacro
+            | MenuAction::RunRecipe
+            | MenuAction::OpenRecipesFolder
             | MenuAction::SplitDown
             | MenuAction::ClosePane
             | MenuAction::FocusNextPane

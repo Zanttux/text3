@@ -853,6 +853,7 @@ theme-error-read = { $file } kan niet worden gelezen: { $reason }
 theme-error-too-many = { $file } is niet gelezen: alleen de eerste { $max } themabestanden worden gelezen
 theme-error-kept = { $error }. Het thema behoudt zijn huidige uiterlijk; corrigeer het bestand en sla het opnieuw op.
 theme-file-missing = Het themabestand ontbreekt of is leeg. Het thema behoudt zijn huidige uiterlijk; herstel het bestand en sla het op.
+theme-contrast-low = Laag contrast: ‘{ $key }’ op ‘{ $background }’ is { $ratio }:1. Minimaal { $needed }:1 wordt aanbevolen.
 
 file-print = Afdrukken…
 file-export-pdf = Exporteren als PDF…
@@ -959,6 +960,25 @@ compare-committed-unavailable = Het lezen van de gecommitte versie kon niet word
 change-tip-added = Toegevoegde regel
 change-tip-changed = Gewijzigde regel
 change-tip-deleted = Verwijderde regels hierboven
+
+# Extension packages, data only (#942). A package is a folder in the
+# extensions folder; “package” and “extension” mean that, not a software
+# update or a spelling dictionary.
+extensions-open-folder = Map met extensies openen
+extensions-folder-failed = De map met extensies kon niet worden geopend: { $reason }
+extension-error-package = { $package }: { $reason }
+extension-error-manifest = package.toml ontbreekt of is ongeldig
+extension-error-id = de mapnaam mag alleen a-z, 0-9 en “-” bevatten, hoogstens 32 tekens
+extension-error-limit = meer dan { $max } { $what }
+extension-what-packages = pakketten
+extension-what-files = bestanden
+extension-error-link = “{ $file }” is een koppeling; koppelingen worden niet gevolgd
+extension-error-recipe = { $file } is geen UTF-8-tekst van hoogstens { $max } KB
+extension-error-clash = “{ $name }” is al in gebruik; deze is niet geladen
+extension-error-claimed = “{ $name }” gebruikt bestandstypen die een ingebouwde taal al afhandelt; deze is niet geladen
+extension-error-more = en nog { $count } problemen
+extension-what-recipe-mb = MB aan receptbestanden
+
 settings-icons = Pictogrammen
 settings-icons-default = Text³ (standaard)
 icon-pack-error-size = Pictogrammenset “{ $name }” is groter dan { $max } KB; de ingebouwde pictogrammen worden gebruikt
@@ -970,3 +990,24 @@ icon-pack-why-range = een getal valt buiten -2 tot 18 (cirkelstraal 0,1 tot 10)
 icon-pack-why-size = te veel segmenten of punten
 icon-pack-why-duplicate = het pictogram is twee keer gedefinieerd
 icon-pack-why-many = alleen de eerste 200 pictogrammen worden gelezen
+
+# Recipes (#956)
+menu-recipes = Recepten
+tools-run-recipe = Recept uitvoeren…
+tools-open-recipes-folder = Receptenmap openen
+recipe-palette-entry = Recept: { $name }
+recipe-pick-hint = Kies een recept om uit te voeren
+recipe-pick-none = Nog geen recepten. Zet .t3recipe.json-bestanden in de receptenmap (Hulpmiddelen › Recepten › Receptenmap openen).
+recipe-error-step-failed = Stap { $n } ({ $action }) kon niet worden uitgevoerd: { $reason }. Je tekst is niet gewijzigd.
+recipe-error-unknown-step = Dit recept gebruikt een actie die Text³ niet heeft ({ $id }). Het is niet uitgevoerd.
+recipe-error-invalid = Dit receptbestand is ongeldig. Je tekst is niet gewijzigd.
+recipe-cancelled = Recept geannuleerd. Je tekst is niet gewijzigd.
+recipe-done = Recept klaar. Stappen: { $count }. Ongedaan maken herstelt het.
+recipe-stale = De tekst is gewijzigd terwijl het recept liep. Je tekst is niet gewijzigd.
+recipe-reason-too-large = het resultaat is groter dan 64 MB
+recipe-running = { $name } wordt uitgevoerd…
+recipe-preview-title = Voorbeeld: { $name }
+recipe-preview-confirm = Recept toepassen
+recipe-folder-failed = De receptenmap kon niet worden geopend: { $reason }
+recipe-loading = Recepten zoeken…
+recipe-error-crashed = Het recept is onverwacht gestopt. Je tekst is niet gewijzigd.

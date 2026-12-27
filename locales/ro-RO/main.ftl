@@ -879,6 +879,7 @@ theme-error-read = { $file } nu a putut fi citit: { $reason }
 theme-error-too-many = { $file } nu a fost citit: se citesc doar primele { $max } fișiere de temă
 theme-error-kept = { $error }. Tema își păstrează aspectul curent; corectează fișierul și salvează din nou.
 theme-file-missing = Fișierul temei lipsește sau este gol. Tema își păstrează aspectul curent; restaurează fișierul și salvează-l.
+theme-contrast-low = Contrast scăzut: „{ $key }” pe „{ $background }” are { $ratio }:1. Se recomandă cel puțin { $needed }:1.
 
 file-print = Tipărește…
 file-export-pdf = Exportă ca PDF…
@@ -985,6 +986,25 @@ compare-committed-unavailable = Citirea versiunii comise nu a putut fi pornită.
 change-tip-added = Rând adăugat
 change-tip-changed = Rând modificat
 change-tip-deleted = Rânduri șterse deasupra
+
+# Extension packages, data only (#942). A package is a folder in the
+# extensions folder; “package” and “extension” mean that, not a software
+# update or a spelling dictionary.
+extensions-open-folder = Deschide dosarul de extensii
+extensions-folder-failed = Dosarul de extensii nu a putut fi deschis: { $reason }
+extension-error-package = { $package }: { $reason }
+extension-error-manifest = package.toml lipsește sau este invalid
+extension-error-id = numele dosarului poate folosi doar a-z, 0-9 și „-”, cel mult 32 de caractere
+extension-error-limit = mai mult de { $max } { $what }
+extension-what-packages = pachete
+extension-what-files = fișiere
+extension-error-link = „{ $file }” este o legătură; legăturile nu sunt urmate
+extension-error-recipe = { $file } nu este text UTF-8 de cel mult { $max } KB
+extension-error-clash = „{ $name }” este deja folosit; acesta nu a fost încărcat
+extension-error-claimed = „{ $name }” folosește tipuri de fișiere pe care un limbaj încorporat le tratează deja; acesta nu a fost încărcat
+extension-error-more = și încă { $count } probleme
+extension-what-recipe-mb = MB de fișiere de rețete
+
 settings-icons = Pictograme
 settings-icons-default = Text³ (implicit)
 icon-pack-error-size = Pachetul de pictograme „{ $name }” depășește { $max } KB; se folosesc pictogramele încorporate
@@ -996,3 +1016,24 @@ icon-pack-why-range = un număr este în afara intervalului -2 – 18 (raza cerc
 icon-pack-why-size = prea multe segmente sau puncte
 icon-pack-why-duplicate = pictograma este definită de două ori
 icon-pack-why-many = se citesc doar primele 200 de pictograme
+
+# Recipes (#956)
+menu-recipes = Rețete
+tools-run-recipe = Rulează rețeta…
+tools-open-recipes-folder = Deschide dosarul de rețete
+recipe-palette-entry = Rețetă: { $name }
+recipe-pick-hint = Alege o rețetă de rulat
+recipe-pick-none = Nicio rețetă încă. Pune fișiere .t3recipe.json în dosarul de rețete (Instrumente › Rețete › Deschide dosarul de rețete).
+recipe-error-step-failed = Pasul { $n } ({ $action }) nu a putut rula: { $reason }. Textul tău nu a fost modificat.
+recipe-error-unknown-step = Această rețetă folosește o acțiune pe care Text³ nu o are ({ $id }). Nu a fost rulată.
+recipe-error-invalid = Acest fișier de rețetă nu este valid. Textul tău nu a fost modificat.
+recipe-cancelled = Rețetă anulată. Textul tău nu a fost modificat.
+recipe-done = Rețeta s-a terminat. Pași: { $count }. Anularea o reface.
+recipe-stale = Textul s-a schimbat în timpul rulării rețetei. Textul tău nu a fost modificat.
+recipe-reason-too-large = rezultatul depășește 64 MB
+recipe-running = Se rulează { $name }…
+recipe-preview-title = Previzualizare: { $name }
+recipe-preview-confirm = Aplică rețeta
+recipe-folder-failed = Dosarul de rețete nu a putut fi deschis: { $reason }
+recipe-loading = Se caută rețete…
+recipe-error-crashed = Rețeta s-a oprit neașteptat. Textul tău nu a fost modificat.
