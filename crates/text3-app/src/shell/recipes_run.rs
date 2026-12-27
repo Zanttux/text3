@@ -47,19 +47,15 @@ pub(super) struct Pending {
 }
 
 impl Shell {
-    /// Folders recipes are read from. The hook for extension data
-    /// packages (#942, not merged yet): `extra` are their read-only
-    /// `recipes/` folders.
-    fn recipe_sources(&self, extra: &[recipes::Source]) -> Vec<recipes::Source> {
-        let mut out = Vec::new();
-        if let Some(dir) = &self.settings_dir {
-            out.push(recipes::Source {
+    /// The user's recipes folder, read when the palette opens.
+    fn recipe_sources(&self) -> Vec<recipes::Source> {
+        self.settings_dir
+            .iter()
+            .map(|dir| recipes::Source {
                 label: None,
                 dir: recipes::user_dir(dir),
-            });
-        }
-        out.extend_from_slice(extra);
-        out
+            })
+            .collect()
     }
 
     /// The recipe list, read now if it was not read since the palette
@@ -69,10 +65,21 @@ impl Shell {
     pub(super) fn recipe_entries(&mut self) -> &[RecipeEntry] {
         if self.recipe_list.is_none() {
             if self.recipe_listing.is_none() {
-                let sources = self.recipe_sources(&[]);
+                let sources = self.recipe_sources();
+                // Package recipes are read with their package.
+                self.refresh_extensions();
                 self.recipe_listing = Some(Listing::start(sources));
             }
-            if let Some(list) = self.recipe_listing.as_ref().and_then(Listing::poll) {
+            // Both reads are done before the list is made, so it never
+            // misses a package or shows one as it was.
+            let packages_read = !self.ext.is_loading();
+            if packages_read
+                && let Some(mut list) = self.recipe_listing.as_ref().and_then(Listing::poll)
+            {
+                for p in &self.ext.packages {
+                    list.extend(p.recipes.iter().cloned());
+                }
+                recipes::sort(&mut list);
                 self.recipe_listing = None;
                 self.recipe_list = Some(list);
                 self.ctx.request_repaint();
@@ -92,11 +99,7 @@ impl Shell {
     /// "Recipe: Name" rows for the command palette.
     pub(super) fn recipe_palette_entries(&mut self) -> Vec<Entry<PaletteCmd>> {
         let can_run = self.enabled(MenuAction::RunRecipe);
-        let names: Vec<String> = self
-            .recipe_entries()
-            .iter()
-            .map(|e| recipes::elide(&e.display()))
-            .collect();
+        let names: Vec<String> = self.recipe_entries().iter().map(|e| e.short()).collect();
         names
             .into_iter()
             .enumerate()
@@ -111,11 +114,7 @@ impl Shell {
 
     /// Tools › Recipes › Run Recipe…: the same list on its own.
     pub(super) fn recipe_picker(&mut self, ctx: &egui::Context) {
-        let names: Vec<String> = self
-            .recipe_entries()
-            .iter()
-            .map(|e| recipes::elide(&e.display()))
-            .collect();
+        let names: Vec<String> = self.recipe_entries().iter().map(|e| e.short()).collect();
         let entries: Vec<Entry<usize>> = names
             .into_iter()
             .enumerate()
@@ -183,7 +182,7 @@ impl Shell {
         self.recipe_job = Some(Running {
             job,
             tab: self.ws.active().id,
-            name: recipes::elide(&entry.display()),
+            name: entry.short(),
             input,
         });
         self.ctx.request_repaint();

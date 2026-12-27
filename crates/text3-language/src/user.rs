@@ -251,7 +251,7 @@ pub fn detect<'a>(langs: &'a [Arc<UserLanguage>], path: &Path) -> Option<&'a Arc
 /// Bidi controls and characters that show nothing (soft hyphen, the
 /// Mongolian vowel separator, Hangul fillers, tags), which could make two
 /// names look alike or reorder the menu's text.
-fn bidi_or_invisible(c: char) -> bool {
+pub fn bidi_or_invisible(c: char) -> bool {
     matches!(
         c,
         '\u{00AD}'
