@@ -19,6 +19,10 @@ impl Shell {
         let Some(path) = self.editor().file().map(|f| f.path.clone()) else {
             return;
         };
+        // The real path names the history folder. Asked now, while the file
+        // is there: when the thread runs, the next save may be replacing it,
+        // and on Windows it cannot be asked for then (#1072).
+        let path = path.canonicalize().unwrap_or(path);
         // Taken now: if history is cleared before the copy runs, it is
         // dropped instead of landing after the clear.
         let generation = store.generation();
