@@ -14,75 +14,75 @@
    "name": "Windows",
    "editors": 5,
    "machine": "AMD Radeon(TM) 660M",
-   "date": "2026-12-04",
-   "version": "0.2.4",
-   "commit": "5e02d73",
+   "date": "2026-12-28",
+   "version": "0.2.7",
+   "commit": "9dd473e",
    "cells": {
     "Start-up": {
      "rank": 2,
      "of": 5,
-     "value": "321 ms",
+     "value": "293 ms",
      "other_word": "best",
      "other": "Sublime Text",
-     "other_value": "190 ms",
+     "other_value": "207 ms",
      "reason": null
     },
     "Memory, small file": {
      "rank": 3,
      "of": 5,
-     "value": "88 MiB",
+     "value": "92 MiB",
      "other_word": "best",
      "other": "Notepad++",
-     "other_value": "58 MiB",
+     "other_value": "60 MiB",
      "reason": 1
     },
     "Open a 10 MB file": {
      "rank": 1,
      "of": 5,
-     "value": "368 ms",
+     "value": "287 ms",
      "other_word": "next",
      "other": "Notepad++",
-     "other_value": "498 ms",
+     "other_value": "487 ms",
      "reason": null
     },
     "Open a 100 MB file": {
-     "rank": 2,
+     "rank": 1,
      "of": 5,
-     "value": "877 ms",
-     "other_word": "best",
+     "value": "309 ms",
+     "other_word": "next",
      "other": "Notepad++",
-     "other_value": "626 ms",
+     "other_value": "623 ms",
      "reason": null
     },
     "Memory, 100 MB file": {
      "rank": 1,
      "of": 5,
-     "value": "233 MiB",
+     "value": "235 MiB",
      "other_word": "next",
      "other": "Notepad++",
-     "other_value": "274 MiB",
+     "other_value": "272 MiB",
      "reason": null
     },
     "Typing latency": {
      "rank": 3,
      "of": 5,
-     "value": "16 ms",
+     "value": "15 ms",
      "other_word": "best",
-     "other": "Notepad++",
+     "other": "Sublime Text",
      "other_value": "15 ms",
      "reason": 3
     },
     "Typing, 10 MB file": {
      "rank": 2,
      "of": 5,
-     "value": "16 ms",
+     "value": "15 ms",
      "other_word": "best",
      "other": "Sublime Text",
      "other_value": "15 ms",
      "reason": null
     },
     "Page Down, 10 MB file": {
-     "rank": 4,
+     "rank": 3,
      "of": 5,
      "value": "16 ms",
      "other_word": "best",
@@ -261,7 +261,7 @@
   {
    "system": "Windows",
    "row": "Memory, small file",
-   "text": "being broken down by module (#327, #309); measured before #662 and #726"
+   "text": "mostly private memory, not DLLs; the graphics driver's DLL is 10 MiB (#327, #309)"
   },
   {
    "system": "Linux",
@@ -271,7 +271,7 @@
   {
    "system": "Windows",
    "row": "Typing latency",
-   "text": "0.4 ms behind Notepad++ at the median; measured before #662 and #726"
+   "text": "0.7 ms behind Sublime Text and 0.4 ms behind Notepad++ at the median (#492)"
   },
   {
    "system": "Linux",
@@ -286,7 +286,7 @@
   {
    "system": "Windows",
    "row": "Page Down, 10 MB file",
-   "text": "most of the time is outside Text³'s own frame (#311, #492); measured before #662 and #726"
+   "text": "0.5 ms behind Notepad++; most of the time is outside Text³'s own frame (#311, #492)"
   },
   {
    "system": "Linux",

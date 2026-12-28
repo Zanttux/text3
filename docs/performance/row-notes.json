@@ -25,19 +25,19 @@
   }
  },
  "windows": {
-  "result": "2026-12-04-editors-windows-pc.json",
+  "result": "2026-12-28-editors-windows-pc.json",
   "rows": {
    "Memory, small file": {
-    "short": "being broken down by module (#327, #309); measured before #662 and #726",
-    "note": "Idle memory is being broken down by module, OpenGL driver against Direct3D 12 (#327), with the goal of going below Notepad++ (#309). This result predates #662 and #726 and waits for the owner's PC run."
+    "short": "mostly private memory, not DLLs; the graphics driver's DLL is 10 MiB (#327, #309)",
+    "note": "By module on the same PC: with an empty window 45.9 of 84.2 MiB are private memory, 10.5 MiB the graphics driver's DLL and 4.8 MiB Text³ itself; Direct3D 12 needs about twice as much (#327). The goal is to go below Notepad++ (#309)."
    },
    "Typing latency": {
-    "short": "0.4 ms behind Notepad++ at the median; measured before #662 and #726",
-    "note": "Text³ is 0.4 ms behind Notepad++ at the median. This result predates #662 and #726 and waits for the owner's PC run."
+    "short": "0.7 ms behind Sublime Text and 0.4 ms behind Notepad++ at the median (#492)",
+    "note": "Text³ is 0.7 ms behind Sublime Text and 0.4 ms behind Notepad++ at the median, on a screen that shows a new picture about every 16.7 ms. #492."
    },
    "Page Down, 10 MB file": {
-    "short": "most of the time is outside Text³'s own frame (#311, #492); measured before #662 and #726",
-    "note": "Text³'s own frame for a Page Down takes about half a millisecond in the headless measurement (#311); most of the key-to-screen time is event delivery and presenting (#492). This result predates #662 and #726 and waits for the owner's PC run."
+    "short": "0.5 ms behind Notepad++; most of the time is outside Text³'s own frame (#311, #492)",
+    "note": "Text³'s own frame for a Page Down takes about half a millisecond in the headless measurement (#311); most of the key-to-screen time is event delivery and presenting (#492)."
    }
   }
  }

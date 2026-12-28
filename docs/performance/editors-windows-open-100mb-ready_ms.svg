@@ -2,22 +2,22 @@
 <style>text{fill:#404040}@media (prefers-color-scheme:dark){text{fill:#D4D4D4}}</style>
 <text x="0" y="18" font-weight="600">Open a 100 MB file: ready (median)</text>
 <text x="640" y="18" text-anchor="end" font-size="11">log scale, lower is better</text>
-<text x="162" y="56" text-anchor="end">Notepad++</text>
-<rect x="170" y="40" width="235.0" height="22" rx="3" fill="#A3A3A3"/>
-<text x="411.0" y="56">626 ms</text>
-<text x="162" y="88" text-anchor="end" font-weight="600">Text³</text>
-<rect x="170" y="72" width="247.3" height="22" rx="3" fill="#788B53"/>
-<text x="423.3" y="88">877 ms</text>
-<text x="162" y="120" text-anchor="end">Text³ (wgpu)</text>
-<rect x="170" y="104" width="250.1" height="22" rx="3" fill="#A3A3A3"/>
-<text x="426.1" y="120">946 ms</text>
+<text x="162" y="56" text-anchor="end" font-weight="600">Text³</text>
+<rect x="170" y="40" width="208.4" height="22" rx="3" fill="#788B53"/>
+<text x="384.4" y="56">309 ms</text>
+<text x="162" y="88" text-anchor="end">Text³ (wgpu)</text>
+<rect x="170" y="72" width="219.6" height="22" rx="3" fill="#A3A3A3"/>
+<text x="395.6" y="88">420 ms</text>
+<text x="162" y="120" text-anchor="end">Notepad++</text>
+<rect x="170" y="104" width="233.9" height="22" rx="3" fill="#A3A3A3"/>
+<text x="409.9" y="120">623 ms</text>
 <text x="162" y="152" text-anchor="end">Sublime Text</text>
-<rect x="170" y="136" width="299.5" height="22" rx="3" fill="#A3A3A3"/>
-<text x="475.5" y="152">3,666 ms</text>
+<rect x="170" y="136" width="299.9" height="22" rx="3" fill="#A3A3A3"/>
+<text x="475.9" y="152">3,827 ms</text>
 <text x="162" y="184" text-anchor="end">Visual Studio Code</text>
-<rect x="170" y="168" width="300.8" height="22" rx="3" fill="#A3A3A3"/>
-<text x="476.8" y="184">3,802 ms</text>
+<rect x="170" y="168" width="300.4" height="22" rx="3" fill="#A3A3A3"/>
+<text x="476.4" y="184">3,879 ms</text>
 <text x="162" y="216" text-anchor="end">Notepad</text>
 <rect x="170" y="200" width="360.0" height="22" rx="3" fill="#A3A3A3"/>
-<text x="536.0" y="216">19,247 ms</text>
+<text x="536.0" y="216">19,994 ms</text>
 </svg>
