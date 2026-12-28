@@ -24,6 +24,22 @@ pub(super) struct UiFonts {
     pub(super) cjk_more: Vec<CjkMore>,
 }
 
+/// On macOS, fontique can choose a different Han face depending on whether
+/// kana was shaped first (IME preedit) or Han was shaped first (opened file).
+/// Install one CJK chain for non-CJK interfaces so both paths use the same
+/// faces. Elsewhere the system provider remains the fallback.
+pub(super) fn cjk_locale(locale: &str) -> &str {
+    if cfg!(target_os = "macos")
+        && !["ja", "ko", "zh"]
+            .iter()
+            .any(|p| locale.to_ascii_lowercase().starts_with(p))
+    {
+        "zh-CN"
+    } else {
+        locale
+    }
+}
+
 /// Names of the faces for CJK text after the first one (`text3-cjk`), by
 /// the language whose face they are (#703).
 pub(super) const CJK_MORE: [(&str, &str); 3] = [

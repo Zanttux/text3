@@ -21,8 +21,9 @@ impl Shell {
         self.ctx = ctx.clone();
         // Before the first frame: the files are only mapped (#185).
         let locale = self.l10n.locale();
-        let cjk = text3_app::fonts::cjk_face(&locale);
-        let cjk_more = cjk_more(&locale, cjk.as_ref());
+        let cjk_locale = cjk_locale(&locale);
+        let cjk = text3_app::fonts::cjk_face(cjk_locale);
+        let cjk_more = cjk_more(cjk_locale, cjk.as_ref());
         self.ui_fonts = UiFonts {
             ui: text3_app::fonts::ui_face(),
             cjk,

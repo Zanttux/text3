@@ -75,3 +75,8 @@ Sources: [SitePoint, best free monospace fonts](https://www.sitepoint.com/best-m
 - Test: every character of every interface language has a glyph in that
   language's fonts (skipped, with a message, where the CJK font is
   missing).
+- On macOS, non-CJK interfaces also install a fixed Chinese CJK face and
+  its Japanese and Korean fallbacks before the first frame (#1041). The
+  system fallback could otherwise choose a different Han face when kana
+  from an IME preedit was shaped before Han in the document. Opened and
+  typed text now use the same face and baseline.
