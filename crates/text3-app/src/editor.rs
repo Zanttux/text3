@@ -220,6 +220,8 @@ pub struct VimLayer {
     pub vim: text3_core::vim::Vim,
     /// `Some` exactly in the Visual modes.
     visual: Option<VimVisual>,
+    /// The revision the layer's last key left in Insert mode.
+    insert: Option<text3_core::Revision>,
 }
 
 /// The layer's own anchor and head, whose head character the real
@@ -1067,8 +1069,17 @@ impl Editor {
         let visual = matches!(layer.vim.mode(), Mode::Visual | Mode::VisualLine);
         if layer.vim.mode() == Mode::Insert {
             layer.visual = None;
+            // Text changed by anything but the layer (typing over a
+            // selection, several carets, Paste, Tab, undo): a count and `.`
+            // must not repeat only a part of it. Keys that change nothing
+            // (arrows, Copy) leave the session alone (#1048).
+            let now = self.doc.revision();
+            if layer.insert.replace(now).is_some_and(|r| r != now) {
+                layer.vim.insert_edited_elsewhere();
+            }
             return;
         }
+        layer.insert = None;
         let cur = self.sels.primary();
         let (real, carets) = ((cur.anchor, cur.head), self.sels.len());
         let revision = self.doc.revision();
@@ -1133,16 +1144,16 @@ impl Editor {
                     self.set_selection(anchor, head);
                 }
                 Action::Undo | Action::Redo => {
+                    let before = self.doc.revision();
                     self.execute(if action == Action::Undo {
                         Command::Undo
                     } else {
                         Command::Redo
                     });
-                    // The history may bring a selection back; `u` leaves a
-                    // caret, so that the next `u` is not a Visual key.
-                    let s = self.sels.primary();
-                    if s.anchor != s.head || self.sels.len() > 1 {
-                        let at = s.anchor.min(s.head);
+                    // One caret, at the start of the change (#1047).
+                    let edits = self.doc.edits_since(before).unwrap_or_default();
+                    if let Some(at) = text3_core::vim::caret_after_history(self.doc.rope(), &edits)
+                    {
                         self.set_selection(at, at);
                     }
                 }
@@ -1150,6 +1161,7 @@ impl Editor {
         }
         use text3_core::vim::Mode;
         let mode = vim.mode();
+        layer.insert = (mode == Mode::Insert).then(|| self.doc.revision());
         if matches!(mode, Mode::Visual | Mode::VisualLine) {
             let line = mode == Mode::VisualLine;
             let (anchor, head) = logical
@@ -1923,7 +1935,6 @@ mod tests {
                         if insert && s.anchor != s.head && key != Key::esc() {
                             // The view gives these to the editor.
                             log.push_str("<Replace>");
-                            layer.vim.insert_edited_elsewhere();
                             e.execute(Command::Insert("R".into()));
                         } else {
                             e.vim_sync(&mut layer);

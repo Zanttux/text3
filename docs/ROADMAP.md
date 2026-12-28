@@ -44,7 +44,7 @@ What the beta (M6) still needs is in [BETA.md](BETA.md). No calendar promises. E
   - Extensions: ADR accepted (#464, D58); engine spike #941, data packages #942, install #943, WASM commands #944, settings #945. Language servers later as a separate opt-in host feature.
   - Done (2026-12-27): folder sidebar file operations (#928, #953).
   - Done (2026-12-26): Stage Change and Discard Change at the caret (#929, #950; docs/wiki/Change-marks.md).
-  - Open: optional Vim key mode, off by default (#930).
+  - Done (2026-12-28): optional Vim key mode, off by default (#930; #958, #959, #960).
   - Done (2026-12-25): Smart Actions Base64, URL, UUID and timestamp (#926, PR #940). Open: reusable pipelines (#927).
 
 ## Cross-cutting gates
