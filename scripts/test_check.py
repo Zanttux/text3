@@ -22,14 +22,14 @@ class CheckTests(unittest.TestCase):
         (self.root / 'scripts/bench/report.py').write_text('print("quiet success")\n')
         (self.root / 'scripts/bench/test_stub.py').write_text(
             'import unittest\nclass T(unittest.TestCase):\n    def test(self): pass\n')
-        for name in ('one', 'two'):
+        for name in ('one', 'two', 'text3-io'):
             directory = self.root / 'crates' / name
             directory.mkdir(parents=True)
             (directory / 'lib.rs').write_text('// original fixture\n')
-        metadata = {'workspace_root': str(self.root), 'workspace_members': ['one', 'two'],
+        metadata = {'workspace_root': str(self.root), 'workspace_members': ['one', 'two', 'text3-io'],
                     'packages': [{'id': n, 'name': n,
                                   'manifest_path': str(self.root / 'crates' / n / 'Cargo.toml')}
-                                 for n in ('one', 'two')]}
+                                 for n in ('one', 'two', 'text3-io')]}
         (self.root / 'metadata.json').write_text(json.dumps(metadata))
         bin_dir = self.root / 'bin'
         bin_dir.mkdir()
@@ -52,12 +52,18 @@ else:
         deny = bin_dir / 'cargo-deny'
         deny.write_text('#!/bin/sh\nexit 0\n')
         deny.chmod(0o755)
+        self.rustup('x86_64-pc-windows-msvc')
         self.env = dict(os.environ, PATH=str(bin_dir) + os.pathsep + os.environ['PATH'])
         self.git('init', '-q')
         self.git('add', '.')
         self.git('-c', 'user.name=Test', '-c', 'user.email=test@example.invalid',
                  'commit', '-qm', 'fixture')
         self.git('update-ref', 'refs/remotes/origin/main', 'HEAD')
+
+    def rustup(self, installed):
+        tool = self.root / 'bin/rustup'
+        tool.write_text(f'#!/bin/sh\necho {installed}\n')
+        tool.chmod(0o755)
 
     def git(self, *args):
         return subprocess.run(['git', *args], cwd=self.root, check=True, capture_output=True)
@@ -98,6 +104,19 @@ else:
         self.assertEqual(self.check().returncode, 0)
         self.assertIn('clippy -p one ', self.calls())
         self.assertNotIn('clippy -p two ', self.calls())
+
+    @unittest.skipIf(os.name == 'nt', 'cross check from macOS and Linux only')
+    def test_windows_clippy_for_crates_with_windows_code(self):
+        (self.root / 'crates/text3-io/lib.rs').write_text('// changed\n')
+        want = 'clippy -p text3-io --all-targets --locked --target x86_64-pc-windows-msvc -- -D warnings'
+        self.assertEqual(self.check().returncode, 0)
+        self.assertIn(want, self.calls())
+        (self.root / 'calls').unlink()
+        self.rustup('x86_64-apple-darwin')
+        result = self.check()
+        self.assertEqual(result.returncode, 0, result.stderr)
+        self.assertIn('SKIP clippy text3-io (Windows)', result.stdout)
+        self.assertNotIn('--target', self.calls())
 
     def test_docs_only_skip_clippy(self):
         (self.root / 'README.md').write_text('Our fixture documentation\n')
