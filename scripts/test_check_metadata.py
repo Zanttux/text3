@@ -19,6 +19,8 @@ GOOD = {
     "copyright.txt": "© 2026 Text³ contributors",
     "features.txt": "Tabs\nSplit editor",
     "search_terms.txt": "text editor\nmarkdown",
+    "captions.txt": "A file in the editor\nMarkdown",
+    "trailer.txt": "\n".join(f"Line {n}" for n in range(9)),
 }
 
 
@@ -87,6 +89,24 @@ class MsStoreCheckTest(unittest.TestCase):
         self.assertTrue(any("duplicate" in e for e in self.errors()))
         self.change("search_terms.txt", "\n".join(["a b c d"] * 6))
         self.assertTrue(any("21 words" in e for e in self.errors()))
+
+    def test_captions_and_trailer_lines(self):
+        self.change("captions.txt", "x" * 200)
+        self.assertEqual(self.errors(), [])
+        self.change("captions.txt", "x" * 201)
+        self.assertTrue(any("limit 200" in e for e in self.errors()))
+        self.change("captions.txt", "\n".join(f"c{n}" for n in range(11)))
+        self.assertTrue(any("11 captions" in e for e in self.errors()))
+        self.write("en-US", GOOD)
+        self.change("trailer.txt", "one line")
+        self.assertTrue(any("want 9" in e for e in self.errors()))
+
+    def test_art_is_not_a_language_and_has_fixed_sizes(self):
+        art = self.store / "art"
+        art.mkdir()
+        self.assertEqual(self.errors(), [])
+        (art / "hero.png").write_bytes(b"not a png")
+        self.assertTrue(any("3840×2160" in e for e in self.errors()))
 
     def test_name_and_one_line_fields(self):
         self.change("name.txt", "Editor")

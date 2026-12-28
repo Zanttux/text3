@@ -1,0 +1,5 @@
+Thao tác tệp trong thanh bên thư mục: tạo, đổi tên, di chuyển và chuyển vào Thùng rác.
+Chế độ phím Vim tùy chọn.
+Công thức: chạy nhiều thao tác văn bản trong một bước.
+Stage hoặc hủy từng thay đổi Git ngay trong trình soạn thảo.
+Nhập giao diện màu của VS Code và TextMate.

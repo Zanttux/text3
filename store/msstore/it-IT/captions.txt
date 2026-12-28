@@ -1,0 +1,10 @@
+Apri una cartella, modifica i suoi file e vedi nel margine cosa è cambiato dall’ultimo commit Git.
+Scrivi in Markdown con anteprima dal vivo e diagrammi Mermaid. Nulla viene caricato dalla rete.
+Cerca in tutti i file di una cartella, con espressioni regolari quando ti servono.
+Modifica i CSV in una griglia. JSON, XML e YAML si aprono come alberi modificabili.
+Confronta due file affiancati, con i caratteri modificati evidenziati.
+Apri file di log di grandi dimensioni, filtra le righe e segui le nuove voci.
+Esegui comandi per nome, come le conversioni di Base64, URL e timestamp.
+Trova e sostituisci con espressioni regolari. Anteprima prima di sostituire tutto.
+Dividi l’editor in un massimo di quattro riquadri.
+Temi chiaro, scuro e a contrasto elevato. L’interfaccia è disponibile in 26 lingue.

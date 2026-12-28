@@ -1,0 +1,9 @@
+Abra uma pasta e edite seus arquivos
+Ir para qualquer coisa: Ctrl+T
+Selecionar próxima ocorrência: Ctrl+D
+Alterações desde o último commit são marcadas
+Markdown com visualização ao vivo
+CSV como grade editável
+Filtre arquivos de log grandes
+Temas claro, escuro e de alto contraste
+Editor de texto nativo de código aberto

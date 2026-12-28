@@ -1,0 +1,20 @@
+Lapok (átrendezés, rögzítés, a többi bezárása) és felosztott szerkesztő
+Több kurzor, oszlopkijelölés, Következő előfordulás kijelölése
+Billentyűzetmakrók, automatikus sortörés, kódösszecsukás
+Testreszabható billentyűparancsok, Notepad++ előbeállítással
+Reguláris kifejezések, teljes szó és kis-/nagybetű beállítások
+Előnézet az Összes cseréje előtt
+A változatlan fájlok bájtról bájtra mentődnek; a sorvégek és a kódolások megmaradnak
+A mentések atomiak, és a Text³ nem írja felül azt a fájlt, amelyet egy másik program módosított
+A nem mentett szöveg túléli az összeomlást, és a következő indításkor visszatér
+A helyi előzmények megőrzik a korábbi mentett verziókat a számítógépén, így visszaállíthatja őket
+UTF-8, UTF-16 és régebbi kódolások, például Windows-1252 és Shift_JIS
+Forrás, osztott nézet és előnézet, táblázatokkal, feladatlistákkal, színezett kódblokkokkal és helyi képekkel
+Mermaid folyamatábrák, szekvencia-, állapot- és osztálydiagramok natív rajzolással
+Szintaxiskiemelés 39 nyelvhez
+JSON ellenőrzése, formázása és tömörítése, a számok és kulcsok leírt formájának megtartásával
+Szerkeszthető JSON-, XML- és YAML-fák és szerkeszthető CSV-rács
+Egymás melletti összehasonlítás egy másik lappal, egy fájllal, a mentett verzióval vagy a vágólappal
+Naplómegjelenítő bármilyen méretű fájlhoz, szintenkénti színekkel, szűréssel és követési móddal
+Világos, sötét és nagy kontrasztú témák, nagyítás és tetszőleges betűtípus
+A felület 26 nyelven érhető el

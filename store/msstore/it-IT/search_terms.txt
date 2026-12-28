@@ -1,0 +1,7 @@
+editor
+codice
+markdown
+json
+csv
+log
+confronto

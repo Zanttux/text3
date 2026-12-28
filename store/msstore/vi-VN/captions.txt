@@ -1,0 +1,10 @@
+Mở thư mục, chỉnh sửa tệp và xem ở lề những gì đã thay đổi kể từ commit Git gần nhất.
+Viết Markdown với bản xem trước trực tiếp và sơ đồ Mermaid. Không có gì được tải từ mạng.
+Tìm trong mọi tệp của thư mục, dùng biểu thức chính quy khi cần.
+Chỉnh sửa CSV trong lưới. JSON, XML và YAML mở dưới dạng cây có thể chỉnh sửa.
+So sánh hai tệp song song, các ký tự đã thay đổi được tô sáng.
+Mở tệp nhật ký lớn, lọc dòng và theo dõi mục mới.
+Chạy lệnh theo tên, chẳng hạn chuyển đổi Base64, URL và dấu thời gian.
+Tìm và thay thế bằng biểu thức chính quy. Xem trước khi thay thế tất cả.
+Chia trình soạn thảo thành tối đa bốn khung.
+Giao diện sáng, tối và tương phản cao. Ứng dụng có sẵn bằng 26 ngôn ngữ.

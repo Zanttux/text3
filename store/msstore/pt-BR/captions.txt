@@ -1,0 +1,10 @@
+Abra uma pasta, edite seus arquivos e veja na margem o que mudou desde o último commit do Git.
+Escreva em Markdown com visualização ao vivo e diagramas Mermaid. Nada é carregado da rede.
+Pesquise em todos os arquivos de uma pasta, com expressões regulares quando precisar.
+Edite CSV em uma grade. JSON, XML e YAML abrem como árvores editáveis.
+Compare dois arquivos lado a lado, com os caracteres alterados em destaque.
+Abra arquivos de log grandes, filtre linhas e acompanhe novas entradas.
+Execute comandos pelo nome, como conversões de Base64, URL e carimbos de data/hora.
+Localize e substitua com expressões regulares. Visualize antes de substituir tudo.
+Divida o editor em até quatro painéis.
+Temas claro, escuro e de alto contraste. A interface está disponível em 26 idiomas.

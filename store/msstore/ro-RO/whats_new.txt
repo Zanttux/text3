@@ -1,0 +1,5 @@
+Operații cu fișiere în bara laterală de dosar: creare, redenumire, mutare și mutare în Coșul de reciclare.
+Mod opțional cu taste Vim.
+Rețete: rulează mai multe acțiuni asupra textului într-un singur pas.
+Pregătește sau renunță la modificări Git individuale din editor.
+Importă teme de culori din VS Code și TextMate.

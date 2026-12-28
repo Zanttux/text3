@@ -1,0 +1,9 @@
+Ordner öffnen und Dateien bearbeiten
+Gehe zu beliebigem Ziel: Ctrl+T
+Nächstes Vorkommen auswählen: Ctrl+D
+Änderungen seit dem letzten Commit sind markiert
+Markdown mit Live-Vorschau
+CSV als bearbeitbares Raster
+Große Protokolldateien filtern
+Helle, dunkle und kontrastreiche Designs
+Nativer Open-Source-Texteditor

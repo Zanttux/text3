@@ -1,0 +1,20 @@
+Tab (ubah urutan, sematkan, tutup tab lain) dan editor terbagi
+Banyak kursor, pemilihan kolom, Pilih Kemunculan Berikutnya
+Makro keyboard, bungkus kata, pelipatan kode
+Pintasan keyboard yang dapat diatur, dengan preset Notepad++
+Ekspresi reguler, opsi seluruh kata dan huruf besar/kecil
+Pratinjau sebelum Ganti Semua
+Berkas yang tidak diubah disimpan byte demi byte; akhir baris dan pengodean dipertahankan
+Penyimpanan bersifat atomik, dan Text³ tidak akan menimpa berkas yang telah diubah program lain
+Teks yang belum disimpan tetap aman saat terjadi crash dan kembali saat aplikasi dibuka berikutnya
+Riwayat lokal menyimpan versi tersimpan sebelumnya di PC Anda agar dapat dipulihkan
+UTF-8, UTF-16, dan pengodean lama seperti Windows-1252 dan Shift_JIS
+Sumber, tampilan terbagi, dan pratinjau, dengan tabel, daftar tugas, blok kode berwarna, dan gambar lokal
+Diagram alir, urutan, status, dan kelas Mermaid, digambar secara native
+Penyorotan sintaks untuk 39 bahasa
+Validasi, format, dan perkecil JSON, dengan angka dan kunci tetap seperti yang ditulis
+Pohon JSON, XML, dan YAML yang dapat diedit serta kisi CSV yang dapat diedit
+Perbandingan berdampingan dengan tab lain, berkas, versi tersimpan, atau papan klip
+Penampil log untuk berkas berukuran berapa pun, dengan warna per level, penyaringan, dan mode ikuti
+Tema terang, gelap, dan kontras tinggi, zoom, dan font pilihan Anda
+Antarmuka tersedia dalam 26 bahasa

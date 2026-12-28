@@ -1,0 +1,5 @@
+Operasi berkas di bilah sisi folder: buat, ganti nama, pindahkan, dan pindahkan ke Recycle Bin.
+Mode tombol Vim opsional.
+Resep: jalankan beberapa tindakan teks dalam satu langkah.
+Stage atau buang perubahan Git satu per satu dari editor.
+Impor tema warna VS Code dan TextMate.

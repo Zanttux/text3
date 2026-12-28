@@ -1,0 +1,5 @@
+Filåtgärder i mappsidofältet: skapa, byt namn, flytta och flytta till papperskorgen.
+Valfritt läge med Vim-tangenter.
+Recept: kör flera textåtgärder i ett steg.
+Köa eller kassera enskilda Git-ändringar från editorn.
+Importera färgteman från VS Code och TextMate.

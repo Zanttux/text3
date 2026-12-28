@@ -1,0 +1,9 @@
+Bir klasör açın ve dosyalarını düzenleyin
+Herhangi Bir Yere Git: Ctrl+T
+Sonraki Eşleşmeyi Seç: Ctrl+D
+Son commit'ten bu yana değişiklikler işaretli
+Canlı önizlemeli Markdown
+Düzenlenebilir tablo olarak CSV
+Büyük günlük dosyalarını filtreleyin
+Açık, koyu ve yüksek karşıtlıklı temalar
+Yerel, açık kaynaklı metin düzenleyici

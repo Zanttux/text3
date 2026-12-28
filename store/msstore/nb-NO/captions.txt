@@ -1,0 +1,10 @@
+Åpne en mappe, rediger filene og se i margen hva som er endret siden forrige Git-commit.
+Skriv Markdown med direkte forhåndsvisning og Mermaid-diagrammer. Ingenting lastes fra nettverket.
+Søk i alle filer i en mappe, med regulære uttrykk når du trenger det.
+Rediger CSV i et rutenett. JSON, XML og YAML åpnes som redigerbare trær.
+Sammenlign to filer side om side med de endrede tegnene uthevet.
+Åpne store loggfiler, filtrer linjer og følg nye oppføringer.
+Kjør kommandoer etter navn, for eksempel konvertering av Base64, URL-er og tidsstempler.
+Søk og erstatt med regulære uttrykk. Forhåndsvis før du erstatter alle.
+Del editoren i opptil fire ruter.
+Lyse, mørke og høykontrast-temaer. Grensesnittet er tilgjengelig på 26 språk.

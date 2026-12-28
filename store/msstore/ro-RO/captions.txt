@@ -1,0 +1,10 @@
+Deschide un dosar, editează-i fișierele și vezi pe margine ce s-a schimbat de la ultimul commit Git.
+Scrie Markdown cu previzualizare în timp real și diagrame Mermaid. Nimic nu se încarcă din rețea.
+Caută în toate fișierele dintr-un dosar, cu expresii regulate când ai nevoie de ele.
+Editează CSV într-o grilă. JSON, XML și YAML se deschid ca arbori editabili.
+Compară două fișiere alăturat, cu caracterele modificate evidențiate.
+Deschide fișiere jurnal mari, filtrează liniile și urmărește intrările noi.
+Rulează comenzi după nume, cum ar fi conversii Base64, URL și de marcaje temporale.
+Caută și înlocuiește cu expresii regulate. Previzualizează înainte de a înlocui tot.
+Împarte editorul în cel mult patru panouri.
+Teme deschise, întunecate și cu contrast ridicat. Interfața este disponibilă în 26 de limbi.

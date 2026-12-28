@@ -1,0 +1,20 @@
+File (reordonare, fixare, închiderea celorlalte) și editor împărțit
+Cursoare multiple, selecție pe coloane, Selectează următoarea apariție
+Macrocomenzi de tastatură, încadrare cuvinte, plierea codului
+Comenzi rapide de la tastatură configurabile, cu o presetare Notepad++
+Expresii regulate, opțiuni pentru cuvânt întreg și majuscule/minuscule
+O previzualizare înainte de Înlocuiește tot
+Fișierele nemodificate sunt salvate octet cu octet; terminațiile de linie și codificările sunt păstrate
+Salvările sunt atomice, iar Text³ nu suprascrie un fișier modificat de alt program
+Textul nesalvat supraviețuiește unei închideri neașteptate și revine la următoarea pornire
+Istoricul local păstrează versiunile salvate anterior pe PC-ul tău, ca să le poți restaura
+UTF-8, UTF-16 și codificări vechi precum Windows-1252 și Shift_JIS
+Sursă, împărțit și previzualizare, cu tabele, liste de sarcini, blocuri de cod colorate și imagini locale
+Diagrame Mermaid de flux, de secvență, de stare și de clase, desenate nativ
+Evidențierea sintaxei pentru 39 de limbaje
+Validare, formatare și minimizare JSON, păstrând numerele și cheile așa cum au fost scrise
+Arbori JSON, XML și YAML editabili și o grilă CSV editabilă
+Comparare alăturată cu altă filă, un fișier, versiunea salvată sau clipboardul
+Un vizualizator de jurnale pentru fișiere de orice dimensiune, cu culori pe niveluri, filtrare și mod de urmărire
+Teme deschise, întunecate și cu contrast ridicat, zoom și fontul ales de tine
+Interfața este disponibilă în 26 de limbi

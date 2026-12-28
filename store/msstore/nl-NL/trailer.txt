@@ -1,0 +1,9 @@
+Open een map en bewerk de bestanden
+Ga naar alles: Ctrl+T
+Selecteer volgende overeenkomst: Ctrl+D
+Wijzigingen sinds de laatste commit zijn gemarkeerd
+Markdown met live voorvertoning
+CSV als bewerkbaar raster
+Filter grote logbestanden
+Lichte, donkere en hoog-contrastthema's
+Native, opensource teksteditor

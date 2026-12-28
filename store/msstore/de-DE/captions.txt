@@ -1,0 +1,10 @@
+Öffnen Sie einen Ordner, bearbeiten Sie seine Dateien und sehen Sie am Rand die Änderungen seit dem letzten Git-Commit.
+Schreiben Sie Markdown mit Live-Vorschau und Mermaid-Diagrammen. Nichts wird aus dem Netz geladen.
+Durchsuchen Sie alle Dateien eines Ordners, bei Bedarf mit regulären Ausdrücken.
+Bearbeiten Sie CSV in einem Raster. JSON, XML und YAML öffnen sich als bearbeitbare Bäume.
+Vergleichen Sie zwei Dateien nebeneinander, mit hervorgehobenen geänderten Zeichen.
+Öffnen Sie große Protokolldateien, filtern Sie Zeilen und verfolgen Sie neue Einträge.
+Führen Sie Befehle über ihren Namen aus, etwa Umwandlungen von Base64, URLs und Zeitstempeln.
+Suchen und ersetzen Sie mit regulären Ausdrücken. Mit Vorschau, bevor Sie alle ersetzen.
+Teilen Sie den Editor in bis zu vier Bereiche.
+Helle, dunkle und kontrastreiche Designs. Die Oberfläche ist in 26 Sprachen verfügbar.

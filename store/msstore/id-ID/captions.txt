@@ -1,0 +1,10 @@
+Buka folder, edit berkasnya, dan lihat di margin apa yang berubah sejak commit Git terakhir.
+Tulis Markdown dengan pratinjau langsung dan diagram Mermaid. Tidak ada yang dimuat dari jaringan.
+Cari di semua berkas dalam folder, dengan ekspresi reguler jika diperlukan.
+Edit CSV dalam kisi. JSON, XML, dan YAML dibuka sebagai pohon yang dapat diedit.
+Bandingkan dua berkas berdampingan dengan karakter yang berubah disorot.
+Buka berkas log besar, saring baris, dan ikuti entri baru.
+Jalankan perintah berdasarkan nama, seperti konversi Base64, URL, dan stempel waktu.
+Cari dan ganti dengan ekspresi reguler. Pratinjau sebelum mengganti semua.
+Bagi editor menjadi hingga empat panel.
+Tema terang, gelap, dan kontras tinggi. Antarmuka tersedia dalam 26 bahasa.

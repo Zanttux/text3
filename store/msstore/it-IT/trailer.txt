@@ -1,0 +1,9 @@
+Apri una cartella e modifica i suoi file
+Vai a qualsiasi cosa: Ctrl+T
+Seleziona occorrenza successiva: Ctrl+D
+Le modifiche dall’ultimo commit sono segnate
+Markdown con anteprima dal vivo
+CSV come griglia modificabile
+Filtra file di log di grandi dimensioni
+Temi chiaro, scuro e a contrasto elevato
+Editor di testo nativo e open source

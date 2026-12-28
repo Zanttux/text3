@@ -1,0 +1,5 @@
+Klasör kenar çubuğunda dosya işlemleri: oluşturma, yeniden adlandırma, taşıma ve Geri Dönüşüm Kutusu'na taşıma.
+İsteğe bağlı Vim tuşları modu.
+Tarifler: birkaç metin eylemini tek adımda çalıştırın.
+Tek tek Git değişikliklerini düzenleyiciden hazırlayın veya atın.
+VS Code ve TextMate renk temalarını içe aktarın.

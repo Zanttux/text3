@@ -1,0 +1,20 @@
+Karty (změna pořadí, připnutí, zavření ostatních) a rozdělený editor
+Více kurzorů, sloupcový výběr, Vybrat další výskyt
+Klávesová makra, zalamování řádků, sbalování kódu
+Nastavitelné klávesové zkratky s předvolbou Notepad++
+Regulární výrazy, volby pro celá slova a velikost písmen
+Náhled před Nahradit vše
+Nezměněné soubory se ukládají bajt po bajtu; konce řádků a kódování se zachovají
+Ukládání je atomické a Text³ nepřepíše soubor, který změnil jiný program
+Neuložený text přežije pád aplikace a vrátí se při dalším spuštění
+Místní historie uchovává dřívější uložené verze na vašem počítači, abyste je mohli obnovit
+UTF-8, UTF-16 a starší kódování jako Windows-1252 a Shift_JIS
+Zdroj, rozdělené zobrazení a náhled, s tabulkami, seznamy úkolů, barevnými bloky kódu a místními obrázky
+Vývojové diagramy Mermaid, sekvenční, stavové a třídní diagramy, vykreslené nativně
+Zvýrazňování syntaxe pro 39 jazyků
+Ověření, formátování a minifikace JSON se zachováním čísel a klíčů tak, jak jsou zapsány
+Upravitelné stromy JSON, XML a YAML a upravitelná mřížka CSV
+Porovnání vedle sebe s jinou kartou, souborem, uloženou verzí nebo schránkou
+Prohlížeč protokolů pro soubory libovolné velikosti, s barvami podle úrovně, filtrováním a režimem sledování
+Světlý, tmavý a vysoce kontrastní motiv, zvětšení a písmo dle vašeho výběru
+Rozhraní je dostupné ve 26 jazycích

@@ -1,0 +1,5 @@
+Operacje na plikach w pasku bocznym folderu: tworzenie, zmiana nazwy, przenoszenie i przenoszenie do Kosza.
+Opcjonalny tryb klawiszy Vim.
+Przepisy: kilka działań na tekście w jednym kroku.
+Dodawanie pojedynczych zmian Git do poczekalni lub ich odrzucanie z poziomu edytora.
+Import motywów kolorów z VS Code i TextMate.

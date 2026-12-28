@@ -1,0 +1,5 @@
+Operace se soubory v postranním panelu složky: vytváření, přejmenování, přesouvání a přesun do koše.
+Volitelný režim kláves Vim.
+Recepty: spuštění několika textových akcí v jednom kroku.
+Připravte k zapsání nebo zahoďte jednotlivé změny Gitu přímo z editoru.
+Import barevných motivů z VS Code a TextMate.

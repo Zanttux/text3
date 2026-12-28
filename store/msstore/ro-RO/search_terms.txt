@@ -1,0 +1,7 @@
+editor
+cod
+markdown
+json
+csv
+jurnal
+comparare

@@ -1,0 +1,7 @@
+szövegszerkesztő
+kód
+markdown
+json
+csv
+napló
+összehasonlítás

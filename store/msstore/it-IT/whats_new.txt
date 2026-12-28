@@ -1,0 +1,5 @@
+Operazioni sui file nella barra laterale della cartella: crea, rinomina, sposta e sposta nel Cestino.
+Modalità facoltativa con i tasti Vim.
+Ricette: esegui più azioni sul testo in un solo passaggio.
+Aggiungi all’area di staging o scarta singole modifiche Git dall’editor.
+Importa temi di colori di VS Code e TextMate.
