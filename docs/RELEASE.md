@@ -41,7 +41,8 @@ Release steps:
 
 Owner visibility decision, 2026-12-09: publish a pre-release every Friday
 when main has user-visible changes and CI is green. If either condition
-is missing, wait until both are met. Versions so far: v0.2.5 on 2026-12-14 and v0.2.6 on 2026-12-21; each Friday's
+is missing, wait until both are met. Versions so far: v0.2.5 on 2026-12-14, v0.2.6 on 2026-12-21 and
+v0.2.7 on 2026-12-28 (a Monday: it carries the security fixes of #995); each Friday's
 release is subject to those checks.
 
 This cadence is for versioned pre-releases; the automatic nightly builds

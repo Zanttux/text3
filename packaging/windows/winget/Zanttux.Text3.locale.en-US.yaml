@@ -1,6 +1,6 @@
 # yaml-language-server: $schema=https://aka.ms/winget-manifest.defaultLocale.1.9.0.schema.json
 PackageIdentifier: Zanttux.Text3
-PackageVersion: 0.2.6
+PackageVersion: 0.2.7
 PackageLocale: en-US
 Publisher: Text³ project
 PublisherUrl: https://github.com/Zanttux

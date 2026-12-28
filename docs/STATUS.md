@@ -1,7 +1,6 @@
 # Status
 
-Updated 2026-12-28. Version 0.2.7 (pre-alpha; 0.2.6 is the last tag until
-v0.2.7 is pushed). `nightly`
+Updated 2026-12-28. Version 0.2.7 (pre-alpha; tagged v0.2.7). `nightly`
 pre-release published automatically from main (D23); its macOS build is
 signed and notarized, Windows and Linux builds are not signed.
 M0 complete except trademark search. M1 and M2 done. M3–M5 features
@@ -11,11 +10,12 @@ verification and the public launch.
 
 
 ## Release and launch state (2026-12-28)
-- 0.2.7 is prepared (changelog, version, metainfo); the tag follows a check
-  of the signed nightly in a real window on macOS.
+- 0.2.7 was tried in a real window on macOS before the tag (Vim mode, sidebar
+  file operations, recovery); start-up and idle memory are level with 0.2.6.
+- The security review is published: docs/SECURITY_REVIEW.md (#995).
 - First outside contributors are in: CONTRIBUTORS.md (#988, #1007, #1034,
   #1035, #1036).
-- GitHub: v0.2.6 pre-alpha published 2026-12-21; `nightly` follows main.
+- GitHub: v0.2.7 pre-alpha published 2026-12-28; `nightly` follows main.
 - Microsoft Store: owner pressed Publish for the first submission (0.2.4)
   on 2026-12-20. New versions upload through the Store API (#857); no
   live upload has been run from the workflow yet.

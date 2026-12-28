@@ -8,27 +8,29 @@ hold up the beta belongs to "After beta". The owner decides when the beta is
 tagged.
 
 ## Must be done
-| Gate | State (2026-12-26) | Issue |
+| Gate | State (2026-12-28) | Issue |
 |---|---|---|
 | Both store versions approved and published | Mac App Store 0.2.6 waits for review; Microsoft Store 0.2.4 submitted for publishing, newer version to upload | #831 |
-| Security review of the whole application | Not done | #995 |
-| Typing by hand on macOS: input methods, VoiceOver, dictation | Not done | #653 |
-| Linux on a real desktop, automated Wayland close test | Not done | #656 |
+| Typing by hand on macOS: input methods, VoiceOver, dictation | Input methods tried (Japanese, Pinyin, Finnish); VoiceOver and dictation not | #653 |
 | Local network text in the macOS print alert, installed build | Not verified | #541 |
-| Git change marks: screenshots in four themes, start-up check | Not done | #899 |
-| Readable text and visible matches in every bundled theme | In progress | #965, #991 |
-| Known input bugs fixed | In review | #910, #916 |
+| Known input bugs fixed | Chinese, Japanese and Korean text drawn too high; held arrow key in such text | #1041, #1042 |
+| Linux: `zbus` advisory | No fixed version for AccessKit yet; exception D63 | #1037 |
 | Launch plan decided by the owner | Texts drafted; launch when the stores are live | #366 |
 
 ## Should be done
 | Item | Issue |
 |---|---|
-| Low-contrast warning for user themes | #966 |
-| Windows and Linux screenshots | #375, #900 |
-| winget: silent install and uninstall tested | #377 |
 | A native speaker's review of the largest languages | #382 |
 
 ## Already met
+- Security review of the whole application; every high and medium finding
+  fixed in 0.2.7 ([SECURITY_REVIEW.md](SECURITY_REVIEW.md), #995).
+- Readable text and visible matches in every bundled theme (#965, #991), and
+  a warning for user themes with low contrast (#966).
+- Git change marks checked in four themes (#899); input bugs #910 and #916.
+- Unsaved text survives SIGTERM on Linux, tested in CI (#656).
+- Windows and Linux screenshots (#375, #900); winget install and uninstall
+  tested (#377).
 - CI on Windows, macOS and Linux; benchmark comparison published
   ([PERFORMANCE.md](PERFORMANCE.md)).
 - Recovery after a crash and with a full disk ([ACCEPTANCE.md](ACCEPTANCE.md)).
