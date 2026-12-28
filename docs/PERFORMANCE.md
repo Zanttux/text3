@@ -238,9 +238,9 @@ Load of the host running the VM (1-minute average, sampled every 30 s) during ea
 
 Raw data: `bench/results/2026-12-23-editors-linux-vm.json`.
 
-## Compared with other editors: Windows (2026-12-04)
+## Compared with other editors: Windows (2026-12-28)
 
-Owner's Windows PC: AMD Ryzen 5 7535HS with Radeon Graphics, AMD Radeon(TM) 660M. Text³ commit `5e02d73`. Method: `scripts/bench/editors.py`: every editor, Text³ included, is started and driven from outside in the same way, with a fresh scratch profile per launch, one warm-up, and the order of the editors alternating between rounds. *Ready* is from starting the editor with the file until it has finished loading and drawing it (its processes stop using the CPU). *Typing* and *Page Down* are from the synthetic key press until the editor's window changes on screen (read back from the screen, as Typometer does), at the start of the file in a 1000 × 700 window; median / p95 over every key. Files: a 2000-line text file and generated ASCII log files. Memory: working set one second after the editor has finished loading the file. Text³ alone is also started with `TEXT3_MEASURE_STARTUP`, which writes its own start-up marks to a file and asks for one more frame after the first to learn when that was shown; every time here is measured from outside, as for the other editors. A key that never changed the window within 2 s is counted as not seen and left out of the latency. Key latency compares the whole grab against the largest idle change in 0.7 s, the method before #750 (docs/BENCHMARKS.md).
+Owner's Windows PC: AMD Ryzen 5 7535HS with Radeon Graphics, AMD Radeon(TM) 660M. Text³ commit `9dd473e`. Method: `scripts/bench/editors.py`: every editor, Text³ included, is started and driven from outside in the same way, with a fresh scratch profile per launch, one warm-up, and the order of the editors alternating between rounds. *Ready* is from starting the editor with the file until it has finished loading and drawing it (its processes stop using the CPU). *Typing* and *Page Down* are from the synthetic key press until the editor's window changes on screen (read back from the screen, as Typometer does), at the start of the file in a 1000 × 700 window; median / p95 over every key. Files: a 2000-line text file and generated ASCII log files. Memory: working set one second after the editor has finished loading the file. Text³ alone is also started with `TEXT3_MEASURE_STARTUP`, which writes its own start-up marks to a file and asks for one more frame after the first to learn when that was shown; every time here is measured from outside, as for the other editors. A key that never changed the window within 2 s is counted as not seen and left out of the latency. Key latency compares the content area only (docs/BENCHMARKS.md, #750): the window without its title bar and without the bytes that changed while it was idle; a key counts at the first frame that changed more than the largest idle change of the content area allows.
 
 ![Open a 100 MB file: ready (median)](performance/editors-windows-open-100mb-ready_ms.svg)
 
@@ -250,12 +250,12 @@ Owner's Windows PC: AMD Ryzen 5 7535HS with Radeon Graphics, AMD Radeon(TM) 660M
 
 | Editor | Start: window | Open 10 MB: ready | Open 100 MB: ready | Memory, 100 MB | Typing | Typing, 10 MB | Page Down, 10 MB |
 |---|---|---|---|---|---|---|---|
-| Notepad++ | 351 ms | 498 ms | 626 ms | 274 MiB | 15 ms / 17 ms | 182 ms / 184 ms | 15 ms / 17 ms |
-| **Text³** | 321 ms | 368 ms | 877 ms | 233 MiB | 16 ms / 17 ms | 16 ms / 17 ms | 16 ms / 17 ms |
-| Text³ (wgpu) | 414 ms | 440 ms | 946 ms | 319 MiB | 16 ms / 17 ms | 16 ms / 18 ms | 16 ms / 17 ms |
-| Sublime Text | 190 ms | 774 ms | 3,666 ms | 328 MiB | 16 ms / 34 ms | 15 ms / 16 ms | 15 ms / 33 ms |
-| Visual Studio Code | 1,621 ms | 5,115 ms | 3,802 ms | 1,505 MiB | 15 ms / 34 ms | 32 ms / 34 ms | 32 ms / 48 ms |
-| Notepad | 355 ms | 4,594 ms | 19.2 s | 604 MiB | 49 ms / 67 ms | 65 ms / 133 ms | 16 ms / 50 ms |
+| **Text³** | 293 ms | 287 ms | 309 ms | 235 MiB | 15 ms / 17 ms | 15 ms / 17 ms | 16 ms / 17 ms |
+| Text³ (wgpu) | 401 ms | 396 ms | 420 ms | 320 MiB | 15 ms / 17 ms | 15 ms / 17 ms | 16 ms / 17 ms |
+| Notepad++ | 356 ms | 487 ms | 623 ms | 272 MiB | 15 ms / 16 ms | 182 ms / 184 ms | 15 ms / 17 ms |
+| Sublime Text | 207 ms | 778 ms | 3,827 ms | 326 MiB | 15 ms / 16 ms | 15 ms / 16 ms (1 of 3 failed) | 49 ms / 50 ms |
+| Visual Studio Code | 1,623 ms | 5,454 ms | 3,879 ms | 1,644 MiB | 32 ms / 35 ms | 32 ms / 35 ms (2 of 3 failed) | 32 ms / 49 ms |
+| Notepad | 392 ms | 3,349 ms | 20.0 s | 604 MiB | 49 ms / 82 ms | 32 ms / 98 ms (2 of 3 failed) | 15 ms / 17 ms |
 
 ### Long lines, find and idle
 
@@ -263,66 +263,66 @@ Owner's Windows PC: AMD Ryzen 5 7535HS with Radeon Graphics, AMD Radeon(TM) 660M
 
 | Workload | Editor | Median / p95 |
 |---|---|---|
-| Open 5 MiB single-line JSON: CPU ready | Text³ | not measured yet |
-| Open 5 MiB single-line JSON: CPU ready | Text³ (wgpu) | not measured yet |
-| Open 5 MiB single-line JSON: CPU ready | Notepad++ | not measured yet |
-| Open 5 MiB single-line JSON: CPU ready | Sublime Text | not measured yet |
-| Open 5 MiB single-line JSON: CPU ready | Visual Studio Code | not measured yet |
-| Open 5 MiB single-line JSON: CPU ready | Notepad | not measured yet |
-| Type at end of 5 MiB single-line JSON | Text³ | not measured yet |
-| Type at end of 5 MiB single-line JSON | Text³ (wgpu) | not measured yet |
-| Type at end of 5 MiB single-line JSON | Notepad++ | not measured yet |
-| Type at end of 5 MiB single-line JSON | Sublime Text | not measured yet |
-| Type at end of 5 MiB single-line JSON | Visual Studio Code | not measured yet |
-| Type at end of 5 MiB single-line JSON | Notepad | not measured yet |
-| Page Up from end of 5 MiB single-line JSON | Text³ | not measured yet |
-| Page Up from end of 5 MiB single-line JSON | Text³ (wgpu) | not measured yet |
-| Page Up from end of 5 MiB single-line JSON | Notepad++ | not measured yet |
-| Page Up from end of 5 MiB single-line JSON | Sublime Text | not measured yet |
-| Page Up from end of 5 MiB single-line JSON | Visual Studio Code | not measured yet |
-| Page Up from end of 5 MiB single-line JSON | Notepad | not measured yet |
-| Find 100 MB: first match | Text³ | not measured yet |
-| Find 100 MB: first match | Text³ (wgpu) | not measured yet |
-| Find 100 MB: first match | Notepad++ | not measured yet |
-| Find 100 MB: first match | Sublime Text | not measured yet |
-| Find 100 MB: first match | Visual Studio Code | not measured yet |
-| Find 100 MB: first match | Notepad | not measured yet |
-| Find 100 MB: count complete | Text³ | not measured yet |
-| Find 100 MB: count complete | Text³ (wgpu) | not measured yet |
-| Find 100 MB: count complete | Notepad++ | not measured yet |
-| Find 100 MB: count complete | Sublime Text | not measured yet |
-| Find 100 MB: count complete | Visual Studio Code | not measured yet |
-| Find 100 MB: count complete | Notepad | not measured yet |
-| Find 100 MB: CPU quiet proxy (includes quiet observation) | Text³ | not measured yet |
-| Find 100 MB: CPU quiet proxy (includes quiet observation) | Text³ (wgpu) | not measured yet |
-| Find 100 MB: CPU quiet proxy (includes quiet observation) | Notepad++ | not measured yet |
-| Find 100 MB: CPU quiet proxy (includes quiet observation) | Sublime Text | not measured yet |
-| Find 100 MB: CPU quiet proxy (includes quiet observation) | Visual Studio Code | not measured yet |
-| Find 100 MB: CPU quiet proxy (includes quiet observation) | Notepad | not measured yet |
-| Idle after open: CPU seconds | Text³ | not measured yet |
-| Idle after open: CPU seconds | Text³ (wgpu) | not measured yet |
-| Idle after open: CPU seconds | Notepad++ | not measured yet |
-| Idle after open: CPU seconds | Sublime Text | not measured yet |
-| Idle after open: CPU seconds | Visual Studio Code | not measured yet |
-| Idle after open: CPU seconds | Notepad | not measured yet |
-| Idle after open: actual elapsed | Text³ | not measured yet |
-| Idle after open: actual elapsed | Text³ (wgpu) | not measured yet |
-| Idle after open: actual elapsed | Notepad++ | not measured yet |
-| Idle after open: actual elapsed | Sublime Text | not measured yet |
-| Idle after open: actual elapsed | Visual Studio Code | not measured yet |
-| Idle after open: actual elapsed | Notepad | not measured yet |
-| Idle after open: interrupt wakeups | Text³ | not measured yet |
-| Idle after open: interrupt wakeups | Text³ (wgpu) | not measured yet |
-| Idle after open: interrupt wakeups | Notepad++ | not measured yet |
-| Idle after open: interrupt wakeups | Sublime Text | not measured yet |
-| Idle after open: interrupt wakeups | Visual Studio Code | not measured yet |
-| Idle after open: interrupt wakeups | Notepad | not measured yet |
+| Open 5 MiB single-line JSON: CPU ready | Text³ | 288.000 ms / 299.042 ms |
+| Open 5 MiB single-line JSON: CPU ready | Text³ (wgpu) | 408.800 ms / 569.321 ms |
+| Open 5 MiB single-line JSON: CPU ready | Notepad++ | 777.200 ms / 810.435 ms |
+| Open 5 MiB single-line JSON: CPU ready | Sublime Text | 791.100 ms / 832.114 ms |
+| Open 5 MiB single-line JSON: CPU ready | Visual Studio Code | 5193.100 ms / 5577.130 ms |
+| Open 5 MiB single-line JSON: CPU ready | Notepad | 3032.400 ms / 3327.753 ms |
+| Type at end of 5 MiB single-line JSON | Text³ | 16.800 ms / 20.770 ms |
+| Type at end of 5 MiB single-line JSON | Text³ (wgpu) | 16.800 ms / 25.750 ms (1 of 3 failed) |
+| Type at end of 5 MiB single-line JSON | Notepad++ | 199.100 ms / 217.910 ms (1 of 3 failed) |
+| Type at end of 5 MiB single-line JSON | Sublime Text | 216.000 ms / 234.130 ms (1 of 3 failed) |
+| Type at end of 5 MiB single-line JSON | Visual Studio Code | 134.600 ms / 382.380 ms (1 of 3 failed) |
+| Type at end of 5 MiB single-line JSON | Notepad | 82.100 ms / 84.180 ms |
+| Page Up from end of 5 MiB single-line JSON | Text³ | 15.500 ms / 16.780 ms |
+| Page Up from end of 5 MiB single-line JSON | Text³ (wgpu) | 15.600 ms / 17.240 ms |
+| Page Up from end of 5 MiB single-line JSON | Notepad++ | failed: most keys not seen on screen (3 of 3 failed) |
+| Page Up from end of 5 MiB single-line JSON | Sublime Text | failed: another window took the keyboard; most keys not seen on screen (3 of 3 failed) |
+| Page Up from end of 5 MiB single-line JSON | Visual Studio Code | 98.000 ms / 169.880 ms (1 of 3 failed) |
+| Page Up from end of 5 MiB single-line JSON | Notepad | 15.700 ms / 16.970 ms (1 of 3 failed) |
+| Find 100 MB: first match | Text³ | unavailable: no semantic match observer |
+| Find 100 MB: first match | Text³ (wgpu) | unavailable: no semantic match observer |
+| Find 100 MB: first match | Notepad++ | failed: another window took the keyboard (3 of 3 failed) |
+| Find 100 MB: first match | Sublime Text | unavailable: no semantic match observer |
+| Find 100 MB: first match | Visual Studio Code | unavailable: no semantic match observer |
+| Find 100 MB: first match | Notepad | unavailable: no semantic match observer |
+| Find 100 MB: count complete | Text³ | unavailable: no semantic count-completion observer |
+| Find 100 MB: count complete | Text³ (wgpu) | unavailable: no semantic count-completion observer |
+| Find 100 MB: count complete | Notepad++ | failed: another window took the keyboard (3 of 3 failed) |
+| Find 100 MB: count complete | Sublime Text | unavailable: no semantic count-completion observer |
+| Find 100 MB: count complete | Visual Studio Code | unavailable: no semantic count-completion observer |
+| Find 100 MB: count complete | Notepad | unavailable: no semantic count-completion observer |
+| Find 100 MB: CPU quiet proxy (includes quiet observation) | Text³ | 1349.194 ms / 1350.777 ms |
+| Find 100 MB: CPU quiet proxy (includes quiet observation) | Text³ (wgpu) | 1341.634 ms / 1344.002 ms |
+| Find 100 MB: CPU quiet proxy (includes quiet observation) | Notepad++ | failed: another window took the keyboard (3 of 3 failed) |
+| Find 100 MB: CPU quiet proxy (includes quiet observation) | Sublime Text | 1340.158 ms / 1344.873 ms |
+| Find 100 MB: CPU quiet proxy (includes quiet observation) | Visual Studio Code | 2958.811 ms / 3023.341 ms |
+| Find 100 MB: CPU quiet proxy (includes quiet observation) | Notepad | 15598.427 ms / 15751.188 ms |
+| Idle after open: CPU seconds | Text³ | 0.000 s / 0.016 s |
+| Idle after open: CPU seconds | Text³ (wgpu) | 0.031 s / 0.281 s |
+| Idle after open: CPU seconds | Notepad++ | 0.094 s / 0.094 s; some runs unavailable: editor lost focus before idle observation; editor lost focus during idle observation |
+| Idle after open: CPU seconds | Sublime Text | 0.016 s / 0.016 s |
+| Idle after open: CPU seconds | Visual Studio Code | 1.672 s / 1.969 s |
+| Idle after open: CPU seconds | Notepad | 0.891 s / 0.969 s |
+| Idle after open: actual elapsed | Text³ | 60.034 s / 60.035 s |
+| Idle after open: actual elapsed | Text³ (wgpu) | 60.033 s / 60.035 s |
+| Idle after open: actual elapsed | Notepad++ | 60.034 s / 60.034 s |
+| Idle after open: actual elapsed | Sublime Text | 60.034 s / 60.036 s |
+| Idle after open: actual elapsed | Visual Studio Code | 60.034 s / 60.036 s |
+| Idle after open: actual elapsed | Notepad | 60.034 s / 60.036 s |
+| Idle after open: interrupt wakeups | Text³ | unavailable: no comparable wakeup counter in these backends |
+| Idle after open: interrupt wakeups | Text³ (wgpu) | unavailable: no comparable wakeup counter in these backends |
+| Idle after open: interrupt wakeups | Notepad++ | unavailable: no comparable wakeup counter in these backends |
+| Idle after open: interrupt wakeups | Sublime Text | unavailable: no comparable wakeup counter in these backends |
+| Idle after open: interrupt wakeups | Visual Studio Code | unavailable: no comparable wakeup counter in these backends |
+| Idle after open: interrupt wakeups | Notepad | unavailable: no comparable wakeup counter in these backends |
 
 
 | Editor | Version | Size on disk |
 |---|---|---|
-| Text³ | 0.2.4 | 44.1 MiB (executable) |
-| Text³ (wgpu) | 0.2.4 | 44.1 MiB (executable) |
+| Text³ | 0.2.7 | 31.0 MiB (executable) |
+| Text³ (wgpu) | 0.2.7 | 31.0 MiB (executable) |
 | Notepad++ | 8.9.9.1 | 26.4 MiB (portable folder) |
 | Sublime Text | 4215 | 65.8 MiB (portable folder) |
 | Visual Studio Code | 1.148.0 | 1,088.4 MiB (zip folder) |
@@ -330,11 +330,11 @@ Owner's Windows PC: AMD Ryzen 5 7535HS with Radeon Graphics, AMD Radeon(TM) 660M
 
 Rows where Text³ is third or lower (goal: first or second, #734):
 
-- Memory, small file: 3rd of 5, 88.5 MiB against Notepad++'s 58.3 MiB. Idle memory is being broken down by module, OpenGL driver against Direct3D 12 (#327), with the goal of going below Notepad++ (#309). This result predates #662 and #726 and waits for the owner's PC run.
-- Typing latency: 3rd of 5, 15.7 ms against Notepad++'s 15.3 ms. Text³ is 0.4 ms behind Notepad++ at the median. This result predates #662 and #726 and waits for the owner's PC run.
-- Page Down, 10 MB file: 4th of 5, 15.8 ms against Notepad++'s 14.9 ms. Text³'s own frame for a Page Down takes about half a millisecond in the headless measurement (#311); most of the key-to-screen time is event delivery and presenting (#492). This result predates #662 and #726 and waits for the owner's PC run.
+- Memory, small file: 3rd of 5, 91.5 MiB against Notepad++'s 60.1 MiB. By module on the same PC: with an empty window 45.9 of 84.2 MiB are private memory, 10.5 MiB the graphics driver's DLL and 4.8 MiB Text³ itself; Direct3D 12 needs about twice as much (#327). The goal is to go below Notepad++ (#309).
+- Typing latency: 3rd of 5, 15.4 ms against Sublime Text's 14.7 ms. Text³ is 0.7 ms behind Sublime Text and 0.4 ms behind Notepad++ at the median, on a screen that shows a new picture about every 16.7 ms. #492.
+- Page Down, 10 MB file: 3rd of 5, 15.5 ms against Notepad++'s 15.0 ms. Text³'s own frame for a Page Down takes about half a millisecond in the headless measurement (#311); most of the key-to-screen time is event delivery and presenting (#492).
 
-Raw data: `bench/results/2026-12-04-editors-windows-pc.json`.
+Raw data: `bench/results/2026-12-28-editors-windows-pc.json`.
 
 ## Large files (2026-11-29)
 
