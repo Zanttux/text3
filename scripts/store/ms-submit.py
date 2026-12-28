@@ -303,7 +303,12 @@ def submit(client, app_id, items, hold_publish=False, attempts=60, interval=10, 
                           for item in draft.get("applicationPackages") or []):
             raise StoreError("The draft already lists new packages; finish or delete it in Partner Center")
         print(f"{'Resumed' if resume else 'Created'} submission {submission_id}; preserve this ID for recovery.", flush=True)
-        check_price(draft)
+        try:
+            check_price(draft)
+        except PriceError:
+            # A draft exists now, so this is a failure, not "nothing was sent".
+            raise StoreError(f"Draft {submission_id} has a price this API cannot keep; nothing was sent. "
+                             "Delete the draft in Partner Center and make the update there") from None
         upload_url = draft.get("fileUploadUrl")
         validate_upload_url(upload_url)
         update = copy.deepcopy(draft)

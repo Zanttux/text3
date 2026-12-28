@@ -94,9 +94,16 @@ class StoreSubmissionTest(unittest.TestCase):
         calls = list(client.api.side_effect)
         calls[2]["pricing"] = {}
         client.api.side_effect = calls
-        with self.assertRaises(store.PriceError), contextlib.redirect_stdout(io.StringIO()):
+        with self.assertRaisesRegex(store.StoreError, "Draft 11 ") as raised, contextlib.redirect_stdout(io.StringIO()):
             store.submit(client, "app", self.items)
+        self.assertNotIsInstance(raised.exception, store.PriceError)
         self.assertNotIn("PUT", [call.args[0] for call in client.api.call_args_list])
+
+    def test_only_a_price_stop_has_its_own_exit_code(self):
+        for error, code in ((store.PriceError("x"), 3), (store.StoreError("x"), 1), (OSError("x"), 1)):
+            with mock.patch.object(store, "packages"), mock.patch.object(store, "Client"), \
+                    mock.patch.object(store, "submit", side_effect=error), contextlib.redirect_stderr(io.StringIO()):
+                self.assertEqual(store.main(["a.msix"]), code)
 
     def test_hold_sets_manual_publication(self):
         client = self.client(("PendingPublication",))
