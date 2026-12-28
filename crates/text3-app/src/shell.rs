@@ -1871,7 +1871,11 @@ impl Shell {
                 self.focus_mode = None;
                 self.focus_fullscreen_seen = false;
                 self.status = Some((self.t("focus-mode-off", &[]), false));
-                self.focus_active();
+                // The window system can leave full screen while a find or
+                // dialog field has focus. Do not steal its next keystroke.
+                if !self.text_field_focused(ctx) {
+                    self.focus_active();
+                }
             }
             _ => {}
         }
