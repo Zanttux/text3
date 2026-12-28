@@ -23,7 +23,7 @@ Text³ is pronounced “Text Cubed”. Written in Rust for Windows, macOS and Li
 ![Text³ in the dark theme: Markdown source on the left, the preview with a Mermaid sequence diagram on the right](docs/screenshots/markdown.webp)
 
 > **Status: pre-alpha.** Download the latest release,
-> [0.2.6](https://github.com/Zanttux/text3/releases/tag/v0.2.6), or the
+> [0.2.7](https://github.com/Zanttux/text3/releases/tag/v0.2.7), or the
 > [nightly build](https://github.com/Zanttux/text3/releases/tag/nightly)
 > made automatically from every change. Tested by hand on macOS and
 > Windows 11; Linux is built and tested in CI but not yet tried
