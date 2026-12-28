@@ -28,6 +28,28 @@ run() {
         printf 'FAIL %s (full output: %s)\n' "$label" "$log"
     fi
 }
+# Clippy for the code only Windows compiles (#1078). text3-app and
+# text3-language build C code that needs the Windows SDK, so only CI can.
+windows=x86_64-pc-windows-msvc
+windows_clippy() {
+    if [ "$(uname -s)" != Darwin ] && [ "$(uname -s)" != Linux ]; then return; fi
+    case " $* " in
+        *' --workspace '*) set -- text3-io text3-platform ;;
+    esac
+    local crate
+    for crate in "$@"; do
+        case "$crate" in
+            text3-io | text3-platform)
+                if rustup target list --installed 2>/dev/null | grep -qx "$windows"; then
+                    run "clippy $crate (Windows)" cargo clippy -p "$crate" --all-targets --locked \
+                        --target "$windows" -- -D warnings
+                else
+                    echo "SKIP clippy $crate (Windows): rustup target add $windows"
+                fi ;;
+            text3-app) echo 'SKIP clippy text3-app (Windows): needs the Windows SDK, runs in CI' ;;
+        esac
+    done
+}
 run 'change fragments' python3 scripts/collate-changes.py --check
 run 'cargo fmt' cargo fmt --all --check
 # ci.yml's bench checks: PERFORMANCE.md is what report.py writes (#490).
@@ -38,6 +60,7 @@ if [ "$quick" = 1 ]; then
     echo 'SKIP clippy (--quick)'
 elif [ "$full" = 1 ]; then
     run 'clippy workspace' cargo clippy --workspace --all-targets --locked -- -D warnings
+    windows_clippy --workspace
 else
     # Compare against the merge base, including staged, unstaged and new
     # files. Do not fetch or silently skip checks if origin/main is absent.
@@ -78,6 +101,9 @@ PY
                 run "clippy $crate" cargo clippy -p "$crate" --all-targets --locked -- -D warnings
             fi
         done <"$log_dir/crates"
+        # Crate names have no spaces: one argument each.
+        # shellcheck disable=SC2046
+        windows_clippy $(cat "$log_dir/crates")
     elif [ "$failed" = 0 ]; then
         echo 'SKIP clippy (no changed crates)'
     fi

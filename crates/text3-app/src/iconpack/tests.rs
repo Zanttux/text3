@@ -228,11 +228,6 @@ fn missing_icons_fall_back_to_the_built_in_one() {
     assert_eq!(pick(Some(&pack), "file.open", SAVE), Icon::Builtin(SAVE));
     assert_eq!(pick(Some(&pack), "file.new", SAVE), Icon::Builtin(SAVE));
     assert_eq!(pick(None, "file.save", SAVE), Icon::Builtin(SAVE));
-    // The default, with no active pack, is the built-in set.
-    assert_eq!(
-        icons::themed(MenuAction::Open),
-        icons::of(MenuAction::Open).map(Icon::Builtin)
-    );
 }
 
 /// Pack strokes take the palette's colour and width in dark, light and
@@ -341,4 +336,10 @@ fn replacing_a_pack_frees_it() {
     assert_eq!(weaks.iter().filter(|w| w.upgrade().is_some()).count(), 1);
     set_active(None);
     assert!(weaks.iter().all(|w| w.upgrade().is_none()), "none kept");
+    // With no active pack the built-in set is drawn. Checked here: the
+    // active pack is shared by all tests, which run at the same time.
+    assert_eq!(
+        icons::themed(MenuAction::Open),
+        icons::of(MenuAction::Open).map(Icon::Builtin)
+    );
 }
