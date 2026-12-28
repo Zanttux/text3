@@ -52,3 +52,69 @@ fn escape_leaves_last() {
     assert!(s.focus_mode.is_none(), "then the mode");
     assert_eq!(s.status.as_ref().unwrap().0, "Distraction-free mode off");
 }
+
+/// Ctrl+Cmd+F asks for full screen on and off (#1067); with Shift it is
+/// distraction-free mode's key and is left alone; in that mode it leaves it.
+#[test]
+fn ctrl_cmd_f_toggles_full_screen() {
+    let ctx = egui::Context::default();
+    let mut s = Shell::new(
+        Workspace::new(None),
+        Localizer::new(&["en-US"]).unwrap(),
+        Vec::new(),
+        0,
+        None,
+        Settings::default(),
+        None,
+    );
+    let press = |s: &mut Shell, shift: bool, on: bool| {
+        let modifiers = egui::Modifiers {
+            shift,
+            ctrl: true,
+            mac_cmd: true,
+            command: true,
+            ..Default::default()
+        };
+        let mut input = egui::RawInput {
+            // Down and up: a second down without an up is a repeat.
+            events: [true, false]
+                .map(|pressed| egui::Event::Key {
+                    key: egui::Key::F,
+                    physical_key: None,
+                    pressed,
+                    repeat: false,
+                    modifiers,
+                })
+                .to_vec(),
+            ..Default::default()
+        };
+        input
+            .viewports
+            .entry(egui::ViewportId::ROOT)
+            .or_default()
+            .fullscreen = Some(on);
+        let mut out = ctx.run_ui(input, |ui| {
+            let ctx = ui.ctx().clone();
+            s.full_screen_key(&ctx);
+        });
+        out.textures_delta.clear();
+        out.viewport_output[&egui::ViewportId::ROOT]
+            .commands
+            .iter()
+            .find_map(|c| match c {
+                egui::ViewportCommand::Fullscreen(on) => Some(*on),
+                _ => None,
+            })
+    };
+    assert_eq!(press(&mut s, false, false), Some(true));
+    assert_eq!(press(&mut s, false, true), Some(false));
+    assert_eq!(press(&mut s, true, false), None);
+    for was_full_screen in [false, true] {
+        s.focus_mode = Some(was_full_screen);
+        assert_eq!(press(&mut s, false, true), Some(false));
+        assert!(s.focus_mode.is_none());
+    }
+    // The shortcut recorder in Settings gets the keys.
+    s.recording = Some(MenuAction::Find);
+    assert_eq!(press(&mut s, false, false), None);
+}
