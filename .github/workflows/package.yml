@@ -220,7 +220,15 @@ jobs:
             ""|false|0|no) ;;
             *) echo "TEXT3_MS_HOLD_PUBLISH must be true or false" >&2; exit 1 ;;
           esac
-          python3 scripts/store/ms-submit.py --expected-version "${RELEASE_TAG#v}" "${args[@]}" dist/*.msix
+          status=0
+          python3 scripts/store/ms-submit.py --expected-version "${RELEASE_TAG#v}" "${args[@]}" dist/*.msix || status=$?
+          # 3: the API cannot keep the app's price; nothing was sent (#1053).
+          if [ "$status" = 3 ]; then
+            echo "::warning title=Microsoft Store not updated::Upload the MSIX files of $RELEASE_TAG in Partner Center (docs/RELEASE.md)."
+            echo "Microsoft Store: **not updated**. Upload the MSIX files of $RELEASE_TAG in Partner Center (docs/RELEASE.md)." >> "$GITHUB_STEP_SUMMARY"
+            exit 0
+          fi
+          exit "$status"
 
   # Signed and notarized macOS build (#174, D28). A dedicated job with the
   # signing secrets: environment "signing" is limited to main and v* tags,

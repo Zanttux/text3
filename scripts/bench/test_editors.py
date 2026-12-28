@@ -3,6 +3,7 @@
 unittest discover -s scripts/bench -p 'test_*.py'. No editor is started;
 on macOS the helper is compiled and checks its comparison on images."""
 
+import ast
 import itertools
 import json
 import shutil
@@ -200,6 +201,20 @@ class MacHelper(unittest.TestCase):
                                  capture_output=True, timeout=60).stdout.splitlines()
         self.assertEqual(json.loads(out[0]), {"ok": True})
         self.assertGreater(json.loads(out[1])["pt"], 0)
+
+
+class WindowsDownload(unittest.TestCase):
+    def test_script_fetches_every_local_module(self):
+        """run-windows.ps1 runs editors.py from a folder holding only what it fetched (#1062)."""
+        here = Path(__file__).resolve().parent
+        line = next(row for row in (here / "run-windows.ps1").read_text(encoding="utf-8").splitlines()
+                    if row.startswith("foreach ($f in 'editors.py'"))
+        for node in ast.walk(ast.parse((here / "editors.py").read_text(encoding="utf-8"))):
+            names = ([node.module] if isinstance(node, ast.ImportFrom)
+                     else [a.name for a in node.names] if isinstance(node, ast.Import) else [])
+            for name in names:
+                if (here / f"{name}.py").exists():
+                    self.assertIn(f"'{name}.py'", line)
 
 
 if __name__ == "__main__":

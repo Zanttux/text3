@@ -323,6 +323,55 @@ pub fn char_end(r: &Rope, i: usize) -> usize {
     }
 }
 
+/// Where `u` and Ctrl+R leave the caret (#1047): at the start of what they
+/// changed, not at its end as a plain undo does, so that `dwu.` acts on the
+/// same word again. `edits` are the ones just made, in order, as
+/// [`crate::Document::edits_since`] gives them; `None` if there were none.
+pub fn caret_after_history(r: &Rope, edits: &[(std::ops::Range<usize>, usize)]) -> Option<usize> {
+    // The part of the text now there that the edits touched.
+    let mut hull: Option<(usize, usize)> = None;
+    for (range, put) in edits {
+        let end = range.start + put;
+        hull = Some(match hull {
+            None => (range.start, end),
+            Some((lo, hi)) => {
+                let hi = if hi >= range.end {
+                    hi - (range.end - range.start) + put
+                } else {
+                    hi.min(range.start)
+                };
+                (lo.min(range.start), hi.max(end))
+            }
+        });
+    }
+    let (lo, hi) = hull?;
+    let lo = lo.min(len(r));
+    // Whole lines put after a line (a deleted last line, `o`) begin with
+    // that line's break: the change starts on the line below it. At an
+    // empty line only at the end of the text; elsewhere the break is most
+    // likely the empty line's own (`de` there).
+    let brk = match at(r, lo) {
+        Some('\r') if at(r, lo + 1) == Some('\n') => 2,
+        Some('\n') => 1,
+        _ => 0,
+    };
+    let whole = match at(r, hi) {
+        None => true,
+        Some('\r' | '\n') => lo > line_start(r, lo),
+        Some(_) => false,
+    };
+    let lo = if brk > 0 && hi >= lo + brk && whole {
+        lo + brk
+    } else {
+        lo
+    };
+    if lo == len(r) && lo > 0 && at(r, lo - 1) == Some('\n') {
+        // Lines taken from the end: the line that is last now.
+        return Some(last_line(r).start);
+    }
+    Some(norm(r, lo))
+}
+
 fn first_nonblank(r: &Rope, l: Line) -> usize {
     let mut i = l.start;
     while i < l.end && matches!(at(r, i), Some(' ' | '\t')) {
@@ -1008,7 +1057,11 @@ impl Vim {
                         to: if caret > mv.to {
                             caret
                         } else {
+                            // With no word left, `e` answers with a line
+                            // break, which stays.
                             char_end(&ctx.rope, mv.to)
+                                .min(bounds(&ctx.rope, mv.to).end)
+                                .max(caret)
                         },
                         linewise: false,
                     },
@@ -1134,22 +1187,22 @@ impl Vim {
             }
             'w' => {
                 let mut i = caret;
+                let mut last = caret;
                 for _ in 0..count {
                     let j = word_fwd(r, i);
                     if j == i {
                         break;
                     }
+                    last = i;
                     i = j;
                 }
                 if for_op {
                     // An operator stops at the end of the line the last
-                    // word is on instead of eating the line break.
-                    let s = bounds(r, caret).start;
-                    if i > s && line_start(r, i) == i {
-                        let prev = bounds(r, i - 1);
-                        if prev.end >= caret {
-                            i = prev.end;
-                        }
+                    // word is on instead of eating the line break and the
+                    // indent of the next line.
+                    let end = bounds(r, last).end;
+                    if i > end && line_start(r, i) > line_start(r, last) {
+                        i = end.max(last);
                     }
                 }
                 Some(Mv {
@@ -1263,10 +1316,13 @@ impl Vim {
             return;
         }
         let (from, to) = (span.from, span.to);
-        self.reg = Some(RegisterCell(Register {
-            text: text_of(&r, from, to),
-            linewise: false,
-        }));
+        // Nothing taken (`dw` on an empty line) keeps what was taken before.
+        if from < to {
+            self.reg = Some(RegisterCell(Register {
+                text: text_of(&r, from, to),
+                linewise: false,
+            }));
+        }
         match op {
             Op::Yank => ctx.caret = norm(&ctx.rope, from),
             Op::Delete => {
@@ -1418,17 +1474,17 @@ mod tests {
                         self.doc.merge_undo_since(self.mark);
                     }
                     Action::SetSelection { head, .. } => self.caret = *head,
-                    Action::Undo => {
-                        if let Some(c) = self.doc.undo_carets() {
-                            self.caret = c[0];
+                    Action::Undo | Action::Redo => {
+                        let before = self.doc.revision();
+                        if *a == Action::Undo {
+                            self.doc.undo();
+                        } else {
+                            self.doc.redo();
                         }
-                        self.caret = norm(self.doc.rope(), self.caret);
-                    }
-                    Action::Redo => {
-                        if let Some(c) = self.doc.redo_carets() {
-                            self.caret = c[0];
+                        let edits = self.doc.edits_since(before).unwrap();
+                        if let Some(c) = caret_after_history(self.doc.rope(), &edits) {
+                            self.caret = c;
                         }
-                        self.caret = norm(self.doc.rope(), self.caret);
                     }
                 }
             }
@@ -1552,10 +1608,10 @@ mod tests {
             ("‸😀a", "x", "‸a"),
             ("‸😀a", "ylp", "😀‸😀a"),
             // undo, redo
-            ("‸abc", "xu", "a‸bc"),
+            ("‸abc", "xu", "‸abc"),
             ("‸abc", "xxuu<C-r>", "‸bc"),
             ("‸abc", "iXY<Esc>u", "‸abc"),
-            ("‸abc", "ddu", "ab‸c"),
+            ("‸abc", "ddu", "‸abc"),
             // dot
             ("‸a b c d", "dw.", "‸c d"),
             ("‸a b c d e", "dw2.", "‸d e"),
@@ -1855,6 +1911,162 @@ mod tests {
                     let k = keys[(state >> 33) as usize % keys.len()];
                     h.press(k);
                     assert!(h.caret <= h.doc.len_chars(), "{text:?} {k:?}");
+                }
+            }
+        }
+    }
+
+    /// #1047: undo and redo leave the caret at the start of the change.
+    #[test]
+    fn undo_and_redo_go_to_the_start_of_the_change() {
+        for (spec, keys, want) in [
+            ("|one two\nx", "dwu", "|one two\nx"),
+            ("|one two\nx", "dwu.", "|two\nx"),
+            ("one |two\nx", "dwuu", "one |two\nx"),
+            ("one |two\nx", "dwu<C-r>", "one| \nx"),
+            ("on|e\nx", "xu", "on|e\nx"),
+            ("a\nb|c\nd", "ddu", "a\n|bc\nd"),
+            ("a\nb|c", "ddu", "a\n|bc"),
+            ("a\nb|c", "ddu.", "|a"),
+            ("|ab\ncd\n", "yyjpu", "ab\n|cd\n"),
+            ("|ab\ncd\n", "yyjpu<C-r>", "ab\ncd\n|ab\n"),
+            ("|ab\ncd", "yyjpu<C-r>", "ab\ncd\n|ab"),
+            ("|ab", "ylpu<C-r>", "a|ab"),
+            ("|ab\ncd", "oxy<Esc>u", "a|b\ncd"),
+            // `dw` on a line's last word keeps the break and the indent of
+            // the next line; `de` keeps the last break of the text.
+            ("ab |cd\n  ef\n", "dw", "ab| \n  ef\n"),
+            ("ab |cd\n  ef\n", "d2w", "ab| \n"),
+            ("ab |cd\n\n  ef gh", "d3w", "ab |gh"),
+            ("ab c|d\n", "de", "ab |c\n"),
+            ("a\n|\nfoo\nbar", "deu", "a\n|\nfoo\nbar"),
+            ("a\n|\n\nb", "ddu", "a\n|\n\nb"),
+            ("a\n\nl|ast", "ddu", "a\n\n|last"),
+            ("z|z\n\n  b", "yyjdwp", "zz\n\n|zz\n  b"),
+            ("|ab\ncd", "oxy<Esc>u<C-r>", "ab\n|xy\ncd"),
+            ("one |two", "cwab<Esc>u", "one |two"),
+            ("one |two", "3iab<Esc>u<C-r>", "one |abababtwo"),
+        ] {
+            let mark = |s: &str| s.replace('|', &MARK.to_string());
+            assert_eq!(run(&mark(spec), keys), mark(want), "{spec:?} {keys}");
+            let crlf = |s: &str| mark(s).replace('\n', "\r\n");
+            assert_eq!(
+                run_crlf(&crlf(spec), keys),
+                crlf(want),
+                "CRLF {spec:?} {keys}"
+            );
+        }
+    }
+
+    /// #1044: an operator takes exactly what its motion covers, from every
+    /// caret, and what `y` took is what `p` and `P` put back. The range is
+    /// worked out here from where the bare motion goes.
+    #[test]
+    fn operators_take_what_the_motion_covers_and_paste_puts_it_back() {
+        for text in [
+            "ab cd\n\n  ef.gh\nx",
+            "ab cd\r\n\r\nef.gh\r\n\r\nlast one\r\n",
+            "日本 語\nä b\n",
+        ] {
+            let crlf = text.contains('\r');
+            let nl = if crlf { "\r\n" } else { "\n" };
+            let chars: Vec<char> = text.chars().collect();
+            let n = chars.len();
+            let part = |a: usize, b: usize| chars[a..b].iter().collect::<String>();
+            let rope = Rope::from_str(text);
+            // Line starts, and for each line its end without the break.
+            let mut lines = Vec::new();
+            let mut start = 0;
+            for l in text.split_inclusive('\n') {
+                let all = l.chars().count();
+                let body = l.trim_end_matches(['\r', '\n']).chars().count();
+                lines.push((start, start + body, start + all));
+                start += all;
+            }
+            let line_of = |p: usize| *lines.iter().rfind(|l| l.0 <= p).unwrap();
+            for caret in 0..n {
+                if norm(&rope, caret) != caret {
+                    continue;
+                }
+                for motion in [
+                    "h", "l", "2l", "0", "$", "w", "b", "e", "j", "k", "2j", "gg", "G", "same",
+                ] {
+                    let start = || {
+                        let mut h = H::new(text, nl);
+                        h.caret = caret;
+                        h
+                    };
+                    let mut alone = start();
+                    if motion != "same" {
+                        alone.keys(motion);
+                    }
+                    let to = alone.caret;
+                    let here = line_of(caret);
+                    let empty = here.0 == here.1;
+                    let linewise = matches!(motion, "j" | "k" | "2j" | "gg" | "G" | "same");
+                    let (lo, hi) = match motion {
+                        // At the first or last line there is no way to go.
+                        "j" | "k" | "2j" if to == caret => (caret, caret),
+                        _ if linewise => (line_of(caret.min(to)).0, line_of(caret.max(to)).2),
+                        "h" | "0" | "b" => (to, caret),
+                        "l" => (caret, (caret + 1).min(here.1)),
+                        "2l" => (caret, (caret + 2).min(here.1)),
+                        "$" | "e" if empty && to == caret => (caret, caret),
+                        "$" | "e" => (caret, to + 1),
+                        // Up to the next word on this line, else its end.
+                        _ => {
+                            let word = to > caret
+                                && to < here.1
+                                && (chars[to - 1].is_whitespace()
+                                    || cls(chars[to - 1]) != cls(chars[to]));
+                            (caret, if word { to } else { here.1 })
+                        }
+                    };
+                    let op = |o: &str| match motion {
+                        "same" => format!("{o}{o}"),
+                        m => format!("{o}{m}"),
+                    };
+                    let what = format!("{text:?} at {caret}, {motion}");
+                    let mut d = start();
+                    d.keys(&op("d"));
+                    let mut want = part(0, lo) + &part(hi, n);
+                    if linewise && hi == n && !text.ends_with('\n') && lo < hi && lo > 0 {
+                        // The last line takes the break before it along.
+                        want.truncate(want.len() - nl.len());
+                    }
+                    assert_eq!(d.doc.text(), want, "d, {what}");
+                    d.keys("u");
+                    assert_eq!(d.doc.text(), text, "du, {what}");
+                    if lo == hi {
+                        continue;
+                    }
+                    let mut taken = part(lo, hi);
+                    if linewise && !taken.ends_with('\n') {
+                        taken.push_str(nl);
+                    }
+                    for put in ["P", "p"] {
+                        let mut y = start();
+                        y.keys(&op("y"));
+                        assert_eq!(y.doc.text(), text, "y, {what}");
+                        let at = y.caret;
+                        let l = line_of(at);
+                        y.keys(put);
+                        let pos = match (linewise, put) {
+                            (true, "P") => l.0,
+                            (true, _) => l.2,
+                            (false, "P") => at,
+                            (false, _) => (at + 1).min(l.1),
+                        };
+                        if !linewise {
+                            assert_eq!(at, norm(&rope, lo), "caret after y, {what}");
+                        }
+                        let want = if linewise && put == "p" && l.1 == l.2 {
+                            format!("{text}{nl}{}", taken.trim_end_matches(['\r', '\n']))
+                        } else {
+                            part(0, pos) + &taken + &part(pos, n)
+                        };
+                        assert_eq!(y.doc.text(), want, "y{put}, {what}");
+                    }
                 }
             }
         }

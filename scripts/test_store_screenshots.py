@@ -258,7 +258,8 @@ class MicrosoftTests(Directory):
         images = [{"id": "1", "fileName": "old.png", "imageType": "Screenshot", "fileStatus": "Uploaded"},
                   {"id": "2", "fileName": "logo.png", "imageType": "Icon", "fileStatus": "Uploaded"}]
         self.published = {"applicationPackages": [{"fileName": "old.msix", "version": "0.2.6.0", "fileStatus": "Uploaded"}],
-                          "listings": {"en-us": {"baseListing": {"title": "Synthetic", "images": images}}}}
+                          "listings": {"en-us": {"baseListing": {"title": "Synthetic", "images": images}}},
+                          "pricing": {"priceId": "Free"}}
         self.app = {"lastPublishedApplicationSubmission": {"id": "10"}}
 
     def client(self):

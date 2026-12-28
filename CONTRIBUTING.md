@@ -95,7 +95,8 @@ pull request instead.
 
 Issues labelled **good first issue** are small and can be done in a few
 hours. They are a mix of documentation, translations and small bugs.
-**help wanted** marks larger work where help is welcome.
+**help wanted** marks larger work where help is welcome. All of it is
+volunteer work: the project does not pay for contributions.
 
 To take one, write `/claim` in a comment on the issue. Within about an
 hour you are assigned to it and get a reply, so two people do not do the

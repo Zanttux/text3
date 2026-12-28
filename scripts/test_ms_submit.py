@@ -49,7 +49,7 @@ class StoreSubmissionTest(unittest.TestCase):
 
     def client(self, statuses=("CommitStarted", "PreProcessing")):
         client = mock.Mock()
-        client.api.side_effect = [self.app, {"applicationPackages": self.draft["applicationPackages"]},
+        client.api.side_effect = [self.app, {"applicationPackages": self.draft["applicationPackages"], "pricing": {"priceId": "Free"}},
                                   copy.deepcopy(self.draft), {}, {}, *({"status": value} for value in statuses)]
         return client
 
@@ -80,6 +80,31 @@ class StoreSubmissionTest(unittest.TestCase):
         self.assertNotIn("private-sas", output.getvalue())
         sleep.assert_called_once_with(10)
 
+    def test_price_the_api_cannot_keep_stops_before_any_change(self):
+        for pricing in ({"priceId": "Base"}, {"priceId": None}, {"priceId": ""}, {}, None):
+            with self.subTest(pricing=pricing):
+                client = mock.Mock()
+                client.api.side_effect = [self.app, {"applicationPackages": self.draft["applicationPackages"],
+                                                     "pricing": pricing}]
+                with self.assertRaises(store.PriceError):
+                    store.submit(client, "app", self.items)
+                self.assertEqual({call.args[0] for call in client.api.call_args_list}, {"GET"})
+                client.upload.assert_not_called()
+        client = self.client()
+        calls = list(client.api.side_effect)
+        calls[2]["pricing"] = {}
+        client.api.side_effect = calls
+        with self.assertRaisesRegex(store.StoreError, "Draft 11 ") as raised, contextlib.redirect_stdout(io.StringIO()):
+            store.submit(client, "app", self.items)
+        self.assertNotIsInstance(raised.exception, store.PriceError)
+        self.assertNotIn("PUT", [call.args[0] for call in client.api.call_args_list])
+
+    def test_only_a_price_stop_has_its_own_exit_code(self):
+        for error, code in ((store.PriceError("x"), 3), (store.StoreError("x"), 1), (OSError("x"), 1)):
+            with mock.patch.object(store, "packages"), mock.patch.object(store, "Client"), \
+                    mock.patch.object(store, "submit", side_effect=error), contextlib.redirect_stderr(io.StringIO()):
+                self.assertEqual(store.main(["a.msix"]), code)
+
     def test_hold_sets_manual_publication(self):
         client = self.client(("PendingPublication",))
         with contextlib.redirect_stdout(io.StringIO()):
@@ -95,6 +120,50 @@ class StoreSubmissionTest(unittest.TestCase):
                 store.submit(client, "app", self.items)
             client.api.assert_called_once_with("GET", "applications/app")
             client.upload.assert_not_called()
+
+    def test_resume_finishes_the_named_draft_without_creating_one(self):
+        client = self.client()
+        calls = list(client.api.side_effect)
+        app = {**self.app, "pendingApplicationSubmission": {"id": "11"}}
+        client.api.side_effect = [app, {"status": "PendingCommit"}, *calls[1:]]
+        with mock.patch.object(store.time, "sleep"), contextlib.redirect_stdout(io.StringIO()) as output:
+            self.assertEqual(store.submit(client, "app", self.items, resume="11"), "PreProcessing")
+        self.assertEqual([call.args[:2] for call in client.api.call_args_list[:6]], [
+            ("GET", "applications/app"), ("GET", "applications/app/submissions/11/status"),
+            ("GET", "applications/app/submissions/10"), ("GET", "applications/app/submissions/11"),
+            ("PUT", "applications/app/submissions/11"), ("POST", "applications/app/submissions/11/commit")])
+        self.assertIn("Resumed submission 11", output.getvalue())
+
+    def test_resume_refuses_any_other_state_without_changes(self):
+        draft = {**self.draft, "applicationPackages": [*self.draft["applicationPackages"],
+                                                      {"fileName": "new.msix", "fileStatus": "PendingUpload"}]}
+        old = {"applicationPackages": self.draft["applicationPackages"], "pricing": {"priceId": "Free"}}
+        pending = {**self.app, "pendingApplicationSubmission": {"id": "11"}}
+        for replies in ([self.app], [{**self.app, "pendingApplicationSubmission": {"id": "12"}}],
+                        [pending, {"status": "Certification"}],
+                        [pending, {"status": "PendingCommit"}, old, {**self.draft, "id": "12"}],
+                        [pending, {"status": "PendingCommit"}, old, draft]):
+            client = mock.Mock()
+            client.api.side_effect = replies
+            with self.assertRaises(store.StoreError):
+                store.submit(client, "app", self.items, resume="11")
+            self.assertEqual({call.args[0] for call in client.api.call_args_list}, {"GET"})
+            client.upload.assert_not_called()
+
+    def test_api_refusal_says_why_without_secrets(self):
+        client = store.Client(ENV)
+        client.token = "private-token"
+        body = json.dumps({"code": "InvalidParameterValue", "target": "listings", "data": "private-data",
+                           "message": f"Bad value\nprivate-secret private-token {SAS} " + "A" * 80}).encode()
+        error = urllib.error.HTTPError(store.API, 400, "", {}, io.BytesIO(body))
+        with mock.patch.object(client.opener, "open", side_effect=error), self.assertRaises(store.StoreError) as raised:
+            client.request("PUT", store.API + "applications/app/submissions/11")
+        text = str(raised.exception)
+        self.assertIn("HTTP 400 (code: InvalidParameterValue; target: listings; message: Bad value ", text)
+        for hidden in ("private", "sig=", "A" * 60, "\n"):
+            self.assertNotIn(hidden, text)
+        for body in (b"private-secret", b"[1]", b'{"message": {"private": 1}}'):
+            self.assertEqual(store.refusal(body), "")
 
     def test_identity_and_non_increasing_version_refused_before_create(self):
         for field, value in (("publisherName", "CN=Other"), ("packageIdentityName", "Other"), ("version", "0.2.5.0"), ("version", "1.0.0.0")):

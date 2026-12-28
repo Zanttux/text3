@@ -1845,19 +1845,6 @@ impl EditorView {
                             || vim_insert_owns(editor, &event)
                     });
                     if let Some(layer) = self.vim.as_deref_mut()
-                        && !vim_owns
-                        && matches!(
-                            event,
-                            Event::Text(_)
-                                | Event::Paste(_)
-                                | Event::Cut
-                                | Event::Ime(ImeEvent::Commit(_))
-                                | Event::Key { pressed: true, .. }
-                        )
-                    {
-                        layer.vim.insert_edited_elsewhere();
-                    }
-                    if let Some(layer) = self.vim.as_deref_mut()
                         && self.preedit.is_empty()
                         && vim_owns
                     {
@@ -5151,6 +5138,75 @@ mod tests {
         p.frame(vec![key_event(Key::Escape, NONE)]);
         type_str(&mut p, ".");
         assert_eq!(p.editor.document().text(), "Z\nthree\n");
+    }
+
+    /// #1048: with a selection shown in Insert mode, Copy and the arrows
+    /// change no text, so a count and `.` still know what was typed.
+    #[test]
+    fn vim_copy_and_arrows_in_insert_keep_the_session() {
+        let still = [
+            Event::Copy,
+            key_event(Key::ArrowLeft, egui::Modifiers::SHIFT),
+            key_event(Key::ArrowRight, NONE),
+        ];
+        for event in still {
+            let mut p = vim_probe("");
+            type_str(&mut p, "iab");
+            p.editor.set_selection(0, 2);
+            p.frame(vec![event.clone()]);
+            p.frame(vec![key_event(Key::Escape, NONE)]);
+            type_str(&mut p, "0.");
+            assert_eq!(p.editor.document().text(), "abab", "{event:?}");
+        }
+        // Whatever changes the text ends it, also without a selection.
+        for event in [
+            Event::Paste("Z".into()),
+            Event::Cut,
+            Event::Ime(ImeEvent::Commit("Z".into())),
+            key_event(Key::Delete, NONE),
+        ] {
+            let mut p = vim_probe("");
+            type_str(&mut p, "iab");
+            p.editor.set_selection(0, 1);
+            p.frame(vec![event.clone()]);
+            p.frame(vec![key_event(Key::Escape, NONE)]);
+            let text = p.editor.document().text();
+            assert_ne!(text, "ab", "{event:?}");
+            type_str(&mut p, ".");
+            assert_eq!(p.editor.document().text(), text, "{event:?}");
+        }
+        let mut p = vim_probe("");
+        type_str(&mut p, "3iab");
+        p.frame(vec![Event::Paste("Z".into())]);
+        p.frame(vec![key_event(Key::Escape, NONE)]);
+        assert_eq!(p.editor.document().text(), "abZ");
+    }
+
+    /// #1047, in the editor: `u` and Ctrl+R, and undo outside Vim mode.
+    #[test]
+    fn vim_undo_puts_the_caret_at_the_start_of_the_change() {
+        let mut p = vim_probe("one two\nthree\n");
+        type_str(&mut p, "dwu");
+        assert_eq!(
+            (p.editor.document().text().as_str(), p.head()),
+            ("one two\nthree\n", 0)
+        );
+        type_str(&mut p, ".");
+        assert_eq!(p.editor.document().text(), "two\nthree\n");
+        type_str(&mut p, "u");
+        p.frame(vec![key_event(Key::R, egui::Modifiers::CTRL)]);
+        assert_eq!(
+            (p.editor.document().text().as_str(), p.head()),
+            ("two\nthree\n", 0)
+        );
+        let mut p = Probe::new("one two", false, SCREEN);
+        p.editor.set_selection(0, 4);
+        p.editor.execute(Command::Backspace);
+        p.editor.execute(Command::Undo);
+        assert_eq!(
+            (p.editor.document().text().as_str(), p.head()),
+            ("one two", 4)
+        );
     }
 
     #[test]
