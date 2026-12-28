@@ -118,3 +118,53 @@ fn ctrl_cmd_f_toggles_full_screen() {
     s.recording = Some(MenuAction::Find);
     assert_eq!(press(&mut s, false, false), None);
 }
+
+/// A window-system exit restores chrome only after full screen was actually
+/// reported. Entry may take several frames or never be reported at all.
+#[test]
+fn external_full_screen_exit_leaves_distraction_free_mode() {
+    let ctx = egui::Context::default();
+    let mut s = Shell::new(
+        Workspace::new(None),
+        Localizer::new(&["en-US"]).unwrap(),
+        Vec::new(),
+        0,
+        None,
+        Settings::default(),
+        None,
+    );
+    s.toggle_focus_mode(&ctx);
+    assert!(!s.focus_fullscreen_seen);
+    let id = s.ws.active().id;
+    s.active_view(id).take_focus_request();
+    let report = |s: &mut Shell, fullscreen| {
+        let mut input = egui::RawInput::default();
+        input
+            .viewports
+            .entry(egui::ViewportId::ROOT)
+            .or_default()
+            .fullscreen = fullscreen;
+        let mut out = ctx.run_ui(input, |ui| s.sync_focus_mode_fullscreen(ui.ctx()));
+        out.textures_delta.clear();
+        out.viewport_output[&egui::ViewportId::ROOT]
+            .commands
+            .iter()
+            .any(|c| matches!(c, egui::ViewportCommand::Fullscreen(false)))
+    };
+    for state in [Some(false), None, Some(false)] {
+        assert!(!report(&mut s, state));
+        assert!(s.focus_mode.is_some(), "entry is still pending");
+    }
+    assert!(!report(&mut s, Some(true)));
+    assert!(s.focus_fullscreen_seen);
+    assert!(!report(&mut s, None));
+    assert!(s.focus_mode.is_some(), "an absent report is not an exit");
+    assert!(
+        !report(&mut s, Some(false)),
+        "the system already left full screen"
+    );
+    assert!(s.focus_mode.is_none(), "chrome is restored");
+    assert_eq!(s.status.as_ref().unwrap().0, "Distraction-free mode off");
+    let id = s.ws.active().id;
+    assert!(s.active_view(id).take_focus_request(), "editor keeps focus");
+}

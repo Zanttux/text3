@@ -58,6 +58,13 @@ verification and the public launch.
   available to the account); the loop falls back to Claude.
 
 ## Done
+- #1069: leaving full screen through the window system ends distraction-free
+  mode after full screen was observed, restoring chrome, the existing status
+  message and editor focus. Headless regression covers delayed or absent
+  full-screen reports. `scripts/check.sh` passed; the workspace suite's app
+  tests passed with four threads, but an unrelated `text3-io` permission test
+  expects mode 4755 and gets 0755 in this sandbox (also fails alone). GUI
+  and Windows/Linux runtime verification were not run.
 - #960 (slice 3 of #930): search and command line for Vim mode, on top of #958 and #959. `*` and `#`, search as an operator motion and `:s` are not done.
 - #928 (first slice): the above. G1 design approved on the issue. Data
   safety (G4): create uses fail-if-exists, rename is one no-replace system

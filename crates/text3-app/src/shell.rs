@@ -801,6 +801,9 @@ pub struct Shell {
     /// Distraction-free mode, and whether the window was full screen
     /// before it (then it stays so on leaving).
     focus_mode: Option<bool>,
+    /// Full screen was reported during this distraction-free session.
+    /// A false report before it can be part of the entry transition.
+    focus_fullscreen_seen: bool,
     /// The status message shown as a chip in distraction-free mode, and
     /// when it appeared (shown for a few seconds).
     status_chip: Option<(String, f64)>,
@@ -1332,6 +1335,7 @@ impl Shell {
             palette: Palette::default(),
             compares: HashMap::new(),
             focus_mode: None,
+            focus_fullscreen_seen: false,
             status_chip: None,
             sidebar: crate::sidebar::Sidebar::default(),
             spell: Default::default(),
@@ -1838,12 +1842,14 @@ impl Shell {
             None => {
                 let was = ctx.input(|i| i.viewport().fullscreen.unwrap_or(false));
                 self.focus_mode = Some(was);
+                self.focus_fullscreen_seen = was;
                 if !was {
                     ctx.send_viewport_cmd(egui::ViewportCommand::Fullscreen(true));
                 }
                 self.status = Some((self.t("focus-mode-on", &[]), false));
             }
             Some(was) => {
+                self.focus_fullscreen_seen = false;
                 if !was {
                     ctx.send_viewport_cmd(egui::ViewportCommand::Fullscreen(false));
                 }
@@ -1851,6 +1857,24 @@ impl Shell {
             }
         }
         self.focus_active();
+    }
+
+    /// Follow a full-screen exit made by the window system (green button,
+    /// system shortcut, or View menu), after the mode has reached full screen.
+    fn sync_focus_mode_fullscreen(&mut self, ctx: &egui::Context) {
+        if self.focus_mode.is_none() {
+            return;
+        }
+        match ctx.input(|i| i.viewport().fullscreen) {
+            Some(true) => self.focus_fullscreen_seen = true,
+            Some(false) if self.focus_fullscreen_seen => {
+                self.focus_mode = None;
+                self.focus_fullscreen_seen = false;
+                self.status = Some((self.t("focus-mode-off", &[]), false));
+                self.focus_active();
+            }
+            _ => {}
+        }
     }
 
     /// macOS: Ctrl+Cmd+F enters and leaves full screen, as in Apple's apps
@@ -2366,6 +2390,7 @@ impl eframe::App for Shell {
         }
 
         self.export_escape(&ctx);
+        self.sync_focus_mode_fullscreen(&ctx);
         self.focus_mode_escape(&ctx);
         let p = theme::palette(&ctx);
         let focus_mode = self.focus_mode.is_some();
