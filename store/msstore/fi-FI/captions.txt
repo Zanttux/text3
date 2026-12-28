@@ -1,0 +1,10 @@
+Avaa kansio, muokkaa sen tiedostoja ja näe marginaalista, mikä on muuttunut viimeisimmän Git-commitin jälkeen.
+Kirjoita Markdownia reaaliaikaisella esikatselulla ja Mermaid-kaavioilla. Verkosta ei ladata mitään.
+Hae kansion kaikista tiedostoista, tarvittaessa säännöllisillä lausekkeilla.
+Muokkaa CSV:tä taulukossa. JSON, XML ja YAML avautuvat muokattavina puina.
+Vertaa kahta tiedostoa rinnakkain ja näe muuttuneet merkit korostettuina.
+Avaa suuria lokitiedostoja, suodata rivejä ja seuraa uusia merkintöjä.
+Suorita komentoja nimellä, esimerkiksi Base64-, URL- ja aikaleimamuunnoksia.
+Etsi ja korvaa säännöllisillä lausekkeilla. Esikatsele ennen kuin korvaat kaikki.
+Jaa editori enintään neljään ruutuun.
+Vaalea, tumma ja suuren kontrastin teema. Käyttöliittymä on saatavilla 26 kielellä.

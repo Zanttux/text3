@@ -1,0 +1,20 @@
+Tabs (neu anordnen, anheften, andere schließen) und ein geteilter Editor
+Mehrere Cursor, Spaltenauswahl, Nächstes Vorkommen auswählen
+Tastaturmakros, Zeilenumbruch, Code einklappen
+Anpassbare Tastenkürzel, mit einer Notepad++-Vorlage
+Reguläre Ausdrücke, Optionen für ganzes Wort und Groß-/Kleinschreibung
+Eine Vorschau vor Alle ersetzen
+Unveränderte Dateien werden Byte für Byte gespeichert; Zeilenenden und Kodierungen bleiben erhalten
+Speichern ist atomar, und Text³ überschreibt keine Datei, die ein anderes Programm geändert hat
+Nicht gespeicherter Text übersteht einen Absturz und ist beim nächsten Start wieder da
+Der lokale Verlauf bewahrt frühere gespeicherte Versionen auf Ihrem PC auf, damit Sie sie wiederherstellen können
+UTF-8, UTF-16 und ältere Kodierungen wie Windows-1252 und Shift_JIS
+Quelltext, geteilte Ansicht und Vorschau, mit Tabellen, Aufgabenlisten, farbigen Codeblöcken und lokalen Bildern
+Mermaid-Flussdiagramme, Sequenz-, Zustands- und Klassendiagramme, nativ gezeichnet
+Syntaxhervorhebung für 39 Sprachen
+JSON prüfen, formatieren und minimieren, wobei Zahlen und Schlüssel wie geschrieben bleiben
+Bearbeitbare JSON-, XML- und YAML-Bäume und ein bearbeitbares CSV-Raster
+Vergleich nebeneinander mit einem anderen Tab, einer Datei, der gespeicherten Version oder der Zwischenablage
+Eine Protokollanzeige für Dateien jeder Größe, mit Farben je Stufe, Filtern und Folgen-Modus
+Helle, dunkle und kontrastreiche Designs, Zoom und eine Schrift Ihrer Wahl
+Die Oberfläche ist in 26 Sprachen verfügbar

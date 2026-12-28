@@ -1,0 +1,10 @@
+Åbn en mappe, rediger dens filer, og se i margenen, hvad der er ændret siden sidste Git-commit.
+Skriv Markdown med liveeksempel og Mermaid-diagrammer. Intet indlæses fra netværket.
+Søg i alle filer i en mappe, med regulære udtryk når du har brug for dem.
+Rediger CSV i et gitter. JSON, XML og YAML åbnes som redigerbare træer.
+Sammenlign to filer side om side, og se de ændrede tegn fremhævet.
+Åbn store logfiler, filtrér linjer, og følg nye poster.
+Kør kommandoer efter navn, f.eks. konvertering af Base64, URL'er og tidsstempler.
+Søg og erstat med regulære udtryk. Se en forhåndsvisning, før du erstatter alle.
+Opdel editoren i op til fire ruder.
+Lyse, mørke og højkontrast-temaer. Brugerfladen findes på 26 sprog.

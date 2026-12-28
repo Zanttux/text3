@@ -1,0 +1,9 @@
+Buka folder dan edit berkasnya
+Ke Mana Saja: Ctrl+T
+Pilih Kemunculan Berikutnya: Ctrl+D
+Perubahan sejak commit terakhir ditandai
+Markdown dengan pratinjau langsung
+CSV sebagai kisi yang dapat diedit
+Saring berkas log besar
+Tema terang, gelap, dan kontras tinggi
+Editor teks native sumber terbuka

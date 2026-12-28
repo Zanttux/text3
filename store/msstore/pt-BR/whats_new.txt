@@ -1,0 +1,5 @@
+Operações com arquivos na barra lateral de pasta: criar, renomear, mover e mover para a Lixeira.
+Modo opcional com as teclas do Vim.
+Receitas: execute várias ações de texto em uma única etapa.
+Prepare ou descarte alterações individuais do Git no editor.
+Importe temas de cores do VS Code e do TextMate.

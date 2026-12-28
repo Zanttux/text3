@@ -1,0 +1,10 @@
+Ouvrez un dossier, modifiez ses fichiers et voyez dans la marge ce qui a changé depuis la dernière validation Git.
+Écrivez en Markdown avec aperçu en direct et diagrammes Mermaid. Rien n’est chargé depuis le réseau.
+Recherchez dans tous les fichiers d’un dossier, avec des expressions régulières au besoin.
+Modifiez le CSV dans une grille. JSON, XML et YAML s’ouvrent en arbres modifiables.
+Comparez deux fichiers côte à côte, avec les caractères modifiés en surbrillance.
+Ouvrez de gros fichiers journaux, filtrez les lignes et suivez les nouvelles entrées.
+Exécutez des commandes par leur nom, comme les conversions Base64, URL et d’horodatage.
+Recherchez et remplacez avec des expressions régulières. Aperçu avant de tout remplacer.
+Fractionnez l’éditeur en quatre volets au maximum.
+Thèmes clair, sombre et à contraste élevé. L’interface est disponible en 26 langues.

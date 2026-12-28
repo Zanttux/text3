@@ -1,0 +1,9 @@
+Ouvrez un dossier et modifiez ses fichiers
+Aller à n’importe quoi : Ctrl+T
+Sélectionner l’occurrence suivante : Ctrl+D
+Changements depuis la dernière validation marqués
+Markdown avec aperçu en direct
+CSV en grille modifiable
+Filtrez de gros fichiers journaux
+Thèmes clair, sombre et à contraste élevé
+Éditeur de texte natif et open source

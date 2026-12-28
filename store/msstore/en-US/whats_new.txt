@@ -1,5 +1,5 @@
-First version in the Microsoft Store. It has the same features as the free download of Text³ 0.2.4.
-
-Changes in 0.2.4:
-- Holding or dragging the minimap with the mouse keeps the view steady under the pointer instead of jittering.
-- A user guide (install, shortcuts, settings, themes, Markdown, large files, spell check, troubleshooting and an FAQ) is on the project wiki.
+File operations in the folder sidebar: create, rename, move and move to the Recycle Bin.
+Optional Vim key mode.
+Recipes: run several text actions in one step.
+Stage or discard single Git changes from the editor.
+Import VS Code and TextMate colour themes.

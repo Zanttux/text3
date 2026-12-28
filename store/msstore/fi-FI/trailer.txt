@@ -1,0 +1,9 @@
+Avaa kansio ja muokkaa sen tiedostoja
+Siirry mihin tahansa: Ctrl+T
+Valitse seuraava esiintymä: Ctrl+D
+Muutokset viime commitin jälkeen on merkitty
+Markdown reaaliaikaisella esikatselulla
+CSV muokattavana taulukkona
+Suodata suuria lokitiedostoja
+Vaalea, tumma ja suuren kontrastin teema
+Natiivi avoimen lähdekoodin tekstieditori

@@ -1,0 +1,9 @@
+Nyisson meg egy mappát, és szerkessze fájljait
+Ugrás bárhová: Ctrl+T
+Következő előfordulás kijelölése: Ctrl+D
+Az utolsó commit óta történt változások jelölve
+Markdown élő előnézettel
+CSV szerkeszthető rácsként
+Szűrjön nagy naplófájlokat
+Világos, sötét és nagy kontrasztú témák
+Natív, nyílt forráskódú szövegszerkesztő

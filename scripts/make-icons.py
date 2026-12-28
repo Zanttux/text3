@@ -33,13 +33,15 @@ Outputs:
   packaging/windows/wizard-*.bmp         Inno Setup wizard artwork
   packaging/windows/msix/Assets/*.png    Microsoft Store package logos
                                          (only these: --msix)
+  store/msstore/art/hero.png, tile.png   Microsoft Store listing art (#1076)
+                                         (only these: --store)
   website/favicon.svg, favicon.ico (16, 32, 48 px), apple-touch-icon.png,
   icon-192.png, icon-512.png, icon-512-maskable.png
 
 Small sizes are drawn, not only scaled: up to 24 px the T alone (the three
 was a white smudge), up to 48 px the T with a larger, heavier three.
 
-Usage: python3 scripts/make-icons.py [--msix]
+Usage: python3 scripts/make-icons.py [--msix | --store]
 """
 
 import json
@@ -58,6 +60,7 @@ ICONS = os.path.join(ROOT, "packaging", "icons")
 MACOS = os.path.join(ROOT, "packaging", "macos")
 WINDOWS = os.path.join(ROOT, "packaging", "windows")
 WEB = os.path.join(ROOT, "website")
+STORE_ART = os.path.join(ROOT, "store", "msstore", "art")
 APP_ID = "io.github.zanttux.text3"
 # The icon's name in Assets.car: CFBundleIconName in packaging/macos/Info.plist.
 APP_ICON_NAME = "Text3"
@@ -478,6 +481,19 @@ def msix_assets(render, tmp):
     render(document(44), os.path.join(out, "DocumentLogo.scale-100.png"), 44)
 
 
+def store_hero():
+    """Microsoft Store 16:9 super hero art (#1076): the icon tile on the
+    app's dark canvas. No title or text, as Microsoft asks; the tile sits
+    above the band where the Store lays its gradient and text."""
+    return svg(3840, 2160, '<rect width="3840" height="2160" fill="#1A1A1A"/>'
+               + nested(icon("tile"), 1478, 458, 884, 884), title="Text³")
+
+
+def store_art(render):
+    render(store_hero(), os.path.join(STORE_ART, "hero.png"), 3840)
+    render(tile(300), os.path.join(STORE_ART, "tile.png"), 300)
+
+
 def icon_composer(tmp):
     """macOS 26+ layered icon: background fill (with a dark specialisation),
     the T and the three as separate glass layers. In tinted and clear
@@ -562,6 +578,9 @@ def main():
         if "--msix" in sys.argv[1:]:
             msix_assets(render, tmp)
             return 0
+        if "--store" in sys.argv[1:]:
+            store_art(render)
+            return 0
         m = masters(refresh=True)
         for name, text in m.items():
             write(os.path.join(BRAND, name), text)
@@ -588,6 +607,7 @@ def main():
             doc_ico.append((n, p))
         write_ico(doc_ico, os.path.join(ICONS, "text3-document.ico"))
         msix_assets(render, tmp)
+        store_art(render)
 
         # macOS 26 icon.
         icon_composer(tmp)

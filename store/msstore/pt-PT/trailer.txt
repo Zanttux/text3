@@ -1,0 +1,9 @@
+Abra uma pasta e edite os ficheiros
+Ir para qualquer coisa: Ctrl+T
+Selecionar ocorrência seguinte: Ctrl+D
+As alterações desde o último commit são marcadas
+Markdown com pré-visualização em direto
+CSV como grelha editável
+Filtre ficheiros de registo grandes
+Temas claro, escuro e de alto contraste
+Editor de texto nativo de código aberto

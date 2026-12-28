@@ -114,6 +114,34 @@ fn block_history(shell: &mut Shell) -> std::sync::mpsc::Sender<()> {
     release
 }
 
+/// The record is filed under the file as it was when saved, also when the
+/// file is away while the thread runs: on Windows the next save's replace
+/// does that for a moment, and the version was filed where nobody looks
+/// (#1072).
+#[test]
+fn record_is_filed_right_while_the_file_is_away() {
+    let dir = tempfile::tempdir().unwrap();
+    // Never the canonical spelling, as every plain path on Windows.
+    std::fs::create_dir(dir.path().join("sub")).unwrap();
+    let path = dir.path().join("sub").join("..").join("notes.txt");
+    let away = dir.path().join("away.txt");
+    std::fs::write(&path, "before\n").unwrap();
+    let store = HistoryStore::open(dir.path().join("History")).unwrap();
+    let mut shell = shell_with(&store);
+    shell.open(&path);
+    let release = block_history(&mut shell);
+    shell.editor_mut().execute(Command::Insert("after ".into()));
+    assert!(shell.save());
+    std::fs::rename(&path, &away).unwrap();
+    drop(release);
+    settle(&mut shell);
+    std::fs::rename(&away, &path).unwrap();
+    assert_eq!(
+        contents(&store, &path),
+        [b"after before\n".to_vec(), b"before\n".to_vec()]
+    );
+}
+
 /// Saving and quitting at once still keeps the save in history: exit
 /// waits for the queued record (#384).
 #[test]

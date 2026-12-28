@@ -1,0 +1,5 @@
+Bestandsbewerkingen in de mapzijbalk: maken, naam wijzigen, verplaatsen en naar de prullenbak verplaatsen.
+Optionele modus met Vim-toetsen.
+Recepten: voer meerdere tekstacties in één stap uit.
+Stage of verwerp afzonderlijke Git-wijzigingen vanuit de editor.
+Importeer kleurthema's van VS Code en TextMate.

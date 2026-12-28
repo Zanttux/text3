@@ -1,0 +1,5 @@
+Dateioperationen in der Ordner-Seitenleiste: erstellen, umbenennen, verschieben und in den Papierkorb verschieben.
+Optionaler Vim-Tastenmodus.
+Rezepte: mehrere Textaktionen in einem Schritt ausführen.
+Einzelne Git-Änderungen im Editor vormerken oder verwerfen.
+Farbdesigns aus VS Code und TextMate importieren.

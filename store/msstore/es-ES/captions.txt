@@ -1,0 +1,10 @@
+Abre una carpeta, edita sus archivos y ve en el margen lo que ha cambiado desde el último commit de Git.
+Escribe Markdown con vista previa en vivo y diagramas de Mermaid. No se carga nada desde la red.
+Busca en todos los archivos de una carpeta, con expresiones regulares cuando las necesites.
+Edita CSV en una cuadrícula. JSON, XML y YAML se abren como árboles editables.
+Compara dos archivos lado a lado y ve resaltados los caracteres que han cambiado.
+Abre archivos de registro grandes, filtra líneas y sigue las entradas nuevas.
+Ejecuta comandos por su nombre, como conversiones de Base64, URL y marcas de tiempo.
+Busca y reemplaza con expresiones regulares. Previsualiza antes de reemplazar todo.
+Divide el editor en hasta cuatro paneles.
+Temas claro, oscuro y de alto contraste. La interfaz está disponible en 26 idiomas.

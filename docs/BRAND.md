@@ -55,6 +55,7 @@ Rules:
 | `packaging/icons/` | App tiles (Linux hicolor 16–512 and `text3.svg`, the window icon), `text3.ico`, `text3-document.ico`, `text3.icns`, `text3-document.icns` |
 | `packaging/macos/Text3.icon`, `Assets.car` | macOS 26 icon source and its compiled catalog (`CFBundleIconName` Text3) |
 | `packaging/windows/msix/Assets/`, `wizard-*.bmp`, `packaging/macos/dmg-background.tiff` | Store logos, installer and DMG artwork |
+| `store/msstore/art/` | Microsoft Store listing: `hero.png` (3840×2160, the tile on the app's dark canvas, no other text) and `tile.png` (300×300); `make-icons.py --store` |
 | `website/favicon.*`, `apple-touch-icon.png`, `icon-*.png` | Website icons and the web manifest's icons |
 
 Platforms: macOS reads `CFBundleIconName` from Assets.car, the layered

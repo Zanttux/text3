@@ -1,0 +1,5 @@
+Tiedostotoiminnot kansiosivupalkissa: luonti, uudelleennimeäminen, siirtäminen ja siirto roskakoriin.
+Valinnainen Vim-näppäinten tila.
+Reseptit: suorita useita tekstitoimintoja yhdellä kertaa.
+Vie yksittäisiä Git-muutoksia valmisteluun tai hylkää niitä editorissa.
+Tuo VS Coden ja TextMaten väriteemoja.

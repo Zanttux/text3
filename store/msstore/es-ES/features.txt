@@ -1,0 +1,20 @@
+Pestañas (reordenar, fijar, cerrar las demás) y editor dividido
+Varios cursores, selección en columna, Seleccionar siguiente coincidencia
+Macros de teclado, ajuste de línea, plegado de código
+Atajos de teclado configurables, con un preajuste de Notepad++
+Expresiones regulares, opciones de palabra completa y mayúsculas/minúsculas
+Una vista previa antes de Reemplazar todo
+Los archivos sin cambios se guardan byte a byte; se conservan los finales de línea y las codificaciones
+Los guardados son atómicos, y Text³ no sobrescribe un archivo que otro programa haya cambiado
+El texto sin guardar sobrevive a un cierre inesperado y vuelve en el siguiente inicio
+El historial local guarda versiones anteriores en tu PC para que puedas restaurarlas
+UTF-8, UTF-16 y codificaciones heredadas como Windows-1252 y Shift_JIS
+Código, vista dividida y vista previa, con tablas, listas de tareas, bloques de código coloreados e imágenes locales
+Diagramas de flujo, de secuencia, de estados y de clases de Mermaid, dibujados de forma nativa
+Resaltado de sintaxis para 39 lenguajes
+Validar, formatear y minimizar JSON, conservando números y claves tal como están escritos
+Árboles JSON, XML y YAML editables y una cuadrícula CSV editable
+Comparación lado a lado con otra pestaña, un archivo, la versión guardada o el portapapeles
+Un visor de registros para archivos de cualquier tamaño, con colores por nivel, filtrado y modo de seguimiento
+Temas claro, oscuro y de alto contraste, zoom y la fuente que elijas
+La interfaz está disponible en 26 idiomas

@@ -1,0 +1,9 @@
+Otwórz folder i edytuj jego pliki
+Przejdź do dowolnego miejsca: Ctrl+T
+Zaznacz następne wystąpienie: Ctrl+D
+Zmiany od ostatniego commita są oznaczone
+Markdown z podglądem na żywo
+CSV jako edytowalna siatka
+Filtruj duże pliki logów
+Motywy jasny, ciemny i o wysokim kontraście
+Natywny edytor tekstu open source

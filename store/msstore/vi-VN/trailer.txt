@@ -1,0 +1,9 @@
+Mở thư mục và chỉnh sửa tệp
+Đi tới bất cứ đâu: Ctrl+T
+Chọn lần xuất hiện tiếp theo: Ctrl+D
+Đánh dấu thay đổi kể từ commit gần nhất
+Markdown với bản xem trước trực tiếp
+CSV dạng lưới có thể chỉnh sửa
+Lọc tệp nhật ký lớn
+Giao diện sáng, tối và tương phản cao
+Trình soạn thảo văn bản gốc, mã nguồn mở

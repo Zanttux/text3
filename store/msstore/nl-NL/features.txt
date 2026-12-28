@@ -1,0 +1,20 @@
+Tabbladen (volgorde wijzigen, vastmaken, andere sluiten) en een gesplitste editor
+Meerdere cursors, kolomselectie, Selecteer volgende overeenkomst
+Toetsenbordmacro's, automatische terugloop, code invouwen
+Instelbare toetscombinaties, met een Notepad++-voorinstelling
+Reguliere expressies, opties voor heel woord en hoofdlettergevoeligheid
+Een voorvertoning vóór Vervang alles
+Ongewijzigde bestanden worden byte voor byte opgeslagen; regeleinden en coderingen blijven behouden
+Opslaan gebeurt atomair, en Text³ overschrijft geen bestand dat een ander programma heeft gewijzigd
+Niet-opgeslagen tekst overleeft een crash en komt terug bij de volgende start
+Lokale geschiedenis bewaart eerder opgeslagen versies op je pc, zodat je ze kunt terugzetten
+UTF-8, UTF-16 en oudere coderingen zoals Windows-1252 en Shift_JIS
+Bron, gesplitst en voorvertoning, met tabellen, takenlijsten, gekleurde codeblokken en lokale afbeeldingen
+Mermaid-stroomdiagrammen, sequentie-, toestands- en klassendiagrammen, native getekend
+Syntaxiskleuring voor 39 talen
+JSON valideren, formatteren en minimaliseren, met getallen en sleutels zoals ze geschreven zijn
+Bewerkbare JSON-, XML- en YAML-bomen en een bewerkbaar CSV-raster
+Vergelijking naast elkaar met een ander tabblad, een bestand, de opgeslagen versie of het klembord
+Een logviewer voor bestanden van elke grootte, met kleuren per niveau, filteren en volgmodus
+Lichte, donkere en hoog-contrastthema's, zoom en een lettertype naar keuze
+De interface is beschikbaar in 26 talen

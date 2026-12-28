@@ -1,0 +1,9 @@
+Open a folder and edit its files
+Go to Anything: Ctrl+T
+Select the next occurrence: Ctrl+D
+Changes since the last commit are marked
+Markdown with live preview
+CSV as an editable grid
+Filter large log files
+Light, dark and high-contrast themes
+Native, open-source text editor

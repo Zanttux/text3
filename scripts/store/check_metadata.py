@@ -74,7 +74,14 @@ MS_TERMS_MAX, MS_TERM_LEN, MS_TERM_WORDS = 7, 30, 21
 MS_SHORT_SHOWN = 270
 # Screenshots: PNG, 1366x768 to 3840x2160, at most 10 per language (#406).
 MS_SHOT_MIN, MS_SHOT_MAX, MS_SHOTS_MAX = (1366, 768), (3840, 2160), 10
-MS_FILES = list(MS_LIMITS) + ["features.txt", "search_terms.txt"]
+# Captions, one per screenshot in file name order, and the lines shown in the
+# trailer (#1076). Microsoft Learn, "App screenshots, images, and trailers",
+# fetched 2026-12-28: a caption has at most 200 characters. The trailer
+# line limit is ours: longer lines do not fit the caption band.
+MS_CAPTION_LEN, MS_TRAILER_LINES, MS_TRAILER_LEN = 200, 9, 60
+MS_FILES = list(MS_LIMITS) + ["features.txt", "search_terms.txt", "captions.txt", "trailer.txt"]
+# Listing art shared by all languages (scripts/make-icons.py --store).
+MS_ART = {"hero.png": (3840, 2160), "tile.png": (300, 300)}
 
 
 def png_info(data: bytes):
@@ -144,9 +151,13 @@ def check_msstore(store: Path = None) -> list:
     (store/msstore/<language>/) each need every file; en-US is required."""
     store = MS_STORE if store is None else store
     errors = []
-    langs = sorted(p for p in store.iterdir() if p.is_dir()) if store.is_dir() else []
+    langs = sorted(p for p in store.iterdir() if p.is_dir() and p.name != "art") if store.is_dir() else []
     if "en-US" not in [p.name for p in langs]:
         errors.append(f"{store}: the en-US listing is required")
+    for f in sorted((store / "art").iterdir()) if (store / "art").is_dir() else []:
+        info = png_info(f.read_bytes()) if f.is_file() else None
+        if f.name in MS_ART and (info is None or info[:2] != MS_ART[f.name] or info[4]):
+            errors.append(f"{f}: want a still PNG of {MS_ART[f.name][0]}×{MS_ART[f.name][1]} pixels")
     for d in langs:
         for name in MS_FILES:
             text = read_text(d / name, errors)
@@ -180,6 +191,18 @@ def check_msstore(store: Path = None) -> list:
                 for l in lines:
                     if len(l) > MS_FEATURE_LEN:
                         errors.append(f"{rel}: a feature has {len(l)} characters, limit {MS_FEATURE_LEN}: {l[:30]}…")
+            if name in ("captions.txt", "trailer.txt"):
+                lines = text.split("\n")
+                if any(not l.strip() or l != l.strip() for l in lines):
+                    errors.append(f"{rel}: empty line or spaces around a line")
+                limit = MS_CAPTION_LEN if name == "captions.txt" else MS_TRAILER_LEN
+                for l in lines:
+                    if len(l) > limit:
+                        errors.append(f"{rel}: a line has {len(l)} characters, limit {limit}: {l[:30]}…")
+                if name == "captions.txt" and len(lines) > MS_SHOTS_MAX:
+                    errors.append(f"{rel}: {len(lines)} captions, at most {MS_SHOTS_MAX}")
+                if name == "trailer.txt" and len(lines) != MS_TRAILER_LINES:
+                    errors.append(f"{rel}: {len(lines)} lines, want {MS_TRAILER_LINES}")
             if name == "search_terms.txt":
                 if len(lines) > MS_TERMS_MAX:
                     errors.append(f"{rel}: {len(lines)} search terms, at most {MS_TERMS_MAX}")

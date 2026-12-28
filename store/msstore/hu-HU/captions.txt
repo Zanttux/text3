@@ -1,0 +1,10 @@
+Nyisson meg egy mappát, szerkessze fájljait, és lássa a margón, mi változott az utolsó Git-commit óta.
+Írjon Markdownt élő előnézettel és Mermaid diagramokkal. Semmi sem töltődik be a hálózatról.
+Keressen egy mappa összes fájljában, szükség esetén reguláris kifejezésekkel.
+Szerkessze a CSV-t rácsban. A JSON, XML és YAML szerkeszthető faként nyílik meg.
+Hasonlítson össze két fájlt egymás mellett, kiemelt módosult karakterekkel.
+Nyisson meg nagy naplófájlokat, szűrje a sorokat, és kövesse az új bejegyzéseket.
+Futtasson parancsokat név szerint, például Base64-, URL- és időbélyeg-átalakításokat.
+Keresés és csere reguláris kifejezésekkel. Előnézet az összes cseréje előtt.
+Ossza fel a szerkesztőt akár négy ablaktáblára.
+Világos, sötét és nagy kontrasztú témák. A felület 26 nyelven érhető el.

@@ -1,0 +1,5 @@
+Operaciones con archivos en la barra lateral de carpeta: crear, renombrar, mover y enviar a la papelera.
+Modo opcional de teclas de Vim.
+Recetas: ejecuta varias acciones de texto en un solo paso.
+Prepara o descarta cambios de Git concretos desde el editor.
+Importa temas de color de VS Code y TextMate.

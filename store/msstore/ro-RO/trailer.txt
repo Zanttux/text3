@@ -1,0 +1,9 @@
+Deschide un dosar și editează-i fișierele
+Salt la orice: Ctrl+T
+Selectează următoarea apariție: Ctrl+D
+Modificările de la ultimul commit sunt marcate
+Markdown cu previzualizare în timp real
+CSV ca grilă editabilă
+Filtrează fișiere jurnal mari
+Teme deschise, întunecate și cu contrast ridicat
+Editor de text nativ, open source
