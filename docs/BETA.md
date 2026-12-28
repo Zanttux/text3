@@ -10,7 +10,7 @@ tagged.
 ## Must be done
 | Gate | State (2026-12-28) | Issue |
 |---|---|---|
-| Both store versions approved and published | Mac App Store 0.2.6 waits for review; Microsoft Store 0.2.4 submitted for publishing, newer version to upload | #831 |
+| Both store versions approved and published | Microsoft Store: 0.2.4 is public, the upload of 0.2.7 failed (#1053). Mac App Store: 0.2.6 waits for review (watcher state, 2026-12-25); the 0.2.7 build is uploaded | #831 |
 | Typing by hand on macOS: input methods, VoiceOver, dictation | Input methods tried (Japanese, Pinyin, Finnish); VoiceOver and dictation not | #653 |
 | Local network text in the macOS print alert, installed build | Not verified | #541 |
 | Known input bugs fixed | Chinese, Japanese and Korean text drawn too high; held arrow key in such text | #1041, #1042 |
