@@ -78,10 +78,10 @@ $zip = $rel.assets | Where-Object { $_.name -like '*-windows-x86_64-portable.zip
 $sha = ((Invoke-RestMethod "$($zip.browser_download_url).sha256") -split '\s+')[0].ToLower()
 $t3 = Get-Checked 'Text³' $zip.browser_download_url $sha 'text3'
 $exe = Get-ChildItem $t3 -Recurse -Filter text3.exe | Select-Object -First 1
-Write-Host '[harness] fetching editors.py and workloads.py...'
+Write-Host '[harness] fetching editors.py, workloads.py and report.py...'
 $bench = Join-Path $root 'bench'
 New-Item -ItemType Directory -Force $bench | Out-Null
-foreach ($f in 'editors.py', 'workloads.py') {
+foreach ($f in 'editors.py', 'workloads.py', 'report.py') {
     Invoke-WebRequest "https://raw.githubusercontent.com/$repo/$commit/scripts/bench/$f" -OutFile (Join-Path $bench $f)
 }
 
