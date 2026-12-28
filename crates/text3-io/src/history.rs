@@ -193,27 +193,21 @@ fn delete_older(dir: &Path, before: u64, future: SystemTime) -> io::Result<()> {
     first.map_or(Ok(()), Err)
 }
 
-/// The path that can still be resolved after the file itself disappears.
-fn missing_path(path: &Path) -> PathBuf {
-    path.parent()
-        .zip(path.file_name())
-        .and_then(|(parent, name)| parent.canonicalize().ok().map(|p| p.join(name)))
-        .unwrap_or_else(|| path.to_owned())
-}
-
-/// Keep the same identity after the file disappears while its parent still
-/// exists. Canonicalizing the full path first preserves existing history keys.
+/// The path that names a file's history: its real path, or, when the file
+/// is gone, its name in the real path of its folder. Both spell a deleted
+/// file as it was spelled while it existed (#1074).
 fn history_path(path: &Path) -> PathBuf {
-    path.canonicalize().unwrap_or_else(|_| missing_path(path))
+    path.canonicalize().unwrap_or_else(|_| {
+        path.parent()
+            .zip(path.file_name())
+            .and_then(|(parent, name)| Some(parent.canonicalize().ok()?.join(name)))
+            .unwrap_or_else(|| path.to_owned())
+    })
 }
 
 fn key(path: &Path) -> String {
     let canonical = history_path(path);
-    raw_key(&canonical)
-}
-
-fn raw_key(path: &Path) -> String {
-    let bytes = path.to_string_lossy();
+    let bytes = canonical.to_string_lossy();
     let hash = bytes.bytes().fold(0xcbf2_9ce4_8422_2325u64, |h, b| {
         (h ^ u64::from(b)).wrapping_mul(0x0100_0000_01b3)
     });
@@ -391,69 +385,6 @@ impl HistoryStore {
         self.root.join(key(path))
     }
 
-    /// An alias is needed when the opened spelling cannot be reconstructed
-    /// from the canonical file path after deletion (a file symlink or, on
-    /// Windows, a filename with different case). Keep it beside the versions
-    /// so clearing history also clears the lookup.
-    fn remember_alias(&self, path: &Path, dir: &Path) -> io::Result<()> {
-        let alias = missing_path(path);
-        if alias != history_path(path) {
-            write_atomic(
-                &dir.join(format!("alias-{}", raw_key(&alias))),
-                alias.to_string_lossy().as_bytes(),
-                private_file(),
-            )?;
-        }
-        Ok(())
-    }
-
-    /// Only used for a missing file whose direct key has no history. The
-    /// alias content guards against a hash collision and stale metadata.
-    fn aliased_dir(&self, path: &Path) -> io::Result<Option<PathBuf>> {
-        let alias = missing_path(path);
-        let marker = format!("alias-{}", raw_key(&alias));
-        // Older history folders have no alias marker. A dangling symlink
-        // still tells us its target, even though canonicalize now fails.
-        let symlink_target = fs::read_link(path).ok().map(|target| {
-            let target = if target.is_absolute() {
-                target
-            } else {
-                path.parent().unwrap_or_else(|| Path::new("")).join(target)
-            };
-            missing_path(&target)
-        });
-        let entries = match fs::read_dir(&self.root) {
-            Ok(entries) => entries,
-            Err(e) if e.kind() == io::ErrorKind::NotFound => return Ok(None),
-            Err(e) => return Err(e),
-        };
-        for entry in entries {
-            let entry = entry?;
-            if !entry.file_type()?.is_dir() {
-                continue;
-            }
-            let dir = entry.path();
-            let candidate = dir.join(&marker);
-            if fs::metadata(&candidate).is_ok_and(|m| m.len() <= 1024 * 1024)
-                && fs::read(&candidate)? == alias.to_string_lossy().as_bytes()
-            {
-                return Ok(Some(dir));
-            }
-            if let Some(target) = &symlink_target
-                && dir == self.root.join(raw_key(target))
-            {
-                return Ok(Some(dir));
-            }
-            #[cfg(windows)]
-            if let Ok(stored) = fs::read_to_string(dir.join("path")) {
-                if stored.to_lowercase() == alias.to_string_lossy().to_lowercase() {
-                    return Ok(Some(dir));
-                }
-            }
-        }
-        Ok(None)
-    }
-
     /// Record `bytes` as the newest version of `path`: [`Self::record_save`]
     /// with nothing replaced. Returns whether a version was added.
     ///
@@ -572,7 +503,6 @@ impl HistoryStore {
         if added > 0 {
             self.prune_unlocked(path, retention)?;
         }
-        self.remember_alias(path, &dir)?;
         Ok(added)
     }
 
@@ -596,16 +526,9 @@ impl HistoryStore {
         if self.purge_pending() {
             return Ok(Vec::new());
         }
-        let mut dir = self.dir_for(path);
+        let dir = self.dir_for(path);
         let entries = match fs::read_dir(&dir) {
             Ok(e) => e,
-            Err(e) if e.kind() == io::ErrorKind::NotFound && !path.exists() => {
-                let Some(alias) = self.aliased_dir(path)? else {
-                    return Ok(Vec::new());
-                };
-                dir = alias;
-                fs::read_dir(&dir)?
-            }
             Err(e) if e.kind() == io::ErrorKind::NotFound => return Ok(Vec::new()),
             Err(e) => return Err(e),
         };
@@ -838,108 +761,19 @@ mod tests {
     }
 
     #[test]
-    fn deleted_file_keeps_its_history_with_a_noncanonical_path() {
+    fn deleted_file_keeps_its_history() {
         let d = tempfile::tempdir().unwrap();
         let store = HistoryStore::open(d.path().join("h")).unwrap();
         fs::create_dir(d.path().join("sub")).unwrap();
+        // Not the real path on any system.
         let file = d.path().join("sub/../notes.txt");
         fs::write(&file, b"older\r\n").unwrap();
-        let canonical = file.canonicalize().unwrap();
+        let r = Retention::default();
         store
-            .record(&file, b"older\r\n", Retention::default())
+            .record(&file.canonicalize().unwrap(), b"older\r\n", r)
             .unwrap();
-        assert_eq!(store.dir_for(&file), store.dir_for(&canonical));
-
         fs::remove_file(&file).unwrap();
         let versions = store.list(&file).unwrap();
-        assert_eq!(versions.len(), 1);
-        assert_eq!(versions[0].read().unwrap(), b"older\r\n");
-    }
-
-    #[cfg(unix)]
-    #[test]
-    fn deleted_file_keeps_history_opened_through_a_file_symlink() {
-        use std::os::unix::fs::symlink;
-
-        let d = tempfile::tempdir().unwrap();
-        let root = d.path().join("h");
-        let store = HistoryStore::open(&root).unwrap();
-        let target = d.path().join("real.txt");
-        let link = d.path().join("opened.txt");
-        fs::write(&target, b"older\r\n").unwrap();
-        symlink(&target, &link).unwrap();
-        let r = Retention::default();
-        store.record(&target, b"older\r\n", r).unwrap();
-        // The alias is remembered even when recording an identical version.
-        assert!(!store.record(&link, b"older\r\n", r).unwrap());
-
-        fs::remove_file(&target).unwrap();
-        fs::remove_file(&link).unwrap();
-        let reopened = HistoryStore::open(&root).unwrap();
-        let versions = reopened.list(&link).unwrap();
-        assert_eq!(versions.len(), 1);
-        assert_eq!(versions[0].read().unwrap(), b"older\r\n");
-    }
-
-    #[cfg(unix)]
-    #[test]
-    fn dangling_symlink_finds_history_recorded_before_aliases() {
-        use std::os::unix::fs::symlink;
-
-        let d = tempfile::tempdir().unwrap();
-        let store = HistoryStore::open(d.path().join("h")).unwrap();
-        let target = d.path().join("real.txt");
-        let link = d.path().join("opened.txt");
-        fs::write(&target, b"older\r\n").unwrap();
-        store
-            .record(&target, b"older\r\n", Retention::default())
-            .unwrap();
-        symlink(&target, &link).unwrap();
-        fs::remove_file(&target).unwrap();
-
-        let versions = store.list(&link).unwrap();
-        assert_eq!(versions.len(), 1);
-        assert_eq!(versions[0].read().unwrap(), b"older\r\n");
-    }
-
-    #[cfg(windows)]
-    #[test]
-    fn deleted_file_keeps_history_with_different_filename_case() {
-        let d = tempfile::tempdir().unwrap();
-        let root = d.path().join("h");
-        let store = HistoryStore::open(&root).unwrap();
-        let disk_name = d.path().join("notes.txt");
-        let opened_name = d.path().join("NOTES.TXT");
-        fs::write(&disk_name, b"older\r\n").unwrap();
-        assert_eq!(
-            disk_name.canonicalize().unwrap(),
-            opened_name.canonicalize().unwrap()
-        );
-        store
-            .record(&opened_name, b"older\r\n", Retention::default())
-            .unwrap();
-
-        fs::remove_file(&disk_name).unwrap();
-        let reopened = HistoryStore::open(&root).unwrap();
-        let versions = reopened.list(&opened_name).unwrap();
-        assert_eq!(versions.len(), 1);
-        assert_eq!(versions[0].read().unwrap(), b"older\r\n");
-    }
-
-    #[cfg(windows)]
-    #[test]
-    fn deleted_file_finds_history_recorded_with_its_disk_case() {
-        let d = tempfile::tempdir().unwrap();
-        let store = HistoryStore::open(d.path().join("h")).unwrap();
-        let disk_name = d.path().join("notes.txt");
-        let opened_name = d.path().join("NOTES.TXT");
-        fs::write(&disk_name, b"older\r\n").unwrap();
-        store
-            .record(&disk_name, b"older\r\n", Retention::default())
-            .unwrap();
-        fs::remove_file(&disk_name).unwrap();
-
-        let versions = store.list(&opened_name).unwrap();
         assert_eq!(versions.len(), 1);
         assert_eq!(versions[0].read().unwrap(), b"older\r\n");
     }
