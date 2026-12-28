@@ -1,0 +1,7 @@
+Texteditor
+Code
+Markdown
+JSON
+CSV
+Log
+Vergleich

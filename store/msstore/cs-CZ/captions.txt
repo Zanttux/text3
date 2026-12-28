@@ -1,0 +1,10 @@
+Otevřete složku, upravujte její soubory a na okraji sledujte, co se změnilo od posledního commitu v Gitu.
+Pište Markdown s živým náhledem a diagramy Mermaid. Nic se nenačítá ze sítě.
+Prohledejte všechny soubory ve složce, v případě potřeby pomocí regulárních výrazů.
+Upravujte CSV v mřížce. JSON, XML a YAML se otevírají jako upravitelné stromy.
+Porovnejte dva soubory vedle sebe se zvýrazněním změněných znaků.
+Otevírejte velké soubory protokolů, filtrujte řádky a sledujte nové záznamy.
+Spouštějte příkazy podle názvu, například převody Base64, URL a časových razítek.
+Najděte a nahraďte pomocí regulárních výrazů. Před nahrazením všeho si zobrazte náhled.
+Rozdělte editor až na čtyři podokna.
+Světlý, tmavý a vysoce kontrastní motiv. Rozhraní je dostupné ve 26 jazycích.

@@ -1,0 +1,20 @@
+Separadores (reordenar, afixar, fechar os outros) e editor dividido
+Vários cursores, seleção em coluna, Selecionar ocorrência seguinte
+Macros de teclado, moldar texto, fecho de secções de código
+Atalhos de teclado configuráveis, com uma predefinição do Notepad++
+Expressões regulares, opções de palavra inteira e de maiúsculas/minúsculas
+Uma pré-visualização antes de Substituir tudo
+Os ficheiros não alterados são guardados byte a byte; as quebras de linha e as codificações são mantidas
+As gravações são atómicas, e o Text³ não substitui um ficheiro que outro programa alterou
+O texto não guardado sobrevive a uma falha e volta na abertura seguinte
+O histórico local mantém versões guardadas anteriores no seu PC para que as possa restaurar
+UTF-8, UTF-16 e codificações antigas como Windows-1252 e Shift_JIS
+Código-fonte, divisão e pré-visualização, com tabelas, listas de tarefas, blocos de código coloridos e imagens locais
+Fluxogramas e diagramas de sequência, de estado e de classe do Mermaid, desenhados nativamente
+Realce de sintaxe para 39 linguagens
+Validar, formatar e minificar JSON, mantendo os números e as chaves tal como foram escritos
+Árvores JSON, XML e YAML editáveis e uma grelha CSV editável
+Comparação lado a lado com outro separador, um ficheiro, a versão guardada ou a área de transferência
+Um visualizador de registos para ficheiros de qualquer tamanho, com cores por nível, filtragem e modo de acompanhamento
+Temas claro, escuro e de alto contraste, zoom e o tipo de letra à sua escolha
+A interface está disponível em 26 idiomas

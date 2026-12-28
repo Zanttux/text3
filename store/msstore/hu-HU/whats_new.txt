@@ -1,0 +1,5 @@
+Fájlműveletek a mappa oldalsávban: létrehozás, átnevezés, áthelyezés és Lomtárba helyezés.
+Választható Vim billentyűs mód.
+Receptek: több szövegművelet futtatása egy lépésben.
+Egyes Git-változások előkészítése vagy elvetése a szerkesztőből.
+VS Code és TextMate színtémák importálása.

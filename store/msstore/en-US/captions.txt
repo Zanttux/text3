@@ -1,0 +1,10 @@
+Open a folder, edit its files and see in the margin what has changed since the last Git commit.
+Write Markdown with a live preview and Mermaid diagrams. Nothing is loaded from the network.
+Search every file in a folder, with regular expressions when you need them.
+Edit CSV in a grid. JSON, XML and YAML open as editable trees.
+Compare two files side by side and see the changed characters highlighted.
+Open large log files, filter lines and follow new entries.
+Run commands by name, such as Base64, URL and timestamp conversions.
+Find and replace with regular expressions. Preview before you replace all.
+Split the editor into as many as four panes.
+Light, dark and high-contrast themes. The interface is available in 26 languages.

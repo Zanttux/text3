@@ -1,0 +1,9 @@
+Åpne en mappe og rediger filene
+Gå til hva som helst: Ctrl+T
+Merk neste forekomst: Ctrl+D
+Endringer siden forrige commit er merket
+Markdown med direkte forhåndsvisning
+CSV som redigerbart rutenett
+Filtrer store loggfiler
+Lyse, mørke og høykontrast-temaer
+Nativ tekstredigerer med åpen kildekode

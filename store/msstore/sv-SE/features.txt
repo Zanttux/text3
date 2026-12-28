@@ -1,0 +1,20 @@
+Flikar (ordna om, fäst, stäng andra) och delad editor
+Flera markörer, kolumnmarkering, Markera nästa förekomst
+Tangentbordsmakron, radbrytning, kodvikning
+Konfigurerbara kortkommandon, med en förinställning för Notepad++
+Reguljära uttryck, alternativ för hela ord och skiftläge
+En förhandsvisning före Ersätt alla
+Oförändrade filer sparas byte för byte; radslut och teckenkodningar behålls
+Sparningar är atomära, och Text³ skriver inte över en fil som ett annat program har ändrat
+Osparad text överlever en krasch och kommer tillbaka vid nästa start
+Lokal historik sparar tidigare sparade versioner på din dator så att du kan återställa dem
+UTF-8, UTF-16 och äldre kodningar som Windows-1252 och Shift_JIS
+Källa, delad vy och förhandsvisning, med tabeller, uppgiftslistor, färgade kodblock och lokala bilder
+Mermaid-flödesscheman, sekvens-, tillstånds- och klassdiagram, ritade inbyggt
+Syntaxmarkering för 39 språk
+Validera, formatera och minimera JSON, med tal och nycklar kvar som de skrevs
+Redigerbara JSON-, XML- och YAML-träd och ett redigerbart CSV-rutnät
+Jämförelse sida vid sida med en annan flik, en fil, den sparade versionen eller urklipp
+En loggvisare för filer av alla storlekar, med nivåfärger, filtrering och följläge
+Ljusa, mörka och högkontrastteman, zoom och valfritt typsnitt
+Gränssnittet finns på 26 språk

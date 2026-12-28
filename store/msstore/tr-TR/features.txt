@@ -1,0 +1,20 @@
+Sekmeler (yeniden sıralama, sabitleme, diğerlerini kapatma) ve bölünmüş düzenleyici
+Çoklu imleç, sütun seçimi, Sonraki Eşleşmeyi Seç
+Klavye makroları, sözcük kaydırma, kod daraltma
+Notepad++ ön ayarı da içeren yapılandırılabilir klavye kısayolları
+Normal ifadeler, tam sözcük ve büyük/küçük harf seçenekleri
+Tümünü Değiştir öncesinde önizleme
+Değiştirilmemiş dosyalar bayt bayt kaydedilir; satır sonları ve kodlamalar korunur
+Kaydetme atomiktir ve Text³, başka bir programın değiştirdiği bir dosyanın üzerine yazmaz
+Kaydedilmemiş metin bir çökmeden sonra korunur ve bir sonraki açılışta geri gelir
+Yerel geçmiş, önceki kaydedilmiş sürümleri geri yükleyebilmeniz için bilgisayarınızda saklar
+UTF-8, UTF-16 ve Windows-1252 ile Shift_JIS gibi eski kodlamalar
+Kaynak, bölünmüş görünüm ve önizleme; tablolar, görev listeleri, renkli kod blokları ve yerel görsellerle
+Yerel olarak çizilen Mermaid akış şemaları, sıra, durum ve sınıf diyagramları
+39 dil için sözdizimi vurgulama
+JSON doğrulama, biçimlendirme ve küçültme; sayılar ve anahtarlar yazıldığı gibi korunur
+Düzenlenebilir JSON, XML ve YAML ağaçları ile düzenlenebilir bir CSV tablosu
+Başka bir sekme, bir dosya, kaydedilmiş sürüm veya panoyla yan yana karşılaştırma
+Her boyutta dosya için düzey renkleri, filtreleme ve takip moduna sahip bir günlük görüntüleyici
+Açık, koyu ve yüksek karşıtlıklı temalar, yakınlaştırma ve dilediğiniz yazı tipi
+Arayüz 26 dilde kullanılabilir

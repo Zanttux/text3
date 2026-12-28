@@ -1,0 +1,9 @@
+Otevřete složku a upravujte její soubory
+Přejít kamkoli: Ctrl+T
+Vybrat další výskyt: Ctrl+D
+Změny od posledního commitu jsou označeny
+Markdown s živým náhledem
+CSV jako upravitelná mřížka
+Filtrujte velké soubory protokolů
+Světlý, tmavý a vysoce kontrastní motiv
+Nativní textový editor s otevřeným kódem

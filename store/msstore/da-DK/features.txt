@@ -1,0 +1,20 @@
+Faner (omarranger, fastgør, luk andre) og en opdelt editor
+Flere markører, kolonnemarkering, Marker næste forekomst
+Tastaturmakroer, automatisk linjeskift, foldning af kode
+Konfigurerbare tastaturgenveje med en Notepad++-forudindstilling
+Regulære udtryk, indstillinger for hele ord og store/små bogstaver
+En forhåndsvisning før Erstat alle
+Uændrede filer gemmes byte for byte; linjeskift og tegnkodninger bevares
+Gemning er atomisk, og Text³ overskriver ikke en fil, som et andet program har ændret
+Ikke-gemt tekst overlever et nedbrud og kommer tilbage ved næste start
+Lokal historik gemmer tidligere gemte versioner på din pc, så du kan gendanne dem
+UTF-8, UTF-16 og ældre tegnkodninger som Windows-1252 og Shift_JIS
+Kilde, opdelt visning og eksempel med tabeller, opgavelister, farvede kodeblokke og lokale billeder
+Mermaid-rutediagrammer, sekvens-, tilstands- og klassediagrammer, tegnet indbygget
+Syntaksfremhævning for 39 sprog
+Valider, formatér og minimer JSON, så tal og nøgler bevares som skrevet
+Redigerbare JSON-, XML- og YAML-træer og et redigerbart CSV-gitter
+Sammenligning side om side med en anden fane, en fil, den gemte version eller udklipsholderen
+En logfremviser til filer af enhver størrelse med farver efter niveau, filtrering og følgetilstand
+Lyse, mørke og højkontrast-temaer, zoom og valgfri skrifttype
+Brugerfladen findes på 26 sprog

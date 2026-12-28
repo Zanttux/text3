@@ -1,10 +1,20 @@
-Tabs, a split editor of up to four panes, multiple cursors and column selection
-Find and replace with regular expressions and a preview before Replace All; search and replace across a folder
-Unchanged files save byte for byte; line endings and encodings are kept; saves are atomic
-Will not overwrite a file another program changed; unsaved text survives a crash
+Tabs you can reorder and pin, and a split editor of up to four panes
+Multiple cursors, column selection and Select Next Occurrence
+Keyboard macros, word wrap and code folding
+A command palette and Goto Anything
+Configurable shortcuts with a Notepad++ preset, and an optional Vim key mode
+Find and replace with regular expressions, with a preview before Replace All
+Search and replace across a folder
+A folder sidebar where you can create, rename and move files
+Git changes marked in the margin; stage or discard one change at a time
+Recipes that run several text actions in one step
+Unchanged files save byte for byte; line endings and encodings are kept
+Saves are atomic, and a file another program changed is not overwritten
+Unsaved text survives a crash and comes back at the next start
 Local history keeps earlier saved versions on your PC so you can restore them
 Markdown source, split and preview, with Mermaid diagrams drawn natively and nothing loaded from the network
-Syntax highlighting for 39 languages; JSON validate, format and minify; editable JSON, XML and YAML trees and CSV grid
+Syntax highlighting for 39 languages; JSON validate, format and minify
+Editable JSON, XML and YAML trees and an editable CSV grid
 Side-by-side comparison with another tab, a file, the saved version or the clipboard
 Log viewer for files of any size, with level colours, filtering and follow mode
-Light, dark and high-contrast themes; interface in 26 languages; Notepad++ shortcut preset
+Light, dark and high-contrast themes, theme import, and an interface in 26 languages

@@ -1,0 +1,5 @@
+Operações com ficheiros na barra lateral de pasta: criar, mudar o nome, mover e mover para a Reciclagem.
+Modo opcional com as teclas do Vim.
+Receitas: execute várias ações de texto num único passo.
+Prepare ou descarte alterações individuais do Git a partir do editor.
+Importe temas de cores do VS Code e do TextMate.

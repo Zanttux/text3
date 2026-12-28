@@ -1,0 +1,20 @@
+Onglets (réorganiser, épingler, fermer les autres) et éditeur fractionné
+Curseurs multiples, sélection en colonne, Sélectionner l’occurrence suivante
+Macros clavier, retour automatique à la ligne, repli du code
+Raccourcis clavier configurables, avec un préréglage Notepad++
+Expressions régulières, options mot entier et casse
+Un aperçu avant Tout remplacer
+Les fichiers non modifiés sont enregistrés octet par octet ; fins de ligne et encodages sont conservés
+Les enregistrements sont atomiques, et Text³ n’écrase pas un fichier modifié par un autre programme
+Le texte non enregistré survit à un plantage et revient au lancement suivant
+L’historique local conserve les versions enregistrées précédentes sur votre PC pour que vous puissiez les restaurer
+UTF-8, UTF-16 et encodages hérités comme Windows-1252 et Shift_JIS
+Source, vue fractionnée et aperçu, avec tableaux, listes de tâches, blocs de code colorés et images locales
+Organigrammes Mermaid, diagrammes de séquence, d’états et de classes, dessinés nativement
+Coloration syntaxique pour 39 langages
+Valider, formater et minifier le JSON, en gardant les nombres et les clés tels qu’écrits
+Arbres JSON, XML et YAML modifiables et une grille CSV modifiable
+Comparaison côte à côte avec un autre onglet, un fichier, la version enregistrée ou le presse-papiers
+Une visionneuse de journaux pour les fichiers de toute taille, avec couleurs par niveau, filtrage et mode suivi
+Thèmes clair, sombre et à contraste élevé, zoom et police de votre choix
+L’interface est disponible en 26 langues

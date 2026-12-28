@@ -1,0 +1,9 @@
+Abre una carpeta y edita sus archivos
+Ir a cualquier cosa: Ctrl+T
+Seleccionar siguiente coincidencia: Ctrl+D
+Los cambios desde el último commit se marcan
+Markdown con vista previa en vivo
+CSV como cuadrícula editable
+Filtra archivos de registro grandes
+Temas claro, oscuro y de alto contraste
+Editor de texto nativo de código abierto

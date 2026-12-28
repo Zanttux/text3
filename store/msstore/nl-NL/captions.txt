@@ -1,0 +1,10 @@
+Open een map, bewerk de bestanden en zie in de marge wat er sinds de laatste Git-commit is gewijzigd.
+Schrijf Markdown met live voorvertoning en Mermaid-diagrammen. Niets wordt van het netwerk geladen.
+Doorzoek alle bestanden in een map, met reguliere expressies wanneer je die nodig hebt.
+Bewerk CSV in een raster. JSON, XML en YAML openen als bewerkbare bomen.
+Vergelijk twee bestanden naast elkaar, met de gewijzigde tekens gemarkeerd.
+Open grote logbestanden, filter regels en volg nieuwe vermeldingen.
+Voer opdrachten uit op naam, zoals conversies van Base64, URL's en tijdstempels.
+Zoek en vervang met reguliere expressies. Bekijk een voorvertoning voordat je alles vervangt.
+Splits de editor in maximaal vier deelvensters.
+Lichte, donkere en hoog-contrastthema's. De interface is beschikbaar in 26 talen.

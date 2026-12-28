@@ -1,0 +1,10 @@
+Öppna en mapp, redigera filerna och se i marginalen vad som har ändrats sedan senaste Git-commit.
+Skriv Markdown med direktförhandsvisning och Mermaid-diagram. Inget läses in från nätverket.
+Sök i alla filer i en mapp, med reguljära uttryck när du behöver dem.
+Redigera CSV i ett rutnät. JSON, XML och YAML öppnas som redigerbara träd.
+Jämför två filer sida vid sida med de ändrade tecknen markerade.
+Öppna stora loggfiler, filtrera rader och följ nya poster.
+Kör kommandon efter namn, till exempel konvertering av Base64, URL:er och tidsstämplar.
+Sök och ersätt med reguljära uttryck. Förhandsvisa innan du ersätter alla.
+Dela editorn i upp till fyra rutor.
+Ljusa, mörka och högkontrastteman. Gränssnittet finns på 26 språk.

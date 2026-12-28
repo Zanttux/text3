@@ -1,0 +1,5 @@
+Filoperasjoner i mappesidepanelet: opprette, gi nytt navn, flytte og flytte til papirkurven.
+Valgfri modus med Vim-taster.
+Oppskrifter: kjør flere teksthandlinger i ett trinn.
+Stage eller forkast enkeltvise Git-endringer fra editoren.
+Importer fargetemaer fra VS Code og TextMate.

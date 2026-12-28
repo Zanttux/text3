@@ -1,0 +1,10 @@
+Bir klasör açın, dosyalarını düzenleyin ve son Git commit'inden bu yana neyin değiştiğini kenar boşluğunda görün.
+Canlı önizleme ve Mermaid diyagramlarıyla Markdown yazın. Ağdan hiçbir şey yüklenmez.
+Bir klasördeki tüm dosyalarda arayın, gerektiğinde normal ifadeler kullanın.
+CSV'yi tabloda düzenleyin. JSON, XML ve YAML düzenlenebilir ağaçlar olarak açılır.
+İki dosyayı yan yana karşılaştırın, değişen karakterler vurgulanır.
+Büyük günlük dosyalarını açın, satırları filtreleyin ve yeni girdileri takip edin.
+Base64, URL ve zaman damgası dönüştürmeleri gibi komutları adıyla çalıştırın.
+Normal ifadelerle bulun ve değiştirin. Tümünü değiştirmeden önce önizleyin.
+Düzenleyiciyi en fazla dört bölmeye ayırın.
+Açık, koyu ve yüksek karşıtlıklı temalar. Arayüz 26 dilde kullanılabilir.

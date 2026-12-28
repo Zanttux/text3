@@ -1,0 +1,5 @@
+Opérations sur les fichiers dans la barre latérale de dossier : créer, renommer, déplacer et mettre à la corbeille.
+Mode touches Vim en option.
+Recettes : exécutez plusieurs actions de texte en une seule étape.
+Indexez ou annulez des modifications Git une par une depuis l’éditeur.
+Importez des thèmes de couleurs VS Code et TextMate.

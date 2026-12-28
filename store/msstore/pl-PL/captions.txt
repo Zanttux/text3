@@ -1,0 +1,10 @@
+Otwórz folder, edytuj jego pliki i zobacz na marginesie, co zmieniło się od ostatniego commita Git.
+Pisz w Markdown z podglądem na żywo i diagramami Mermaid. Nic nie jest wczytywane z sieci.
+Przeszukuj wszystkie pliki w folderze, w razie potrzeby z wyrażeniami regularnymi.
+Edytuj CSV w siatce. JSON, XML i YAML otwierają się jako edytowalne drzewa.
+Porównaj dwa pliki obok siebie z wyróżnionymi zmienionymi znakami.
+Otwieraj duże pliki logów, filtruj wiersze i śledź nowe wpisy.
+Uruchamiaj polecenia po nazwie, na przykład konwersje Base64, URL i znaczników czasu.
+Znajdź i zamień z wyrażeniami regularnymi. Zobacz podgląd, zanim zamienisz wszystko.
+Podziel edytor nawet na cztery panele.
+Motywy jasny, ciemny i o wysokim kontraście. Interfejs jest dostępny w 26 językach.
