@@ -46,11 +46,16 @@ verification and the public launch.
 - Syntax: Groovy (#1045, outside contributor).
 - Print (#468): verified on macOS and Windows; Linux unverified on a real
   desktop.
-- Open: llvmpipe typing (#874, needs the Linux VM); CJK text typed later is
-  drawn too high on macOS (#1041).
-- Next: daily five `ready` + `priority` (#1041, #1044, #1047, #1048,
+- Open: llvmpipe typing (#874, needs the Linux VM).
+- Next: daily five `ready` + `priority` (#1044, #1047, #1048,
   #1049); #577 waits (needs Claude, budget); owner's Windows PC benchmarks
   2026-12-28 (#306, #327, #663).
+- #1041 review follow-up: Japanese is first in the macOS CJK fallback for
+  non-CJK interfaces, with a test of the selected shared-Han face. Release
+  warm start against main: 138.4 → 141.7 ms; 30 s idle RSS: 107.4 →
+  108.2 MiB (bare executables; 20 start runs and two idle runs per build).
+- Automation: Codex runs fail since 2026-12-25 (configured model not
+  available to the account); the loop falls back to Claude.
 
 ## Done
 - #960 (slice 3 of #930): search and command line for Vim mode, on top of #958 and #959. `*` and `#`, search as an operator motion and `:s` are not done.

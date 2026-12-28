@@ -43,3 +43,135 @@ fn every_language_renders_without_missing_glyphs() {
         assert!(missing.is_empty(), "{tag}: no glyph for {missing:?}");
     }
 }
+
+/// A kana preedit used to prime macOS fontique with Hiragino Sans, so
+/// committed Han glyphs sat higher and looked thinner than the same file
+/// opened with Han already present (#1041). Compare raster and baseline
+/// after both orders, with the actual English-interface font setup.
+#[cfg(target_os = "macos")]
+#[test]
+fn cjk_face_is_independent_of_ime_or_open_order() {
+    use skrifa::MetadataProvider;
+
+    #[derive(Debug, PartialEq)]
+    struct GlyphSnapshot {
+        chr: char,
+        baseline: f32,
+        ascent: f32,
+        height: f32,
+        offset: [f32; 2],
+        size: [f32; 2],
+        pixels: Vec<egui::Color32>,
+    }
+    fn glyphs(opened: bool, final_text: &str, preedit: &str) -> Vec<GlyphSnapshot> {
+        let ctx = egui::Context::default();
+        ctx.set_font_providers(vec![std::sync::Arc::new(
+            egui_system_font_provider::SystemFontProvider::new().with_locale(Some("en-US")),
+        )]);
+        let locale = cjk_locale("en-US");
+        let cjk = text3_app::fonts::cjk_face(locale).expect("macOS CJK face");
+        let ui = UiFonts {
+            ui: text3_app::fonts::ui_face(),
+            cjk_more: cjk_more(locale, Some(&cjk)),
+            cjk: Some(cjk),
+        };
+        apply_editor_font(&ctx, None, &ui);
+        let mut out = ctx.run_ui(Default::default(), |_| {});
+        out.textures_delta.clear();
+        // Check the face that actually wins fallback for a shared Han
+        // character, not only that two rendering orders agree (#1041).
+        let expected = text3_app::fonts::cjk_face("ja").expect("Japanese face");
+        ctx.fonts_mut(|f| {
+            let definitions = f.definitions();
+            for family in [egui::FontFamily::Proportional, egui::FontFamily::Monospace] {
+                let selected = definitions.families[&family]
+                    .iter()
+                    .find(|name| {
+                        let data = &definitions.font_data[*name];
+                        skrifa::FontRef::from_index(data.font.as_ref().as_ref(), data.index)
+                            .ok()
+                            .and_then(|face| face.charmap().map('日'))
+                            .is_some()
+                    })
+                    .expect("a face for shared Han");
+                let data = &definitions.font_data[selected];
+                assert_eq!(
+                    selected,
+                    if family == egui::FontFamily::Proportional {
+                        "text3-cjk"
+                    } else {
+                        "text3-cjk-mono"
+                    }
+                );
+                assert_eq!(data.index, expected.1);
+                assert_eq!(data.font.as_ref().as_ref(), (*expected.0).as_ref());
+            }
+        });
+        if !opened {
+            let mut out = ctx.run_ui(Default::default(), |ui| {
+                ui.fonts_mut(|f| {
+                    f.layout_no_wrap(
+                        "ok".into(),
+                        egui::FontId::monospace(16.0),
+                        egui::Color32::WHITE,
+                    )
+                });
+                ui.fonts_mut(|f| {
+                    f.layout_no_wrap(
+                        preedit.into(),
+                        egui::FontId::monospace(16.0),
+                        egui::Color32::WHITE,
+                    )
+                });
+            });
+            out.textures_delta.clear();
+        }
+        let mut glyphs = Vec::new();
+        let mut out = ctx.run_ui(Default::default(), |ui| {
+            let g = ui.fonts_mut(|f| {
+                f.layout_no_wrap(
+                    final_text.into(),
+                    egui::FontId::monospace(16.0),
+                    egui::Color32::WHITE,
+                )
+            });
+            let image = ui.fonts_mut(|f| f.image());
+            glyphs = g.rows[0]
+                .glyphs
+                .iter()
+                .map(|glyph| {
+                    let rect = glyph.uv_rect;
+                    let mut pixels = Vec::new();
+                    for y in rect.min[1]..rect.max[1] {
+                        for x in rect.min[0]..rect.max[0] {
+                            pixels.push(image.pixels[y as usize * image.size[0] + x as usize]);
+                        }
+                    }
+                    GlyphSnapshot {
+                        chr: glyph.chr,
+                        baseline: glyph.pos.y,
+                        ascent: glyph.font_face_ascent,
+                        height: glyph.font_face_height,
+                        offset: rect.offset.into(),
+                        size: rect.size.into(),
+                        pixels,
+                    }
+                })
+                .collect();
+        });
+        out.textures_delta.clear();
+        glyphs
+    }
+    for (final_text, preedit) in [
+        ("ok日本語", "にほんご"),
+        ("okかな", "かな"),
+        ("ok中文", "zhongwen"),
+    ] {
+        let opened = glyphs(true, final_text, preedit);
+        let typed = glyphs(false, final_text, preedit);
+        assert_eq!(opened.len(), typed.len());
+        for (a, b) in opened.iter().zip(&typed) {
+            assert!(a == b, "glyph {:?} changed after IME preedit", a.chr);
+        }
+    }
+}
