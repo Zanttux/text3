@@ -58,6 +58,14 @@ verification and the public launch.
   available to the account); the loop falls back to Claude.
 
 ## Done
+- #1074 review fix: Local History records the opened path spelling beside its
+  canonical key when they differ, so a deleted file still finds its versions
+  through a file symlink or a differently cased Windows filename. Older
+  entries are found through a dangling symlink or stored Windows path case.
+  The Unix symlink regressions and `scripts/check.sh` pass. The locked
+  `text3-io` suite had 86 passed, one ignored, and the
+  existing sandbox failure where mode 4755 reads back as 0755. The Windows
+  case regression has not been run on Windows in this session.
 - #1069: leaving full screen through the window system ends distraction-free
   mode after full screen was observed, restoring chrome and the existing status
   message. Editor focus is requested only when no other field has focus;
