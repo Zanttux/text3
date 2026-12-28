@@ -1853,6 +1853,40 @@ impl Shell {
         self.focus_active();
     }
 
+    /// macOS: Ctrl+Cmd+F enters and leaves full screen, as in Apple's apps
+    /// (#1067). The menu item AppKit adds answers only to fn+F since macOS
+    /// 27. A command the user gave this chord wins: the native menu takes
+    /// the key before the window gets it. It is a window command, so it
+    /// also works with a dialog or a text field open.
+    fn full_screen_key(&mut self, ctx: &egui::Context) {
+        if self.recording.is_some() {
+            return;
+        }
+        let pressed = ctx.input_mut(|i| {
+            let mut pressed = false;
+            i.events.retain(|e| {
+                // Exact modifiers: Shift+Ctrl+Cmd+F is distraction-free mode.
+                let hit = matches!(e, egui::Event::Key { key: egui::Key::F, pressed: true, repeat: false, modifiers: m, .. }
+                    if m.ctrl && m.command && !m.shift && !m.alt);
+                pressed |= hit;
+                !hit
+            });
+            pressed
+        });
+        if !pressed {
+            return;
+        }
+        if self.focus_mode.is_some() {
+            // Out of the mode and of full screen, also when the window was
+            // full screen before the mode.
+            self.focus_mode = Some(false);
+            self.toggle_focus_mode(ctx);
+        } else {
+            let on = ctx.input(|i| i.viewport().fullscreen.unwrap_or(false));
+            ctx.send_viewport_cmd(egui::ViewportCommand::Fullscreen(!on));
+        }
+    }
+
     /// Escape leaves distraction-free mode only when nothing else wants it:
     /// a dialog, menu, palette, floating window, the find bar, a text field
     /// (an IME composition), several cursors or a selection come first.
@@ -2218,6 +2252,9 @@ impl eframe::App for Shell {
             if ctx.input_mut(|i| i.consume_shortcut(&eq) || i.consume_shortcut(&plus)) {
                 actions.push(MenuAction::ZoomIn);
             }
+        }
+        if cfg!(target_os = "macos") {
+            self.full_screen_key(&ctx);
         }
         // Which of them came from a keyboard shortcut.
         let mut keyed = Vec::new();

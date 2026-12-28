@@ -107,7 +107,9 @@ against these before it is built.
    with a visible focus ring; every control has a localized accessible
    name (icon-only controls too); toggled, selected and expanded states
    are exposed; Esc closes the innermost transient UI and returns focus to
-   the editor; every new view has an AccessKit test.
+   the editor; every new view has an AccessKit test. Full screen on macOS:
+   fn+F (AppKit's menu item) and Ctrl+Cmd+F; Esc leaves distraction-free
+   mode but not ordinary full screen, because Esc is an editing key (#1067).
 7. **No interruptions.** Nothing appears unasked at start-up or while
    typing (the exception above aside). Offers live in Settings, About or
    menus. Status messages are temporary and announced politely. One
