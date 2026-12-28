@@ -229,6 +229,12 @@ The tag version must match both packages. Existing pending submissions
 and versions that do not advance the published version are rejected;
 the script never deletes a submission to make room for a rerun.
 
+If a tag's upload fails after it created a draft, the log names the draft
+and the reason the API gave. Fix the cause on main, then run Actions ›
+Store submission (retry) on main with the tag and the draft's number: it
+takes the MSIX files the tag's own Package run built and finishes that
+draft. Leave the number empty when no draft is pending.
+
 Publication is automatic after certification (TEAM.md, owner 2026-12-22).
 For a launch hold, set the `signing` environment variable
 `TEXT3_MS_HOLD_PUBLISH` to `true` **before** tagging; the local equivalent
