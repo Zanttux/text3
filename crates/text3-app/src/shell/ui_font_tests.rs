@@ -51,6 +51,8 @@ fn every_language_renders_without_missing_glyphs() {
 #[cfg(target_os = "macos")]
 #[test]
 fn cjk_face_is_independent_of_ime_or_open_order() {
+    use skrifa::MetadataProvider;
+
     #[derive(Debug, PartialEq)]
     struct GlyphSnapshot {
         chr: char,
@@ -74,6 +76,37 @@ fn cjk_face_is_independent_of_ime_or_open_order() {
             cjk: Some(cjk),
         };
         apply_editor_font(&ctx, None, &ui);
+        let mut out = ctx.run_ui(Default::default(), |_| {});
+        out.textures_delta.clear();
+        // Check the face that actually wins fallback for a shared Han
+        // character, not only that two rendering orders agree (#1041).
+        let expected = text3_app::fonts::cjk_face("ja").expect("Japanese face");
+        ctx.fonts_mut(|f| {
+            let definitions = f.definitions();
+            for family in [egui::FontFamily::Proportional, egui::FontFamily::Monospace] {
+                let selected = definitions.families[&family]
+                    .iter()
+                    .find(|name| {
+                        let data = &definitions.font_data[*name];
+                        skrifa::FontRef::from_index(data.font.as_ref().as_ref(), data.index)
+                            .ok()
+                            .and_then(|face| face.charmap().map('日'))
+                            .is_some()
+                    })
+                    .expect("a face for shared Han");
+                let data = &definitions.font_data[selected];
+                assert_eq!(
+                    selected,
+                    if family == egui::FontFamily::Proportional {
+                        "text3-cjk"
+                    } else {
+                        "text3-cjk-mono"
+                    }
+                );
+                assert_eq!(data.index, expected.1);
+                assert_eq!(data.font.as_ref().as_ref(), (*expected.0).as_ref());
+            }
+        });
         if !opened {
             let mut out = ctx.run_ui(Default::default(), |ui| {
                 ui.fonts_mut(|f| {

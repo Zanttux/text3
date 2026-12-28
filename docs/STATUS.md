@@ -78,6 +78,10 @@ verification and the public launch.
   on Vim, recipes, extensions and macOS indent keys; #953 (folder sidebar
   file operations) passed its second data-safety review and merges on
   green CI; owner's Windows PC benchmarks 2026-12-28 (#306, #327, #663).
+- #1041 review follow-up: Japanese is first in the macOS CJK fallback for
+  non-CJK interfaces, with a test of the selected shared-Han face. Release
+  warm start against main: 138.4 → 141.7 ms; 30 s idle RSS: 107.4 →
+  108.2 MiB (bare executables; 20 start runs and two idle runs per build).
 - Automation: Codex runs fail since 2026-12-25 (configured model not
   available to the account); the loop falls back to Claude.
 

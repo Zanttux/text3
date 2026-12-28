@@ -27,14 +27,16 @@ pub(super) struct UiFonts {
 /// On macOS, fontique can choose a different Han face depending on whether
 /// kana was shaped first (IME preedit) or Han was shaped first (opened file).
 /// Install one CJK chain for non-CJK interfaces so both paths use the same
-/// faces. Elsewhere the system provider remains the fallback.
+/// faces. Japanese goes first: shared Han in Japanese text must not be
+/// taken from the Simplified Chinese fallback. Elsewhere the system
+/// provider remains the fallback.
 pub(super) fn cjk_locale(locale: &str) -> &str {
     if cfg!(target_os = "macos")
         && !["ja", "ko", "zh"]
             .iter()
             .any(|p| locale.to_ascii_lowercase().starts_with(p))
     {
-        "zh-CN"
+        "ja"
     } else {
         locale
     }
