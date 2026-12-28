@@ -229,11 +229,14 @@ class Speed(unittest.TestCase):
     def test_bars_scale_with_values(self):
         sb = build.load_scoreboard()
         html = build.page(build.T["en"], "v1.2.3", sb)
-        # Every system and test has a bar pair; the larger value is full width.
-        pairs = sum(1 for s in sb["systems"] for r in sb["rows"] if s["cells"].get(r))
+        # Every system and test has a bar pair; the larger value is full width,
+        # and both are when the two values are shown as equal ("15 ms" twice).
+        cells = [s["cells"][r] for s in sb["systems"] for r in sb["rows"] if s["cells"].get(r)]
+        pairs = len(cells)
+        ties = sum(1 for c in cells if build.num(c["value"]) == build.num(c["other_value"]))
         speed = html[html.index('id="speed"'):html.index('id="features"')]
         self.assertEqual(speed.count('<i class="me"'), pairs)
-        self.assertEqual(speed.count('width:100.0%'), pairs)
+        self.assertEqual(speed.count('width:100.0%'), pairs + ties)
 
     def test_numbers_band_shows_the_runner_up(self):
         """The big figures carry their proof: rank, the next or best editor

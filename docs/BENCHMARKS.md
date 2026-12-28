@@ -3198,3 +3198,63 @@ plan without starting editors or accessing a display:
 python3 scripts/bench/editors.py --dry-run --only open-long-line type-long-line-end scroll-long-line-end find-100mb idle-60s
 python3 -m unittest discover -s scripts/bench -p 'test_*.py'
 ```
+
+## Owner's Windows PC, 0.2.7 (2026-12-28)
+The same PC and method as "Owner's Windows PC, nightly 5e02d73" above; nightly
+9dd473e (0.2.7). Memory is now read 5 s after the window instead of 1 s. All
+rows: docs/PERFORMANCE.md; raw data
+bench/results/2026-12-28-editors-windows-pc.json. Against 2026-12-04, Text³:
+
+| Test | 5e02d73 (0.2.4) | 9dd473e (0.2.7) |
+|---|---|---|
+| Start, 2000 lines: window | 321 / 333 ms | 293 / 617 ms (the first run is the slow one) |
+| Open 10 MB: ready | 368 ms | 287 ms |
+| Open 100 MB: ready | 877 ms | 309 ms (1st of 5; Notepad++ 623 ms) |
+| Typing, 2000 lines | 15.7 ms | 15.4 ms |
+| Executable | 44.1 MiB | 31.0 MiB |
+
+Limits of this run: Notepad++ failed "find" (another window took the keyboard),
+and some long-line and 10 MB typing runs of the other editors failed; the page
+counts them.
+
+**Working set by module** (#327; `scripts/bench/windows-details.ps1`, one start
+each, 10 s after it, MiB):
+
+| | Total | Private, not image | DLLs and exe | Graphics driver DLL |
+|---|---|---|---|---|
+| OpenGL (default), empty window | 84.2 | 45.9 | 36.5 | 10.5 (atio6axx) |
+| OpenGL, 2000-line file | 113.2 | 68.7 | 42.2 | 10.5 |
+| Direct3D 12, empty window | 174.9 | 131.9 | 41.1 | 7.4 (amdxc64) |
+| Direct3D 12, 2000-line file | 183.4 | 134.3 | 46.7 | 7.4 |
+
+OpenGL stays the lighter renderer (D36). With the default renderer the small
+file adds 29 MiB, 23 of them private, and with the file Windows' spell checker
+(MsSpellCheckingFacility.dll) is loaded; whether it accounts for the 23 MiB is
+not measured yet.
+
+**Start-up split** (#663; same script, 12 starts through Start-Process, median
+(lowest–highest), ms): process created after 8 (7–76); from there to `main()`
+196 (184–202); `main()` to the first frame 170 (163–178). The time before
+`main()` is the longest part. In the Windows 11 Arm VM, with Defender's
+real-time protection on, the first runs of the same script showed 16–21 ms there.
+
+**What the time before `main()` is** (`scripts/bench/windows-premain.ps1`, two
+rounds of 10 runs on the same PC, medians of round 2, ms):
+
+| Program (all but the last unsigned) | Size | Whole run | Creating the process (last run) |
+|---|---|---|---|
+| `text3 --version` | 31.0 MiB | 250.8 | 138.6 |
+| the same, as Explorer starts it | 31.0 MiB | 251.7 | 141.1 |
+| the same, copied outside Temp | 31.0 MiB | 249.3 | 138.2 |
+| a .NET program that prints one letter | 0.0 MiB | 67.2 | 17.3 |
+| that program with 31 MiB of random bytes added | 31.0 MiB | 225.5 | 178.0 |
+| Windows' whoami.exe (signed) | 0.1 MiB | 39.0 | 10.6 |
+
+Adding bytes that are never run costs a tiny program about 160 ms, on every
+start, not only the first. So the time follows the size of the file, not what
+Text³ does. The PC has third-party antivirus software registered as active and
+Defender off; in the Windows 11 Arm VM with Defender on, creating the process
+took 2–4 ms for the same sizes. The likely cause is therefore that the
+antivirus reads the whole file at each start, at roughly 5 ms per MiB. Not
+separated: which product does it, and whether a signed file would be spared.
+Processor time inside `text3 --version` was about 50 ms.
