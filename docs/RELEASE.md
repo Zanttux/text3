@@ -82,10 +82,12 @@ keeps the archives as workflow artifacts for 14 days. Since 2026-11-26
 job (the only one with `contents: write`, pushes only) replaces the
 `nightly` pre-release, or creates a pre-release for a `v*` tag, with the
 archives and `SHA256SUMS`. Since 2026-11-28 (D28, #174) pushes also run a `package (macOS, signed, aarch64|x86_64)`
-job in the `signing` environment (main and `v*` tags only): Developer ID
-signature with the hardened runtime and a secure timestamp, notarization of
-the DMG and of the portable app (`xcrun notarytool`, App Store Connect API
-key), stapled tickets, and a Gatekeeper check; its files replace the
+job in the `signing` environment (main and `v*` tags only). A separate
+job without signing access builds each native macOS executable and passes it
+as a workflow artifact to the signing job; the signing job does not compile.
+It applies the Developer ID signature with the hardened runtime and a secure
+timestamp, notarization of the DMG and of the portable app (`xcrun notarytool`,
+App Store Connect API key), stapled tickets, and a Gatekeeper check; its files replace the
 unsigned macOS ones in the release. Locally: `TEXT3_SIGN_IDENTITY`
 (certificate SHA-1 or name), `TEXT3_NOTARY_KEY`, `TEXT3_NOTARY_KEY_ID`,
 `TEXT3_NOTARY_ISSUER` for scripts/package.py; secrets policy in
@@ -99,6 +101,8 @@ a stable release: Windows signing (SignPath Foundation declined on
 2026-12-03; reapply after the launch, #174, #366). A `v*` tag also uploads the Mac
 App Store package to App Store Connect (`package (Mac App Store)` job,
 docs/APP_STORE.md); a manual run of the workflow only validates it.
+Its `store` executable is likewise built in a separate job without signing
+access, then downloaded by the package job.
 
 CI builds releases from tagged commits with the lockfile and produces
 checksums, SBOM, notices and release notes. The owner approves publishing.
