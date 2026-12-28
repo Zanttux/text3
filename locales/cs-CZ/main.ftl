@@ -877,6 +877,34 @@ sidebar-more = { $count ->
 sidebar-failed = Složku nelze přečíst: { $reason }
 sidebar-open = Otevřít
 sidebar-open-other-pane = Otevřít v druhém podokně
+sidebar-new-file = Nový soubor
+sidebar-new-folder = Nová složka
+sidebar-rename = Přejmenovat
+sidebar-trash = Přesunout do koše
+sidebar-name-field = Název
+sidebar-trashed = Přesunuto do { $bin ->
+   *[other] koše
+    }: { $name }
+sidebar-bin-macos = Koš
+sidebar-bin-windows = Koš
+sidebar-bin-other = Koš
+sidebar-trash-title = Přesunout { $name } do { $bin ->
+   *[other] koše
+    }?
+sidebar-trash-body = Položek uvnitř: { $count }. Můžete ji obnovit z { $bin ->
+   *[other] koše
+    }.
+sidebar-err-exists = { $name } tu už existuje.
+sidebar-err-invalid = Název nesmí být prázdný ani obsahovat \ : * ? { "\"" } < > |.
+sidebar-err-outside = Toto je mimo otevřenou složku.
+sidebar-err-rename = Nelze přejmenovat { $name }: { $reason }. Nic se nezměnilo.
+sidebar-err-create = Nelze vytvořit { $name }: { $reason }. Nic se nezměnilo.
+sidebar-err-trash = { $name } nelze přesunout do { $bin ->
+   *[other] koše
+    }: { $reason }. Nebylo smazáno.
+sidebar-renamed = Přejmenováno: { $name }
+sidebar-created = Vytvořeno: { $name }
+file-rename = Přejmenovat soubor
 goto-anything-no-folder = Uložte soubor nebo otevřete složku, abyste viděli její soubory.
 
 language-open-folder = Otevřít složku definic jazyků
@@ -1014,6 +1042,25 @@ compare-committed-unavailable = Čtení potvrzené verze se nepodařilo spustit.
 change-tip-added = Přidaný řádek
 change-tip-changed = Změněný řádek
 change-tip-deleted = Smazané řádky výše
+settings-keymode = Režim kláves
+settings-keymode-standard = Standardní
+settings-keymode-vim = Vim
+view-vim-mode = Klávesy Vim
+vim-mode-normal = NORMAL
+vim-mode-insert = VKLÁDÁNÍ
+vim-mode-visual = VÝBĚR
+vim-mode-visual-line = VÝBĚR ŘÁDKŮ
+vim-announce-normal = Normální režim
+vim-announce-insert = Režim vkládání
+vim-announce-visual = Režim výběru
+vim-announce-visual-line = Režim výběru řádků
+vim-too-large = Takový počet by vytvořil příliš mnoho textu. Nic se nezměnilo.
+vim-label-search = Hledat
+vim-label-search-back = Hledat zpět
+vim-label-command = Příkazový řádek
+vim-not-found = Vzor nenalezen: { $pattern }
+vim-no-search = Žádné předchozí hledání
+vim-not-a-command = Toto není příkaz Text³: { $text }
 
 # Extension packages, data only (#942). A package is a folder in the
 # extensions folder; “package” and “extension” mean that, not a software

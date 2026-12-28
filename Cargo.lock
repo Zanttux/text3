@@ -3755,7 +3755,7 @@ dependencies = [
 
 [[package]]
 name = "text3-app"
-version = "0.2.6"
+version = "0.2.7"
 dependencies = [
  "arboard",
  "eframe",
@@ -3790,7 +3790,7 @@ dependencies = [
 
 [[package]]
 name = "text3-core"
-version = "0.2.6"
+version = "0.2.7"
 dependencies = [
  "proptest",
  "regex",
@@ -3803,7 +3803,7 @@ dependencies = [
 
 [[package]]
 name = "text3-i18n"
-version = "0.2.6"
+version = "0.2.7"
 dependencies = [
  "fluent-bundle",
  "fluent-syntax",
@@ -3813,7 +3813,7 @@ dependencies = [
 
 [[package]]
 name = "text3-io"
-version = "0.2.6"
+version = "0.2.7"
 dependencies = [
  "chardetng",
  "encoding_rs",
@@ -3826,7 +3826,7 @@ dependencies = [
 
 [[package]]
 name = "text3-language"
-version = "0.2.6"
+version = "0.2.7"
 dependencies = [
  "cc",
  "miniz_oxide 0.9.1",
@@ -3863,14 +3863,14 @@ dependencies = [
 
 [[package]]
 name = "text3-markdown"
-version = "0.2.6"
+version = "0.2.7"
 dependencies = [
  "comrak",
 ]
 
 [[package]]
 name = "text3-platform"
-version = "0.2.6"
+version = "0.2.7"
 dependencies = [
  "block2 0.6.2",
  "libc",
@@ -3896,7 +3896,7 @@ dependencies = [
 
 [[package]]
 name = "text3-tools"
-version = "0.2.6"
+version = "0.2.7"
 dependencies = [
  "getrandom 0.4.3",
  "proptest",

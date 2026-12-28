@@ -823,6 +823,30 @@ sidebar-more = { $count ->
 sidebar-failed = Mappen kunne ikke læses: { $reason }
 sidebar-open = Åbn
 sidebar-open-other-pane = Åbn i den anden rude
+sidebar-new-file = Ny fil
+sidebar-new-folder = Ny mappe
+sidebar-rename = Omdøb
+sidebar-trash = Flyt til papirkurven
+sidebar-name-field = Navn
+sidebar-trashed = { $name } flyttet til { $bin }
+sidebar-bin-macos = papirkurven
+sidebar-bin-windows = papirkurven
+sidebar-bin-other = papirkurven
+sidebar-trash-title = Flyt { $name } til { $bin ->
+   *[other] papirkurven
+    }?
+sidebar-trash-body = Elementer indeni: { $count }. Du kan gendanne den fra { $bin ->
+   *[other] papirkurven
+    }.
+sidebar-err-exists = { $name } findes allerede her.
+sidebar-err-invalid = Et navn må ikke være tomt eller indeholde \ : * ? { "\"" } < > |.
+sidebar-err-outside = Det ligger uden for den åbne mappe.
+sidebar-err-rename = Kunne ikke omdøbe { $name }: { $reason }. Intet er ændret.
+sidebar-err-create = Kunne ikke oprette { $name }: { $reason }. Intet er ændret.
+sidebar-err-trash = { $name } kunne ikke flyttes til { $bin }: { $reason }. Den blev ikke slettet.
+sidebar-renamed = Omdøbt: { $name }
+sidebar-created = Oprettet: { $name }
+file-rename = Omdøb fil
 goto-anything-no-folder = Gem filen eller åbn en mappe for at vise dens filer.
 
 language-open-folder = Åbn mappen med sprogdefinitioner
@@ -960,6 +984,25 @@ compare-committed-unavailable = Læsningen af den committede version kunne ikke 
 change-tip-added = Tilføjet linje
 change-tip-changed = Ændret linje
 change-tip-deleted = Slettede linjer ovenfor
+settings-keymode = Tastetilstand
+settings-keymode-standard = Standard
+settings-keymode-vim = Vim
+view-vim-mode = Vim-taster
+vim-mode-normal = NORMAL
+vim-mode-insert = INDSÆT
+vim-mode-visual = VISUEL
+vim-mode-visual-line = VISUEL LINJE
+vim-announce-normal = Normal tilstand
+vim-announce-insert = Indsæt-tilstand
+vim-announce-visual = Visuel tilstand
+vim-announce-visual-line = Visuel linjetilstand
+vim-too-large = Det antal ville give for meget tekst. Intet blev ændret.
+vim-label-search = Søg
+vim-label-search-back = Søg baglæns
+vim-label-command = Kommandolinje
+vim-not-found = Mønsteret blev ikke fundet: { $pattern }
+vim-no-search = Ingen tidligere søgning
+vim-not-a-command = Ikke en Text³-kommando: { $text }
 
 # Extension packages, data only (#942). A package is a folder in the
 # extensions folder; “package” and “extension” mean that, not a software

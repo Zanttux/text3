@@ -108,9 +108,30 @@ pub enum Action {
     Redo,
 }
 
+/// What the layer asks of the host beyond editing (#960): the search
+/// and command-line keys open a prompt or step through the matches of the
+/// host's find. The layer never searches or runs commands itself.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Request {
+    /// `/` (forward), `?` (backward) or `:` was pressed: ask for a line.
+    Prompt(Prompt),
+    /// `n` (or `N`, already turned around): the `count`th next match in
+    /// the direction of the last search.
+    Step { backward: bool, count: usize },
+}
+
+/// Which line the host asks for.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Prompt {
+    Search { backward: bool },
+    Command,
+}
+
 /// The answer to one key.
 #[derive(Debug, Clone, PartialEq, Eq, Default)]
 pub struct Feed {
+    /// A search or command-line request for the host.
+    pub request: Option<Request>,
     /// False: the key is not for the Vim layer (modifier chords, other
     /// keys); the host handles it as usual. The state is untouched.
     pub handled: bool,
@@ -190,6 +211,8 @@ pub struct Vim {
     merge_next: bool,
     ins_text: String,
     ins_count: usize,
+    /// The last search went backward (`?`), so `n` does too.
+    search_back: bool,
 }
 
 // `Debug`/`Default` helpers for the private fields.
@@ -214,6 +237,7 @@ struct Ctx<'a> {
     actions: Vec<Action>,
     undone: bool,
     too_large: bool,
+    request: Option<Request>,
 }
 
 // ---- text helpers -------------------------------------------------------
@@ -274,6 +298,28 @@ fn norm(r: &Rope, p: usize) -> usize {
         p.min(l.end - 1).max(l.start)
     } else {
         l.start
+    }
+}
+
+/// The last char of the non-empty range `from..to`; for a CRLF its `\r`,
+/// so that a caret put there is not between the two.
+pub fn last_char(r: &Rope, from: usize, to: usize) -> usize {
+    let i = to - 1;
+    if i > from && at(r, i) == Some('\n') && at(r, i - 1) == Some('\r') {
+        i - 1
+    } else {
+        i
+    }
+}
+
+/// One past the char at `i`, both chars of a CRLF: a selection that ends
+/// on the line break takes the whole of it.
+pub fn char_end(r: &Rope, i: usize) -> usize {
+    let n = len(r);
+    if at(r, i) == Some('\r') && at(r, i + 1) == Some('\n') {
+        i + 2
+    } else {
+        (i + 1).min(n)
     }
 }
 
@@ -452,6 +498,27 @@ impl Vim {
         self.ins_text.clear();
     }
 
+    /// The host edited the text itself during an Insert session (it replaced
+    /// a selection, or typed at several carets): the session is no longer
+    /// only what was typed here, so a count and `.` must not repeat it.
+    pub fn insert_edited_elsewhere(&mut self) {
+        self.ins_count = 1;
+        self.ins_text.clear();
+        self.no_repeat = true;
+        // Nor may `.` run the command before this one instead.
+        self.last.clear();
+    }
+
+    /// Take over a selection made without the machine (mouse, Shift and an
+    /// arrow, Select All): Visual mode from `anchor`; the head is the caret
+    /// of the next [`Self::feed`].
+    pub fn select(&mut self, anchor: usize) {
+        self.reset();
+        self.mode.0 = Mode::Visual;
+        self.anchor = anchor;
+        self.expect_caret = None;
+    }
+
     fn idle(&self) -> bool {
         self.mode.0 != Mode::Insert
             && self.op.is_none()
@@ -484,9 +551,16 @@ impl Vim {
             actions: Vec::new(),
             undone: false,
             too_large: false,
+            request: None,
         };
         if self.expect_caret != Some(ctx.caret) {
             self.want_col = None;
+            // The caret moved without the machine: a pending operator was
+            // meant for the old place and must not act on the new one.
+            if self.mode.0 != Mode::Insert && !self.idle() && self.expect_caret.is_some() {
+                self.reset_pending();
+                self.rec.clear();
+            }
         }
         let start = (ctx.caret, self.anchor, self.mode.0);
         self.handle(&mut ctx, key);
@@ -509,6 +583,7 @@ impl Vim {
             handled: true,
             actions: ctx.actions,
             too_large: ctx.too_large,
+            request: ctx.request,
         }
     }
 
@@ -627,7 +702,10 @@ impl Vim {
                     }
                     self.edit(ctx, from, ctx.caret, "");
                     ctx.caret = from;
-                    self.ins_text.pop();
+                    // The same chars from what a count and `.` repeat.
+                    if self.ins_text.pop() == Some('\n') && self.ins_text.ends_with('\r') {
+                        self.ins_text.pop();
+                    }
                 }
             }
             KeyCode::Esc => {
@@ -729,6 +807,28 @@ impl Vim {
                 ctx.undone = true;
             }
             '.' => self.dot(ctx),
+            '/' | '?' | ':' => {
+                self.reset_pending();
+                self.no_repeat = true;
+                let backward = c == '?';
+                if c != ':' {
+                    self.search_back = backward;
+                }
+                ctx.request = Some(Request::Prompt(if c == ':' {
+                    Prompt::Command
+                } else {
+                    Prompt::Search { backward }
+                }));
+            }
+            'n' | 'N' => {
+                let count = self.count.take().unwrap_or(1).min(1_000_000);
+                self.reset_pending();
+                self.no_repeat = true;
+                ctx.request = Some(Request::Step {
+                    backward: self.search_back != (c == 'N'),
+                    count,
+                });
+            }
             c if is_motion(c) => self.motion_key(ctx, c),
             _ => self.reset_pending(),
         }
@@ -751,6 +851,7 @@ impl Vim {
                 };
                 if self.mode.0 == m {
                     self.mode.0 = Mode::Normal;
+                    ctx.caret = norm(&ctx.rope, ctx.caret);
                 } else {
                     self.mode.0 = m;
                 }
@@ -791,7 +892,7 @@ impl Vim {
         } else {
             Span {
                 from: lo,
-                to: (hi + 1).min(len(&ctx.rope)),
+                to: char_end(&ctx.rope, hi),
                 linewise: false,
             }
         }
@@ -804,12 +905,9 @@ impl Vim {
         match c {
             'i' => self.start_insert(ctx, ctx.caret, n),
             'a' => {
-                let p = if l.end > l.start {
-                    ctx.caret + 1
-                } else {
-                    ctx.caret
-                };
-                self.start_insert(ctx, p, n);
+                // The host's caret may already be past the last char (End,
+                // a click there): never step over the line break.
+                self.start_insert(ctx, (ctx.caret + 1).min(l.end), n);
             }
             'I' => {
                 let mut i = l.start;
@@ -846,6 +944,11 @@ impl Vim {
         self.count = count;
         for k in keys {
             self.handle(ctx, k);
+            // The command is over: at its last key, or because it failed
+            // here. Typed text left over must not run as commands.
+            if self.idle() {
+                break;
+            }
         }
         self.replaying = false;
         if !self.idle() || self.mode.0 != Mode::Normal {
@@ -886,7 +989,6 @@ impl Vim {
                 let _ = visual;
             }
             Some(op) => {
-                let n = len(&ctx.rope);
                 let span = match mv.kind {
                     Kind::Line => Span {
                         from: caret.min(mv.to),
@@ -899,8 +1001,15 @@ impl Vim {
                         linewise: false,
                     },
                     Kind::Incl => Span {
-                        from: caret.min(mv.to),
-                        to: (caret.max(mv.to) + 1).min(n),
+                        // `e` on the empty last line answers with the break
+                        // before it: nothing there to act on.
+                        from: caret.min(mv.to.max(line_start(&ctx.rope, caret))),
+                        // A caret past the last char is not on one.
+                        to: if caret > mv.to {
+                            caret
+                        } else {
+                            char_end(&ctx.rope, mv.to)
+                        },
                         linewise: false,
                     },
                 };
@@ -1212,8 +1321,9 @@ impl Vim {
             };
             ctx.caret = first_nonblank(&ctx.rope, bounds(&ctx.rope, first));
         } else {
-            let pos = if after && l.end > l.start {
-                ctx.caret + 1
+            let pos = if after {
+                // The caret may already be past the last char.
+                (ctx.caret + 1).min(l.end)
             } else {
                 ctx.caret
             };
@@ -1658,6 +1768,64 @@ mod tests {
         }));
     }
 
+    /// `.` after a change that is not possible here does nothing; what was
+    /// typed in it is text, not commands (`dd`) or another `.`.
+    #[test]
+    fn dot_stops_when_the_command_does() {
+        for typed in ["dd", ".", "x.dd"] {
+            let mut h = H::new("one\ntwo\nthree\nfour", "\n");
+            h.keys(&format!("cj{typed}<Esc>"));
+            let once = h.doc.text();
+            assert_eq!(once, format!("{typed}\nthree\nfour"));
+            h.keys("G.");
+            assert_eq!(h.doc.text(), once, "{typed}");
+        }
+    }
+
+    /// Every command and operator with every motion, from every place a
+    /// host's caret can be, past the last char and the last line included.
+    #[test]
+    fn no_command_from_any_caret_splits_a_crlf() {
+        let motions = ["h", "j", "k", "l", "w", "b", "e", "0", "$", "G", "gg"];
+        let mut commands: Vec<String> = Vec::new();
+        for op in ["d", "c", "y", "2d", "v", "V"] {
+            commands.extend(motions.iter().map(|m| match op {
+                "v" | "V" => format!("{op}{m}d"),
+                _ => format!("{op}{m}iZ<Esc>"),
+            }));
+        }
+        for key in [
+            "x", "9x", "dd", "cc", "2dd", "vd", "vx", "Vd", "vod", "vviZ",
+        ] {
+            commands.push(key.into());
+        }
+        for key in ["i", "a", "I", "A", "o", "O", "2i", "3a"] {
+            commands.push(format!("{key}Z<CR><BS>Y<Esc>."));
+        }
+        for yank in ["yl", "yy", "ye", "vjy"] {
+            // Yanked at the start, put at the caret below.
+            commands.extend(["p", "P", "2p"].iter().map(|p| format!("{yank}@{p}")));
+        }
+        for text in ["ab\r\n\r\n c.d\r\n", "ab\r\ncd", "\r\n", "\r\n\r\nx"] {
+            let n = text.chars().count();
+            let inside = |i: usize| i > 0 && text[i - 1..].starts_with("\r\n");
+            for at in (0..=n).filter(|&i| !inside(i)) {
+                for command in &commands {
+                    let mut h = H::new(text, "\r\n");
+                    let (yank, rest) = command.split_once('@').unwrap_or(("", command));
+                    h.keys(yank);
+                    h.caret = at;
+                    h.keys(rest);
+                    let now = h.doc.text();
+                    assert!(
+                        !now.replace("\r\n", "").contains(['\r', '\n']),
+                        "{command} at {at} in {text:?}: {now:?}"
+                    );
+                }
+            }
+        }
+    }
+
     #[test]
     fn random_keys_never_panic_and_keep_the_caret_in_bounds() {
         let keys: Vec<Key> = "hjklwbe0$gGdcyxpPiaIAoOvVu.123\n"
@@ -1734,6 +1902,99 @@ mod tests {
             h.keys(keys);
         }
         assert!(t.elapsed().as_secs() < 5);
+    }
+
+    #[test]
+    fn search_keys_ask_the_host_and_change_nothing() {
+        let mut h = H::new("a\u{2038}bc", "\n");
+        let f = h.press(Key::ch('/'));
+        assert_eq!(
+            f.request,
+            Some(Request::Prompt(Prompt::Search { backward: false }))
+        );
+        assert!(
+            f.actions
+                .iter()
+                .all(|a| matches!(a, Action::SetSelection { .. }))
+        );
+        let f = h.press(Key::ch('?'));
+        assert_eq!(
+            f.request,
+            Some(Request::Prompt(Prompt::Search { backward: true }))
+        );
+        let f = h.press(Key::ch(':'));
+        assert_eq!(f.request, Some(Request::Prompt(Prompt::Command)));
+        assert_eq!(h.doc.text(), "abc");
+        assert_eq!(h.vim.mode(), Mode::Normal);
+    }
+
+    #[test]
+    fn n_follows_the_last_direction_and_capital_n_turns_around() {
+        let mut h = H::new("x", "\n");
+        let step = |h: &mut H, k: &str| h.press(Key::ch(k.chars().next().unwrap())).request;
+        h.press(Key::ch('/'));
+        assert_eq!(
+            step(&mut h, "n"),
+            Some(Request::Step {
+                backward: false,
+                count: 1
+            })
+        );
+        assert_eq!(
+            step(&mut h, "N"),
+            Some(Request::Step {
+                backward: true,
+                count: 1
+            })
+        );
+        h.press(Key::ch('?'));
+        assert_eq!(
+            step(&mut h, "n"),
+            Some(Request::Step {
+                backward: true,
+                count: 1
+            })
+        );
+        assert_eq!(
+            step(&mut h, "N"),
+            Some(Request::Step {
+                backward: false,
+                count: 1
+            })
+        );
+        // `:` does not change the direction; a count rides along.
+        h.press(Key::ch(':'));
+        h.keys("3");
+        assert_eq!(
+            step(&mut h, "n"),
+            Some(Request::Step {
+                backward: true,
+                count: 3
+            })
+        );
+    }
+
+    #[test]
+    fn search_keys_are_not_commands_in_insert_mode_or_pending_operators() {
+        let mut h = H::new("a\u{2038}bc", "\n");
+        h.keys("i");
+        let f = h.press(Key::ch('/'));
+        assert_eq!(f.request, None);
+        assert_eq!(h.doc.text(), "a/bc");
+        h.keys("<Esc>d");
+        let f = h.press(Key::ch('/'));
+        assert_eq!(f.request, None, "no search motion for operators yet");
+        assert_eq!(h.vim.pending(), "");
+    }
+
+    #[test]
+    fn a_search_is_not_repeated_by_the_dot() {
+        let mut h = H::new("\u{2038}abc abc", "\n");
+        h.keys("x");
+        h.press(Key::ch('/'));
+        h.press(Key::ch('n'));
+        h.keys(".");
+        assert_eq!(h.doc.text(), "c abc", "dot repeated the x, not the search");
     }
 
     #[test]

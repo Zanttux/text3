@@ -18,6 +18,7 @@ impl Shell {
             MenuAction::WordWrap => self.settings.word_wrap,
             MenuAction::CheckSpelling => self.spell_enabled(id),
             MenuAction::Minimap => self.settings.minimap,
+            MenuAction::VimMode => self.settings.vim_keys,
             MenuAction::Toolbar => self.settings.toolbar_visible,
             MenuAction::Outline => self.outline_open,
             MenuAction::FolderSidebar => self.settings.sidebar_open,
@@ -153,6 +154,7 @@ impl Shell {
                 | MenuAction::Revert
                 | MenuAction::CopyPath
                 | MenuAction::Reveal => self.tab_path(self.ws.active().id).is_some(),
+                MenuAction::RenameFile => self.can_rename_active_file(),
                 MenuAction::PlayMacro | MenuAction::PlayMacroTimes => {
                     !self.macro_cmds.is_empty() && !self.editor().is_recording()
                 }
@@ -607,6 +609,10 @@ impl Shell {
                 self.reveal(id);
                 return;
             }
+            MenuAction::RenameFile => {
+                self.rename_active_file();
+                return;
+            }
             MenuAction::ExportPdf => {
                 self.start_export(ctx);
                 return;
@@ -950,6 +956,11 @@ impl Shell {
             }
             MenuAction::Minimap => {
                 self.settings.minimap = !self.settings.minimap;
+                self.save_settings();
+                return;
+            }
+            MenuAction::VimMode => {
+                self.settings.vim_keys = !self.settings.vim_keys;
                 self.save_settings();
                 return;
             }

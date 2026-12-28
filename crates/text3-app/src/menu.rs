@@ -116,6 +116,8 @@ pub enum MenuAction {
     NextSpellingError,
     PrevSpellingError,
     Minimap,
+    /// Toggle the Vim key mode (#959).
+    VimMode,
     Outline,
     DistractionFree,
     GoToLine,
@@ -176,13 +178,16 @@ pub enum MenuAction {
     CloseAll,
     CopyPath,
     Reveal,
+    /// Rename the active tab's file in the folder sidebar (#928); no menu
+    /// entry, no shortcut: the palette and the sidebar's F2.
+    RenameFile,
     Toolbar,
     Print,
     ExportPdf,
 }
 
 impl MenuAction {
-    pub const ALL: [MenuAction; 152] = [
+    pub const ALL: [MenuAction; 154] = [
         Self::New,
         Self::Open,
         Self::Save,
@@ -272,6 +277,7 @@ impl MenuAction {
         Self::NextSpellingError,
         Self::PrevSpellingError,
         Self::Minimap,
+        Self::VimMode,
         Self::Outline,
         Self::DistractionFree,
         Self::GoToLine,
@@ -332,6 +338,7 @@ impl MenuAction {
         Self::CloseAll,
         Self::CopyPath,
         Self::Reveal,
+        Self::RenameFile,
         Self::Toolbar,
         Self::Print,
         Self::ExportPdf,
@@ -429,6 +436,7 @@ impl MenuAction {
             Self::NextSpellingError => "edit.next-spelling-error",
             Self::PrevSpellingError => "edit.prev-spelling-error",
             Self::Minimap => "view.minimap",
+            Self::VimMode => "tools.vim-mode",
             Self::Outline => "view.outline",
             Self::DistractionFree => "view.distraction-free",
             Self::GoToLine => "edit.go-to-line",
@@ -492,6 +500,7 @@ impl MenuAction {
             Self::Print => "file.print",
             Self::ExportPdf => "file.export-pdf",
             Self::Reveal => "file.reveal",
+            Self::RenameFile => "file.rename",
             Self::Toolbar => "view.toolbar",
         }
     }
@@ -603,6 +612,7 @@ impl MenuAction {
             Self::NextSpellingError => "edit-next-spelling-error",
             Self::PrevSpellingError => "edit-prev-spelling-error",
             Self::Minimap => "view-minimap",
+            Self::VimMode => "view-vim-mode",
             Self::Outline => "view-outline",
             Self::DistractionFree => "view-distraction-free",
             Self::GoToLine => "edit-go-to-line",
@@ -665,6 +675,7 @@ impl MenuAction {
             Self::Print => "file-print",
             Self::ExportPdf => "file-export-pdf",
             Self::Reveal => REVEAL_LABEL,
+            Self::RenameFile => "file-rename",
             Self::Toolbar => "view-toolbar",
         }
     }
@@ -842,6 +853,7 @@ impl MenuAction {
             | Self::OpenExtensionsFolder
             | Self::WordWrap
             | Self::Minimap
+            | Self::VimMode
             | Self::About
             | Self::XmlValidate
             | Self::XmlFormat
@@ -851,6 +863,7 @@ impl MenuAction {
             | Self::CloseAll
             | Self::CopyPath
             | Self::Reveal
+            | Self::RenameFile
             | Self::CompareSaved
             | Self::CompareClipboard
             | Self::CompareCommitted
@@ -1103,6 +1116,7 @@ const TOOLS_ITEMS: &[Item] = &[
     Sub("menu-recipes", RECIPE_ITEMS),
     Sep,
     A(MenuAction::OpenExtensionsFolder),
+    A(MenuAction::VimMode),
 ];
 const FOLDING_ITEMS: &[Item] = &[
     A(MenuAction::Fold),
@@ -1268,6 +1282,7 @@ impl MenuAction {
             Self::WordWrap
             | Self::Toolbar
             | Self::Minimap
+            | Self::VimMode
             | Self::Outline
             | Self::FolderSidebar
             | Self::StructuredView
@@ -1812,6 +1827,7 @@ mod native {
             | MenuAction::OpenExtensionsFolder
             | MenuAction::WordWrap
             | MenuAction::Minimap
+            | MenuAction::VimMode
             | MenuAction::About
             | MenuAction::XmlValidate
             | MenuAction::XmlFormat
@@ -1821,6 +1837,7 @@ mod native {
             | MenuAction::CloseAll
             | MenuAction::CopyPath
             | MenuAction::Reveal
+            | MenuAction::RenameFile
             | MenuAction::CompareSaved
             | MenuAction::CompareClipboard
             | MenuAction::CompareCommitted

@@ -823,6 +823,34 @@ sidebar-more = { $count ->
 sidebar-failed = Bu klasör okunamadı: { $reason }
 sidebar-open = Aç
 sidebar-open-other-pane = Diğer Bölmede Aç
+sidebar-new-file = Yeni Dosya
+sidebar-new-folder = Yeni Klasör
+sidebar-rename = Yeniden Adlandır
+sidebar-trash = Çöp Kutusuna Taşı
+sidebar-name-field = Ad
+sidebar-trashed = { $name } { $bin ->
+   *[other] Çöp Kutusuna
+    } taşındı
+sidebar-bin-macos = Çöp Kutusu
+sidebar-bin-windows = Geri Dönüşüm Kutusu
+sidebar-bin-other = Çöp Kutusu
+sidebar-trash-title = { $name } { $bin ->
+   *[other] Çöp Kutusuna
+    } taşınsın mı?
+sidebar-trash-body = İçindeki öğe sayısı: { $count }. { $bin ->
+   *[other] Çöp Kutusundan
+    } geri yükleyebilirsiniz.
+sidebar-err-exists = { $name } burada zaten var.
+sidebar-err-invalid = Ad boş olamaz ve \ : * ? { "\"" } < > | içeremez.
+sidebar-err-outside = Burası açık klasörün dışında.
+sidebar-err-rename = { $name } yeniden adlandırılamadı: { $reason }. Hiçbir şey değişmedi.
+sidebar-err-create = { $name } oluşturulamadı: { $reason }. Hiçbir şey değişmedi.
+sidebar-err-trash = { $name } { $bin ->
+   *[other] Çöp Kutusuna
+    } taşınamadı: { $reason }. Silinmedi.
+sidebar-renamed = Yeniden adlandırıldı: { $name }
+sidebar-created = Oluşturuldu: { $name }
+file-rename = Dosyayı Yeniden Adlandır
 goto-anything-no-folder = Dosyalarını listelemek için dosyayı kaydedin veya bir klasör açın.
 
 language-open-folder = Dil Tanımları Klasörünü Aç
@@ -960,6 +988,25 @@ compare-committed-unavailable = Commit edilmiş sürümün okunması başlatıla
 change-tip-added = Eklenen satır
 change-tip-changed = Değiştirilen satır
 change-tip-deleted = Yukarıda silinen satırlar
+settings-keymode = Tuş modu
+settings-keymode-standard = Standart
+settings-keymode-vim = Vim
+view-vim-mode = Vim tuşları
+vim-mode-normal = NORMAL
+vim-mode-insert = EKLEME
+vim-mode-visual = GÖRSEL
+vim-mode-visual-line = GÖRSEL SATIR
+vim-announce-normal = Normal mod
+vim-announce-insert = Ekleme modu
+vim-announce-visual = Görsel mod
+vim-announce-visual-line = Görsel satır modu
+vim-too-large = Bu sayı çok fazla metin üretirdi. Hiçbir şey değiştirilmedi.
+vim-label-search = Ara
+vim-label-search-back = Geriye doğru ara
+vim-label-command = Komut satırı
+vim-not-found = Desen bulunamadı: { $pattern }
+vim-no-search = Önceki arama yok
+vim-not-a-command = Text³ komutu değil: { $text }
 
 # Extension packages, data only (#942). A package is a folder in the
 # extensions folder; “package” and “extension” mean that, not a software

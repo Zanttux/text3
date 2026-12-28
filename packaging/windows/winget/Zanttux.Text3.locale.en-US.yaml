@@ -1,0 +1,18 @@
+# yaml-language-server: $schema=https://aka.ms/winget-manifest.defaultLocale.1.9.0.schema.json
+PackageIdentifier: Zanttux.Text3
+PackageVersion: 0.2.6
+PackageLocale: en-US
+Publisher: Text³ project
+PublisherUrl: https://github.com/Zanttux
+PublisherSupportUrl: https://github.com/Zanttux/text3/issues
+PackageName: Text³
+PackageUrl: https://github.com/Zanttux/text3
+License: MPL-2.0
+ShortDescription: Native, open-source text editor for everyday text, code and Markdown
+Moniker: text3
+Tags:
+- editor
+- markdown
+- text-editor
+ManifestType: defaultLocale
+ManifestVersion: 1.9.0

@@ -877,6 +877,34 @@ sidebar-more = { $count ->
 sidebar-failed = Не удалось прочитать папку: { $reason }
 sidebar-open = Открыть
 sidebar-open-other-pane = Открыть в другой панели
+sidebar-new-file = Новый файл
+sidebar-new-folder = Новая папка
+sidebar-rename = Переименовать
+sidebar-trash = Переместить в корзину
+sidebar-name-field = Имя
+sidebar-trashed = Перемещено в { $bin ->
+   *[other] корзину
+    }: { $name }
+sidebar-bin-macos = корзину
+sidebar-bin-windows = корзину
+sidebar-bin-other = корзину
+sidebar-trash-title = Переместить «{ $name }» в { $bin ->
+   *[other] корзину
+    }?
+sidebar-trash-body = Элементов внутри: { $count }. Её можно восстановить из { $bin ->
+   *[other] корзины
+    }.
+sidebar-err-exists = { $name } уже существует здесь.
+sidebar-err-invalid = Имя не может быть пустым или содержать \ : * ? { "\"" } < > |.
+sidebar-err-outside = Это за пределами открытой папки.
+sidebar-err-rename = Не удалось переименовать { $name }: { $reason }. Ничего не изменено.
+sidebar-err-create = Не удалось создать { $name }: { $reason }. Ничего не изменено.
+sidebar-err-trash = Не удалось переместить { $name } в { $bin ->
+   *[other] корзину
+    }: { $reason }. Элемент не удалён.
+sidebar-renamed = Переименовано: { $name }
+sidebar-created = Создано: { $name }
+file-rename = Переименовать файл
 goto-anything-no-folder = Сохраните файл или откройте папку, чтобы увидеть её файлы.
 
 language-open-folder = Открыть папку определений языков
@@ -1014,6 +1042,25 @@ compare-committed-unavailable = Не удалось начать чтение з
 change-tip-added = Добавленная строка
 change-tip-changed = Изменённая строка
 change-tip-deleted = Удалённые строки выше
+settings-keymode = Режим клавиш
+settings-keymode-standard = Стандартный
+settings-keymode-vim = Vim
+view-vim-mode = Клавиши Vim
+vim-mode-normal = ОБЫЧНЫЙ
+vim-mode-insert = ВСТАВКА
+vim-mode-visual = ВЫДЕЛЕНИЕ
+vim-mode-visual-line = ВЫДЕЛЕНИЕ СТРОК
+vim-announce-normal = Обычный режим
+vim-announce-insert = Режим вставки
+vim-announce-visual = Режим выделения
+vim-announce-visual-line = Режим выделения строк
+vim-too-large = Такое число создаст слишком много текста. Ничего не изменено.
+vim-label-search = Поиск
+vim-label-search-back = Поиск назад
+vim-label-command = Командная строка
+vim-not-found = Шаблон не найден: { $pattern }
+vim-no-search = Нет предыдущего поиска
+vim-not-a-command = Это не команда Text³: { $text }
 
 # Extension packages, data only (#942). A package is a folder in the
 # extensions folder; “package” and “extension” mean that, not a software

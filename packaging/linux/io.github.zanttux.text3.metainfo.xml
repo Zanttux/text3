@@ -261,26 +261,29 @@
   <url type="donation">https://github.com/sponsors/Zanttux</url>
   <screenshots>
     <screenshot type="default">
-      <image type="source" width="1600" height="1200">https://raw.githubusercontent.com/Zanttux/text3/8b1fabca105285a3df63aa47a37e114f38b00526/docs/screenshots/markdown.png</image>
+      <image type="source" width="1280" height="837">https://raw.githubusercontent.com/Zanttux/text3/abecdc21567ae26f8b755fec5d64d2388ba7f6bd/docs/screenshots/linux/markdown.png</image>
     </screenshot>
     <screenshot>
-      <image type="source" width="1600" height="1200">https://raw.githubusercontent.com/Zanttux/text3/8b1fabca105285a3df63aa47a37e114f38b00526/docs/screenshots/editor.png</image>
+      <image type="source" width="1280" height="837">https://raw.githubusercontent.com/Zanttux/text3/abecdc21567ae26f8b755fec5d64d2388ba7f6bd/docs/screenshots/linux/editor.png</image>
     </screenshot>
     <screenshot>
-      <image type="source" width="1600" height="1200">https://raw.githubusercontent.com/Zanttux/text3/8b1fabca105285a3df63aa47a37e114f38b00526/docs/screenshots/find.png</image>
+      <image type="source" width="1280" height="837">https://raw.githubusercontent.com/Zanttux/text3/abecdc21567ae26f8b755fec5d64d2388ba7f6bd/docs/screenshots/linux/find.png</image>
     </screenshot>
     <screenshot>
-      <image type="source" width="1600" height="1200">https://raw.githubusercontent.com/Zanttux/text3/8b1fabca105285a3df63aa47a37e114f38b00526/docs/screenshots/csv.png</image>
+      <image type="source" width="1280" height="837">https://raw.githubusercontent.com/Zanttux/text3/abecdc21567ae26f8b755fec5d64d2388ba7f6bd/docs/screenshots/linux/csv.png</image>
     </screenshot>
     <screenshot>
-      <image type="source" width="1600" height="1200">https://raw.githubusercontent.com/Zanttux/text3/8b1fabca105285a3df63aa47a37e114f38b00526/docs/screenshots/split.png</image>
+      <image type="source" width="1280" height="837">https://raw.githubusercontent.com/Zanttux/text3/abecdc21567ae26f8b755fec5d64d2388ba7f6bd/docs/screenshots/linux/split.png</image>
     </screenshot>
     <screenshot>
-      <image type="source" width="1600" height="1200">https://raw.githubusercontent.com/Zanttux/text3/8b1fabca105285a3df63aa47a37e114f38b00526/docs/screenshots/log.png</image>
+      <image type="source" width="1280" height="837">https://raw.githubusercontent.com/Zanttux/text3/abecdc21567ae26f8b755fec5d64d2388ba7f6bd/docs/screenshots/linux/compare.png</image>
     </screenshot>
   </screenshots>
   <content_rating type="oars-1.1"/>
   <releases>
+    <release version="0.2.7" date="2026-12-28" type="development">
+      <url type="details">https://github.com/Zanttux/text3/releases/tag/v0.2.7</url>
+    </release>
     <release version="0.2.6" date="2026-12-21" type="development">
       <url type="details">https://github.com/Zanttux/text3/releases/tag/v0.2.6</url>
     </release>

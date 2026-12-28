@@ -128,6 +128,7 @@ mod recipes_run;
 mod recipes_tests;
 mod session;
 mod sidebar;
+mod sidebar_ops;
 mod spelling;
 mod structured_view;
 mod support_note;
@@ -147,6 +148,7 @@ mod toolbar_tests;
 mod updates;
 mod user_languages;
 mod user_themes;
+mod vim_line;
 mod window_place;
 mod words;
 
@@ -501,6 +503,7 @@ enum Then {
 #[derive(Debug, Clone, Copy)]
 enum Action {
     PurgeHistory,
+    TrashFolder,
     ReplaceInFiles,
     Revert,
     SaveThen(Then),
@@ -546,6 +549,8 @@ enum Dialog {
     ConfirmReplaceFiles(usize, usize),
     /// Confirm deleting all local history.
     ConfirmPurge,
+    /// Confirm moving a folder to the trash: (folder, items in it).
+    ConfirmTrash(std::path::PathBuf, usize),
 }
 
 /// The tab scroll arrows (#550) as last laid out: they come before the
@@ -626,9 +631,14 @@ pub struct Shell {
     title: String,
     allow_close: bool,
     find: FindBar,
+    /// Vim mode's `/` or `:` line, while one is open (#960).
+    vim_prompt: Option<vim_line::VimPrompt>,
     folder: crate::folderpanel::FolderPanel,
     /// Folder access in the sandboxed store build (#229).
     folder_access: FolderAccess,
+    /// Moves an item to the system trash (the folder sidebar, #928); tests
+    /// replace it so the real trash stays untouched.
+    trash: text3_app::fileops::TrashFn,
     /// Background highlighting, started when a tab first needs it; it
     /// wakes the window with each result (#512).
     syntax: Option<SyntaxWorker>,
@@ -1241,6 +1251,7 @@ impl Shell {
             title: String::new(),
             allow_close: false,
             find: FindBar::default(),
+            vim_prompt: None,
             // The project folder from the last run (its store-build access
             // comes back with the remembered bookmarks).
             folder: {
@@ -1249,6 +1260,7 @@ impl Shell {
                 f
             },
             folder_access: FolderAccess::default(),
+            trash: text3_app::fileops::system_trash,
             syntax: None,
             words: words::WordState::default(),
             changes: changes::ChangeState::default(),
@@ -1946,6 +1958,12 @@ impl Shell {
         } else {
             None
         };
+        let vim = self.settings.vim_keys.then(|| crate::view::VimLabels {
+            normal: self.t("vim-announce-normal", &[]),
+            insert: self.t("vim-announce-insert", &[]),
+            visual: self.t("vim-announce-visual", &[]),
+            visual_line: self.t("vim-announce-visual-line", &[]),
+        });
         // Field borrows, not `slot_view`, so the tab can be borrowed too.
         let view = if pane == 0 {
             self.views.entry(id).or_default()
@@ -1980,6 +1998,7 @@ impl Shell {
             spell_menu,
             minimap: self.settings.minimap && self.focus_mode.is_none(),
             words,
+            vim,
         };
         let highlights: &[std::ops::Range<usize>] = if self.find.open && active {
             &self.find.matches.ranges
@@ -2007,9 +2026,16 @@ impl Shell {
             }
         }
         let spell_action = view.spell_action.take();
+        let vim_too_large = std::mem::take(&mut view.vim_too_large);
         let change_action = view.change_action.take();
         if touched {
             self.status = None;
+        }
+        if let Some(req) = view.vim_request.take() {
+            self.vim_request(req);
+        }
+        if vim_too_large {
+            self.status = Some((self.t("vim-too-large", &[]), true));
         }
         self.after_words(id, pane);
         if let Some(a) = spell_action {
@@ -2357,6 +2383,7 @@ impl eframe::App for Shell {
             self.focus.now.rects.push((Region::Status, slot.panel));
             status_slot = Some(slot);
         }
+        self.vim_prompt_ui(ui);
         if self.folder.open && !focus_mode {
             let l10n = &self.l10n;
             let t = |id: &str, a: Option<(&str, i64)>, b: Option<(&str, i64)>| {
@@ -2930,6 +2957,9 @@ mod canvas_tests;
 
 #[cfg(test)]
 mod status_same_frame_tests;
+
+#[cfg(test)]
+mod vim_tests;
 
 /// Convert the chosen `.tmTheme` or VS Code theme into a new `.theme` file
 /// in `dir`: the one-line result (text, is an error) for Settings (#938).

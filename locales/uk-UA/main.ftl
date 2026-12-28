@@ -877,6 +877,34 @@ sidebar-more = { $count ->
 sidebar-failed = Не вдалося прочитати теку: { $reason }
 sidebar-open = Відкрити
 sidebar-open-other-pane = Відкрити в іншій панелі
+sidebar-new-file = Новий файл
+sidebar-new-folder = Нова тека
+sidebar-rename = Перейменувати
+sidebar-trash = Перемістити в смітник
+sidebar-name-field = Назва
+sidebar-trashed = Переміщено в { $bin ->
+   *[other] смітник
+    }: { $name }
+sidebar-bin-macos = смітник
+sidebar-bin-windows = смітник
+sidebar-bin-other = смітник
+sidebar-trash-title = Перемістити «{ $name }» у { $bin ->
+   *[other] смітник
+    }?
+sidebar-trash-body = Елементів усередині: { $count }. Її можна відновити зі { $bin ->
+   *[other] смітник
+    }а.
+sidebar-err-exists = { $name } уже існує тут.
+sidebar-err-invalid = Назва не може бути порожньою або містити \ : * ? { "\"" } < > |.
+sidebar-err-outside = Це поза відкритою текою.
+sidebar-err-rename = Не вдалося перейменувати { $name }: { $reason }. Нічого не змінено.
+sidebar-err-create = Не вдалося створити { $name }: { $reason }. Нічого не змінено.
+sidebar-err-trash = Не вдалося перемістити { $name } у { $bin ->
+   *[other] смітник
+    }: { $reason }. Елемент не видалено.
+sidebar-renamed = Перейменовано: { $name }
+sidebar-created = Створено: { $name }
+file-rename = Перейменувати файл
 goto-anything-no-folder = Збережіть файл або відкрийте теку, щоб побачити її файли.
 
 language-open-folder = Відкрити теку визначень мов
@@ -1014,6 +1042,25 @@ compare-committed-unavailable = Не вдалося почати читання 
 change-tip-added = Доданий рядок
 change-tip-changed = Змінений рядок
 change-tip-deleted = Видалені рядки вище
+settings-keymode = Режим клавіш
+settings-keymode-standard = Стандартний
+settings-keymode-vim = Vim
+view-vim-mode = Клавіші Vim
+vim-mode-normal = ЗВИЧАЙНИЙ
+vim-mode-insert = ВСТАВКА
+vim-mode-visual = ВИДІЛЕННЯ
+vim-mode-visual-line = ВИДІЛЕННЯ РЯДКІВ
+vim-announce-normal = Звичайний режим
+vim-announce-insert = Режим вставки
+vim-announce-visual = Режим виділення
+vim-announce-visual-line = Режим виділення рядків
+vim-too-large = Таке число створить забагато тексту. Нічого не змінено.
+vim-label-search = Пошук
+vim-label-search-back = Пошук назад
+vim-label-command = Командний рядок
+vim-not-found = Шаблон не знайдено: { $pattern }
+vim-no-search = Немає попереднього пошуку
+vim-not-a-command = Це не команда Text³: { $text }
 
 # Extension packages, data only (#942). A package is a folder in the
 # extensions folder; “package” and “extension” mean that, not a software

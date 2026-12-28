@@ -842,6 +842,26 @@ sidebar-more = { $count ->
 sidebar-failed = This folder could not be read: { $reason }
 sidebar-open = Open
 sidebar-open-other-pane = Open in Other Pane
+sidebar-new-file = New File
+sidebar-new-folder = New Folder
+sidebar-rename = Rename
+sidebar-trash = Move to Trash
+sidebar-name-field = Name
+sidebar-trashed = Moved { $name } to the { $bin }
+sidebar-bin-macos = Trash
+sidebar-bin-windows = Recycle Bin
+sidebar-bin-other = Trash
+sidebar-trash-title = Move { $name } to the { $bin }?
+sidebar-trash-body = Items inside: { $count }. You can restore it from the { $bin }.
+sidebar-err-exists = { $name } already exists here.
+sidebar-err-invalid = A name cannot be empty or contain \ : * ? { "\"" } < > |.
+sidebar-err-outside = That is outside the open folder.
+sidebar-err-rename = Could not rename { $name }: { $reason }. Nothing was changed.
+sidebar-err-create = Could not create { $name }: { $reason }. Nothing was changed.
+sidebar-err-trash = { $name } could not be moved to the { $bin }: { $reason }. It was not deleted.
+sidebar-renamed = Renamed: { $name }
+sidebar-created = Created: { $name }
+file-rename = Rename File
 goto-anything-no-folder = Save the file or open a folder to list its files.
 
 # User-defined syntax languages (#467). “Language” in the language-open-folder,
@@ -1047,6 +1067,25 @@ compare-committed-unavailable = Could not start reading the committed version.
 change-tip-added = Added line
 change-tip-changed = Changed line
 change-tip-deleted = Deleted lines above
+settings-keymode = Key mode
+settings-keymode-standard = Standard
+settings-keymode-vim = Vim
+view-vim-mode = Vim Key Mode
+vim-mode-normal = NORMAL
+vim-mode-insert = INSERT
+vim-mode-visual = VISUAL
+vim-mode-visual-line = VISUAL LINE
+vim-announce-normal = Normal mode
+vim-announce-insert = Insert mode
+vim-announce-visual = Visual mode
+vim-announce-visual-line = Visual line mode
+vim-too-large = That count would produce too much text. Nothing was changed.
+vim-label-search = Search
+vim-label-search-back = Search backward
+vim-label-command = Command line
+vim-not-found = Pattern not found: { $pattern }
+vim-no-search = No previous search
+vim-not-a-command = Not a Text³ command: { $text }
 
 # Extension packages, data only (#942). A package is a folder in the
 # extensions folder; “package” and “extension” mean that, not a software
