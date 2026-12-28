@@ -28,12 +28,32 @@ API = "https://manage.devcenter.microsoft.com/v1.0/my/"
 MAX_JSON = 8 * 1024 * 1024
 MAX_PACKAGE = 512 * 1024 * 1024
 MANIFEST = "{http://schemas.microsoft.com/appx/manifest/foundation/windows10}Identity"
+PRICE_EXIT = 3  # the workflow reports this as "update by hand", not as a failure
 ACCEPTED = {"PreProcessing", "Certification", "PendingPublication", "Publishing", "Published", "Release"}
 FAILED = {"Canceled", "CommitFailed", "PreProcessingFailed", "CertificationFailed", "PublishFailed", "ReleaseFailed"}
 
 
 class StoreError(Exception):
     """A safe diagnostic: never includes raw response bodies, credentials or URLs."""
+
+
+class PriceError(StoreError):
+    """The API cannot send this app's price back, so it cannot update the app (#1053)."""
+
+
+def check_price(submission):
+    """Refuse before any change unless the price survives an update.
+
+    An update replaces the whole submission, price included. For a price set
+    in Partner Center the API returns "Base" and refuses it when sent back;
+    a missing priceId is accepted and silently makes the app free
+    (microsoft/msstore-cli#175, #195). A price is never chosen here.
+    """
+    pricing = submission.get("pricing")
+    price = pricing.get("priceId") if isinstance(pricing, dict) else None
+    if not isinstance(price, str) or not re.fullmatch(r"Free|NotAvailable|Tier[0-9]+", price):
+        raise PriceError("The price is set in Partner Center and this API cannot keep it. Nothing was changed: "
+                         "make the update in Partner Center (docs/RELEASE.md)")
 
 
 def identifier(value):
@@ -255,6 +275,7 @@ def submit(client, app_id, items, hold_publish=False, attempts=60, interval=10, 
                   or items[0]["publisher"] != app.get("publisherName")):
         raise StoreError("MSIX identity does not match the Partner Center application")
     previous = client.api("GET", base + "/submissions/" + identifier(published["id"]))
+    check_price(previous)
     old_packages = previous.get("applicationPackages")
     if not isinstance(old_packages, list) or not old_packages:
         raise StoreError("Published submission has no package version to compare")
@@ -282,6 +303,12 @@ def submit(client, app_id, items, hold_publish=False, attempts=60, interval=10, 
                           for item in draft.get("applicationPackages") or []):
             raise StoreError("The draft already lists new packages; finish or delete it in Partner Center")
         print(f"{'Resumed' if resume else 'Created'} submission {submission_id}; preserve this ID for recovery.", flush=True)
+        try:
+            check_price(draft)
+        except PriceError:
+            # A draft exists now, so this is a failure, not "nothing was sent".
+            raise StoreError(f"Draft {submission_id} has a price this API cannot keep; nothing was sent. "
+                             "Delete the draft in Partner Center and make the update there") from None
         upload_url = draft.get("fileUploadUrl")
         validate_upload_url(upload_url)
         update = copy.deepcopy(draft)
@@ -344,7 +371,7 @@ def main(argv=None):
         # OSError messages can contain sensitive URLs in lower-level networking.
         error = sys.exc_info()[1]
         print("Store submission failed: " + (str(error) if isinstance(error, StoreError) else "local I/O failed"), file=sys.stderr)
-        return 1
+        return PRICE_EXIT if isinstance(error, PriceError) else 1
 
 
 if __name__ == "__main__":

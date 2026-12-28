@@ -49,7 +49,7 @@ class StoreSubmissionTest(unittest.TestCase):
 
     def client(self, statuses=("CommitStarted", "PreProcessing")):
         client = mock.Mock()
-        client.api.side_effect = [self.app, {"applicationPackages": self.draft["applicationPackages"]},
+        client.api.side_effect = [self.app, {"applicationPackages": self.draft["applicationPackages"], "pricing": {"priceId": "Free"}},
                                   copy.deepcopy(self.draft), {}, {}, *({"status": value} for value in statuses)]
         return client
 
@@ -79,6 +79,31 @@ class StoreSubmissionTest(unittest.TestCase):
         self.assertEqual([call[0] for call in client.method_calls], ["api"] * 4 + ["upload", "api", "api", "api"])
         self.assertNotIn("private-sas", output.getvalue())
         sleep.assert_called_once_with(10)
+
+    def test_price_the_api_cannot_keep_stops_before_any_change(self):
+        for pricing in ({"priceId": "Base"}, {"priceId": None}, {"priceId": ""}, {}, None):
+            with self.subTest(pricing=pricing):
+                client = mock.Mock()
+                client.api.side_effect = [self.app, {"applicationPackages": self.draft["applicationPackages"],
+                                                     "pricing": pricing}]
+                with self.assertRaises(store.PriceError):
+                    store.submit(client, "app", self.items)
+                self.assertEqual({call.args[0] for call in client.api.call_args_list}, {"GET"})
+                client.upload.assert_not_called()
+        client = self.client()
+        calls = list(client.api.side_effect)
+        calls[2]["pricing"] = {}
+        client.api.side_effect = calls
+        with self.assertRaisesRegex(store.StoreError, "Draft 11 ") as raised, contextlib.redirect_stdout(io.StringIO()):
+            store.submit(client, "app", self.items)
+        self.assertNotIsInstance(raised.exception, store.PriceError)
+        self.assertNotIn("PUT", [call.args[0] for call in client.api.call_args_list])
+
+    def test_only_a_price_stop_has_its_own_exit_code(self):
+        for error, code in ((store.PriceError("x"), 3), (store.StoreError("x"), 1), (OSError("x"), 1)):
+            with mock.patch.object(store, "packages"), mock.patch.object(store, "Client"), \
+                    mock.patch.object(store, "submit", side_effect=error), contextlib.redirect_stderr(io.StringIO()):
+                self.assertEqual(store.main(["a.msix"]), code)
 
     def test_hold_sets_manual_publication(self):
         client = self.client(("PendingPublication",))
@@ -112,7 +137,7 @@ class StoreSubmissionTest(unittest.TestCase):
     def test_resume_refuses_any_other_state_without_changes(self):
         draft = {**self.draft, "applicationPackages": [*self.draft["applicationPackages"],
                                                       {"fileName": "new.msix", "fileStatus": "PendingUpload"}]}
-        old = {"applicationPackages": self.draft["applicationPackages"]}
+        old = {"applicationPackages": self.draft["applicationPackages"], "pricing": {"priceId": "Free"}}
         pending = {**self.app, "pendingApplicationSubmission": {"id": "11"}}
         for replies in ([self.app], [{**self.app, "pendingApplicationSubmission": {"id": "12"}}],
                         [pending, {"status": "Certification"}],
