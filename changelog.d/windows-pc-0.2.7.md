@@ -7,4 +7,6 @@
 ## Status
 - Windows PC, 0.2.7 (2026-12-28): start 293 ms (2nd of 5), 100 MB ready 309 ms
   (1st), memory with a small file 3rd (#327, #309). 196 ms pass before `main()`
-  when started as from Explorer (#663); cause open.
+  when started as from Explorer (#663). The time follows the size of the
+  executable (about 5 ms per MiB); most likely the PC's antivirus reads the
+  whole file at every start.

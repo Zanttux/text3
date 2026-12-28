@@ -3237,5 +3237,24 @@ not measured yet.
 196 (184–202); `main()` to the first frame 170 (163–178). The time before
 `main()` is the longest part. In the Windows 11 Arm VM, with Defender's
 real-time protection on, the first runs of the same script showed 16–21 ms there.
-The cause on the PC is not known yet; `scripts/bench/windows-premain.ps1`
-compares copies of the program and small unsigned programs to find it.
+
+**What the time before `main()` is** (`scripts/bench/windows-premain.ps1`, two
+rounds of 10 runs on the same PC, medians of round 2, ms):
+
+| Program (all but the last unsigned) | Size | Whole run | Creating the process (last run) |
+|---|---|---|---|
+| `text3 --version` | 31.0 MiB | 250.8 | 138.6 |
+| the same, as Explorer starts it | 31.0 MiB | 251.7 | 141.1 |
+| the same, copied outside Temp | 31.0 MiB | 249.3 | 138.2 |
+| a .NET program that prints one letter | 0.0 MiB | 67.2 | 17.3 |
+| that program with 31 MiB of random bytes added | 31.0 MiB | 225.5 | 178.0 |
+| Windows' whoami.exe (signed) | 0.1 MiB | 39.0 | 10.6 |
+
+Adding bytes that are never run costs a tiny program about 160 ms, on every
+start, not only the first. So the time follows the size of the file, not what
+Text³ does. The PC has third-party antivirus software registered as active and
+Defender off; in the Windows 11 Arm VM with Defender on, creating the process
+took 2–4 ms for the same sizes. The likely cause is therefore that the
+antivirus reads the whole file at each start, at roughly 5 ms per MiB. Not
+separated: which product does it, and whether a signed file would be spared.
+Processor time inside `text3 --version` was about 50 ms.
