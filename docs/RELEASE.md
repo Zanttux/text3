@@ -239,6 +239,18 @@ that a failed run printed: the draft's packages are replaced and it is
 sent. A draft that already lists the new packages (the upload or the commit
 failed) is refused; delete it in Partner Center and leave the number empty.
 
+**Updates by hand while the price is set in Partner Center (#1053).** An
+update through the API replaces the whole submission, price included. For
+Text³ the API returns the price as `Base` and refuses `Base` when it is sent
+back; leaving it out would silently make the app free, and a price tier would
+replace the 4.99 € price (D40). So the script stops before it creates a draft
+(exit code 3), and the tag's job shows a warning instead of failing. Then, in
+Partner Center: Text³ › Start update › Packages, remove the old packages, add
+the tag's two MSIX files (artifacts `text3-msix-x64` and `text3-msix-arm64`),
+leave Pricing and availability alone and submit. The automatic path works
+again by itself when the API returns a price it also accepts
+([msstore-cli #195](https://github.com/microsoft/msstore-cli/issues/195)).
+
 Publication is automatic after certification (TEAM.md, owner 2026-12-22).
 For a launch hold, set the `signing` environment variable
 `TEXT3_MS_HOLD_PUBLISH` to `true` **before** tagging; the local equivalent
