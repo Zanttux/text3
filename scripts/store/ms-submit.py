@@ -33,13 +33,36 @@ FAILED = {"Canceled", "CommitFailed", "PreProcessingFailed", "CertificationFaile
 
 
 class StoreError(Exception):
-    """A safe diagnostic: never includes response bodies, credentials or URLs."""
+    """A safe diagnostic: never includes raw response bodies, credentials or URLs."""
 
 
 def identifier(value):
     if not isinstance(value, str) or not re.fullmatch(r"[A-Za-z0-9-]{1,80}", value):
         raise StoreError("Invalid application, tenant or submission identifier")
     return value
+
+
+def refusal(body, secrets=()):
+    """Why the Submission API refused a request: its code, target and message.
+
+    Only for that API (it never sees the upload URL). URLs, long tokens and
+    the given secrets are taken out, and the text is one short line.
+    """
+    try:
+        data = json.loads(body)
+    except ValueError:
+        return ""
+    if isinstance(data, dict) and isinstance(data.get("error"), dict):
+        data = data["error"]
+    if not isinstance(data, dict):
+        return ""
+    text = "; ".join(f"{key}: {data[key]}" for key in ("code", "target", "message")
+                     if isinstance(data.get(key), (str, int)) and data[key] != "")
+    for secret in secrets:
+        text = text.replace(secret, "[removed]")
+    text = re.sub(r"[A-Za-z][A-Za-z0-9+.-]*://\S+", "[URL]", text)
+    text = re.sub(r"[A-Za-z0-9+/=_.~%-]{60,}", "[token]", text)
+    return "".join(char if char.isprintable() else " " for char in text)[:600]
 
 
 def version(value):
@@ -124,9 +147,15 @@ class Client:
                     raise StoreError("Expected an object in the API response")
                 return decoded
         except urllib.error.HTTPError as error:
-            code = error.code
+            code, reason = error.code, ""
+            if url.startswith(API):
+                try:
+                    reason = refusal(error.read(MAX_JSON), [value for value in (self.secret, self.token) if value])
+                except (OSError, http.client.HTTPException):
+                    pass
             error.close()
-            raise StoreError(f"HTTP {code}; inspect Partner Center before retrying") from None
+            raise StoreError(f"HTTP {code}{' (' + reason + ')' if reason else ''}; "
+                             "inspect Partner Center before retrying") from None
         except (OSError, ValueError, urllib.error.URLError, http.client.HTTPException):
             raise StoreError("Request failed; inspect Partner Center before retrying") from None
 
@@ -202,12 +231,23 @@ def screenshot_plan(submission, screenshots):
     return plan
 
 
-def submit(client, app_id, items, hold_publish=False, attempts=60, interval=10, screenshots=None):
-    """Replace the packages, the listing screenshots ({folder: [paths]}), or both."""
+def submit(client, app_id, items, hold_publish=False, attempts=60, interval=10, screenshots=None, resume=None):
+    """Replace the packages, the listing screenshots ({folder: [paths]}), or both.
+
+    `resume` names a draft that an earlier run created and could not finish;
+    it is used again instead of a new one.
+    """
     base = f"applications/{identifier(app_id)}"
     app = client.api("GET", base)
-    if app.get("pendingApplicationSubmission"):
-        raise StoreError("An existing pending submission was left untouched. Recovery: open Partner Center > Text³ > the pending submission; if it is an abandoned draft, choose Delete, then rerun the failed job; if it is in certification, run with --poll-only ID")
+    pending = app.get("pendingApplicationSubmission")
+    if resume:
+        identifier(resume)
+        if not isinstance(pending, dict) or pending.get("id") != resume:
+            raise StoreError("The draft to resume is not the pending submission; nothing was changed")
+        if client.api("GET", f"{base}/submissions/{resume}/status").get("status") != "PendingCommit":
+            raise StoreError("The pending submission is no longer a draft; nothing was changed")
+    elif pending:
+        raise StoreError("An existing pending submission was left untouched. Recovery: open Partner Center > Text³ > the pending submission; if it is an abandoned draft, choose Delete, then rerun the failed job; if it is a draft of a failed run, run with --resume-draft ID; if it is in certification, run with --poll-only ID")
     published = app.get("lastPublishedApplicationSubmission")
     if not isinstance(published, dict) or not published.get("id"):
         raise StoreError("A first published submission must be completed manually in Partner Center")
@@ -232,9 +272,16 @@ def submit(client, app_id, items, hold_publish=False, attempts=60, interval=10, 
         with zipfile.ZipFile(archive, "w", compression=zipfile.ZIP_STORED) as output:
             for name, path in uploads:
                 output.write(path, name)
-        draft = client.api("POST", base + "/submissions")
+        draft = (client.api("GET", f"{base}/submissions/{resume}") if resume
+                 else client.api("POST", base + "/submissions"))
         submission_id = identifier(draft.get("id"))
-        print(f"Created submission {submission_id}; preserve this ID for recovery.", flush=True)
+        if resume and submission_id != resume:
+            raise StoreError("The API returned another submission; nothing was changed")
+        # A run that got past the metadata step has already listed the new files.
+        if resume and any(isinstance(item, dict) and item.get("fileStatus") == "PendingUpload"
+                          for item in draft.get("applicationPackages") or []):
+            raise StoreError("The draft already lists new packages; finish or delete it in Partner Center")
+        print(f"{'Resumed' if resume else 'Created'} submission {submission_id}; preserve this ID for recovery.", flush=True)
         upload_url = draft.get("fileUploadUrl")
         validate_upload_url(upload_url)
         update = copy.deepcopy(draft)
@@ -258,7 +305,7 @@ def submit(client, app_id, items, hold_publish=False, attempts=60, interval=10, 
                          "minimumDirectXVersion": "None", "minimumSystemRam": "None"} for item in items)
         update["targetPublishMode"] = "Manual" if hold_publish else "Immediate"
         # Response-only fields include a SAS credential; never send it back in metadata.
-        for field in ("id", "fileUploadUrl", "status", "statusDetails"):
+        for field in ("id", "fileUploadUrl", "friendlyName", "status", "statusDetails"):
             update.pop(field, None)
         path = base + "/submissions/" + submission_id
         client.api("PUT", path, update)
@@ -274,6 +321,8 @@ def main(argv=None):
     parser.add_argument("--expected-version")
     parser.add_argument("--hold-publish", action="store_true", help="Require manual publication after certification")
     parser.add_argument("--poll-only", metavar="SUBMISSION_ID", help="Read an existing submission's status without changing it")
+    parser.add_argument("--resume-draft", metavar="SUBMISSION_ID",
+                        help="Finish this draft of a failed run instead of creating a new submission")
     parser.add_argument("--poll-attempts", type=int, default=60)
     parser.add_argument("--poll-interval", type=int, default=10)
     args = parser.parse_args(argv)
@@ -283,12 +332,13 @@ def main(argv=None):
             raise StoreError("Polling requires 1–180 attempts and a 1–60 second interval")
         if args.poll_only:
             identifier(args.poll_only)
-            if args.packages or args.hold_publish or args.expected_version:
+            if args.packages or args.hold_publish or args.expected_version or args.resume_draft:
                 raise StoreError("--poll-only cannot be combined with submission options")
             poll(Client(), args.app_id, args.poll_only, args.poll_attempts, args.poll_interval)
         else:
             items = packages(args.packages, args.expected_version)
-            submit(Client(), args.app_id, items, args.hold_publish, args.poll_attempts, args.poll_interval)
+            submit(Client(), args.app_id, items, args.hold_publish, args.poll_attempts, args.poll_interval,
+                   resume=args.resume_draft)
         return 0
     except (StoreError, OSError):
         # OSError messages can contain sensitive URLs in lower-level networking.
