@@ -42,9 +42,9 @@ system).
 
 ## Syntax highlighting
 
-Text³ highlights these 39 languages:
+Text³ highlights these 40 languages:
 
-Batch, C, C#, C++, CMake, CSS, Dart, Diff, Dockerfile, Elixir, Go,
+Batch, C, C#, C++, CMake, CSS, Dart, Diff, Dockerfile, Elixir, Go, Groovy,
 Haskell, HTML, INI, Java, JavaScript, JSON, Kotlin, Lua, Makefile,
 Markdown, Objective-C, Perl, PHP, PowerShell, Python, R, Ruby, Rust,
 Scala, Shell, SQL, Swift, TOML, TSX, TypeScript, XML, YAML and Zig.
@@ -72,7 +72,7 @@ named after the opening ` ``` `).
 - **Folding** (**View › Folding**) follows the language's syntax tree
   where there is one, and the indentation otherwise.
 - Symbols for **Edit › Go To › Go to Anything…** (`@name`) come from the syntax
-  tree. Dart, Dockerfile, Elixir, Haskell, Kotlin, Objective-C, Perl,
+  tree. Dart, Dockerfile, Elixir, Groovy, Haskell, Kotlin, Objective-C, Perl,
   PowerShell, R, Scala, SQL, Swift and Zig use a lighter highlighter that
   has no syntax tree, so they have no symbols and no languages inside
   them. Their folding follows braces.

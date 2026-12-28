@@ -1,6 +1,6 @@
 # Make your own language
 
-Text³ highlights 39 languages out of the box (see [[Languages]]). For
+Text³ highlights 40 languages out of the box (see [[Languages]]). For
 any other language you can write a small text file that tells Text³
 which words are keywords, how comments and strings look and which files
 use the language. You can write it in any text editor, Text³ included.
