@@ -33,9 +33,12 @@ The choice is saved. The editor then starts every tab in Normal mode.
 - **Operators**: `d`, `c` and `y` with a motion or doubled (`dd`, `cc`,
   `yy`), with counts.
 - **Editing**: `x`, `p`, `P`; `i a I A o O` to start Insert mode;
-  `.` repeats the last change.
+  `.` repeats the last change. After an Insert
+  session in which something else changed the text (Tab, Paste, typing over
+  a selection or at several carets) it does nothing, rather than repeat a
+  part of it.
 - **Undo**: `u` undoes and `Ctrl+R` redoes, using the editor's own
-  history. A Normal-mode command is one undo step and so is a whole
+  history. The caret goes to the start of the change. A Normal-mode command is one undo step and so is a whole
   Insert session.
 - Visual mode is inclusive, as in Vim: the selection includes the
   character under the block caret, in both directions, and line-wise
