@@ -194,15 +194,21 @@ fn delete_older(dir: &Path, before: u64, future: SystemTime) -> io::Result<()> {
 }
 
 /// The path that names a file's history: its real path, or, when the file
-/// is gone, its name in the real path of its folder. Both spell a deleted
-/// file as it was spelled while it existed (#1074).
+/// is gone, the real path of its nearest folder that is left and the rest as
+/// given. A deleted file is so named as it was while it existed (#1074).
 fn history_path(path: &Path) -> PathBuf {
-    path.canonicalize().unwrap_or_else(|_| {
-        path.parent()
-            .zip(path.file_name())
-            .and_then(|(parent, name)| Some(parent.canonicalize().ok()?.join(name)))
-            .unwrap_or_else(|| path.to_owned())
-    })
+    if let Ok(real) = path.canonicalize() {
+        return real;
+    }
+    for dir in path.ancestors().skip(1) {
+        // A bare file name has the empty folder: the current one.
+        let here = dir.as_os_str().is_empty();
+        let real = if here { Path::new(".") } else { dir }.canonicalize();
+        if let (Ok(real), Ok(rest)) = (real, path.strip_prefix(dir)) {
+            return real.join(rest);
+        }
+    }
+    path.to_owned()
 }
 
 fn key(path: &Path) -> String {
@@ -776,6 +782,21 @@ mod tests {
         let versions = store.list(&file).unwrap();
         assert_eq!(versions.len(), 1);
         assert_eq!(versions[0].read().unwrap(), b"older\r\n");
+    }
+
+    #[test]
+    fn deleted_folder_and_relative_name_keep_their_real_path() {
+        let d = tempfile::tempdir().unwrap();
+        let file = d.path().join("a/b/notes.txt");
+        fs::create_dir_all(file.parent().unwrap()).unwrap();
+        fs::write(&file, b"x").unwrap();
+        let real = file.canonicalize().unwrap();
+        fs::remove_dir_all(d.path().join("a")).unwrap();
+        assert_eq!(history_path(&file), real);
+
+        let here = Path::new(".").canonicalize().unwrap();
+        let name = Path::new("text3-no-such-file.txt");
+        assert_eq!(history_path(name), here.join(name));
     }
 
     /// A version named ahead of the clock (saved while it was fast) is
