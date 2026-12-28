@@ -1456,12 +1456,12 @@ impl EditorView {
                             tab: true,
                             horizontal_arrows: true,
                             vertical_arrows: true,
-                            // Esc collapses multiple cursors or closes
-                            // the suggestion list; in Vim key mode it
-                            // is the layer's key (F6 leaves the editor).
-                            escape: editor.selections().len() > 1
-                                || self.words.is_some()
-                                || self.vim.is_some(),
+                            // Esc collapses multiple cursors, closes the
+                            // suggestion list or goes to the Vim layer.
+                            // With none of them egui would drop the focus
+                            // and typed text would be lost (#1065); F6
+                            // leaves the editor.
+                            escape: true,
                         },
                     );
                 });
@@ -3830,8 +3830,13 @@ mod tests {
         }
 
         fn frame(&mut self, events: Vec<Event>) -> egui::FullOutput {
-            self.time += 0.05;
             self.view.request_focus();
+            self.frame_keeping_focus(events)
+        }
+
+        /// A frame that leaves the keyboard focus as it is, as in the app.
+        fn frame_keeping_focus(&mut self, events: Vec<Event>) -> egui::FullOutput {
+            self.time += 0.05;
             let input = egui::RawInput {
                 screen_rect: Some(Rect::from_min_size(Pos2::ZERO, self.size)),
                 time: Some(self.time),
@@ -5535,6 +5540,23 @@ mod tests {
         p.frame(vec![key_event(Key::ArrowLeft, NONE)]);
         assert!(!open(&p));
         assert_eq!(p.head(), 4);
+    }
+
+    /// Esc with one caret and nothing open has nothing to close, and it
+    /// must not take the keyboard from the text either (#1065).
+    #[test]
+    fn escape_keeps_the_keyboard_in_the_text() {
+        let mut p = Probe::new("one", false, SCREEN);
+        // egui takes the key filter of a widget focused since last frame.
+        p.frame_keeping_focus(Vec::new());
+        let focused = |p: &Probe| p.ctx.memory(|m| m.focused());
+        let editor = focused(&p);
+        assert!(editor.is_some());
+        p.frame_keeping_focus(vec![key_event(Key::Escape, NONE)]);
+        p.frame_keeping_focus(Vec::new());
+        assert_eq!(focused(&p), editor, "the editor keeps the focus");
+        p.frame_keeping_focus(vec![text("x")]);
+        assert_eq!(p.editor.document().text(), "xone");
     }
 
     #[test]
