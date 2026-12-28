@@ -975,7 +975,8 @@ pub(crate) static DART: Spec<'static> = Spec {
 };
 
 /// Groovy (Gradle build files, Jenkins pipelines). Slashy strings
-/// (`/…/`) are left out: they look like division.
+/// (`/…/`) and dollar-slashy strings (`$/…/$`) are left out: they
+/// look like division.
 pub(crate) static GROOVY: Spec<'static> = Spec {
     line_comments: &["//"],
     block_comments: C_STYLE_COMMENTS,
@@ -1011,9 +1012,13 @@ pub(crate) static GROOVY: Spec<'static> = Spec {
         "in",
         "instanceof",
         "interface",
+        "native",
         "new",
         "package",
         "permits",
+        "private",
+        "protected",
+        "public",
         "record",
         "return",
         "sealed",
@@ -1036,6 +1041,9 @@ pub(crate) static GROOVY: Spec<'static> = Spec {
         "yield",
     ],
     constants: &["false", "null", "true"],
+    types: &[
+        "boolean", "byte", "char", "double", "float", "int", "long", "short",
+    ],
     capitalized_types: true,
     calls: true,
     at_words: Some(Style::Attribute),
@@ -1692,6 +1700,13 @@ mod tests {
         assert!(has(&GROOVY, src, "\"\"\"p\nq\"\"\"", Style::String));
         assert!(has(&GROOVY, src, "/* b */", Style::Comment));
         assert!(has(&GROOVY, src, "0x1F", Style::Number));
+        let src = "public class B { private int n; protected long m; native void f(); }";
+        assert!(has(&GROOVY, src, "public", Style::Keyword));
+        assert!(has(&GROOVY, src, "private", Style::Keyword));
+        assert!(has(&GROOVY, src, "protected", Style::Keyword));
+        assert!(has(&GROOVY, src, "native", Style::Keyword));
+        assert!(has(&GROOVY, src, "int", Style::Type));
+        assert!(has(&GROOVY, src, "long", Style::Type));
     }
 
     #[test]
