@@ -193,8 +193,19 @@ fn delete_older(dir: &Path, before: u64, future: SystemTime) -> io::Result<()> {
     first.map_or(Ok(()), Err)
 }
 
+/// Keep the same identity after the file disappears while its parent still
+/// exists. Canonicalizing the full path first preserves existing history keys.
+fn history_path(path: &Path) -> PathBuf {
+    path.canonicalize().unwrap_or_else(|_| {
+        path.parent()
+            .zip(path.file_name())
+            .and_then(|(parent, name)| parent.canonicalize().ok().map(|p| p.join(name)))
+            .unwrap_or_else(|| path.to_owned())
+    })
+}
+
 fn key(path: &Path) -> String {
-    let canonical = path.canonicalize().unwrap_or_else(|_| path.to_owned());
+    let canonical = history_path(path);
     let bytes = canonical.to_string_lossy();
     let hash = bytes.bytes().fold(0xcbf2_9ce4_8422_2325u64, |h, b| {
         (h ^ u64::from(b)).wrapping_mul(0x0100_0000_01b3)
@@ -458,7 +469,7 @@ impl HistoryStore {
             };
             if !same {
                 if added == 0 {
-                    let name = path.canonicalize().unwrap_or_else(|_| path.to_owned());
+                    let name = history_path(path);
                     write_atomic(
                         &dir.join("path"),
                         name.to_string_lossy().as_bytes(),
@@ -746,6 +757,25 @@ mod tests {
         assert_eq!(versions[0].read().unwrap(), b"original\r\n");
         assert_eq!(store.list(&old_canonical).unwrap().len(), 1);
         assert_eq!(store.carry(&old_canonical, &new_canonical).unwrap(), 0);
+    }
+
+    #[test]
+    fn deleted_file_keeps_its_history_with_a_noncanonical_path() {
+        let d = tempfile::tempdir().unwrap();
+        let store = HistoryStore::open(d.path().join("h")).unwrap();
+        fs::create_dir(d.path().join("sub")).unwrap();
+        let file = d.path().join("sub/../notes.txt");
+        fs::write(&file, b"older\r\n").unwrap();
+        let canonical = file.canonicalize().unwrap();
+        store
+            .record(&file, b"older\r\n", Retention::default())
+            .unwrap();
+        assert_eq!(store.dir_for(&file), store.dir_for(&canonical));
+
+        fs::remove_file(&file).unwrap();
+        let versions = store.list(&file).unwrap();
+        assert_eq!(versions.len(), 1);
+        assert_eq!(versions[0].read().unwrap(), b"older\r\n");
     }
 
     /// A version named ahead of the clock (saved while it was fast) is
