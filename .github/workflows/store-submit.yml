@@ -52,6 +52,12 @@ jobs:
           id=$(gh run list -R "$GITHUB_REPOSITORY" --workflow package.yml --event push \
             --branch "$TAG" --commit "$sha" --limit 1 --json databaseId --jq '.[0].databaseId // empty')
           [ -n "$id" ] || { echo "No Package run for $TAG" >&2; exit 1; }
+          # The same gate as the tag's own upload job (#1023).
+          passed=$(gh run view "$id" -R "$GITHUB_REPOSITORY" --json jobs --jq '[.jobs[]
+            | select(.conclusion == "success") | .name
+            | select(. == "cargo-deny (release)" or . == "package (MSIX, x64)" or . == "package (MSIX, arm64)")]
+            | unique | length')
+          [ "$passed" = 3 ] || { echo "The dependency check or an MSIX build of $TAG did not pass" >&2; exit 1; }
           echo "id=$id" >> "$GITHUB_OUTPUT"
       - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
         with:
