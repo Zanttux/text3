@@ -347,13 +347,19 @@ pub fn caret_after_history(r: &Rope, edits: &[(std::ops::Range<usize>, usize)]) 
     let (lo, hi) = hull?;
     let lo = lo.min(len(r));
     // Whole lines put after a line (a deleted last line, `o`) begin with
-    // that line's break: the change starts on the line below it.
+    // that line's break: the change starts on the line below it. At an
+    // empty line only at the end of the text; elsewhere the break is most
+    // likely the empty line's own (`de` there).
     let brk = match at(r, lo) {
         Some('\r') if at(r, lo + 1) == Some('\n') => 2,
         Some('\n') => 1,
         _ => 0,
     };
-    let whole = matches!(at(r, hi), None | Some('\r' | '\n'));
+    let whole = match at(r, hi) {
+        None => true,
+        Some('\r' | '\n') => lo > line_start(r, lo),
+        Some(_) => false,
+    };
     let lo = if brk > 0 && hi >= lo + brk && whole {
         lo + brk
     } else {
@@ -1310,10 +1316,13 @@ impl Vim {
             return;
         }
         let (from, to) = (span.from, span.to);
-        self.reg = Some(RegisterCell(Register {
-            text: text_of(&r, from, to),
-            linewise: false,
-        }));
+        // Nothing taken (`dw` on an empty line) keeps what was taken before.
+        if from < to {
+            self.reg = Some(RegisterCell(Register {
+                text: text_of(&r, from, to),
+                linewise: false,
+            }));
+        }
         match op {
             Op::Yank => ctx.caret = norm(&ctx.rope, from),
             Op::Delete => {
@@ -1930,6 +1939,10 @@ mod tests {
             ("ab |cd\n  ef\n", "d2w", "ab| \n"),
             ("ab |cd\n\n  ef gh", "d3w", "ab |gh"),
             ("ab c|d\n", "de", "ab |c\n"),
+            ("a\n|\nfoo\nbar", "deu", "a\n|\nfoo\nbar"),
+            ("a\n|\n\nb", "ddu", "a\n|\n\nb"),
+            ("a\n\nl|ast", "ddu", "a\n\n|last"),
+            ("z|z\n\n  b", "yyjdwp", "zz\n\n|zz\n  b"),
             ("|ab\ncd", "oxy<Esc>u<C-r>", "ab\n|xy\ncd"),
             ("one |two", "cwab<Esc>u", "one |two"),
             ("one |two", "3iab<Esc>u<C-r>", "one |abababtwo"),
