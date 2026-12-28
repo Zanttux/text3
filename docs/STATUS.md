@@ -1,7 +1,7 @@
 # Status
 
-Updated 2026-12-28. Version 0.2.7 (pre-alpha; tag v0.2.7 is pushed, its
-release build was running at 2026-12-28 05:50 UTC). `nightly`
+Updated 2026-12-28. Version 0.2.7 (pre-alpha; released 2026-12-28; its
+Microsoft Store upload failed, #1053). `nightly`
 pre-release published automatically from main (D23); its macOS build is
 signed and notarized, Windows and Linux builds are not signed.
 M0 complete except trademark search. M1 and M2 done. M3–M5 features
@@ -11,7 +11,8 @@ verification and the public launch.
 
 
 ## Release and launch state (2026-12-28)
-- 0.2.7: changelog and version merged (#1046), tag v0.2.7 pushed.
+- 0.2.7: GitHub pre-release published 2026-12-28 (#1046). The Store API
+  upload of it stopped with HTTP 400 (#1053).
 - First outside contributors are in: CONTRIBUTORS.md (#988, #1007, #1034,
   #1035, #1036).
 - GitHub: v0.2.6 pre-alpha published 2026-12-21; `nightly` follows main.
