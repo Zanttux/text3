@@ -526,8 +526,11 @@ fn work_folder(staging: &Path) -> io::Result<PathBuf> {
             // Another install may remove the empty staging folder at any
             // moment, and each system says so in its own way (not found,
             // already exists, invalid argument, access denied). An error
-            // that stays is reported.
-            Err(_) if tries < 100 => tries += 1,
+            // that stays is reported, after some 200 ms.
+            Err(_) if tries < 200 => {
+                tries += 1;
+                std::thread::sleep(Duration::from_millis(1));
+            }
             result => return result.map(|()| work),
         }
     }

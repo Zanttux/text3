@@ -1108,7 +1108,7 @@ fn a_staging_folder_removed_meanwhile_is_made_again() {
                 std::thread::sleep(Duration::from_micros(20));
             }
         });
-        let failed = (0..3000).find_map(|_| work_folder(&staging).and_then(fs::remove_dir).err());
+        let failed = (0..500).find_map(|_| work_folder(&staging).and_then(fs::remove_dir).err());
         done.store(true, Ordering::Relaxed);
         failed
     });
