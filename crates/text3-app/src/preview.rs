@@ -2103,18 +2103,35 @@ fn code_frame_lang(ui: &mut egui::Ui, code: &str, lang: &str, st: &Style<'_>) {
     }
     let spans = spans_for(ui.ctx(), l, code, st.print.is_none());
     let spans = spans.as_deref().map_or(&[][..], Vec::as_slice);
-    let job = highlighted_job(code, spans, FontId::monospace(code_size(st)), st.p);
+    let mut p = *st.p;
+    if st.print.is_some() {
+        // Bold is not drawn on paper; italic and underline are.
+        p.ui.styles = p.ui.styles.without_bold();
+    }
+    let job = highlighted_job(code, spans, FontId::monospace(code_size(st)), &p);
     code_box(ui, code.len(), |ui| code_label(ui, job.into(), st), st);
 }
 
 /// A code block's text: on paper laid out here, so its galley is known
 /// to the page (#670).
 fn code_label(ui: &mut egui::Ui, text: egui::WidgetText, st: &Style<'_>) {
-    let label = egui::Label::new(text).wrap_mode(code_wrap(st));
     if st.print.is_none() {
-        ui.add(label);
+        // Bold tokens are drawn into the galley the label shows and
+        // selects (#978). Off screen it is only laid out.
+        let text = match text {
+            egui::WidgetText::LayoutJob(job) if st.p.ui.styles.has_bold() => {
+                let mut galley = ui.painter().layout_job(Arc::unwrap_or_clone(job));
+                if ui.is_rect_visible(egui::Rect::from_min_size(ui.cursor().min, galley.size())) {
+                    galley = crate::theme::emboldened(ui.ctx(), galley);
+                }
+                galley.into()
+            }
+            text => text,
+        };
+        ui.add(egui::Label::new(text).wrap_mode(code_wrap(st)));
         return;
     }
+    let label = egui::Label::new(text).wrap_mode(code_wrap(st));
     let (pos, galley, _) = label.layout_in_ui(ui);
     ui.painter().galley(pos, galley.clone(), st.p.text);
     PRINT_CODE.with(|c| c.borrow_mut().push(galley));
@@ -5090,6 +5107,124 @@ pub(crate) mod tests {
                 _ => None,
             })
             .collect()
+    }
+
+    /// One frame of a code block with a bold keyword, in `clip`.
+    fn bold_code_frame(
+        ctx: &egui::Context,
+        events: Vec<egui::Event>,
+        visible: bool,
+    ) -> egui::FullOutput {
+        let mut p = crate::theme::LIGHT;
+        p.ui.styles.keyword = crate::theme::font::BOLD;
+        let code = "let a = 1;\nlet b = 2;";
+        let st = super::Style {
+            p: &p,
+            size: 14.0,
+            untranslated: &|s: &str| s.to_owned(),
+            format: &|id: &str, _: &[(&str, text3_i18n::FluentValue<'_>)]| id.to_owned(),
+            image: &|_: &str| crate::imagecache::ImageView::Note("image-remote"),
+            generation: 0,
+            print: None,
+        };
+        let spans = [0..3, 11..14].map(|range| text3_language::Span {
+            range,
+            style: text3_language::Style::Keyword,
+        });
+        let input = egui::RawInput {
+            screen_rect: Some(egui::Rect::from_min_size(
+                egui::Pos2::ZERO,
+                egui::vec2(400.0, 300.0),
+            )),
+            events,
+            ..Default::default()
+        };
+        let mut out = ctx.run_ui(input, |ui| {
+            if !visible {
+                ui.set_clip_rect(egui::Rect::from_min_size(
+                    egui::pos2(0.0, 200.0),
+                    egui::vec2(400.0, 100.0),
+                ));
+            }
+            let job = super::highlighted_job(code, &spans, egui::FontId::monospace(14.0), &p);
+            super::code_label(ui, job.into(), &st);
+        });
+        out.textures_delta.clear();
+        out
+    }
+
+    fn text_galleys(out: &egui::FullOutput) -> Vec<std::sync::Arc<egui::Galley>> {
+        out.shapes
+            .iter()
+            .filter_map(|s| match &s.shape {
+                egui::Shape::Text(t) => Some(t.galley.clone()),
+                _ => None,
+            })
+            .collect()
+    }
+
+    /// Colours of every glyph vertex drawn.
+    fn glyph_colours(out: &egui::FullOutput) -> Vec<egui::Color32> {
+        text_galleys(out)
+            .iter()
+            .flat_map(|g| g.rows.clone())
+            .flat_map(|r| {
+                r.row.visuals.mesh.vertices[r.row.visuals.glyph_vertex_range.clone()].to_vec()
+            })
+            .map(|v| v.color)
+            .collect()
+    }
+
+    /// Selected bold text is one colour: the second pass follows the
+    /// selection (#1093 review).
+    #[test]
+    fn selected_bold_code_is_one_colour() {
+        let ctx = egui::Context::default();
+        let button = |pos, pressed| egui::Event::PointerButton {
+            pos,
+            button: egui::PointerButton::Primary,
+            pressed,
+            modifiers: Default::default(),
+        };
+        let (from, to) = (egui::pos2(0.5, 2.0), egui::pos2(390.0, 290.0));
+        bold_code_frame(&ctx, vec![], true);
+        bold_code_frame(
+            &ctx,
+            vec![egui::Event::PointerMoved(from), button(from, true)],
+            true,
+        );
+        bold_code_frame(&ctx, vec![egui::Event::PointerMoved(to)], true);
+        bold_code_frame(&ctx, vec![button(to, false)], true);
+        let out = bold_code_frame(&ctx, vec![], true);
+        let colours = glyph_colours(&out);
+        assert!(!colours.is_empty());
+        let selected = ctx.global_style().visuals.selection.stroke.color;
+        assert!(
+            colours.iter().all(|c| *c == selected),
+            "{colours:?} are not all {selected:?}"
+        );
+    }
+
+    /// Off screen nothing is added, and an unchanged block reuses the rows
+    /// made for the frame before (#1093 review).
+    #[test]
+    fn bold_work_is_cached_and_skipped_off_screen() {
+        let ctx = egui::Context::default();
+        let count = |out: &egui::FullOutput| glyph_colours(out).len();
+        assert_eq!(count(&bold_code_frame(&ctx, vec![], false)), 0);
+        // "leta=1;letb=2;" plus the two bold "let".
+        let first = bold_code_frame(&ctx, vec![], true);
+        assert_eq!(count(&first), 20 * 4);
+        let second = bold_code_frame(&ctx, vec![], true);
+        let rows = |out: &egui::FullOutput| -> Vec<std::sync::Arc<egui::epaint::text::Row>> {
+            text_galleys(out)
+                .iter()
+                .flat_map(|g| g.rows.iter().map(|r| r.row.clone()))
+                .collect()
+        };
+        let (a, b) = (rows(&first), rows(&second));
+        assert_eq!(a.len(), b.len());
+        assert!(a.iter().zip(&b).all(|(a, b)| std::sync::Arc::ptr_eq(a, b)));
     }
 
     /// Task boxes drawn, top to bottom (a nested item's box is drawn
