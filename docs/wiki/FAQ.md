@@ -102,7 +102,7 @@ The founder sets the direction, decides the questions reserved for
 the owner, and approves signed and app store releases. Nightly builds
 and pre-releases are published automatically by the build system. The
 rules are in
-[AI_POLICY.md](https://github.com/Zanttux/text3/blob/main/AI_POLICY.md)
+[AI_POLICY.md](https://github.com/Zanttux/text3/blob/main/docs/AI_POLICY.md)
 and
 [docs/AUTONOMY.md](https://github.com/Zanttux/text3/blob/main/docs/AUTONOMY.md).
 Text³ discloses AI involvement openly, in the README and in

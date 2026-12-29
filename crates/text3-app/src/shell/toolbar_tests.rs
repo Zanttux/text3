@@ -817,7 +817,7 @@ fn all_toolbar_actions_keep_translated_names_and_icon_targets() {
 }
 
 /// Review sheet of the real toolbar rows, including every placeable command.
-/// TEXT3_TOOLBAR_779_PICTURE=./toolbar-779.png cargo test -p text3-app
+/// TEXT3_TOOLBAR_779_PICTURE=/tmp/toolbar-779.png cargo test -p text3-app
 /// toolbar_779_picture -- --ignored --test-threads=1
 #[test]
 #[ignore = "writes a headless toolbar review picture"]
