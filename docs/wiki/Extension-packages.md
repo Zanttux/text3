@@ -52,7 +52,8 @@ extensions/
     recipes/tidy.t3recipe.json
 ```
 
-The folder name is the package id: lower-case letters, digits and "-",
+The names of the installed files must be ASCII (a package you copy in by
+hand may use other letters). The folder name is the package id: lower-case letters, digits and "-",
 at most 32 characters. The `.language` and `.theme` files are the same
 files described in [[Make your own language]] and [[Make your own theme]].
 The `.t3recipe.json` files are the same as in your own recipes folder

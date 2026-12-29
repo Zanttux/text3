@@ -5,7 +5,7 @@
 
 ## Decision
 Cargo workspace at version 0.0.1, toolchain pinned in `rust-toolchain.toml`,
-MSRV 1.88, `unsafe_code = "forbid"`. Crates are added only when a slice
+MSRV 1.88 (1.89 since #943, for `std` file locks), `unsafe_code = "forbid"`. Crates are added only when a slice
 needs them. First crates:
 
 - `text3-core`: `ropey` rope, `Transaction` of ordered `Change`s with exact

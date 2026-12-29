@@ -848,9 +848,6 @@ fn another_install_s_work_folder_is_kept_until_it_is_stale() {
     #[cfg(unix)]
     {
         age(&first.work, STALE);
-        let lock = home.config().join(STAGING).join(LOCK);
-        fs::write(&lock, "").unwrap();
-        age(&lock, STALE_LOCK);
         let third = home.prepare(&Source::Folder(dir)).unwrap();
         assert!(!first.work.exists() && second.work.is_dir());
         commit(third).unwrap();
@@ -917,6 +914,7 @@ fn two_installs_at_once_leave_a_whole_package() {
         });
         assert!(done.contains(&true), "round {round}");
         whole(&home, [&a, &b]);
+        assert_eq!(installed_names(&home), ["demo"], "round {round}");
     }
 }
 
@@ -946,10 +944,14 @@ fn two_processes_at_once_leave_a_whole_package() {
         .unwrap();
     for _ in 0..12 {
         race(&home.config(), &a);
+        // Between the other process's two renames there is no `demo`, so
+        // look while it cannot be moving folders.
+        let _lock = Lock::take(&home.config()).unwrap();
         whole(&home, [&a, &b]);
     }
     assert!(other.wait().unwrap().success());
     whole(&home, [&a, &b]);
+    assert_eq!(installed_names(&home), ["demo"]);
 }
 
 #[cfg(unix)]
@@ -964,4 +966,151 @@ fn commit_does_not_write_through_a_link() {
     std::os::unix::fs::symlink(&elsewhere, home.config().join(FOLDER)).unwrap();
     commit(ready).unwrap_err();
     assert_eq!(fs::read_dir(&elsewhere).unwrap().count(), 0);
+}
+
+#[test]
+fn a_plain_file_under_the_kept_name_stops_nothing() {
+    let home = Home::new();
+    let dir = folder(&home, "demo", "1");
+    let extensions = home.config().join(FOLDER);
+    fs::create_dir(&extensions).unwrap();
+    fs::write(extensions.join(format!("demo{KEPT}")), "x").unwrap();
+    assert_eq!(folder_of(&extensions, "demo"), None);
+    install(&home, &dir);
+    assert_eq!(installed_names(&home), ["demo"]);
+}
+
+/// Commit a package after `make` has had the lock's path.
+fn commit_beside(make: impl FnOnce(&Path)) -> (Home, Result<(), CommitError>) {
+    let home = Home::new();
+    let dir = folder(&home, "demo", "1");
+    let ready = home.prepare(&Source::Folder(dir)).unwrap();
+    make(&home.config().join(LOCK));
+    let result = commit(ready);
+    (home, result)
+}
+
+#[test]
+fn a_leftover_lock_file_blocks_nothing_whatever_its_date() {
+    let day = Duration::from_secs(24 * 60 * 60);
+    let now = std::time::SystemTime::now();
+    for then in [now - day, now, now + day] {
+        let (home, result) = commit_beside(|lock| {
+            fs::write(lock, "").unwrap();
+            let file = fs::OpenOptions::new().write(true).open(lock).unwrap();
+            file.set_modified(then).unwrap();
+        });
+        result.unwrap();
+        assert_eq!(version(&home).as_deref(), Some("1"));
+    }
+}
+
+#[test]
+fn a_folder_or_a_link_at_the_lock_s_path_is_refused_at_once() {
+    let at = std::time::Instant::now();
+    let (home, result) = commit_beside(|lock| fs::create_dir(lock).unwrap());
+    assert!(matches!(result, Err(CommitError::Write(_))), "{result:?}");
+    assert_eq!(version(&home), None);
+    #[cfg(unix)]
+    {
+        let elsewhere = home.path().join("target");
+        fs::write(&elsewhere, "keep").unwrap();
+        for to in [elsewhere, home.path().join("nothing")] {
+            let (home, result) =
+                commit_beside(|lock| std::os::unix::fs::symlink(&to, lock).unwrap());
+            assert!(matches!(result, Err(CommitError::Write(_))), "{result:?}");
+            assert_eq!(version(&home), None);
+        }
+        assert!(!home.path().join("nothing").exists());
+    }
+    assert!(at.elapsed() < LOCK_WAIT);
+}
+
+/// Another process of the tests below; nothing on its own. It holds the
+/// lock until it is killed, or takes it in turns, alone inside each time.
+#[test]
+fn lock_process() {
+    let var = std::env::var_os;
+    let Some(config) = var("TEXT3_TEST_LOCK").map(PathBuf::from) else {
+        return;
+    };
+    if var("TEXT3_TEST_HOLD").is_some() {
+        let _lock = Lock::take(&config).unwrap();
+        fs::write(config.join("held"), "").unwrap();
+        std::thread::sleep(Duration::from_secs(60));
+    } else {
+        take_turns(&config);
+    }
+}
+
+fn take_turns(config: &Path) {
+    for _ in 0..100 {
+        let _lock = Lock::take(config).unwrap();
+        let inside = config.join("inside");
+        fs::File::create_new(&inside).expect("two hold the lock");
+        std::thread::sleep(Duration::from_micros(300));
+        fs::remove_file(inside).unwrap();
+    }
+}
+
+fn lock_process_in(config: &Path, hold: bool) -> std::process::Child {
+    let mut command = std::process::Command::new(std::env::current_exe().unwrap());
+    command
+        .args(["--exact", "extinstall::tests::lock_process"])
+        .env("TEXT3_TEST_LOCK", config)
+        .stdout(std::process::Stdio::null());
+    if hold {
+        command.env("TEXT3_TEST_HOLD", "1");
+    }
+    command.spawn().unwrap()
+}
+
+#[test]
+fn a_killed_process_leaves_the_lock_free() {
+    let home = Home::new();
+    let config = home.config();
+    fs::create_dir_all(&config).unwrap();
+    let mut other = lock_process_in(&config, true);
+    let end = std::time::Instant::now() + Duration::from_secs(30);
+    while !config.join("held").exists() {
+        assert!(std::time::Instant::now() < end, "no lock");
+        std::thread::sleep(Duration::from_millis(5));
+    }
+    let waited = Lock::take_within(&config, Duration::from_millis(100));
+    other.kill().unwrap();
+    other.wait().unwrap();
+    assert!(waited.is_err(), "held by the other");
+    Lock::take_within(&config, Duration::ZERO).unwrap();
+}
+
+#[test]
+fn two_processes_never_hold_the_lock_together() {
+    let home = Home::new();
+    let config = home.config();
+    fs::create_dir_all(&config).unwrap();
+    let mut other = lock_process_in(&config, false);
+    take_turns(&config);
+    assert!(other.wait().unwrap().success());
+}
+
+/// Another install removes the staging folder when it is empty, at any
+/// moment.
+#[test]
+fn a_staging_folder_removed_meanwhile_is_made_again() {
+    use std::sync::atomic::{AtomicBool, Ordering};
+    let home = Home::new();
+    let staging = home.config().join(STAGING);
+    let done = AtomicBool::new(false);
+    let failed = std::thread::scope(|s| {
+        s.spawn(|| {
+            while !done.load(Ordering::Relaxed) {
+                let _ = fs::remove_dir(&staging);
+                std::thread::sleep(Duration::from_micros(20));
+            }
+        });
+        let failed = (0..3000).find_map(|_| work_folder(&staging).and_then(fs::remove_dir).err());
+        done.store(true, Ordering::Relaxed);
+        failed
+    });
+    assert!(failed.is_none(), "{failed:?}");
 }
