@@ -881,6 +881,10 @@ fn big(home: &Home, version: &str) -> PathBuf {
 
 /// What is installed is one of the two sources, whole.
 fn whole(home: &Home, sources: [&Path; 2]) {
+    // Observe between commits: during one there is a moment with no `demo`
+    // (it is `<id>.text3-kept` while the checked copy takes its place), and
+    // a listing can straddle it. The same lock as `commit` takes.
+    let _lock = Lock::take(&home.config()).unwrap();
     let live = home.config().join("extensions/demo");
     let installed = hash_folder(&live);
     assert!(
@@ -944,9 +948,6 @@ fn two_processes_at_once_leave_a_whole_package() {
         .unwrap();
     for _ in 0..12 {
         race(&home.config(), &a);
-        // Between the other process's two renames there is no `demo`, so
-        // look while it cannot be moving folders.
-        let _lock = Lock::take(&home.config()).unwrap();
         whole(&home, [&a, &b]);
     }
     assert!(other.wait().unwrap().success());

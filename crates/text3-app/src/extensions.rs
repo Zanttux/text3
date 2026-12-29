@@ -38,7 +38,7 @@ pub const MAX_RECIPE_MB: u64 = 4;
 const MAX_ENTRIES: usize = 512;
 const MAX_NAME: usize = 40;
 const MAX_VERSION: usize = 20;
-const MAX_DESCRIPTION: usize = 120;
+pub const MAX_DESCRIPTION: usize = 120;
 const MAX_AUTHOR: usize = 60;
 
 /// The first frame's whole cost: is there an extensions folder?
@@ -54,6 +54,8 @@ pub enum What {
     Files,
     /// Megabytes of recipe files in one read.
     RecipeMb,
+    /// Megabytes of a package being installed.
+    Mb,
 }
 
 /// Why a package, or one of its files, was skipped.
@@ -481,8 +483,46 @@ pub fn read(scan: Scan) -> Loaded {
     out
 }
 
+/// What the install dialog says about a copy that passed.
+#[derive(Debug, Clone)]
+pub struct Info {
+    pub manifest: Manifest,
+    pub languages: usize,
+    pub themes: usize,
+    pub recipes: usize,
+    /// The version installed now, when another one is and it can be read.
+    pub old_version: Option<String>,
+}
+
+/// Judge the copy of the package `id`, alone in `dir`, with the loader:
+/// whatever start-up would only skip refuses the whole package (#943).
+pub fn check_copy(dir: &Path, id: &str) -> Result<Info, Reason> {
+    let mut loaded = load(dir);
+    if let Some(e) = loaded.errors.into_iter().next() {
+        return Err(e.reason);
+    }
+    let package = loaded.packages.pop().filter(|p| p.id == id);
+    let package = package.ok_or(Reason::Manifest)?;
+    if let Some(bad) = package.recipes.iter().find(|r| r.recipe.is_err()) {
+        return Err(Reason::Recipe {
+            file: name_of(&bad.path),
+        });
+    }
+    Ok(Info {
+        languages: loaded.languages.len(),
+        themes: loaded.themes.len(),
+        recipes: package.recipes.len(),
+        manifest: package.manifest,
+        old_version: None,
+    })
+}
+
+/// The version of the package in `folder`, if its manifest is valid.
+pub fn version_in(folder: &Path) -> Option<String> {
+    read_manifest(&folder.join(MANIFEST)).map(|m| m.version)
+}
+
 /// List and read `dir`.
-#[cfg(test)]
 pub fn load(dir: &Path) -> Loaded {
     read(scan(dir))
 }

@@ -74,7 +74,7 @@ impl Shell {
         }
     }
 
-    fn read_extensions(&mut self, always: bool) {
+    pub(super) fn read_extensions(&mut self, always: bool) {
         let Some(dir) = self.extensions_dir() else {
             return;
         };
@@ -237,11 +237,25 @@ impl Shell {
     }
 
     fn extension_error(&self, e: &ExtError) -> String {
+        self.t(
+            "extension-error-package",
+            &[
+                (
+                    "package",
+                    text3_app::recipes::clean_label(&e.package).into(),
+                ),
+                ("reason", self.extension_reason(&e.reason).into()),
+            ],
+        )
+    }
+
+    /// Why a package, or one of its files, is not used.
+    pub(super) fn extension_reason(&self, reason: &Reason) -> String {
         // Folder and file names are the package's: no control or
         // bidirectional characters in a line shown.
         let clean = |s: &str| text3_app::recipes::clean_label(s);
         let file = |f: &String| ("file", clean(f).into());
-        let reason = match &e.reason {
+        match reason {
             Reason::Manifest => self.t("extension-error-manifest", &[]),
             Reason::BadId => self.t("extension-error-id", &[]),
             Reason::Limit { max, what } => {
@@ -249,6 +263,7 @@ impl Shell {
                     What::Packages => self.t("extension-what-packages", &[]),
                     What::Files => self.t("extension-what-files", &[]),
                     What::RecipeMb => self.t("extension-what-recipe-mb", &[]),
+                    What::Mb => self.t("extension-what-mb", &[]),
                 };
                 self.t(
                     "extension-error-limit",
@@ -268,14 +283,7 @@ impl Shell {
             Reason::Clash { name } => {
                 self.t("extension-error-clash", &[("name", clean(name).into())])
             }
-        };
-        self.t(
-            "extension-error-package",
-            &[
-                ("package", clean(&e.package).into()),
-                ("reason", reason.into()),
-            ],
-        )
+        }
     }
 }
 
