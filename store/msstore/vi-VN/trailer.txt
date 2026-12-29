@@ -6,4 +6,4 @@ Markdown với bản xem trước trực tiếp
 CSV dạng lưới có thể chỉnh sửa
 Lọc tệp nhật ký lớn
 Giao diện sáng, tối và tương phản cao
-Trình soạn thảo văn bản gốc, mã nguồn mở
+Trình soạn thảo văn bản native, mã nguồn mở

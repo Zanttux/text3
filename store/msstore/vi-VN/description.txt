@@ -1,4 +1,4 @@
-Text³ là trình soạn thảo văn bản gốc dành cho văn bản hằng ngày, mã, tệp cấu hình, Markdown và dữ liệu. Ứng dụng được viết bằng Rust và hoạt động hoàn toàn ngoại tuyến.
+Text³ là trình soạn thảo văn bản native dành cho văn bản hằng ngày, mã, tệp cấu hình, Markdown và dữ liệu. Ứng dụng được viết bằng Rust và hoạt động hoàn toàn ngoại tuyến.
 
 Phiên bản Microsoft Store này có cùng tính năng với bản tải xuống miễn phí. Text³ là mã nguồn mở theo giấy phép Mozilla Public License 2.0, và việc mua tại đây hỗ trợ quá trình phát triển và mang lại bản cập nhật qua Microsoft Store.
 
@@ -23,7 +23,7 @@ TỆP CỦA BẠN ĐƯỢC GIỮ NGUYÊN
 
 MARKDOWN
 • Mã nguồn, chia đôi và xem trước, với bảng, danh sách công việc, khối mã có màu và hình ảnh cục bộ
-• Lưu đồ, sơ đồ tuần tự, trạng thái và lớp Mermaid, được vẽ gốc
+• Lưu đồ, sơ đồ tuần tự, trạng thái và lớp Mermaid, được vẽ trực tiếp trong ứng dụng
 • Dàn ý các tiêu đề
 • Không có gì trong tài liệu được chạy hoặc tải từ mạng
 
