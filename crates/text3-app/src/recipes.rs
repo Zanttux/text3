@@ -38,13 +38,122 @@ pub fn user_dir(config_dir: &Path) -> PathBuf {
     config_dir.join("recipes")
 }
 
-/// One recipe file found by [`list`].
+/// A recipe built into the program (#1028). Nothing about it is read,
+/// parsed or written until the recipe list or the copy command needs it.
+#[derive(Debug, Clone, Copy)]
+pub struct Example {
+    /// File name (without [`SUFFIX`]) of a copy in the user's folder.
+    pub slug: &'static str,
+    /// Message id of its name.
+    pub name_id: &'static str,
+    /// The steps as they are written in the recipe file.
+    steps: &'static [&'static str],
+}
+
+/// The built-in examples, in the order they are listed.
+pub const EXAMPLES: &[Example] = &[
+    Example {
+        slug: "tidy-lines",
+        name_id: "recipe-example-tidy-lines",
+        steps: &[r#"{ "id": "lines.trim_trailing" }"#],
+    },
+    Example {
+        slug: "unique-sorted-lines",
+        name_id: "recipe-example-unique-sorted",
+        steps: &[
+            r#"{ "id": "lines.trim_trailing" }"#,
+            r#"{ "id": "lines.sort" }"#,
+            r#"{ "id": "lines.unique" }"#,
+        ],
+    },
+    Example {
+        slug: "base64-to-json",
+        name_id: "recipe-example-base64-json",
+        steps: &[
+            r#"{ "id": "convert.base64_decode" }"#,
+            r#"{ "id": "json.format", "args": { "indent": 2 } }"#,
+        ],
+    },
+    Example {
+        slug: "json-for-url",
+        name_id: "recipe-example-json-url",
+        steps: &[
+            r#"{ "id": "json.minify" }"#,
+            r#"{ "id": "convert.url_encode" }"#,
+        ],
+    },
+    Example {
+        slug: "spaces-and-lf",
+        name_id: "recipe-example-spaces-lf",
+        steps: &[
+            r#"{ "id": "indent.convert", "args": { "to": "spaces", "indent": 4, "tab": 4 } }"#,
+            r#"{ "id": "lines.convert_newlines", "args": { "to": "lf" } }"#,
+        ],
+    },
+];
+
+impl Example {
+    /// The recipe file for this example under `name`.
+    pub fn file_text(&self, name: &str) -> String {
+        format!(
+            "{{\n  \"version\": {},\n  \"name\": {},\n  \"steps\": [\n    {}\n  ]\n}}\n",
+            recipe::VERSION,
+            text3_tools::json::encode_string(name),
+            self.steps.join(",\n    ")
+        )
+    }
+
+    /// The list entry for this example under `name`.
+    pub fn entry(&self, name: &str) -> Entry {
+        let mut e = entry(PathBuf::new(), None, parse_text(&self.file_text(name)));
+        e.example = true;
+        e
+    }
+
+    /// Write a copy into `dir` (made when missing) as `slug`, `slug-2`…
+    /// An existing file is never touched.
+    ///
+    /// # Errors
+    ///
+    /// The I/O error, or `AlreadyExists` when [`MAX_FILES`] names are taken.
+    pub fn copy_to(&self, dir: &Path, name: &str) -> std::io::Result<PathBuf> {
+        use std::io::Write;
+        std::fs::create_dir_all(dir)?;
+        for n in 1..=MAX_FILES {
+            let path = dir.join(match n {
+                1 => format!("{}{SUFFIX}", self.slug),
+                _ => format!("{}-{n}{SUFFIX}", self.slug),
+            });
+            let mut file = match std::fs::OpenOptions::new()
+                .write(true)
+                .create_new(true)
+                .open(&path)
+            {
+                Ok(f) => f,
+                Err(e) if e.kind() == std::io::ErrorKind::AlreadyExists => continue,
+                Err(e) => return Err(e),
+            };
+            if let Err(e) = file.write_all(self.file_text(name).as_bytes()) {
+                // Ours, made a moment ago: do not leave a broken recipe.
+                drop(file);
+                let _ = std::fs::remove_file(&path);
+                return Err(e);
+            }
+            return Ok(path);
+        }
+        Err(std::io::ErrorKind::AlreadyExists.into())
+    }
+}
+
+/// One recipe file found by [`list`], or a built-in example.
 #[derive(Debug, Clone)]
 pub struct Entry {
     pub path: PathBuf,
     /// The recipe's name, or the file name when the file is not valid.
     pub name: String,
     pub label: Option<String>,
+    /// A built-in [`Example`]: the shell marks its name as one.
+    pub example: bool,
     pub recipe: Result<Recipe, RecipeError>,
 }
 
@@ -148,6 +257,7 @@ fn entry(path: PathBuf, label: Option<String>, recipe: Result<Recipe, RecipeErro
         path,
         name: if name.is_empty() { "?".into() } else { name },
         label,
+        example: false,
         recipe,
     }
 }
@@ -426,6 +536,54 @@ mod tests {
         let names: Vec<_> = l.iter().map(|e| e.name.as_str()).collect();
         assert_eq!(names, ["a", "Decode"]);
         assert!(l[0].recipe.is_err() && l[1].recipe.is_ok());
+    }
+
+    /// Every example parses, and turns its input into the expected text.
+    #[test]
+    fn examples_turn_input_into_output() {
+        let cases = [
+            ("tidy-lines", "b  \na\t\nb\n", "b\na\nb\n"),
+            ("unique-sorted-lines", "b  \na\nb\n", "a\nb\n"),
+            (
+                "base64-to-json",
+                "eyJhIjoxLCJiIjpbdHJ1ZV19",
+                "{\n  \"a\": 1,\n  \"b\": [\n    true\n  ]\n}",
+            ),
+            (
+                "json-for-url",
+                "{\n  \"q\": \"a b\"\n}",
+                "%7B%22q%22%3A%22a%20b%22%7D",
+            ),
+            ("spaces-and-lf", "if x:\r\n\ty\r\n", "if x:\n    y\n"),
+        ];
+        assert_eq!(cases.len(), EXAMPLES.len());
+        for (ex, (slug, input, output)) in EXAMPLES.iter().zip(cases) {
+            assert_eq!(ex.slug, slug);
+            let e = ex.entry("Name");
+            assert!(e.example);
+            let recipe = e.recipe.unwrap_or_else(|x| panic!("{slug}: {x:?}"));
+            assert_eq!(
+                recipe::run(&recipe, input, &|| false).unwrap(),
+                output,
+                "{slug}"
+            );
+        }
+    }
+
+    #[test]
+    fn copying_an_example_never_overwrites() {
+        let d = tempfile::tempdir().unwrap();
+        let dir = d.path().join("recipes");
+        let first = EXAMPLES[0].copy_to(&dir, "Say \"hi\"").unwrap();
+        std::fs::write(&first, "mine").unwrap();
+        let second = EXAMPLES[0].copy_to(&dir, "Say \"hi\"").unwrap();
+        let third = EXAMPLES[0].copy_to(&dir, "Say \"hi\"").unwrap();
+        assert_eq!(std::fs::read_to_string(&first).unwrap(), "mine");
+        assert!(second.ends_with("tidy-lines-2.t3recipe.json"));
+        assert!(third.ends_with("tidy-lines-3.t3recipe.json"));
+        let parsed = read(&second).unwrap();
+        assert_eq!(parsed.name, "Say \"hi\"");
+        assert_eq!(Ok(parsed), EXAMPLES[0].entry("Say \"hi\"").recipe);
     }
 
     #[test]

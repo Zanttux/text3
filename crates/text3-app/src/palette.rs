@@ -38,6 +38,8 @@ pub enum Mode {
     AddToToolbar,
     /// Pick a recipe to run (#956).
     Recipes,
+    /// Pick an example recipe to copy (#1028).
+    CopyExample,
 }
 
 /// One runnable entry as shown in the palette.

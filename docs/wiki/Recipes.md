@@ -32,6 +32,26 @@ Nothing is read until you open the palette or **Run Recipe…**, so recipes
 cost nothing at start-up. There is no default shortcut; bind one in
 **Settings › Keyboard shortcuts** if you want.
 
+## Example recipes
+
+Five examples are built in. They are listed after your own recipes, marked
+**(example)**, and run like any other recipe.
+
+| Example | Steps |
+|---|---|
+| Tidy lines | Trim trailing spaces |
+| Unique sorted lines | Trim trailing spaces, sort lines, remove duplicates |
+| Decode Base64 to readable JSON | Base64 decode, indent JSON by 2 |
+| Minify JSON for a URL | Minify JSON, percent-encode |
+| Spaces and LF | Indentation to spaces (4), line endings to LF |
+
+To change one, choose **Tools › Recipes › Copy Example Recipe…** (also in the
+command palette). The copy is written to your recipes folder, never over an
+existing file, and opens in a tab. It is your own recipe from then on.
+
+To hide the examples from the palette and **Run Recipe…**, clear
+**Settings › Editor › Show example recipes**. **Copy Example Recipe…** still lists them.
+
 ## Where recipes live
 
 **Tools › Recipes › Open Recipes Folder** opens (and creates, if missing)
@@ -87,15 +107,6 @@ Ids are never renamed or reused. Generating a random UUID is not a step,
 because a recipe has to give the same result every time.
 
 ## More examples
-
-Tidy a log excerpt:
-
-```json
-{"version":1,"name":"Unique sorted lines","steps":[
-  {"id":"lines.trim_trailing"},
-  {"id":"lines.sort"},
-  {"id":"lines.unique"}]}
-```
 
 Make a string safe for a URL and back again is two recipes, one per direction:
 

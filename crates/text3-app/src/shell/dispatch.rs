@@ -162,7 +162,9 @@ impl Shell {
                 MenuAction::RunRecipe => {
                     !self.editor().document().is_read_only() && self.recipe_job.is_none()
                 }
-                MenuAction::OpenRecipesFolder => self.settings_dir.is_some(),
+                MenuAction::CopyExampleRecipe | MenuAction::OpenRecipesFolder => {
+                    self.settings_dir.is_some()
+                }
                 MenuAction::UnpinTab => self.ws.active().pinned,
                 MenuAction::NextSpellingError | MenuAction::PrevSpellingError => {
                     self.spell_enabled(self.ws.active().id)
@@ -935,6 +937,10 @@ impl Shell {
             }
             MenuAction::RunRecipe => {
                 self.palette.open(crate::palette::Mode::Recipes);
+                return;
+            }
+            MenuAction::CopyExampleRecipe => {
+                self.palette.open(crate::palette::Mode::CopyExample);
                 return;
             }
             MenuAction::OpenRecipesFolder => {

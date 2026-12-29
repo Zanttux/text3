@@ -142,6 +142,7 @@ pub enum MenuAction {
     PlaySavedMacro,
     DeleteSavedMacro,
     RunRecipe,
+    CopyExampleRecipe,
     OpenRecipesFolder,
     CompareSaved,
     CompareCommitted,
@@ -187,7 +188,7 @@ pub enum MenuAction {
 }
 
 impl MenuAction {
-    pub const ALL: [MenuAction; 154] = [
+    pub const ALL: [MenuAction; 155] = [
         Self::New,
         Self::Open,
         Self::Save,
@@ -302,6 +303,7 @@ impl MenuAction {
         Self::PlaySavedMacro,
         Self::DeleteSavedMacro,
         Self::RunRecipe,
+        Self::CopyExampleRecipe,
         Self::OpenRecipesFolder,
         Self::CompareSaved,
         Self::CompareCommitted,
@@ -461,6 +463,7 @@ impl MenuAction {
             Self::PlaySavedMacro => "tools.play-saved-macro",
             Self::DeleteSavedMacro => "tools.delete-saved-macro",
             Self::RunRecipe => "tools.run-recipe",
+            Self::CopyExampleRecipe => "tools.copy-example-recipe",
             Self::OpenRecipesFolder => "tools.open-recipes-folder",
             Self::CompareSaved => "tools.compare-saved",
             Self::CompareClipboard => "tools.compare-clipboard",
@@ -637,6 +640,7 @@ impl MenuAction {
             Self::PlaySavedMacro => "tools-play-saved-macro",
             Self::DeleteSavedMacro => "tools-delete-saved-macro",
             Self::RunRecipe => "tools-run-recipe",
+            Self::CopyExampleRecipe => "tools-copy-example-recipe",
             Self::OpenRecipesFolder => "tools-open-recipes-folder",
             Self::CompareSaved => "tools-compare-saved",
             Self::CompareClipboard => "tools-compare-clipboard",
@@ -877,6 +881,7 @@ impl MenuAction {
             | Self::PlaySavedMacro
             | Self::DeleteSavedMacro
             | Self::RunRecipe
+            | Self::CopyExampleRecipe
             | Self::OpenRecipesFolder
             | Self::SplitDown
             | Self::ClosePane
@@ -1101,7 +1106,11 @@ const MACRO_ITEMS: &[Item] = &[
     A(MenuAction::PlaySavedMacro),
     A(MenuAction::DeleteSavedMacro),
 ];
-const RECIPE_ITEMS: &[Item] = &[A(MenuAction::RunRecipe), A(MenuAction::OpenRecipesFolder)];
+const RECIPE_ITEMS: &[Item] = &[
+    A(MenuAction::RunRecipe),
+    A(MenuAction::CopyExampleRecipe),
+    A(MenuAction::OpenRecipesFolder),
+];
 const TOOLS_ITEMS: &[Item] = &[
     Sub("menu-format", FORMAT_ITEMS),
     Sub("menu-clean-lines", CLEAN_ITEMS),
@@ -1851,6 +1860,7 @@ mod native {
             | MenuAction::PlaySavedMacro
             | MenuAction::DeleteSavedMacro
             | MenuAction::RunRecipe
+            | MenuAction::CopyExampleRecipe
             | MenuAction::OpenRecipesFolder
             | MenuAction::SplitDown
             | MenuAction::ClosePane
