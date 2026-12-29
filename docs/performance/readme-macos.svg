@@ -5,74 +5,74 @@
 <path class="h" d="M1 62V10.5A9.5 9.5 0 0 1 10.5 1H869.5A9.5 9.5 0 0 1 879 10.5V62Z"/>
 <line class="l" x1="1" y1="62" x2="879" y2="62"/>
 <text x="28" y="28" font-size="18" font-weight="700">macOS</text>
-<text x="28" y="49" class="m" font-size="13">4 editors · Apple M5 MacBook · Text³ 0.2.6 · 2026-12-23</text>
+<text x="28" y="49" class="m" font-size="13">Apple M5 MacBook · Text³ 0.2.6 · 2026-12-23</text>
 <text x="852" y="28" text-anchor="end" class="m" font-size="13">Shorter is better</text>
 <text x="28" y="100" font-size="15" font-weight="600">Start-up</text>
 <text x="28" y="127" font-weight="700">Text³</text>
-<rect class="k" x="170" y="114" width="178" height="16" rx="3"/>
-<rect class="t" x="170" y="114" width="61.7" height="16" rx="3"/>
+<rect class="k" x="170" y="114" width="174" height="16" rx="3"/>
+<rect class="t" x="170" y="114" width="60.3" height="16" rx="3"/>
 <text x="418" y="127" text-anchor="end" font-weight="700">286 ms</text>
 <text x="28" y="152">TextEdit</text>
-<rect class="k" x="170" y="139" width="178" height="16" rx="3"/>
-<rect class="o" x="170" y="139" width="66.2" height="16" rx="3"/>
+<rect class="k" x="170" y="139" width="174" height="16" rx="3"/>
+<rect class="o" x="170" y="139" width="64.7" height="16" rx="3"/>
 <text x="418" y="152" text-anchor="end">306 ms</text>
 <text x="28" y="177">CotEditor</text>
-<rect class="k" x="170" y="164" width="178" height="16" rx="3"/>
-<rect class="o" x="170" y="164" width="95.6" height="16" rx="3"/>
+<rect class="k" x="170" y="164" width="174" height="16" rx="3"/>
+<rect class="o" x="170" y="164" width="93.5" height="16" rx="3"/>
 <text x="418" y="177" text-anchor="end">443 ms</text>
 <text x="28" y="202">VS Code</text>
-<rect class="k" x="170" y="189" width="178" height="16" rx="3"/>
-<rect class="o" x="170" y="189" width="178.0" height="16" rx="3"/>
+<rect class="k" x="170" y="189" width="174" height="16" rx="3"/>
+<rect class="o" x="170" y="189" width="174.0" height="16" rx="3"/>
 <text x="418" y="202" text-anchor="end">824 ms</text>
 <text x="462" y="100" font-size="15" font-weight="600">Open a 100 MB file</text>
 <text x="462" y="127" font-weight="700">Text³</text>
-<rect class="k" x="604" y="114" width="178" height="16" rx="3"/>
-<rect class="t" x="604" y="114" width="13.4" height="16" rx="3"/>
+<rect class="k" x="604" y="114" width="174" height="16" rx="3"/>
+<rect class="t" x="604" y="114" width="13.1" height="16" rx="3"/>
 <text x="852" y="127" text-anchor="end" font-weight="700">323 ms</text>
 <text x="462" y="152">TextEdit</text>
-<rect class="k" x="604" y="139" width="178" height="16" rx="3"/>
-<rect class="o" x="604" y="139" width="22.8" height="16" rx="3"/>
+<rect class="k" x="604" y="139" width="174" height="16" rx="3"/>
+<rect class="o" x="604" y="139" width="22.3" height="16" rx="3"/>
 <text x="852" y="152" text-anchor="end">552 ms</text>
 <text x="462" y="177">CotEditor</text>
-<rect class="k" x="604" y="164" width="178" height="16" rx="3"/>
-<rect class="o" x="604" y="164" width="68.4" height="16" rx="3"/>
+<rect class="k" x="604" y="164" width="174" height="16" rx="3"/>
+<rect class="o" x="604" y="164" width="66.9" height="16" rx="3"/>
 <text x="852" y="177" text-anchor="end">1.7 s</text>
 <text x="462" y="202">VS Code</text>
-<rect class="k" x="604" y="189" width="178" height="16" rx="3"/>
-<rect class="o" x="604" y="189" width="178.0" height="16" rx="3"/>
+<rect class="k" x="604" y="189" width="174" height="16" rx="3"/>
+<rect class="o" x="604" y="189" width="174.0" height="16" rx="3"/>
 <text x="852" y="202" text-anchor="end">4.3 s</text>
 <text x="28" y="252" font-size="15" font-weight="600">Memory, small file</text>
 <text x="28" y="279">TextEdit</text>
-<rect class="k" x="170" y="266" width="178" height="16" rx="3"/>
-<rect class="o" x="170" y="266" width="8.0" height="16" rx="3"/>
+<rect class="k" x="170" y="266" width="174" height="16" rx="3"/>
+<rect class="o" x="170" y="266" width="7.8" height="16" rx="3"/>
 <text x="418" y="279" text-anchor="end">67 MiB</text>
 <text x="28" y="304" font-weight="700">Text³</text>
-<rect class="k" x="170" y="291" width="178" height="16" rx="3"/>
-<rect class="t" x="170" y="291" width="12.7" height="16" rx="3"/>
+<rect class="k" x="170" y="291" width="174" height="16" rx="3"/>
+<rect class="t" x="170" y="291" width="12.4" height="16" rx="3"/>
 <text x="418" y="304" text-anchor="end" font-weight="700">106 MiB</text>
 <text x="28" y="329">CotEditor</text>
-<rect class="k" x="170" y="316" width="178" height="16" rx="3"/>
-<rect class="o" x="170" y="316" width="18.0" height="16" rx="3"/>
+<rect class="k" x="170" y="316" width="174" height="16" rx="3"/>
+<rect class="o" x="170" y="316" width="17.6" height="16" rx="3"/>
 <text x="418" y="329" text-anchor="end">150 MiB</text>
 <text x="28" y="354">VS Code</text>
-<rect class="k" x="170" y="341" width="178" height="16" rx="3"/>
-<rect class="o" x="170" y="341" width="178.0" height="16" rx="3"/>
+<rect class="k" x="170" y="341" width="174" height="16" rx="3"/>
+<rect class="o" x="170" y="341" width="174.0" height="16" rx="3"/>
 <text x="418" y="354" text-anchor="end">1,491 MiB</text>
 <text x="462" y="252" font-size="15" font-weight="600">Typing latency</text>
 <text x="462" y="279" font-weight="700">Text³</text>
-<rect class="k" x="604" y="266" width="178" height="16" rx="3"/>
-<rect class="t" x="604" y="266" width="90.8" height="16" rx="3"/>
+<rect class="k" x="604" y="266" width="174" height="16" rx="3"/>
+<rect class="t" x="604" y="266" width="88.8" height="16" rx="3"/>
 <text x="852" y="279" text-anchor="end" font-weight="700">12.3 ms</text>
 <text x="462" y="304">CotEditor</text>
-<rect class="k" x="604" y="291" width="178" height="16" rx="3"/>
-<rect class="o" x="604" y="291" width="140.3" height="16" rx="3"/>
+<rect class="k" x="604" y="291" width="174" height="16" rx="3"/>
+<rect class="o" x="604" y="291" width="137.2" height="16" rx="3"/>
 <text x="852" y="304" text-anchor="end">19.0 ms</text>
 <text x="462" y="329">TextEdit</text>
-<rect class="k" x="604" y="316" width="178" height="16" rx="3"/>
-<rect class="o" x="604" y="316" width="143.3" height="16" rx="3"/>
+<rect class="k" x="604" y="316" width="174" height="16" rx="3"/>
+<rect class="o" x="604" y="316" width="140.1" height="16" rx="3"/>
 <text x="852" y="329" text-anchor="end">19.4 ms</text>
 <text x="462" y="354">VS Code</text>
-<rect class="k" x="604" y="341" width="178" height="16" rx="3"/>
-<rect class="o" x="604" y="341" width="178.0" height="16" rx="3"/>
+<rect class="k" x="604" y="341" width="174" height="16" rx="3"/>
+<rect class="o" x="604" y="341" width="174.0" height="16" rx="3"/>
 <text x="852" y="354" text-anchor="end">24.1 ms</text>
 </svg>

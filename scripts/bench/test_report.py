@@ -393,15 +393,36 @@ class ReadmeCharts(unittest.TestCase):
     def setUp(self):
         self.editors = report.latest_editors()
 
-    def test_every_measured_editor_is_drawn(self):
+    def test_every_bar_and_value_is_the_measured_one(self):
+        bar = re.compile(r'<text [^>]*>([^<]+)</text>\n<rect class="k"[^>]*width="([\d.]+)"[^>]*>\n'
+                         r'<rect class="([to])"[^>]*width="([\d.]+)"[^>]*>\n<text [^>]*>([^<]+)</text>')
+        for plat, e in self.editors.items():
+            want = []
+            for label, unit, vals in report.readme_values(e, plat):
+                top = max(v for _a, v in vals)
+                want += [(a.replace("Visual Studio Code", "VS Code"), "t" if a == "Text³" else "o", v / top,
+                          report.readme_fmt(v, unit) + "*" * bool(report.readme_failed(e, label, a)[0]))
+                         for a, v in vals]
+            for name in (f"readme-{plat}.svg", f"readme-{plat}-phone.svg"):
+                got = bar.findall((report.CHARTS / name).read_text(encoding="utf-8"))
+                self.assertEqual([(a, c, v) for a, _k, c, _w, v in got], [(a, c, v) for a, c, _s, v in want], name)
+                for (a, track, _c, w, _v), (_a, _c2, share, _v2) in zip(got, want):
+                    self.assertAlmostEqual(float(w) / float(track), share, delta=0.002, msg=(name, a))
+
+    def test_every_measured_editor_is_named_in_every_row(self):
         for plat, e in self.editors.items():
             svg = (report.CHARTS / f"readme-{plat}.svg").read_text(encoding="utf-8")
-            rows = report.readme_values(e, plat)
-            self.assertEqual([r[0] for r in rows], list(report.README_ROWS), plat)
+            self.assertEqual([r[0] for r in report.readme_values(e, plat)], list(report.README_ROWS), plat)
             for x in e["editors"]:
                 if not report.is_variant(x["app"]):
-                    name = {"Visual Studio Code": "VS Code"}.get(x["app"], x["app"])
-                    self.assertEqual(svg.count(f">{name}</text>"), len(rows), (plat, name))
+                    name = x["app"].replace("Visual Studio Code", "VS Code")
+                    self.assertEqual(svg.count(f">{name}</text>"), len(report.README_ROWS), (plat, name))
+
+    def test_partly_failed_runs_are_said(self):
+        svg = (report.CHARTS / "readme-linux.svg").read_text(encoding="utf-8")
+        failed = report.readme_failed(self.editors["linux"], "Open a 100 MB file", "gedit")
+        if failed[0]:
+            self.assertIn(f"gedit, open a 100 MB file: {failed[0]} of {failed[1]} runs failed", svg)
 
     def test_bars_start_at_zero_and_are_linear(self):
         e = {"date": "2026-01-01", "editors": [{"app": a} for a in ("Text³", "Other", "Third")],
@@ -409,7 +430,7 @@ class ReadmeCharts(unittest.TestCase):
                                      "Other": {"summary": {"window_ms_median": 100, "rss_mib_median": 1}},
                                      "Third": {"summary": {}}}}}
         with tempfile.TemporaryDirectory() as tmp:
-            report.readme_chart(e, "linux", "x", Path(tmp) / "c.svg")
+            report.readme_chart(e, "linux", Path(tmp) / "c.svg")
             svg = (Path(tmp) / "c.svg").read_text(encoding="utf-8")
         ours = float(re.search(r'class="t"[^>]*width="([\d.]+)"', svg)[1])
         other = float(re.search(r'class="o"[^>]*width="([\d.]+)"', svg)[1])
@@ -419,7 +440,7 @@ class ReadmeCharts(unittest.TestCase):
     def test_readme_text_matches_the_charts(self):
         page = (report.REPO / "README.md").read_text(encoding="utf-8")
         for plat, e in self.editors.items():
-            self.assertIn(f"![{report.readme_alt(e, plat)}](docs/performance/readme-{plat}.svg)", page)
+            self.assertIn(f'src="docs/performance/readme-{plat}.svg" alt="{report.readme_alt(e, plat)}"', page)
 
 
 if __name__ == "__main__":

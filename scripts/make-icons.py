@@ -44,6 +44,7 @@ was a white smudge), up to 48 px the T with a larger, heavier three.
 Usage: python3 scripts/make-icons.py [--msix | --store]
 """
 
+import base64
 import json
 import math
 import os
@@ -331,28 +332,192 @@ def social_preview(lock):
                'Light, fast, native text editor</text>', title="Text³")
 
 
-def readme_banner(lock):
-    """The top of the README (#1099): the lockup unchanged on neutral gray,
-    beside an ochre field with an abstract page of text: the lines and
-    caret of an editor, not a second mark."""
+def iso(cx, cy, s):
+    """The three visible faces of an isometric cube whose near corner is
+    (cx, cy), as transforms of an s x s square: left, right and top."""
+    a, b = math.cos(math.pi / 6), 0.5
+    return (f"matrix({a:.4f} {b} 0 1 {cx - a * s:.2f} {cy - b * s:.2f})",
+            f"matrix({a:.4f} {-b} 0 1 {cx:.2f} {cy:.2f})",
+            f"matrix({a:.4f} {b} {-a:.4f} {b} {cx:.2f} {cy - s:.2f})")
+
+
+def code_face():
+    """A page of code, 400 units wide, in ochre, white and grey only
+    (BRAND.md: the app's green never sits beside ochre)."""
+    o, w, g, d = "#F0B24F", "#F4F4F4", "#8C8C86", "#D9A867"
+    code = [[(o, "fn "), (w, "cube"), (g, "(text: &"), (d, "str"), (g, ") {")],
+            [(o, "    let "), (w, "mut out = "), (d, "String"), (g, "::new();")],
+            [(o, "    for "), (w, "line "), (o, "in "), (w, "text.lines() {")],
+            [(o, "        if "), (w, "line.is_empty() {")],
+            [(o, "            continue"), (g, ";")],
+            [(g, "        }")],
+            [(w, "        out.push_str(line);")],
+            [(w, "        out.push("), (d, "'\\n'"), (g, ");")],
+            [(g, "    }")],
+            [(g, "    save("), (w, "&amp;out"), (g, ")")],
+            [(g, "}")]]
+    rows = []
+    for i, parts in enumerate(code):
+        y = 84 + i * 28
+        spans = "".join(f'<tspan fill="{c}">{t.replace("&", "&amp;") if "&amp;" not in t else t}</tspan>'
+                        for c, t in parts)
+        rows.append(f'<text x="22" y="{y}" fill="#6B6B65">{i + 1:>2}</text>'
+                    f'<text x="56" y="{y}" xml:space="preserve">{spans}</text>')
+    return (f'<rect width="400" height="400" fill="{INK}"/><rect width="400" height="46" fill="#34342D"/>'
+            f'<rect x="18" y="12" width="112" height="34" fill="{INK}"/><rect x="18" y="10" width="112" height="3" '
+            f'fill="{PLATE[0]}"/><text x="34" y="34" fill="{w}" font-size="15">cube.rs</text>'
+            f'<rect y="230" width="400" height="28" fill="#FFFFFF" opacity=".06"/>'
+            f'<g font-size="17">{"".join(rows)}</g>')
+
+
+def preview_face():
+    """The same width as a Markdown preview: heading, tasks, a diagram."""
+    def line(x, y, w):
+        return f'<rect x="{x}" y="{y}" width="{w}" height="9" rx="4.5" fill="#B9B9B3"/>'
+
+    def box(x, y, label, fill="#FFFFFF"):
+        return (f'<rect x="{x}" y="{y}" width="92" height="42" rx="7" fill="{fill}" stroke="{INK}" '
+                f'stroke-width="2.5"/><text x="{x + 46}" y="{y + 27}" text-anchor="middle" font-size="17" '
+                f'fill="{INK}">{label}</text>')
+
+    tasks = "".join(
+        f'<rect x="34" y="{y}" width="20" height="20" rx="4" fill="{PLATE[0] if done else WHITE}" '
+        f'stroke="{INK}" stroke-width="2"/>'
+        + (f'<path d="M38 {y + 10}l5 5 8-10" fill="none" stroke="{INK}" stroke-width="3"/>' if done else "")
+        + line(68, y + 6, w) for y, w, done in ((142, 190, True), (174, 236, True), (206, 150, False)))
+    arrows = "".join(f'<path d="{d}" fill="none" stroke="{INK}" stroke-width="2.5"/>' for d in
+                     ("M126 301H154", "M246 301H260V275H274", "M260 301V337H274"))
+    return ('<rect width="400" height="400" fill="#FBFBFA"/>'
+            f'<text x="34" y="66" font-family="Arial, sans-serif" font-size="38" font-weight="700" fill="{INK}">Release notes</text>'
+            '<rect x="34" y="82" width="332" height="2" fill="#D4D4D4"/>'
+            + line(34, 104, 300) + tasks + arrows + box(34, 280, "Write") + box(154, 280, "Check", "#F5D9A6")
+            + box(274, 254, "Ship") + box(274, 316, "Fix"))
+
+
+def grid_face():
+    """A table of data, seen from above."""
+    cells = []
+    for r in range(8):
+        for c in range(5):
+            x, y = c * 80, r * 50
+            fill = "#F0B24F" if r == 0 else "#FFE9C4" if r % 2 else "#FFF4DF"
+            if (r, c) == (3, 2):
+                fill = WHITE
+            cells.append(f'<rect x="{x}" y="{y}" width="80" height="50" fill="{fill}" stroke="#D9A24A" '
+                         'stroke-width="1.5"/>')
+            w = (44, 30, 52, 38, 26)[(r * 2 + c) % 5]
+            cells.append(f'<rect x="{x + 14}" y="{y + 20}" width="{w}" height="10" rx="5" '
+                         f'fill="{INK}" opacity="{".85" if r == 0 else ".5"}"/>')
+    return "".join(cells) + f'<rect x="160" y="150" width="80" height="50" fill="none" stroke="{INK}" stroke-width="5"/>'
+
+
+def block(cx, cy, s, tones):
+    """A plain small cube: left, right and top in one ochre's shades, with
+    a lit edge."""
+    a, faces = math.cos(math.pi / 6) * s, zip(iso(cx, cy, s), tones)
+    return "".join(f'<rect width="{s}" height="{s}" fill="{c}" transform="{t}"/>' for t, c in faces) + (
+        f'<path d="M{cx - a:.1f} {cy - s / 2:g}L{cx} {cy}L{cx + a:.1f} {cy - s / 2:g}M{cx} {cy}V{cy + s}" '
+        f'fill="none" stroke="{WHITE}" stroke-opacity=".35" stroke-width="1.5"/>')
+
+
+# README banner (#1099): size, and the big cube's near corner and side.
+BANNER, CUBE = (1760, 640), (1330, 332, 270)
+
+
+def readme_banner_back(lock):
+    """The still part: neutral gray with the unchanged lockup and the
+    description, and the lit ochre field."""
     lw, lh = view_box(lock)
-    w, h, split, word = 1760, 480, 1130, 700
-    rows = [(0, 250, 0), (44, 330, 1), (44, 190, 0), (88, 300, 0), (88, 210, 1), (44, 270, 0), (0, 160, 0)]
-    page = []
-    for i, (indent, length, light) in enumerate(rows):
-        x, y = split + 120 + indent, 72 + i * 50
-        page.append(f'<rect x="{split + 56}" y="{y}" width="26" height="16" rx="8" fill="{INK}" opacity=".35"/>'
-                    f'<rect x="{x}" y="{y}" width="{length}" height="16" rx="8" '
-                    f'fill="{WHITE if light else INK}"/>')
-    caret = f'<rect x="{split + 120 + 160 + 14}" y="{72 + 6 * 50 - 11}" width="6" height="38" fill="{INK}"/>'
-    return svg(w, h, f'<g clip-path="url(#card)"><rect width="{w}" height="{h}" fill="#F4F4F4"/>'
-               f'<path d="M{split + 40} 0H{w}V{h}H{split - 40}Z" fill="{PLATE[1]}"/>'
-               + "".join(page) + caret + "</g>"
-               + nested(lock, 84, 84, word, word * lh / lw)
-               + '<g font-family="Arial, sans-serif" font-size="34" fill="#333333">'
-               '<text x="96" y="352">Native, open-source text editor</text>'
-               '<text x="96" y="398">for everyday text, code and Markdown</text></g>',
-               f'<clipPath id="card"><rect width="{w}" height="{h}" rx="24"/></clipPath>', title="Text³")
+    (w, h), (cx, cy, _s), word = BANNER, CUBE, 720
+    defs = (gradient("field", "#F6C46D", "#C97C1C")
+            + f'<linearGradient id="paper" x1="0" y1="0" x2="1" y2="1"><stop offset="0" stop-color="{WHITE}"/>'
+            '<stop offset="1" stop-color="#EAEAEA"/></linearGradient>'
+            f'<radialGradient id="glow"><stop offset="0" stop-color="{WHITE}" stop-opacity=".85"/>'
+            f'<stop offset=".45" stop-color="#FFE3B0" stop-opacity=".4"/>'
+            '<stop offset="1" stop-color="#FFE3B0" stop-opacity="0"/></radialGradient>'
+            '<filter id="soft" x="-50%" y="-50%" width="200%" height="200%"><feGaussianBlur stdDeviation="16"/></filter>'
+            f'<clipPath id="card"><rect width="{w}" height="{h}" rx="28"/></clipPath>'
+            f'<clipPath id="slant"><path d="M1090 0H{w}V{h}H880Z"/></clipPath>')
+    step = 78  # the isometric floor's lines, faint
+    floor = "".join(f'<path d="M{x} 0l{h * 1.7321:.0f} {h}M{x} 0l{-h * 1.7321:.0f} {h}"/>'
+                    for x in range(-400, 3200, step * 2))
+    field = (f'<path d="M1090 0H{w}V{h}H880Z" fill="#5A3808" opacity=".35" filter="url(#soft)"/>'
+             f'<path d="M1090 0H{w}V{h}H880Z" fill="url(#field)"/>'
+             f'<g clip-path="url(#slant)"><g fill="none" stroke="{WHITE}" stroke-opacity=".13" stroke-width="1.5">{floor}</g>'
+             f'<path d="M1090 0H1230L1020 {h}H880Z" fill="{WHITE}" opacity=".18"/>'
+             f'<circle cx="{cx}" cy="{cy - 30}" r="470" fill="url(#glow)"/></g>'
+             f'<path d="M1090 0L880 {h}" stroke="{WHITE}" stroke-width="3" opacity=".8"/>')
+    return svg(w, h, f'<g clip-path="url(#card)"><rect width="{w}" height="{h}" fill="url(#paper)"/>{field}</g>'
+               + nested(lock, 76, 150, word, word * lh / lw)
+               + '<g font-family="Arial, sans-serif" font-size="36" fill="#333333">'
+               '<text x="90" y="436">Native, open-source text editor</text>'
+               '<text x="90" y="484">for everyday text, code and Markdown</text></g>', defs, title="Text³")
+
+
+def cube_outline():
+    cx, cy, s = CUBE
+    a = math.cos(math.pi / 6) * s
+    return (f"M{cx} {cy - s}L{cx + a:.1f} {cy - s / 2:g}V{cy + s / 2:g}L{cx} {cy + s}"
+            f"L{cx - a:.1f} {cy + s / 2:g}V{cy - s / 2:g}Z")
+
+
+def readme_banner_cube():
+    """The cube alone, transparent around it: code, a Markdown preview and
+    a table of data on its sides, shaded away from the light."""
+    (w, h), (cx, cy, s) = BANNER, CUBE
+    a, k = math.cos(math.pi / 6) * s, s / 400
+    faces = zip(iso(*CUBE), (code_face(), preview_face(), grid_face()), ("dark", "side", "lit"))
+    cube = "".join(f'<g transform="{t} scale({k:.4f})">{body}<rect width="400" height="400" fill="url(#{shade})"/></g>'
+                   for t, body, shade in faces)
+    defs = ('<linearGradient id="dark" x1="0" y1="0" x2="1" y2="1"><stop offset="0" stop-color="#FFFFFF" '
+            'stop-opacity=".12"/><stop offset="1" stop-color="#000000" stop-opacity=".25"/></linearGradient>'
+            '<linearGradient id="side" x1="0" y1="0" x2="1" y2="1"><stop offset=".3" stop-color="#7A4A08" '
+            'stop-opacity="0"/><stop offset="1" stop-color="#7A4A08" stop-opacity=".28"/></linearGradient>'
+            '<linearGradient id="lit" x1="0" y1="0" x2="1" y2="1"><stop offset="0" stop-color="#FFFFFF" '
+            'stop-opacity=".55"/><stop offset=".7" stop-color="#FFFFFF" stop-opacity="0"/></linearGradient>')
+    edges = (f'<path d="M{cx} {cy}V{cy + s}M{cx - a:.1f} {cy - s / 2:g}L{cx} {cy}L{cx + a:.1f} {cy - s / 2:g}" '
+             f'fill="none" stroke="{WHITE}" stroke-opacity=".7" stroke-width="2.5"/>')
+    return svg(w, h, f'<g font-family="Menlo, Consolas, monospace">{cube}</g>{edges}', defs)
+
+
+def readme_banner(back, cube):
+    """The top of the README (#1099): "Text Cubed" as a picture, never used
+    as a mark. back and cube are PNG bytes, so the text needs no font. The
+    motion is slow and small, and stops for people who ask for less of it."""
+    (w, h), (cx, cy, s) = BANNER, CUBE
+    a = math.cos(math.pi / 6) * s
+    pale, mid, dark = ("#C0761A", "#DE962E", "#F9CF86"), ("#AE6917", "#CD8425", "#F0BA62"), ("#1E1E19", "#38382F", "#5C5C50")
+
+    def image(png):
+        return (f'<image width="{w}" height="{h}" href="data:image/png;base64,'
+                f'{base64.b64encode(png).decode()}"/>')
+
+    # (x, y, side, tones, class): far ones are out of focus.
+    far = "".join(block(*b) for b in ((1130, 86, 22, dark), (1545, 52, 24, pale), (1052, 330, 18, pale), (1628, 330, 20, mid)))
+    near = "".join(f'<g class="f{n % 3}">{block(*b)}</g>' for n, b in enumerate((
+        (1006, 160, 46, pale), (946, 505, 64, mid), (1092, 560, 34, dark),
+        (1660, 140, 60, dark), (1712, 460, 84, pale), (1590, 566, 38, mid))))
+    shadow = (f'<path class="s" d="M{cx - a:.1f} {cy + s / 2 + 26:g}L{cx} {cy + s + 24}L{cx + a:.1f} {cy + s / 2 + 26:g}'
+              f'L{cx} {cy + 60}Z" fill="#4A2D05" opacity=".6" filter="url(#soft)"/>')
+    caret = (f'<g transform="{iso(*CUBE)[0]} scale({s / 400:.4f})"><rect class="b" x="335" y="233" width="4" '
+             f'height="22" fill="#F0B24F"/></g>')
+    sweep = (f'<g clip-path="url(#hex)"><path class="l" d="M{cx - 420} 0h110l-160 {h}h-110Z" fill="{WHITE}" '
+             'opacity=".28" filter="url(#haze)"/></g>')
+    style = ("<style>@keyframes f{50%{transform:translateY(-12px)}}@keyframes g{50%{transform:translateY(-7px)}}"
+             "@keyframes s{50%{opacity:.42}}@keyframes b{50%{opacity:0}}"
+             "@keyframes l{0%,55%{transform:translateX(0)}85%,to{transform:translateX(1000px)}}"
+             ".f0{animation:f 9s ease-in-out infinite}.f1{animation:f 12s ease-in-out -4s infinite}"
+             ".f2{animation:f 10s ease-in-out -7s infinite}.c{animation:g 11s ease-in-out infinite}"
+             ".s{animation:s 11s ease-in-out infinite}.b{animation:b 1.2s steps(1) infinite}"
+             ".l{animation:l 14s ease-in-out infinite}"
+             "@media (prefers-reduced-motion:reduce){*{animation:none!important}}</style>")
+    defs = ('<filter id="soft" x="-50%" y="-50%" width="200%" height="200%"><feGaussianBlur stdDeviation="24"/></filter>'
+            '<filter id="haze" x="-50%" y="-50%" width="200%" height="200%"><feGaussianBlur stdDeviation="14"/></filter>'
+            '<filter id="blur" x="-50%" y="-50%" width="200%" height="200%"><feGaussianBlur stdDeviation="3"/></filter>'
+            f'<clipPath id="card"><rect width="{w}" height="{h}" rx="28"/></clipPath>'
+            f'<clipPath id="hex"><path d="{cube_outline()}"/></clipPath>')
+    return svg(w, h, f'{style}<g clip-path="url(#card)">{image(back)}<g filter="url(#blur)">{far}</g>{shadow}{near}'
+               f'<g class="c">{image(cube)}{caret}{sweep}</g></g>', defs, title="Text³")
 
 
 class Renderer:
@@ -642,7 +807,13 @@ def main():
         render(m["text3-lockup-dark.svg"], os.path.join(BRAND, "about-lockup-dark.png"), 640)
         render(social_preview(lock),
                os.path.join(BRAND, "social-preview.png"), 1280)
-        render(readme_banner(lock), os.path.join(BRAND, "readme-banner.png"), 1760)
+        layers = []
+        for n, layer in enumerate((readme_banner_back(lock), readme_banner_cube())):
+            p = os.path.join(tmp, f"banner-{n}.png")
+            render(layer, p, BANNER[0])
+            with open(p, "rb") as f:
+                layers.append(f.read())
+        write(os.path.join(BRAND, "readme-banner.svg"), readme_banner(*layers))
 
         # Website icons.
         write(os.path.join(WEB, "favicon.svg"), icon("tile", "32"))

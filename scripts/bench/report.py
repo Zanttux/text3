@@ -795,16 +795,34 @@ def readme_missing(e, vals):
     return [x["app"] for x in e["editors"] if x["app"] not in have and not is_variant(x["app"])]
 
 
-def readme_chart(e, plat, sub, path):
+def readme_machine(e, plat):
+    """The machine measured on, from the run's note."""
+    note = e.get("note") or ""
+    if "virtual machine" in note:
+        return "virtual machine without a GPU"
+    return note.split(": ", 1)[-1].split(",")[0].split(" with ")[0] or gpu_name(e) or plat
+
+
+def readme_failed(e, label, app):
+    """(failed, runs) of an editor in a row, (0, 0) when every run worked."""
+    wl = next(r[1] for r in SCORE_ROWS if r[0] == label)
+    s = e["workloads"].get(wl, {}).get(app, {}).get("summary", {})
+    return (s["failed"], s["runs"]) if s.get("failed") else (0, 0)
+
+
+def readme_chart(e, plat, path, columns=2):
     """One system's card: a group of bars per row, from zero, linear. The
     card has its own background, as GitHub's theme can differ from the
-    system's, which is the one a picture sees."""
+    system's, which is the one a picture sees. columns=1 is for phones."""
     groups = readme_values(e, plat)
-    width, pad, gutter, line, name_w, value_w = 880, 28, 44, 25, 142, 70
-    col = (width - 2 * pad - gutter) / 2
+    width, pad, gutter, line, name_w, value_w = 880 if columns == 2 else 440, 28, 44, 25, 142, 74
+    col = (width - 2 * pad - gutter * (columns - 1)) / columns
+    notes = [f"* {app}, {label[0].lower() + label[1:]}: {f} of {n} runs failed; median of the rest"
+             for label, _u, vals in groups for app, _v in vals
+             for f, n in [readme_failed(e, label, app)] if f]
     bars = max((len(v) + len(readme_missing(e, v)) for _l, _u, v in groups), default=0)
     group_h, top = 34 + bars * line + 18, 84
-    height = top + (len(groups) + 1) // 2 * group_h + 6
+    height = top + -(-len(groups) // columns) * group_h + 6 + 22 * len(notes)
     t3 = next((x for x in e["editors"] if x["app"] == "Text³"), {})
     out = [
         f'<svg xmlns="http://www.w3.org/2000/svg" width="{width}" height="{height}" '
@@ -821,13 +839,13 @@ def readme_chart(e, plat, sub, path):
         f'A9.5 9.5 0 0 1 {width - 1} 10.5V62Z"/>',
         f'<line class="l" x1="1" y1="62" x2="{width - 1}" y2="62"/>',
         f'<text x="{pad}" y="28" font-size="18" font-weight="700">{EDITOR_TITLES[plat]}</text>',
-        f'<text x="{pad}" y="49" class="m" font-size="13">{escape(sub)} · '
+        f'<text x="{pad}" y="49" class="m" font-size="13">{escape(readme_machine(e, plat))} · '
         f'Text³ {escape(t3.get("version") or "")} · {e["date"]}</text>',
         f'<text x="{width - pad}" y="28" text-anchor="end" class="m" font-size="13">'
         "Shorter is better</text>",
     ]
     for i, (label, unit, vals) in enumerate(groups):
-        x, y = pad + (i % 2) * (col + gutter), top + i // 2 * group_h
+        x, y = pad + i % columns * (col + gutter), top + i // columns * group_h
         track, vmax = col - name_w - value_w, max(v for _a, v in vals)
         out.append(f'<text x="{x:g}" y="{y + 16}" font-size="15" font-weight="600">'
                    f"{escape(label)}</text>")
@@ -841,12 +859,15 @@ def readme_chart(e, plat, sub, path):
             out.append(f'<rect class="{"t" if ours else "o"}" x="{x + name_w:g}" y="{by}" '
                        f'width="{track * v / vmax:.1f}" height="16" rx="3"/>')
             out.append(f'<text x="{x + col:g}" y="{by + 13}" text-anchor="end"{bold}>'
-                       f"{readme_fmt(v, unit)}</text>")
+                       f"{readme_fmt(v, unit)}{'*' if readme_failed(e, label, app)[0] else ''}</text>")
         for j, app in enumerate(readme_missing(e, vals), len(vals)):
             by = y + 30 + j * line
             out.append(f'<text x="{x:g}" y="{by + 13}" class="m">{escape(app)}</text>')
             out.append(f'<text x="{x + col:g}" y="{by + 13}" text-anchor="end" class="m">'
                        "failed</text>")
+    for i, note in enumerate(notes):
+        out.append(f'<text x="{pad}" y="{height - 16 - 22 * (len(notes) - 1 - i)}" class="m" '
+                   f'font-size="{13 if columns == 2 else 11}">{escape(note)}</text>')
     out.append("</svg>")
     write(path, "\n".join(out) + "\n")
 
@@ -1092,10 +1113,10 @@ def generate(out, charts_dir):
     editors = latest_editors()
     scoreboard(editors, compares[-1] if compares else None, charts_dir / "scoreboard.svg")
     scoreboard_json(editors, compares[-1] if compares else None, charts_dir / "scoreboard.json")
-    subs = score_cells(editors, None)
     for plat, e in editors.items():
         if plat in EDITOR_TITLES:
-            readme_chart(e, plat, subs[EDITOR_TITLES[plat]][1], charts_dir / f"readme-{plat}.svg")
+            readme_chart(e, plat, charts_dir / f"readme-{plat}.svg")
+            readme_chart(e, plat, charts_dir / f"readme-{plat}-phone.svg", columns=1)
     for plat in ("macos", "linux", "windows"):
         if plat in editors:
             md += editors_section(editors[plat], charts_dir)

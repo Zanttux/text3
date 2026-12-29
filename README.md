@@ -1,5 +1,5 @@
 <p align="center">
-  <img src="assets/brand/readme-banner.png" alt="Text³: native, open-source text editor for everyday text, code and Markdown" width="880">
+  <img src="assets/brand/readme-banner.svg" alt="Text³: native, open-source text editor for everyday text, code and Markdown" width="880">
 </p>
 
 <p align="center">
@@ -29,7 +29,8 @@
 
 # Text³
 
-Text³ (“Text Cubed”) is written in Rust for Windows, macOS and Linux. It
+Text³ (“Text Cubed”) is a native, open-source text editor for everyday
+text, code and Markdown, written in Rust for Windows, macOS and Linux. It
 works offline, with no account, ads or telemetry, and every feature is free.
 
 > **Status: pre-alpha.** Download the latest release,
@@ -43,21 +44,32 @@ works offline, with no account, ads or telemetry, and every feature is free.
 
 ## Fast and light
 
-Measured, not claimed: the same four tests on every system, with every
-editor that was measured, also where Text³ is not first. All tests, ranks,
-machines and methods: [docs/PERFORMANCE.md](docs/PERFORMANCE.md).
+Measured, not claimed: four of our eight tests, the same on every system,
+with every editor that was measured, also where Text³ is not first. Its
+lowest place is 6th of 8, on Linux without a GPU. All eight tests, ranks,
+machines and methods: [docs/PERFORMANCE.md](docs/PERFORMANCE.md#all-ranks).
 
-![Windows. Start-up: Text³ 293 ms, 2nd of 5. Open a 100 MB file: Text³ 309 ms, 1st of 5. Memory, small file: Text³ 92 MiB, 3rd of 5. Typing latency: Text³ 15.4 ms, 3rd of 5.](docs/performance/readme-windows.svg)
+<picture>
+  <source media="(max-width: 600px)" srcset="docs/performance/readme-windows-phone.svg">
+  <img src="docs/performance/readme-windows.svg" alt="Windows. Start-up: Text³ 293 ms, 2nd of 5. Open a 100 MB file: Text³ 309 ms, 1st of 5. Memory, small file: Text³ 92 MiB, 3rd of 5. Typing latency: Text³ 15.4 ms, 3rd of 5." width="880">
+</picture>
 
-![macOS. Start-up: Text³ 286 ms, 1st of 4. Open a 100 MB file: Text³ 323 ms, 1st of 4. Memory, small file: Text³ 106 MiB, 2nd of 4. Typing latency: Text³ 12.3 ms, 1st of 4.](docs/performance/readme-macos.svg)
+<picture>
+  <source media="(max-width: 600px)" srcset="docs/performance/readme-macos-phone.svg">
+  <img src="docs/performance/readme-macos.svg" alt="macOS. Start-up: Text³ 286 ms, 1st of 4. Open a 100 MB file: Text³ 323 ms, 1st of 4. Memory, small file: Text³ 106 MiB, 2nd of 4. Typing latency: Text³ 12.3 ms, 1st of 4." width="880">
+</picture>
 
-![Linux. Start-up: Text³ 500 ms, 1st of 8. Open a 100 MB file: Text³ 1.7 s, 1st of 7. Memory, small file: Text³ 142 MiB, 5th of 8. Typing latency: Text³ 28.5 ms, 5th of 8.](docs/performance/readme-linux.svg)
+<picture>
+  <source media="(max-width: 600px)" srcset="docs/performance/readme-linux-phone.svg">
+  <img src="docs/performance/readme-linux.svg" alt="Linux. Start-up: Text³ 500 ms, 1st of 8. Open a 100 MB file: Text³ 1.7 s, 1st of 7. Memory, small file: Text³ 142 MiB, 5th of 8. Typing latency: Text³ 28.5 ms, 5th of 8." width="880">
+</picture>
 
 ### Why another editor, and where others win
 
 - Why: most editors that open large files and start quickly are bare, and the full-featured ones are heavy, so Text³ aims to be both light and complete, with no account or telemetry.
 - Where it wins: on the Apple M5 it is first in start-up, opening 10 MB and 100 MB files, typing and Page Down, and on Linux it is first to start and to open a 100 MB file.
 - Where it loses: on Linux without a GPU (a virtual machine) it is 5th of 8 in typing (28.5 ms against gedit's 14.4 ms) and 6th in Page Down, because every frame is drawn in software; a CPU renderer is planned (#292).
+- On Windows: it is first in opening 10 MB and 100 MB files, second in start-up behind Sublime Text, and third in typing, Page Down and memory with a small file.
 - Where it loses: it is second in memory on the Mac (behind TextEdit) and 5th of 8 with a small file on that Linux machine (142 MiB against Geany's 76.8 MiB).
 - Missing: no extensions that run code, only data packages with languages, themes and recipes (VS Code, Sublime Text and Notepad++ have full ones), and Linux and some Windows and Mac builds are untried by a person; every number, machine and method is in [docs/PERFORMANCE.md](docs/PERFORMANCE.md).
 

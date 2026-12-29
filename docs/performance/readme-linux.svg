@@ -1,140 +1,141 @@
-<svg xmlns="http://www.w3.org/2000/svg" width="880" height="594" viewBox="0 0 880 594" role="img" font-family="-apple-system,Segoe UI,sans-serif" font-size="14">
+<svg xmlns="http://www.w3.org/2000/svg" width="880" height="616" viewBox="0 0 880 616" role="img" font-family="-apple-system,Segoe UI,sans-serif" font-size="14">
 <title>Linux. Start-up: Text³ 500 ms, 1st of 8. Open a 100 MB file: Text³ 1.7 s, 1st of 7. Memory, small file: Text³ 142 MiB, 5th of 8. Typing latency: Text³ 28.5 ms, 5th of 8.</title>
 <style>.c{fill:#FFFFFF;stroke:#D4D4D4}.h{fill:#F4F4F4}.l{stroke:#D4D4D4}.k{fill:#EDEDED}.o{fill:#A3A3A3}text{fill:#333333}.m{fill:#666666}@media (prefers-color-scheme:dark){.c{fill:#1A1A1A;stroke:#404040}.h{fill:#262626}.l{stroke:#404040}.k{fill:#2B2B2B}.o{fill:#757575}text{fill:#E6E6E6}.m{fill:#A8A8A8}}.t{fill:#E5A13B}</style>
-<rect class="c" x=".5" y=".5" width="879" height="593" rx="10"/>
+<rect class="c" x=".5" y=".5" width="879" height="615" rx="10"/>
 <path class="h" d="M1 62V10.5A9.5 9.5 0 0 1 10.5 1H869.5A9.5 9.5 0 0 1 879 10.5V62Z"/>
 <line class="l" x1="1" y1="62" x2="879" y2="62"/>
 <text x="28" y="28" font-size="18" font-weight="700">Linux</text>
-<text x="28" y="49" class="m" font-size="13">8 editors · VM, no GPU · Text³ 0.2.6 · 2026-12-23</text>
+<text x="28" y="49" class="m" font-size="13">virtual machine without a GPU · Text³ 0.2.6 · 2026-12-23</text>
 <text x="852" y="28" text-anchor="end" class="m" font-size="13">Shorter is better</text>
 <text x="28" y="100" font-size="15" font-weight="600">Start-up</text>
 <text x="28" y="127" font-weight="700">Text³</text>
-<rect class="k" x="170" y="114" width="178" height="16" rx="3"/>
-<rect class="t" x="170" y="114" width="12.9" height="16" rx="3"/>
+<rect class="k" x="170" y="114" width="174" height="16" rx="3"/>
+<rect class="t" x="170" y="114" width="12.6" height="16" rx="3"/>
 <text x="418" y="127" text-anchor="end" font-weight="700">500 ms</text>
 <text x="28" y="152">Geany</text>
-<rect class="k" x="170" y="139" width="178" height="16" rx="3"/>
-<rect class="o" x="170" y="139" width="14.9" height="16" rx="3"/>
+<rect class="k" x="170" y="139" width="174" height="16" rx="3"/>
+<rect class="o" x="170" y="139" width="14.5" height="16" rx="3"/>
 <text x="418" y="152" text-anchor="end">574 ms</text>
 <text x="28" y="177">Mousepad</text>
-<rect class="k" x="170" y="164" width="178" height="16" rx="3"/>
-<rect class="o" x="170" y="164" width="16.9" height="16" rx="3"/>
+<rect class="k" x="170" y="164" width="174" height="16" rx="3"/>
+<rect class="o" x="170" y="164" width="16.6" height="16" rx="3"/>
 <text x="418" y="177" text-anchor="end">654 ms</text>
 <text x="28" y="202">gedit</text>
-<rect class="k" x="170" y="189" width="178" height="16" rx="3"/>
-<rect class="o" x="170" y="189" width="20.2" height="16" rx="3"/>
+<rect class="k" x="170" y="189" width="174" height="16" rx="3"/>
+<rect class="o" x="170" y="189" width="19.7" height="16" rx="3"/>
 <text x="418" y="202" text-anchor="end">780 ms</text>
 <text x="28" y="227">Sublime Text</text>
-<rect class="k" x="170" y="214" width="178" height="16" rx="3"/>
-<rect class="o" x="170" y="214" width="26.4" height="16" rx="3"/>
+<rect class="k" x="170" y="214" width="174" height="16" rx="3"/>
+<rect class="o" x="170" y="214" width="25.8" height="16" rx="3"/>
 <text x="418" y="227" text-anchor="end">1.0 s</text>
 <text x="28" y="252">Kate</text>
-<rect class="k" x="170" y="239" width="178" height="16" rx="3"/>
-<rect class="o" x="170" y="239" width="38.2" height="16" rx="3"/>
+<rect class="k" x="170" y="239" width="174" height="16" rx="3"/>
+<rect class="o" x="170" y="239" width="37.4" height="16" rx="3"/>
 <text x="418" y="252" text-anchor="end">1.5 s</text>
 <text x="28" y="277">GNOME Text Editor</text>
-<rect class="k" x="170" y="264" width="178" height="16" rx="3"/>
-<rect class="o" x="170" y="264" width="67.2" height="16" rx="3"/>
+<rect class="k" x="170" y="264" width="174" height="16" rx="3"/>
+<rect class="o" x="170" y="264" width="65.7" height="16" rx="3"/>
 <text x="418" y="277" text-anchor="end">2.6 s</text>
 <text x="28" y="302">VS Code</text>
-<rect class="k" x="170" y="289" width="178" height="16" rx="3"/>
-<rect class="o" x="170" y="289" width="178.0" height="16" rx="3"/>
+<rect class="k" x="170" y="289" width="174" height="16" rx="3"/>
+<rect class="o" x="170" y="289" width="174.0" height="16" rx="3"/>
 <text x="418" y="302" text-anchor="end">6.9 s</text>
 <text x="462" y="100" font-size="15" font-weight="600">Open a 100 MB file</text>
 <text x="462" y="127" font-weight="700">Text³</text>
-<rect class="k" x="604" y="114" width="178" height="16" rx="3"/>
+<rect class="k" x="604" y="114" width="174" height="16" rx="3"/>
 <rect class="t" x="604" y="114" width="1.7" height="16" rx="3"/>
 <text x="852" y="127" text-anchor="end" font-weight="700">1.7 s</text>
 <text x="462" y="152">Geany</text>
-<rect class="k" x="604" y="139" width="178" height="16" rx="3"/>
+<rect class="k" x="604" y="139" width="174" height="16" rx="3"/>
 <rect class="o" x="604" y="139" width="3.5" height="16" rx="3"/>
 <text x="852" y="152" text-anchor="end">3.4 s</text>
 <text x="462" y="177">Kate</text>
-<rect class="k" x="604" y="164" width="178" height="16" rx="3"/>
-<rect class="o" x="604" y="164" width="3.9" height="16" rx="3"/>
+<rect class="k" x="604" y="164" width="174" height="16" rx="3"/>
+<rect class="o" x="604" y="164" width="3.8" height="16" rx="3"/>
 <text x="852" y="177" text-anchor="end">3.8 s</text>
 <text x="462" y="202">Sublime Text</text>
-<rect class="k" x="604" y="189" width="178" height="16" rx="3"/>
-<rect class="o" x="604" y="189" width="13.3" height="16" rx="3"/>
+<rect class="k" x="604" y="189" width="174" height="16" rx="3"/>
+<rect class="o" x="604" y="189" width="13.0" height="16" rx="3"/>
 <text x="852" y="202" text-anchor="end">12.9 s</text>
 <text x="462" y="227">VS Code</text>
-<rect class="k" x="604" y="214" width="178" height="16" rx="3"/>
-<rect class="o" x="604" y="214" width="18.1" height="16" rx="3"/>
+<rect class="k" x="604" y="214" width="174" height="16" rx="3"/>
+<rect class="o" x="604" y="214" width="17.7" height="16" rx="3"/>
 <text x="852" y="227" text-anchor="end">17.6 s</text>
 <text x="462" y="252">Mousepad</text>
-<rect class="k" x="604" y="239" width="178" height="16" rx="3"/>
-<rect class="o" x="604" y="239" width="90.5" height="16" rx="3"/>
+<rect class="k" x="604" y="239" width="174" height="16" rx="3"/>
+<rect class="o" x="604" y="239" width="88.5" height="16" rx="3"/>
 <text x="852" y="252" text-anchor="end">87.7 s</text>
 <text x="462" y="277">gedit</text>
-<rect class="k" x="604" y="264" width="178" height="16" rx="3"/>
-<rect class="o" x="604" y="264" width="178.0" height="16" rx="3"/>
-<text x="852" y="277" text-anchor="end">172.4 s</text>
+<rect class="k" x="604" y="264" width="174" height="16" rx="3"/>
+<rect class="o" x="604" y="264" width="174.0" height="16" rx="3"/>
+<text x="852" y="277" text-anchor="end">172.4 s*</text>
 <text x="462" y="302" class="m">GNOME Text Editor</text>
 <text x="852" y="302" text-anchor="end" class="m">failed</text>
 <text x="28" y="352" font-size="15" font-weight="600">Memory, small file</text>
 <text x="28" y="379">Geany</text>
-<rect class="k" x="170" y="366" width="178" height="16" rx="3"/>
-<rect class="o" x="170" y="366" width="8.6" height="16" rx="3"/>
+<rect class="k" x="170" y="366" width="174" height="16" rx="3"/>
+<rect class="o" x="170" y="366" width="8.4" height="16" rx="3"/>
 <text x="418" y="379" text-anchor="end">77 MiB</text>
 <text x="28" y="404">Kate</text>
-<rect class="k" x="170" y="391" width="178" height="16" rx="3"/>
-<rect class="o" x="170" y="391" width="12.9" height="16" rx="3"/>
+<rect class="k" x="170" y="391" width="174" height="16" rx="3"/>
+<rect class="o" x="170" y="391" width="12.6" height="16" rx="3"/>
 <text x="418" y="404" text-anchor="end">116 MiB</text>
 <text x="28" y="429">Mousepad</text>
-<rect class="k" x="170" y="416" width="178" height="16" rx="3"/>
-<rect class="o" x="170" y="416" width="13.3" height="16" rx="3"/>
+<rect class="k" x="170" y="416" width="174" height="16" rx="3"/>
+<rect class="o" x="170" y="416" width="13.0" height="16" rx="3"/>
 <text x="418" y="429" text-anchor="end">119 MiB</text>
 <text x="28" y="454">Sublime Text</text>
-<rect class="k" x="170" y="441" width="178" height="16" rx="3"/>
-<rect class="o" x="170" y="441" width="13.8" height="16" rx="3"/>
+<rect class="k" x="170" y="441" width="174" height="16" rx="3"/>
+<rect class="o" x="170" y="441" width="13.5" height="16" rx="3"/>
 <text x="418" y="454" text-anchor="end">124 MiB</text>
 <text x="28" y="479" font-weight="700">Text³</text>
-<rect class="k" x="170" y="466" width="178" height="16" rx="3"/>
-<rect class="t" x="170" y="466" width="15.8" height="16" rx="3"/>
+<rect class="k" x="170" y="466" width="174" height="16" rx="3"/>
+<rect class="t" x="170" y="466" width="15.4" height="16" rx="3"/>
 <text x="418" y="479" text-anchor="end" font-weight="700">142 MiB</text>
 <text x="28" y="504">gedit</text>
-<rect class="k" x="170" y="491" width="178" height="16" rx="3"/>
-<rect class="o" x="170" y="491" width="17.3" height="16" rx="3"/>
+<rect class="k" x="170" y="491" width="174" height="16" rx="3"/>
+<rect class="o" x="170" y="491" width="16.9" height="16" rx="3"/>
 <text x="418" y="504" text-anchor="end">155 MiB</text>
 <text x="28" y="529">GNOME Text Editor</text>
-<rect class="k" x="170" y="516" width="178" height="16" rx="3"/>
-<rect class="o" x="170" y="516" width="38.7" height="16" rx="3"/>
+<rect class="k" x="170" y="516" width="174" height="16" rx="3"/>
+<rect class="o" x="170" y="516" width="37.8" height="16" rx="3"/>
 <text x="418" y="529" text-anchor="end">346 MiB</text>
 <text x="28" y="554">VS Code</text>
-<rect class="k" x="170" y="541" width="178" height="16" rx="3"/>
-<rect class="o" x="170" y="541" width="178.0" height="16" rx="3"/>
+<rect class="k" x="170" y="541" width="174" height="16" rx="3"/>
+<rect class="o" x="170" y="541" width="174.0" height="16" rx="3"/>
 <text x="418" y="554" text-anchor="end">1,595 MiB</text>
 <text x="462" y="352" font-size="15" font-weight="600">Typing latency</text>
 <text x="462" y="379">gedit</text>
-<rect class="k" x="604" y="366" width="178" height="16" rx="3"/>
-<rect class="o" x="604" y="366" width="51.8" height="16" rx="3"/>
+<rect class="k" x="604" y="366" width="174" height="16" rx="3"/>
+<rect class="o" x="604" y="366" width="50.6" height="16" rx="3"/>
 <text x="852" y="379" text-anchor="end">14.4 ms</text>
 <text x="462" y="404">Mousepad</text>
-<rect class="k" x="604" y="391" width="178" height="16" rx="3"/>
-<rect class="o" x="604" y="391" width="81.6" height="16" rx="3"/>
+<rect class="k" x="604" y="391" width="174" height="16" rx="3"/>
+<rect class="o" x="604" y="391" width="79.8" height="16" rx="3"/>
 <text x="852" y="404" text-anchor="end">22.7 ms</text>
 <text x="462" y="429">Sublime Text</text>
-<rect class="k" x="604" y="416" width="178" height="16" rx="3"/>
-<rect class="o" x="604" y="416" width="83.4" height="16" rx="3"/>
+<rect class="k" x="604" y="416" width="174" height="16" rx="3"/>
+<rect class="o" x="604" y="416" width="81.6" height="16" rx="3"/>
 <text x="852" y="429" text-anchor="end">23.2 ms</text>
 <text x="462" y="454">Kate</text>
-<rect class="k" x="604" y="441" width="178" height="16" rx="3"/>
-<rect class="o" x="604" y="441" width="91.7" height="16" rx="3"/>
+<rect class="k" x="604" y="441" width="174" height="16" rx="3"/>
+<rect class="o" x="604" y="441" width="89.6" height="16" rx="3"/>
 <text x="852" y="454" text-anchor="end">25.5 ms</text>
 <text x="462" y="479" font-weight="700">Text³</text>
-<rect class="k" x="604" y="466" width="178" height="16" rx="3"/>
-<rect class="t" x="604" y="466" width="102.5" height="16" rx="3"/>
+<rect class="k" x="604" y="466" width="174" height="16" rx="3"/>
+<rect class="t" x="604" y="466" width="100.2" height="16" rx="3"/>
 <text x="852" y="479" text-anchor="end" font-weight="700">28.5 ms</text>
 <text x="462" y="504">Geany</text>
-<rect class="k" x="604" y="491" width="178" height="16" rx="3"/>
-<rect class="o" x="604" y="491" width="106.1" height="16" rx="3"/>
+<rect class="k" x="604" y="491" width="174" height="16" rx="3"/>
+<rect class="o" x="604" y="491" width="103.7" height="16" rx="3"/>
 <text x="852" y="504" text-anchor="end">29.5 ms</text>
 <text x="462" y="529">VS Code</text>
-<rect class="k" x="604" y="516" width="178" height="16" rx="3"/>
-<rect class="o" x="604" y="516" width="165.8" height="16" rx="3"/>
+<rect class="k" x="604" y="516" width="174" height="16" rx="3"/>
+<rect class="o" x="604" y="516" width="162.0" height="16" rx="3"/>
 <text x="852" y="529" text-anchor="end">46.1 ms</text>
 <text x="462" y="554">GNOME Text Editor</text>
-<rect class="k" x="604" y="541" width="178" height="16" rx="3"/>
-<rect class="o" x="604" y="541" width="178.0" height="16" rx="3"/>
+<rect class="k" x="604" y="541" width="174" height="16" rx="3"/>
+<rect class="o" x="604" y="541" width="174.0" height="16" rx="3"/>
 <text x="852" y="554" text-anchor="end">49.5 ms</text>
+<text x="28" y="600" class="m" font-size="13">* gedit, open a 100 MB file: 3 of 5 runs failed; median of the rest</text>
 </svg>
