@@ -129,6 +129,15 @@ The same shortcut starts and stops recording.
 - **Multiple cursors with the mouse:** Alt+click (Option+click on
   macOS) adds a cursor; Alt+drag (Option+drag) selects a column.
 
+### Help
+
+On macOS, open the Help menu with `Cmd+?`; it has a search field for
+menu items.
+
+| Command | Windows and Linux | macOS |
+|---|---|---|
+| Text³ Help | `F1` | — |
+
 ## Notepad++ preset
 
 Text³ is not affiliated with Notepad++. The preset only offers

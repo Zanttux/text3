@@ -948,15 +948,18 @@ fn toolbar_appearance_controls_persist_and_reset_by_keyboard() {
     h.frame(Vec::new());
     let mut u = h.frame(Vec::new());
     // Focus a control by its accessible name, then operate it with keys.
+    // A name can be on several nodes ("Open" is also a toolbar button and
+    // a list row, which Tab skips), in no fixed order: take the first one
+    // Tab reaches.
     fn focus(h: &mut H, u: &TreeUpdate, name: &str) {
-        let id = u
+        let ids: Vec<_> = u
             .nodes
             .iter()
-            .rfind(|(_, n)| n.label() == Some(name))
-            .unwrap()
-            .0;
+            .filter(|(_, n)| n.label() == Some(name) && n.role() != Role::ListBoxOption)
+            .map(|(id, _)| *id)
+            .collect();
         for _ in 0..150 {
-            if h.focused().is_some_and(|f| f.accesskit_id() == id) {
+            if h.focused().is_some_and(|f| ids.contains(&f.accesskit_id())) {
                 return;
             }
             h.key(Key::Tab, Modifiers::NONE);

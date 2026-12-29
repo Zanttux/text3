@@ -3,20 +3,13 @@
 ## Is Text³ free?
 
 Yes. Every feature is free for everyone, and the source code is open
-under the Mozilla Public License 2.0. If Text³ is useful to you, you can
-support it through [GitHub Sponsors](https://github.com/sponsors/Zanttux);
-sponsors get no special influence over the project.
+under the Mozilla Public License 2.0.
 
-## Why do the store versions cost 4.99 € when the GitHub downloads are free?
+## How do the store versions differ from the GitHub downloads?
 
-The Mac App Store and Microsoft Store versions are a way to support
-Text³ if you like to buy through a store. Each costs 4.99 € (or the
-store's nearest price in other currencies), once, with no in-app
-purchases. They have exactly the same features as the free downloads
-on GitHub; the only differences are that the store installs and
-updates them, so they have no update check of their own (see
-[[Settings]]). Neither store listing is live yet; both are coming. The
-free downloads stay free (see [[Install]]).
+The Mac App Store and Microsoft Store versions have the same features.
+The store installs and updates them, so they have no update check of
+their own (see [[Settings]] and [[Install]]).
 
 ## Does Text³ collect data or need an account?
 

@@ -735,6 +735,20 @@ impl Shell {
                 self.about_open = true;
                 return;
             }
+            MenuAction::Help => {
+                self.dialog = Some(Dialog::OpenLink(GUIDE_URL.to_owned()));
+                return;
+            }
+            MenuAction::ReportProblem => {
+                self.dialog = Some(Dialog::OpenLink(REPORT_URL.to_owned()));
+                return;
+            }
+            MenuAction::KeyboardShortcuts => {
+                self.settings_tab = SettingsTab::Shortcuts;
+                self.settings_open = true;
+                self.settings_focus = true;
+                return;
+            }
             MenuAction::SplitEditor => {
                 self.split_pane(Direction::Right);
                 return;
