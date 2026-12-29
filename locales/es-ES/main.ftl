@@ -422,6 +422,7 @@ spell-no-suggestions = Sin sugerencias
 spell-add = Añadir al diccionario
 spell-ignore = Ignorar en este documento
 spell-no-errors = No hay errores ortográficos.
+spell-dictionary-add-failed = No se pudo añadir la palabra: { $error }. Las palabras guardadas no han cambiado. Comprueba el archivo del diccionario personal e inténtalo de nuevo.
 spell-search-paused = Todavía buscando errores ortográficos. Pulsa { $shortcut } de nuevo para continuar.
 spell-search-paused-no-shortcut = Todavía buscando errores ortográficos. Elige { $command } de nuevo para continuar.
 spell-misspelled = Mal escrito: { $word }. Sugerencias: { $suggestions }.

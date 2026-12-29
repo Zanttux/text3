@@ -408,6 +408,7 @@ spell-no-suggestions = Không có gợi ý
 spell-add = Thêm vào từ điển
 spell-ignore = Bỏ qua trong tài liệu này
 spell-no-errors = Không có lỗi chính tả.
+spell-dictionary-add-failed = Không thể thêm từ: { $error }. Các từ đã lưu không thay đổi. Hãy kiểm tra tệp từ điển cá nhân rồi thử lại.
 spell-search-paused = Vẫn đang tìm lỗi chính tả. Nhấn { $shortcut } lần nữa để tiếp tục.
 spell-search-paused-no-shortcut = Vẫn đang tìm lỗi chính tả. Chọn { $command } lần nữa để tiếp tục.
 spell-misspelled = Sai chính tả: { $word }. Gợi ý: { $suggestions }.

@@ -433,6 +433,7 @@ spell-no-suggestions = No suggestions
 spell-add = Add to Dictionary
 spell-ignore = Ignore in This Document
 spell-no-errors = No spelling errors.
+spell-dictionary-add-failed = Could not add the word: { $error }. Saved words are unchanged. Check the personal dictionary file and try again.
 # Shown when Next or Previous Spelling Error has searched for its time limit
 # (in a very long document or line) without finding a misspelled word yet.
 # { $shortcut } is that command's keyboard shortcut (for example F7 or ⌘;),

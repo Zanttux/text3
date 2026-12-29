@@ -408,6 +408,7 @@ spell-no-suggestions = Tidak ada saran
 spell-add = Tambahkan ke kamus
 spell-ignore = Abaikan di dokumen ini
 spell-no-errors = Tidak ada kesalahan ejaan.
+spell-dictionary-add-failed = Kata tidak dapat ditambahkan: { $error }. Kata yang tersimpan tidak berubah. Periksa berkas kamus pribadi lalu coba lagi.
 spell-search-paused = Masih mencari kesalahan ejaan. Tekan { $shortcut } lagi untuk melanjutkan.
 spell-search-paused-no-shortcut = Masih mencari kesalahan ejaan. Pilih { $command } lagi untuk melanjutkan.
 spell-misspelled = Salah eja: { $word }. Saran: { $suggestions }.

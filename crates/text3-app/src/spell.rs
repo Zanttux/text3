@@ -288,16 +288,33 @@ impl Personal {
         let path = config_dir.map(|d| d.join("dictionary.txt"));
         let words = path
             .as_ref()
-            .and_then(|p| std::fs::read_to_string(p).ok())
-            .map(|t| {
-                t.lines()
-                    .map(str::trim)
-                    .filter(|w| !w.is_empty())
-                    .map(str::to_owned)
-                    .collect()
-            })
+            .and_then(|p| Self::read_words(p).ok())
+            .map(|(words, _)| words)
             .unwrap_or_default();
         Self { path, words }
+    }
+
+    fn read_words(path: &Path) -> std::io::Result<(HashSet<String>, Option<std::fs::Permissions>)> {
+        use std::io::ErrorKind;
+
+        let permissions = match std::fs::symlink_metadata(path) {
+            Ok(_) => Some(std::fs::metadata(path)?.permissions()),
+            Err(e) if e.kind() == ErrorKind::NotFound => None,
+            Err(e) => return Err(e),
+        };
+        let text = if permissions.is_some() {
+            std::fs::read_to_string(path)?
+        } else {
+            String::new()
+        };
+        let words = text
+            .trim_start_matches('\u{feff}')
+            .lines()
+            .map(str::trim)
+            .filter(|w| !w.is_empty())
+            .map(str::to_owned)
+            .collect();
+        Ok((words, permissions))
     }
 
     pub fn contains(&self, word: &str) -> bool {
@@ -306,17 +323,25 @@ impl Personal {
 
     /// Add `word` and write the file (sorted, one word per line).
     pub fn add(&mut self, word: &str) -> std::io::Result<()> {
-        self.words.insert(word.to_owned());
         let Some(path) = &self.path else {
+            self.words.insert(word.to_owned());
             return Ok(());
         };
         if let Some(dir) = path.parent() {
             std::fs::create_dir_all(dir)?;
         }
-        let mut list: Vec<&String> = self.words.iter().collect();
+        // Replacing a symlink path would remove the link itself.
+        let target = text3_io::resolve_target(path)?;
+        // Re-read on every add: an unreadable or externally changed file
+        // must never be replaced with a stale in-memory word set.
+        let (mut words, permissions) = Self::read_words(&target)?;
+        words.insert(word.to_owned());
+        let mut list: Vec<&String> = words.iter().collect();
         list.sort();
         let text: String = list.into_iter().map(|w| format!("{w}\n")).collect();
-        std::fs::write(path, text)
+        text3_io::write_atomic(&target, text.as_bytes(), permissions)?;
+        self.words = words;
+        Ok(())
     }
 }
 
@@ -738,6 +763,62 @@ mod tests {
         assert!(again.contains("Texteditori") && again.contains("abc"));
         let text = std::fs::read_to_string(dir.path().join("dictionary.txt")).unwrap();
         assert_eq!(text, "Texteditori\nabc\n");
+    }
+
+    #[test]
+    fn personal_dictionary_bad_encoding_is_never_replaced() {
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("dictionary.txt");
+        let original = b"saved\n\xffanother\n";
+        std::fs::write(&path, original).unwrap();
+        let mut p = Personal::load(Some(dir.path()));
+        assert!(p.add("new").is_err());
+        assert_eq!(std::fs::read(&path).unwrap(), original);
+        assert!(!p.contains("new"));
+
+        // The file may become damaged after the dictionary was loaded.
+        std::fs::write(&path, b"saved\n").unwrap();
+        let mut p = Personal::load(Some(dir.path()));
+        std::fs::write(&path, original).unwrap();
+        assert!(p.add("new").is_err());
+        assert_eq!(std::fs::read(&path).unwrap(), original);
+        assert!(!p.contains("new"));
+    }
+
+    #[test]
+    fn personal_dictionary_ignores_utf8_bom() {
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("dictionary.txt");
+        std::fs::write(&path, b"\xef\xbb\xbfFirst\nSecond\n").unwrap();
+        let mut p = Personal::load(Some(dir.path()));
+        assert!(p.contains("First"));
+        assert!(p.contains("Second"));
+        p.add("Third").unwrap();
+        let again = Personal::load(Some(dir.path()));
+        assert!(again.contains("First"));
+        assert!(again.contains("Third"));
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn personal_dictionary_add_keeps_symlink() {
+        use std::os::unix::fs::symlink;
+
+        let dir = tempfile::tempdir().unwrap();
+        let target = dir.path().join("words.txt");
+        std::fs::write(&target, b"saved\n").unwrap();
+        let link = dir.path().join("dictionary.txt");
+        symlink(&target, &link).unwrap();
+        let mut p = Personal::load(Some(dir.path()));
+        p.add("new").unwrap();
+        assert!(
+            std::fs::symlink_metadata(&link)
+                .unwrap()
+                .file_type()
+                .is_symlink()
+        );
+        assert_eq!(std::fs::read_to_string(&target).unwrap(), "new\nsaved\n");
+        assert!(p.contains("saved") && p.contains("new"));
     }
 
     #[test]

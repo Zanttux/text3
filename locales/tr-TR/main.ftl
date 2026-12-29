@@ -422,6 +422,7 @@ spell-no-suggestions = Öneri yok
 spell-add = Sözlüğe ekle
 spell-ignore = Bu belgede yok say
 spell-no-errors = Yazım hatası yok.
+spell-dictionary-add-failed = Sözcük eklenemedi: { $error }. Kaydedilmiş sözcükler değişmedi. Kişisel sözlük dosyasını kontrol edip yeniden deneyin.
 spell-search-paused = Yazım hataları hâlâ aranıyor. Devam etmek için { $shortcut } tuşuna yeniden basın.
 spell-search-paused-no-shortcut = Yazım hataları hâlâ aranıyor. Devam etmek için yeniden { $command } komutunu seçin.
 spell-misspelled = Yanlış yazılmış: { $word }. Öneriler: { $suggestions }.

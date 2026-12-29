@@ -58,6 +58,10 @@ verification and the public launch.
   available to the account); the loop falls back to Claude.
 
 ## Done
+- #1085: personal dictionary additions now refuse unreadable or invalid text
+  without replacing saved bytes, write atomically, and ignore a leading UTF-8
+  BOM. Headless regressions cover saved bytes, BOM matching, symlinks and the
+  localized status error; no GUI run was made.
 - #971 review follow-up: Vim refuses destructive keys on an external selection
   ending inside a grapheme; Escape clears it. Headless editor regressions cover
   both directions. The ASCII motion fast path brings counted horizontal and

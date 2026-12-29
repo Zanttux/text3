@@ -448,6 +448,7 @@ spell-no-suggestions = Немає варіантів
 spell-add = Додати до словника
 spell-ignore = Пропускати в цьому документі
 spell-no-errors = Помилок правопису немає.
+spell-dictionary-add-failed = Не вдалося додати слово: { $error }. Збережені слова не змінилися. Перевірте файл особистого словника й повторіть спробу.
 spell-search-paused = Пошук помилок правопису ще триває. Натисніть { $shortcut } ще раз, щоб продовжити.
 spell-search-paused-no-shortcut = Пошук помилок правопису ще триває. Виберіть «{ $command }» ще раз, щоб продовжити.
 spell-misspelled = Помилка: { $word }. Варіанти: { $suggestions }.
