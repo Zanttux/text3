@@ -58,6 +58,16 @@ verification and the public launch.
   available to the account); the loop falls back to Claude.
 
 ## Done
+- #1085 review fix: personal dictionary additions now append under a file lock
+  or create exclusively, preserving existing bytes, hard links and symlinks;
+  read-only, unreadable and invalid text is refused. Regressions cover external
+  edits after load, concurrent additions, byte preservation and links. The
+  lock coordinates Text³ writers; unrelated programs that ignore locks can
+  still race a write. The nine focused dictionary tests and `scripts/check.sh`
+  passed (cargo-deny used a writable copy of Cargo's advisory database).
+  `cargo test --workspace --locked` reached the previously known unrelated
+  `text3-io` mode assertion: the sandbox gives 0755 for requested 4755.
+  No GUI run or Windows/Linux runtime verification was made.
 - #971 review follow-up: Vim refuses destructive keys on an external selection
   ending inside a grapheme; Escape clears it. Headless editor regressions cover
   both directions. The ASCII motion fast path brings counted horizontal and

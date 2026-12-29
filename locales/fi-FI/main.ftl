@@ -422,6 +422,7 @@ spell-no-suggestions = Ei ehdotuksia
 spell-add = Lisää sanastoon
 spell-ignore = Ohita tässä asiakirjassa
 spell-no-errors = Ei kirjoitusvirheitä.
+spell-dictionary-add-failed = Sanaa ei voitu lisätä: { $error }. Tallennetut sanat säilyivät ennallaan. Tarkista henkilökohtaisen sanaston tiedosto ja yritä uudelleen.
 spell-search-paused = Kirjoitusvirheiden haku on vielä kesken. Jatka painamalla uudelleen { $shortcut }.
 spell-search-paused-no-shortcut = Kirjoitusvirheiden haku on vielä kesken. Jatka valitsemalla uudelleen { $command }.
 spell-misspelled = Kirjoitusvirhe: { $word }. Ehdotukset: { $suggestions }.

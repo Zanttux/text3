@@ -422,6 +422,7 @@ spell-no-suggestions = Geen suggesties
 spell-add = Toevoegen aan woordenboek
 spell-ignore = Negeren in dit document
 spell-no-errors = Geen spelfouten.
+spell-dictionary-add-failed = Kan het woord niet toevoegen: { $error }. Opgeslagen woorden zijn ongewijzigd. Controleer het bestand van het persoonlijke woordenboek en probeer het opnieuw.
 spell-search-paused = Nog bezig met zoeken naar spelfouten. Druk nogmaals op { $shortcut } om verder te gaan.
 spell-search-paused-no-shortcut = Nog bezig met zoeken naar spelfouten. Kies nogmaals { $command } om verder te gaan.
 spell-misspelled = Verkeerd gespeld: { $word }. Suggesties: { $suggestions }.

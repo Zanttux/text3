@@ -422,6 +422,7 @@ spell-no-suggestions = Nincs javaslat
 spell-add = Hozzáadás a szótárhoz
 spell-ignore = Kihagyás ebben a dokumentumban
 spell-no-errors = Nincs helyesírási hiba.
+spell-dictionary-add-failed = A szó nem adható hozzá: { $error }. A mentett szavak változatlanok. Ellenőrizze a személyes szótár fájlját, majd próbálja újra.
 spell-search-paused = A helyesírási hibák keresése még tart. A folytatáshoz nyomja meg újra: { $shortcut }.
 spell-search-paused-no-shortcut = A helyesírási hibák keresése még tart. A folytatáshoz válassza újra: { $command }.
 spell-misspelled = Hibás: { $word }. Javaslatok: { $suggestions }.

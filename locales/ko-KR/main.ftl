@@ -408,6 +408,7 @@ spell-no-suggestions = 추천 단어 없음
 spell-add = 사전에 추가
 spell-ignore = 이 문서에서 무시
 spell-no-errors = 맞춤법 오류가 없습니다.
+spell-dictionary-add-failed = 단어를 추가할 수 없습니다: { $error }. 저장된 단어는 변경되지 않았습니다. 개인 사전 파일을 확인한 후 다시 시도하세요.
 spell-search-paused = 맞춤법 오류를 아직 찾는 중입니다. 계속하려면 { $shortcut }을(를) 다시 누르세요.
 spell-search-paused-no-shortcut = 맞춤법 오류를 아직 찾는 중입니다. 계속하려면 { $command }을(를) 다시 선택하세요.
 spell-misspelled = 맞춤법 오류: { $word }. 추천: { $suggestions }.

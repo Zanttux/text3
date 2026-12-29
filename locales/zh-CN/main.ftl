@@ -408,6 +408,7 @@ spell-no-suggestions = 没有建议
 spell-add = 添加到词典
 spell-ignore = 在此文档中忽略
 spell-no-errors = 没有拼写错误。
+spell-dictionary-add-failed = 无法添加单词：{ $error }。已保存的单词没有改变。请检查个人词典文件，然后重试。
 spell-search-paused = 仍在查找拼写错误。再次按 { $shortcut } 继续。
 spell-search-paused-no-shortcut = 仍在查找拼写错误。再次选择“{ $command }”继续。
 spell-misspelled = 拼写错误：{ $word }。建议：{ $suggestions }。

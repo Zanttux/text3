@@ -448,6 +448,7 @@ spell-no-suggestions = Нет вариантов
 spell-add = Добавить в словарь
 spell-ignore = Пропускать в этом документе
 spell-no-errors = Орфографических ошибок нет.
+spell-dictionary-add-failed = Не удалось добавить слово: { $error }. Сохранённые слова не изменены. Проверьте файл личного словаря и повторите попытку.
 spell-search-paused = Поиск орфографических ошибок ещё не завершён. Нажмите { $shortcut } ещё раз, чтобы продолжить.
 spell-search-paused-no-shortcut = Поиск орфографических ошибок ещё не завершён. Выберите «{ $command }» ещё раз, чтобы продолжить.
 spell-misspelled = Ошибка: { $word }. Варианты: { $suggestions }.
