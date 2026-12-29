@@ -94,8 +94,10 @@ impl Harness {
     /// Wait for the background threads.
     fn settle(&mut self) {
         let end = std::time::Instant::now() + std::time::Duration::from_secs(10);
-        while matches!(self.s.install, Some(Install::Preparing(..)))
-            || self.s.ext.is_loading()
+        while matches!(
+            self.s.install,
+            Some(Install::Preparing(..) | Install::Committing(..))
+        ) || self.s.ext.is_loading()
             || self.s.user_langs.is_loading()
         {
             assert!(std::time::Instant::now() < end, "no result");
@@ -147,6 +149,15 @@ impl Harness {
 
     fn staging(&self) -> bool {
         self.config().join(extinstall::STAGING).exists()
+    }
+
+    /// The copy is removed on a thread of its own.
+    fn staging_goes(&self) {
+        let end = std::time::Instant::now() + std::time::Duration::from_secs(10);
+        while self.staging() {
+            assert!(std::time::Instant::now() < end, "the copy stays");
+            std::thread::sleep(std::time::Duration::from_millis(2));
+        }
     }
 }
 
@@ -239,11 +250,13 @@ fn the_dialog_shows_the_hash_and_cancel_is_the_default() {
     h.choose(Source::Folder(source.clone()));
     h.press(Key::Enter);
     assert!(h.s.dialog.is_none() && h.s.install.is_none());
-    assert!(!h.config().join("extensions").exists() && !h.staging());
+    h.staging_goes();
+    assert!(!h.config().join("extensions").exists());
     // So does Escape.
     h.choose(Source::Folder(source));
     h.press(Key::Escape);
-    assert!(h.s.dialog.is_none() && h.s.install.is_none() && !h.staging());
+    assert!(h.s.dialog.is_none() && h.s.install.is_none());
+    h.staging_goes();
     assert!(!h.config().join("extensions").exists());
 }
 
@@ -341,3 +354,81 @@ fn a_small_window_scrolls_the_text_and_keeps_the_buttons() {
         assert!(bounds.y1 <= 260.0, "{name}: {bounds:?}");
     }
 }
+
+/// Preparing finished behind another dialog: Cancel still has the focus.
+#[test]
+fn cancel_has_the_focus_after_another_dialog() {
+    let mut h = Harness::new();
+    h.s.dialog = Some(Dialog::Error("Something else".to_owned()));
+    h.frame(Vec::new());
+    h.frame(Vec::new());
+    let source = h.package("1");
+    h.s.start_install(Source::Folder(source));
+    assert_eq!(h.status(), "Checking the extension…");
+    h.settle();
+    h.press(Key::Escape);
+    let update = h.frame(Vec::new());
+    assert_eq!(dialog(&update).expect("a dialog").0, "Install “Demo”?");
+    assert_eq!(update.focus, button(&update, "Cancel"));
+    assert_eq!(h.status(), "");
+}
+
+/// A description cannot pass for the dialog's own lines.
+#[test]
+fn the_package_s_text_is_labelled_and_on_one_line() {
+    let mut h = Harness::new();
+    let source = h.package("1");
+    let pad = "\u{3000}".repeat(30) + &"\u{2800}".repeat(10);
+    let fake = format!("Colours.{pad}SHA-256 0a1b2c3d 0a1b2c3d 0a1b2c3d 0a1b2c3d");
+    std::fs::write(
+        source.join("package.toml"),
+        format!(
+            "format = 1\nname = De\u{3000}\u{3000}mo\nversion = 1\nauthor = a  b\ndescription = {fake}\n"
+        ),
+    )
+    .unwrap();
+    let update = h.choose(Source::Folder(source));
+    let (title, body) = dialog(&update).expect("a dialog");
+    assert_eq!(title, "Install “De mo”?");
+    assert!(body.contains("Author: a b\n"), "{body}");
+    let line = body.lines().find(|l| l.contains("Colours.")).unwrap();
+    assert!(
+        line.starts_with("Description: Colours. SHA-256 0a1b"),
+        "{line}"
+    );
+    assert!(line.chars().count() <= "Description: ".len() + 80, "{line}");
+    assert!(!body.contains(['\u{3000}', '\u{2800}']), "{body}");
+    assert!(!body.lines().any(|l| l.starts_with("SHA-256 0a")), "{body}");
+}
+
+#[test]
+fn installing_runs_off_the_ui_thread() {
+    let mut h = Harness::new();
+    let source = h.package("1");
+    h.choose(Source::Folder(source));
+    h.s.dialog = None;
+    h.s.finish_install();
+    assert!(matches!(h.s.install, Some(Install::Committing(..))));
+    assert!(!h.s.enabled(MenuAction::InstallExtensionFile));
+    h.settle();
+    assert_eq!(h.status(), "Extension installed: Demo");
+}
+
+#[test]
+fn a_bad_file_name_is_not_called_a_folder_name() {
+    let mut h = Harness::new();
+    let zip = h.dir.path().join("My Theme.zip");
+    // An archive of one stored, empty `package.toml`.
+    std::fs::write(&zip, EMPTY_MANIFEST_ZIP).unwrap();
+    h.choose(Source::Archive(zip));
+    assert!(
+        h.status().contains("the file name may only use a-z"),
+        "{}",
+        h.status()
+    );
+}
+
+/// APPNOTE.TXT: a local header, a central one and the end record.
+const EMPTY_MANIFEST_ZIP: &[u8] = b"PK\x03\x04\x14\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\x0c\0\0\0package.toml\
+PK\x01\x02\x14\x03\x14\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\x0c\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0package.toml\
+PK\x05\x06\0\0\0\0\x01\0\x01\0\x3a\0\0\0\x2a\0\0\0\0\0";

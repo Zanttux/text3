@@ -13,20 +13,23 @@ Nothing is installed before you choose **Install**, and installing is
 local: nothing runs and nothing goes to the network.
 
 In a `.zip`, `package.toml` is at the root (the package id is then the
-file's name without `.zip`) or in one top folder (the folder's name). Only
+file's name without `.zip` and without a browser's copy number such as
+" (1)") or in one top folder (the folder's name). Only
 `package.toml`, `languages/*.language`, `themes/*.theme` and
 `recipes/*.t3recipe.json` are installed. The whole package is refused if
 anything in it could not be loaded, or if the source has a link, a device
 or other special file, a path that is absolute or has `..` or a backslash,
-a device name, two names that differ only in case or Unicode
-normalisation, more than 256 entries or 8 MB, or, in a `.zip`, data
+a device name or a character Windows refuses in names (`: < > " | ? *`),
+two names that differ only in the case of a to z, an installed file whose
+name is not ASCII, more than 256 entries or 8 MB, or, in a `.zip`, data
 packed more than 100 to 1, encryption, a compression other than deflate,
 ZIP64 or headers that disagree. In a folder, only its own entries and the
 three folders above are looked at.
 
 Installing the same id again shows both versions and both hashes, and
 **Replace** removes the installed files. If Text³ stops half way, the old
-package is in `<id>.old` and is loaded from there.
+package is in `<id>.text3-kept` and is loaded from there. Packages you copy
+into `extensions` yourself are not held to the rules for names.
 
 The SHA-256 is over the installed files in the order of their paths: for
 each, the path (with `/`), a zero byte, the size as 8 bytes

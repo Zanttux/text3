@@ -2,6 +2,11 @@
 
 use super::*;
 
+/// Set once the dialog's default button has taken the focus.
+pub(super) fn focus_key() -> egui::Id {
+    egui::Id::unique("text3-dialog-focused")
+}
+
 impl Shell {
     pub(super) fn encoding_label(&self, e: TextEncoding) -> String {
         match e {
@@ -490,7 +495,7 @@ impl Shell {
     }
 
     pub(super) fn dialogs(&mut self, ctx: &egui::Context) {
-        let focus_key = egui::Id::unique("text3-dialog-focused");
+        let focus_key = focus_key();
         let Some(dialog) = self.dialog.clone() else {
             // The next dialog's default button takes focus again.
             ctx.data_mut(|d| d.remove::<bool>(focus_key));
@@ -758,7 +763,7 @@ impl Shell {
                 self.quit_history_done = false;
                 // Cancel removes the copy.
                 if matches!(dialog, Dialog::ConfirmExtension) {
-                    self.install = None;
+                    self.cancel_install();
                 }
             }
             self.focus_active();

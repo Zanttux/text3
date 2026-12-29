@@ -1,7 +1,8 @@
 //! Tools › Extensions › Install (#943): the chosen folder or `.zip` is
 //! checked and copied on a background thread (`text3_app::extinstall`),
 //! then one confirmation shows what the copy holds and its SHA-256. The
-//! copy is moved into place only when Install or Replace is chosen.
+//! copy is moved into place only when Install or Replace is chosen. That,
+//! and removing a copy, run off the UI thread too.
 
 use std::sync::mpsc::{Receiver, TryRecvError, channel};
 
@@ -11,10 +12,15 @@ use text3_app::zipread::{MAX_ENTRIES, MAX_TOTAL, Refused};
 use super::*;
 use crate::extensions::{self, Info, Reason, What};
 
+/// The copy to confirm, or `None` when it is what is installed already.
+type Checked = Result<Option<Box<Prepared<Info>>>, Error<Reason>>;
+
 pub(super) enum Install {
-    Preparing(Receiver<Result<Prepared<Info>, Error<Reason>>>, Source),
+    Preparing(Receiver<Checked>, Source),
     /// Waiting for the answer in [`Dialog::ConfirmExtension`].
     Ready(Box<Prepared<Info>>),
+    /// Being moved into place: the package's name.
+    Committing(Receiver<bool>, String),
 }
 
 /// The confirmation's text. `hash` marks a line of hex digits.
@@ -22,6 +28,12 @@ pub(super) struct Confirmation {
     pub title: String,
     pub lines: Vec<(String, bool)>,
     pub button: String,
+}
+
+/// Text of the package's own, on one line and not too long. The blank
+/// Braille pattern is no white space, but looks like it.
+fn package_text(s: &str) -> String {
+    text3_app::recipes::clean_label(&s.replace('\u{2800}', " "))
 }
 
 /// 64 hex digits in groups of 8.
@@ -70,41 +82,66 @@ impl Shell {
                         hash: Some(_),
                     } = &p.installed
                 {
-                    p.meta.old_version = extensions::version_in(folder);
+                    p.meta.old_version = extensions::version_in(folder).map(|v| package_text(&v));
                 }
-                let _ = tx.send(prepared);
+                let checked = prepared.map(|p| {
+                    // Nothing to ask: the copy goes here, off the UI thread.
+                    (p.installed != Installed::Same).then(|| Box::new(p))
+                });
+                let _ = tx.send(checked);
                 ctx.request_repaint();
             });
         match spawned {
-            Ok(_) => self.install = Some(Install::Preparing(rx, source)),
+            Ok(_) => {
+                self.install = Some(Install::Preparing(rx, source));
+                self.status = Some((self.t("extension-preparing", &[]), false));
+            }
             Err(_) => self.install_failed(self.t("extension-error-write", &[])),
         }
     }
 
     pub(super) fn poll_install(&mut self) {
-        if let Some(Install::Preparing(rx, source)) = &self.install {
-            let result = match rx.try_recv() {
-                Ok(r) => r,
-                Err(TryRecvError::Empty) => return,
-                Err(TryRecvError::Disconnected) => Err(Error::Write),
-            };
-            let source = source.clone();
-            self.install = None;
-            match result {
-                Ok(p) if p.installed == Installed::Same => {
-                    self.status = Some((self.t("extension-same", &[]), false));
+        match &self.install {
+            Some(Install::Preparing(rx, source)) => {
+                let result = match rx.try_recv() {
+                    Ok(r) => r,
+                    Err(TryRecvError::Empty) => return,
+                    Err(TryRecvError::Disconnected) => Err(Error::Write),
+                };
+                let source = source.clone();
+                self.install = None;
+                let checking = self.t("extension-preparing", &[]);
+                if self.status.as_ref().is_some_and(|(s, _)| *s == checking) {
+                    self.status = None;
                 }
-                Ok(p) => self.install = Some(Install::Ready(Box::new(p))),
-                Err(e) => {
-                    let reason = self.install_reason(&e, &source);
-                    self.install_failed(reason);
+                match result {
+                    Ok(None) => self.status = Some((self.t("extension-same", &[]), false)),
+                    Ok(Some(p)) => self.install = Some(Install::Ready(p)),
+                    Err(e) => {
+                        let reason = self.install_reason(&e, &source);
+                        self.install_failed(reason);
+                    }
                 }
+                self.ctx.request_repaint();
             }
-            self.ctx.request_repaint();
+            Some(Install::Committing(rx, name)) => {
+                let installed = match rx.try_recv() {
+                    Ok(installed) => installed,
+                    Err(TryRecvError::Empty) => return,
+                    Err(TryRecvError::Disconnected) => false,
+                };
+                let name = name.clone();
+                self.install = None;
+                self.installed(installed, name);
+            }
+            _ => {}
         }
         // After any other dialog is answered.
         if matches!(self.install, Some(Install::Ready(_))) && self.dialog.is_none() {
             self.dialog = Some(Dialog::ConfirmExtension);
+            // Its default button takes the focus, also right after another.
+            self.ctx
+                .data_mut(|d| d.remove::<bool>(dialogs::focus_key()));
             self.ctx.request_repaint();
         }
     }
@@ -134,6 +171,7 @@ impl Shell {
             },
             Error::NoManifest => self.extension_reason(&Reason::Manifest),
             Error::BadId => self.extension_reason(&Reason::BadId),
+            Error::BadFileName => self.t("extension-error-file-id", &[]),
             Error::TooManyPackages => limit(extinstall::MAX_PACKAGES, What::Packages),
             Error::Write => self.t("extension-error-write", &[]),
             Error::Invalid(reason) => self.extension_reason(reason),
@@ -147,21 +185,25 @@ impl Shell {
         let info = &p.meta;
         let m = &info.manifest;
         let replace = p.installed != Installed::Nothing;
-        let name = ("name", m.name.clone().into());
+        let name = ("name", package_text(&m.name).into());
+        let new_version = package_text(&m.version);
+        let author = package_text(&m.author);
+        let description = package_text(&m.description);
         let version = |id: &str, v: &str| self.t(id, &[("version", v.to_owned().into())]);
         let mut lines = Vec::new();
         let mut line = |text: String| lines.push((text, false));
         if !replace {
-            line(version("extension-install-version", &m.version));
+            line(version("extension-install-version", &new_version));
         }
-        if !m.author.is_empty() {
+        if !author.is_empty() {
+            line(self.t("extension-install-author", &[("author", author.into())]));
+        }
+        if !description.is_empty() {
+            // Labelled: it must not read as a line of the app's own.
             line(self.t(
-                "extension-install-author",
-                &[("author", m.author.clone().into())],
+                "extension-install-description",
+                &[("description", description.into())],
             ));
-        }
-        if !m.description.is_empty() {
-            line(m.description.clone());
         }
         let count = |n: usize| (n as i64).into();
         line(self.t(
@@ -182,7 +224,7 @@ impl Shell {
                 }
                 _ => lines.push((self.t("extension-replace-unreadable", &[]), false)),
             }
-            lines.push((version("extension-replace-new", &m.version), false));
+            lines.push((version("extension-replace-new", &new_version), false));
             lines.push(new_hash);
             lines.push((self.t("extension-replace-note", &[]), false));
         } else {
@@ -201,23 +243,48 @@ impl Shell {
         })
     }
 
+    /// Cancel: the copy is removed.
+    pub(super) fn cancel_install(&mut self) {
+        if let Some(Install::Ready(p)) = self.install.take() {
+            // Without a thread the closure, and the copy, are dropped here.
+            let _ = std::thread::Builder::new()
+                .name("text3-install".into())
+                .spawn(move || drop(p));
+        }
+    }
+
     /// Install or Replace was chosen.
     pub(super) fn finish_install(&mut self) {
         let Some(Install::Ready(p)) = self.install.take() else {
             return;
         };
-        let name = p.meta.manifest.name.clone();
-        match extinstall::commit(*p) {
-            Ok(()) => {
-                let line = self.t("extension-installed", &[("name", name.into())]);
-                self.status = Some((line, false));
-            }
-            Err(_) => self.install_failed(self.t("extension-error-write", &[])),
+        let name = package_text(&p.meta.manifest.name);
+        let ctx = self.ctx.clone();
+        let (tx, rx) = channel();
+        let spawned = std::thread::Builder::new()
+            .name("text3-install".into())
+            .spawn(move || {
+                let _ = tx.send(extinstall::commit(*p).is_ok());
+                ctx.request_repaint();
+            });
+        match spawned {
+            Ok(_) => self.install = Some(Install::Committing(rx, name)),
+            Err(_) => self.installed(false, name),
+        }
+    }
+
+    fn installed(&mut self, installed: bool, name: String) {
+        if installed {
+            let line = self.t("extension-installed", &[("name", name.into())]);
+            self.status = Some((line, false));
+        } else {
+            self.install_failed(self.t("extension-error-write", &[]));
         }
         // Languages, themes and the recipe list.
         self.read_extensions(true);
         self.recipe_list = None;
         self.recipe_listing = None;
+        self.ctx.request_repaint();
     }
 }
 
