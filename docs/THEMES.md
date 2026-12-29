@@ -75,8 +75,18 @@ these keys (#969).
 Font styles (#936): the nine syntax keys may add `bold`, `italic` and
 `underline` after the colour (`keyword = #569cd6 bold italic`, or just
 `comment = italic`). Italic is the font's synthetic slant, underline a
-1 px line in the token colour; the editor fonts have a regular face only,
-so `bold` is parsed but draws as regular until a bold face is loaded.
+1 px line in the token colour. Bold is synthetic too (#978): each glyph
+of a bold span is drawn a second time one physical pixel to the right
+(1.5 from 27 px text, 13.5 pt on a 2x screen, and two from 31 px), in
+the editor and in the
+Markdown preview's code blocks. Printed code blocks keep italic and
+underline but draw bold as regular. It uses the same face, so columns
+cannot move, and it works with every editor font and fallback glyph with
+no bold face to ship or load. The second quad goes into the row's own
+mesh, right after the first, so selection recolours both; it is cut one
+pixel before the next glyph, so letters do not run together. Colour emoji
+are left as they are. Rows are made once and cached while egui keeps
+them. A bold span is marked by text colour alpha 254.
 Unset, nothing changes: the layout format is the same as before, so
 galley caches and the typing path cost the same. Bundled themes set none.
 

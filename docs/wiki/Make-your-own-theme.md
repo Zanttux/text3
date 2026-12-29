@@ -122,10 +122,11 @@ tag = #569cd6 underline
 ```
 
 Italic is drawn slanted and underline as a thin line in the token's
-colour. Text³'s editor fonts have a regular face only, so `bold` is read
-and kept but draws as regular text for now; the colour still applies. Fonts
-themselves are not part of a theme: family and size stay in Settings ›
-Appearance. Any other word after a colour is an error naming the line.
+colour. Bold is drawn by thickening the letters of your editor font,
+whichever it is, so text never moves sideways. Bold shows in the editor and
+in the preview's code blocks, not in print. Fonts themselves are not part
+of a theme: family and size stay in Settings › Appearance. Any other word
+after a colour is an error naming the line.
 
 ## Readable colours
 
