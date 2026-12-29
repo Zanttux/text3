@@ -1,0 +1,78 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="440" height="698" viewBox="0 0 440 698" role="img" font-family="-apple-system,Segoe UI,sans-serif" font-size="14">
+<title>macOS. Start-up: Text³ 286 ms, 1st of 4. Open a 100 MB file: Text³ 323 ms, 1st of 4. Memory, small file: Text³ 106 MiB, 2nd of 4. Typing latency: Text³ 12.3 ms, 1st of 4.</title>
+<style>.c{fill:#FFFFFF;stroke:#D4D4D4}.h{fill:#F4F4F4}.l{stroke:#D4D4D4}.k{fill:#EDEDED}.o{fill:#A3A3A3}text{fill:#333333}.m{fill:#666666}@media (prefers-color-scheme:dark){.c{fill:#1A1A1A;stroke:#404040}.h{fill:#262626}.l{stroke:#404040}.k{fill:#2B2B2B}.o{fill:#757575}text{fill:#E6E6E6}.m{fill:#A8A8A8}}.t{fill:#E5A13B}</style>
+<rect class="c" x=".5" y=".5" width="439" height="697" rx="10"/>
+<path class="h" d="M1 62V10.5A9.5 9.5 0 0 1 10.5 1H429.5A9.5 9.5 0 0 1 439 10.5V62Z"/>
+<line class="l" x1="1" y1="62" x2="439" y2="62"/>
+<text x="28" y="28" font-size="18" font-weight="700">macOS</text>
+<text x="28" y="49" class="m" font-size="13">Apple M5 MacBook · Text³ 0.2.6 · 2026-12-23</text>
+<text x="412" y="28" text-anchor="end" class="m" font-size="13">Shorter is better</text>
+<text x="28" y="100" font-size="15" font-weight="600">Start-up</text>
+<text x="28" y="127" font-weight="700">Text³</text>
+<rect class="k" x="170" y="114" width="168" height="16" rx="3"/>
+<rect class="t" x="170" y="114" width="58.2" height="16" rx="3"/>
+<text x="412" y="127" text-anchor="end" font-weight="700">286 ms</text>
+<text x="28" y="152">TextEdit</text>
+<rect class="k" x="170" y="139" width="168" height="16" rx="3"/>
+<rect class="o" x="170" y="139" width="62.5" height="16" rx="3"/>
+<text x="412" y="152" text-anchor="end">306 ms</text>
+<text x="28" y="177">CotEditor</text>
+<rect class="k" x="170" y="164" width="168" height="16" rx="3"/>
+<rect class="o" x="170" y="164" width="90.2" height="16" rx="3"/>
+<text x="412" y="177" text-anchor="end">443 ms</text>
+<text x="28" y="202">VS Code</text>
+<rect class="k" x="170" y="189" width="168" height="16" rx="3"/>
+<rect class="o" x="170" y="189" width="168.0" height="16" rx="3"/>
+<text x="412" y="202" text-anchor="end">824 ms</text>
+<text x="28" y="252" font-size="15" font-weight="600">Open a 100 MB file</text>
+<text x="28" y="279" font-weight="700">Text³</text>
+<rect class="k" x="170" y="266" width="168" height="16" rx="3"/>
+<rect class="t" x="170" y="266" width="12.6" height="16" rx="3"/>
+<text x="412" y="279" text-anchor="end" font-weight="700">323 ms</text>
+<text x="28" y="304">TextEdit</text>
+<rect class="k" x="170" y="291" width="168" height="16" rx="3"/>
+<rect class="o" x="170" y="291" width="21.5" height="16" rx="3"/>
+<text x="412" y="304" text-anchor="end">552 ms</text>
+<text x="28" y="329">CotEditor</text>
+<rect class="k" x="170" y="316" width="168" height="16" rx="3"/>
+<rect class="o" x="170" y="316" width="64.6" height="16" rx="3"/>
+<text x="412" y="329" text-anchor="end">1.7 s</text>
+<text x="28" y="354">VS Code</text>
+<rect class="k" x="170" y="341" width="168" height="16" rx="3"/>
+<rect class="o" x="170" y="341" width="168.0" height="16" rx="3"/>
+<text x="412" y="354" text-anchor="end">4.3 s</text>
+<text x="28" y="404" font-size="15" font-weight="600">Memory, small file</text>
+<text x="28" y="431">TextEdit</text>
+<rect class="k" x="170" y="418" width="168" height="16" rx="3"/>
+<rect class="o" x="170" y="418" width="7.5" height="16" rx="3"/>
+<text x="412" y="431" text-anchor="end">67 MiB</text>
+<text x="28" y="456" font-weight="700">Text³</text>
+<rect class="k" x="170" y="443" width="168" height="16" rx="3"/>
+<rect class="t" x="170" y="443" width="12.0" height="16" rx="3"/>
+<text x="412" y="456" text-anchor="end" font-weight="700">106 MiB</text>
+<text x="28" y="481">CotEditor</text>
+<rect class="k" x="170" y="468" width="168" height="16" rx="3"/>
+<rect class="o" x="170" y="468" width="16.9" height="16" rx="3"/>
+<text x="412" y="481" text-anchor="end">150 MiB</text>
+<text x="28" y="506">VS Code</text>
+<rect class="k" x="170" y="493" width="168" height="16" rx="3"/>
+<rect class="o" x="170" y="493" width="168.0" height="16" rx="3"/>
+<text x="412" y="506" text-anchor="end">1,491 MiB</text>
+<text x="28" y="556" font-size="15" font-weight="600">Typing latency</text>
+<text x="28" y="583" font-weight="700">Text³</text>
+<rect class="k" x="170" y="570" width="168" height="16" rx="3"/>
+<rect class="t" x="170" y="570" width="85.7" height="16" rx="3"/>
+<text x="412" y="583" text-anchor="end" font-weight="700">12.3 ms</text>
+<text x="28" y="608">CotEditor</text>
+<rect class="k" x="170" y="595" width="168" height="16" rx="3"/>
+<rect class="o" x="170" y="595" width="132.4" height="16" rx="3"/>
+<text x="412" y="608" text-anchor="end">19.0 ms</text>
+<text x="28" y="633">TextEdit</text>
+<rect class="k" x="170" y="620" width="168" height="16" rx="3"/>
+<rect class="o" x="170" y="620" width="135.2" height="16" rx="3"/>
+<text x="412" y="633" text-anchor="end">19.4 ms</text>
+<text x="28" y="658">VS Code</text>
+<rect class="k" x="170" y="645" width="168" height="16" rx="3"/>
+<rect class="o" x="170" y="645" width="168.0" height="16" rx="3"/>
+<text x="412" y="658" text-anchor="end">24.1 ms</text>
+</svg>

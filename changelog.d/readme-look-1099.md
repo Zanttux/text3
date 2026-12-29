@@ -1,0 +1,2 @@
+## Status
+- #1099: README with a cube banner with a blinking caret and a passing light (none for people who ask for reduced motion; `readme_banner` in `scripts/make-icons.py`), a demo clip from the Store trailer, a short feature table with the details folded, and one bar chart per system (`readme_chart` in `scripts/bench/report.py`: every measured editor, linear from zero, losses and failed runs shown). The rank table moved to the top of docs/PERFORMANCE.md. Tests tie the charts and their text alternatives to the latest results.

@@ -687,7 +687,7 @@ def history_section(charts_dir):
     return md
 
 
-# Front-page scoreboard (README): Text³'s rank in every test on every
+# Scoreboard (performance page, website): Text³'s rank in every test on every
 # platform, from the latest results. (label, workload, metric or None for
 # memory, unit)
 SCORE_ROWS = [
@@ -761,6 +761,125 @@ def score_reasons(cols, names, editors):
                                                      if note[2] else "")))
                 marks[(n, label)] = len(reasons)
     return marks, reasons
+
+
+# README bar charts (#1099): the same four rows for every system, chosen for
+# what they cover, not for how Text³ does in them; every measured editor is
+# drawn. All eight rows stay in the scoreboard on the performance page.
+README_ROWS = ("Start-up", "Open a 100 MB file", "Memory, small file", "Typing latency")
+
+
+def readme_values(e, plat):
+    """[(row label, unit, [(editor, median)], fastest first)] of README_ROWS."""
+    mem = "ws_mib" if plat == "windows" else "rss_mib"
+    out = []
+    for label, wl, key, unit in SCORE_ROWS:
+        if label not in README_ROWS:
+            continue
+        data = e["workloads"].get(wl, {})
+        vals = {a: d.get("summary", {}).get(f"{key or mem}_median") for a, d in data.items()}
+        vals = [(a, v) for a, v in vals.items() if v is not None and not is_variant(a)]
+        if len(vals) > 1 and any(a == "Text³" for a, _v in vals):
+            out.append((label, unit, sorted(vals, key=lambda x: x[1])))
+    return sorted(out, key=lambda r: README_ROWS.index(r[0]))
+
+
+def readme_fmt(v, unit):
+    """As fmt, but with a decimal under 100 ms, where editors are close."""
+    return f"{v:.1f} ms" if unit == "ms" and v < 100 else fmt(v, unit)
+
+
+def readme_missing(e, vals):
+    """Measured editors without a result in this row: named, not left out."""
+    have = {a for a, _v in vals}
+    return [x["app"] for x in e["editors"] if x["app"] not in have and not is_variant(x["app"])]
+
+
+def readme_machine(e, plat):
+    """The machine measured on, from the run's note."""
+    note = e.get("note") or ""
+    if "virtual machine" in note:
+        return "virtual machine without a GPU"
+    return note.split(": ", 1)[-1].split(",")[0].split(" with ")[0] or gpu_name(e) or plat
+
+
+def readme_failed(e, label, app):
+    """(failed, runs) of an editor in a row, (0, 0) when every run worked."""
+    wl = next(r[1] for r in SCORE_ROWS if r[0] == label)
+    s = e["workloads"].get(wl, {}).get(app, {}).get("summary", {})
+    return (s["failed"], s["runs"]) if s.get("failed") else (0, 0)
+
+
+def readme_chart(e, plat, path, columns=2):
+    """One system's card: a group of bars per row, from zero, linear. The
+    card has its own background, as GitHub's theme can differ from the
+    system's, which is the one a picture sees. columns=1 is for phones."""
+    groups = readme_values(e, plat)
+    width, pad, gutter, line, name_w, value_w = 880 if columns == 2 else 440, 28, 44, 25, 142, 74
+    col = (width - 2 * pad - gutter * (columns - 1)) / columns
+    notes = [f"* {app}, {label[0].lower() + label[1:]}: {f} of {n} runs failed; median of the rest"
+             for label, _u, vals in groups for app, _v in vals
+             for f, n in [readme_failed(e, label, app)] if f]
+    bars = max((len(v) + len(readme_missing(e, v)) for _l, _u, v in groups), default=0)
+    group_h, top = 34 + bars * line + 18, 84
+    height = top + -(-len(groups) // columns) * group_h + 6 + 22 * len(notes)
+    t3 = next((x for x in e["editors"] if x["app"] == "Text³"), {})
+    out = [
+        f'<svg xmlns="http://www.w3.org/2000/svg" width="{width}" height="{height}" '
+        f'viewBox="0 0 {width} {height}" role="img" '
+        'font-family="-apple-system,Segoe UI,sans-serif" font-size="14">',
+        f"<title>{escape(readme_alt(e, plat))}</title>",
+        "<style>.c{fill:#FFFFFF;stroke:#D4D4D4}.h{fill:#F4F4F4}.l{stroke:#D4D4D4}"
+        ".k{fill:#EDEDED}.o{fill:#A3A3A3}text{fill:#333333}.m{fill:#666666}"
+        "@media (prefers-color-scheme:dark){.c{fill:#1A1A1A;stroke:#404040}.h{fill:#262626}"
+        ".l{stroke:#404040}.k{fill:#2B2B2B}.o{fill:#757575}text{fill:#E6E6E6}"
+        f".m{{fill:#A8A8A8}}}}.t{{fill:{OCHRE}}}</style>",
+        f'<rect class="c" x=".5" y=".5" width="{width - 1}" height="{height - 1}" rx="10"/>',
+        f'<path class="h" d="M1 62V10.5A9.5 9.5 0 0 1 10.5 1H{width - 10.5}'
+        f'A9.5 9.5 0 0 1 {width - 1} 10.5V62Z"/>',
+        f'<line class="l" x1="1" y1="62" x2="{width - 1}" y2="62"/>',
+        f'<text x="{pad}" y="28" font-size="18" font-weight="700">{EDITOR_TITLES[plat]}</text>',
+        f'<text x="{pad}" y="49" class="m" font-size="13">{escape(readme_machine(e, plat))} · '
+        f'Text³ {escape(t3.get("version") or "")} · {e["date"]}</text>',
+        f'<text x="{width - pad}" y="28" text-anchor="end" class="m" font-size="13">'
+        "Shorter is better</text>",
+    ]
+    for i, (label, unit, vals) in enumerate(groups):
+        x, y = pad + i % columns * (col + gutter), top + i // columns * group_h
+        track, vmax = col - name_w - value_w, max(v for _a, v in vals)
+        out.append(f'<text x="{x:g}" y="{y + 16}" font-size="15" font-weight="600">'
+                   f"{escape(label)}</text>")
+        for j, (app, v) in enumerate(vals):
+            by, ours = y + 30 + j * line, app == "Text³"
+            bold = ' font-weight="700"' if ours else ""
+            name = {"Visual Studio Code": "VS Code"}.get(app, app)
+            out.append(f'<text x="{x:g}" y="{by + 13}"{bold}>{escape(name)}</text>')
+            out.append(f'<rect class="k" x="{x + name_w:g}" y="{by}" width="{track:g}" '
+                       'height="16" rx="3"/>')
+            out.append(f'<rect class="{"t" if ours else "o"}" x="{x + name_w:g}" y="{by}" '
+                       f'width="{track * v / vmax:.1f}" height="16" rx="3"/>')
+            out.append(f'<text x="{x + col:g}" y="{by + 13}" text-anchor="end"{bold}>'
+                       f"{readme_fmt(v, unit)}{'*' if readme_failed(e, label, app)[0] else ''}</text>")
+        for j, app in enumerate(readme_missing(e, vals), len(vals)):
+            by = y + 30 + j * line
+            out.append(f'<text x="{x:g}" y="{by + 13}" class="m">{escape(app)}</text>')
+            out.append(f'<text x="{x + col:g}" y="{by + 13}" text-anchor="end" class="m">'
+                       "failed</text>")
+    for i, note in enumerate(notes):
+        out.append(f'<text x="{pad}" y="{height - 16 - 22 * (len(notes) - 1 - i)}" class="m" '
+                   f'font-size="{13 if columns == 2 else 11}">{escape(note)}</text>')
+    out.append("</svg>")
+    write(path, "\n".join(out) + "\n")
+
+
+def readme_alt(e, plat):
+    """The chart in words: Text³'s place in every group, wins and losses."""
+    parts = []
+    for label, unit, vals in readme_values(e, plat):
+        rank = [a for a, _v in vals].index("Text³") + 1
+        parts.append(f"{label}: Text³ {readme_fmt(dict(vals)['Text³'], unit)}, "
+                     f"{ordinal(rank)} of {len(vals)}")
+    return f"{EDITOR_TITLES[plat]}. " + ". ".join(parts) + "."
 
 
 def scoreboard_json(editors, mac, path):
@@ -934,6 +1053,11 @@ def generate(out, charts_dir):
         "honest top 2 isn't reachable, the reason is recorded next to the row and",
         "reported to the owner.",
         "",
+        "## All ranks",
+        "",
+        "![Text³'s rank in every test on Windows, macOS and Linux]"
+        "(performance/scoreboard.svg)",
+        "",
     ]
     if compares:
         c = compares[-1]
@@ -989,6 +1113,10 @@ def generate(out, charts_dir):
     editors = latest_editors()
     scoreboard(editors, compares[-1] if compares else None, charts_dir / "scoreboard.svg")
     scoreboard_json(editors, compares[-1] if compares else None, charts_dir / "scoreboard.json")
+    for plat, e in editors.items():
+        if plat in EDITOR_TITLES:
+            readme_chart(e, plat, charts_dir / f"readme-{plat}.svg")
+            readme_chart(e, plat, charts_dir / f"readme-{plat}-phone.svg", columns=1)
     for plat in ("macos", "linux", "windows"):
         if plat in editors:
             md += editors_section(editors[plat], charts_dir)

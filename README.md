@@ -1,12 +1,11 @@
 <p align="center">
-  <img src="assets/brand/text3-icon-tile.svg" alt="Text³ — T³ mark" width="128">
+  <img src="assets/brand/readme-banner.svg" alt="Text³: native, open-source text editor for everyday text, code and Markdown" width="880">
 </p>
-<p align="center">Text³ is a native, open-source text editor for everyday text, code and Markdown.</p>
 
 <p align="center">
-  <a href="https://github.com/Zanttux/text3/releases/latest"><img src="https://img.shields.io/badge/Download-Windows-333333?style=for-the-badge&amp;labelColor=333333" alt="Download Text³ for Windows"></a>
-  <a href="https://github.com/Zanttux/text3/releases/latest"><img src="https://img.shields.io/badge/Download-macOS%20Apple%20silicon-333333?style=for-the-badge&amp;labelColor=333333" alt="Download Text³ for macOS Apple silicon"></a>
-  <a href="https://github.com/Zanttux/text3/releases/latest"><img src="https://img.shields.io/badge/Download-Linux-333333?style=for-the-badge&amp;labelColor=333333" alt="Download Text³ for Linux"></a>
+  <a href="https://github.com/Zanttux/text3/releases/latest"><img src="https://img.shields.io/badge/Download-Windows-865410?style=for-the-badge&amp;labelColor=25251F" alt="Download Text³ for Windows"></a>
+  <a href="https://github.com/Zanttux/text3/releases/latest"><img src="https://img.shields.io/badge/Download-macOS%20Apple%20silicon-865410?style=for-the-badge&amp;labelColor=25251F" alt="Download Text³ for macOS Apple silicon"></a>
+  <a href="https://github.com/Zanttux/text3/releases/latest"><img src="https://img.shields.io/badge/Download-Linux-865410?style=for-the-badge&amp;labelColor=25251F" alt="Download Text³ for Linux"></a>
 </p>
 <p align="center">
   <a href="https://github.com/Zanttux/text3/actions/workflows/ci.yml"><img src="https://github.com/Zanttux/text3/actions/workflows/ci.yml/badge.svg?branch=main" alt="CI on main"></a>
@@ -15,12 +14,24 @@
   <a href="https://github.com/Zanttux/text3/stargazers"><img src="https://img.shields.io/github/stars/Zanttux/text3?style=flat&amp;color=333333&amp;labelColor=333333" alt="GitHub stars"></a>
 </p>
 
+<p align="center">
+  <a href="https://text3.app/">Website</a> ·
+  <a href="https://github.com/Zanttux/text3/wiki">User guide</a> ·
+  <a href="#fast-and-light">Speed</a> ·
+  <a href="#features">Features</a> ·
+  <a href="#download">Download</a> ·
+  <a href="CONTRIBUTING.md">Contributing</a>
+</p>
+
+<p align="center">
+  <img src="docs/screenshots/demo.gif" alt="Text³ in use: opening a folder, going to a file by name, editing every occurrence at once, Markdown with a live preview, a CSV file as a grid and a filtered log" width="880">
+</p>
+
 # Text³
 
-Text³ is pronounced “Text Cubed”. Written in Rust for Windows, macOS and Linux.
-[Website](https://text3.app/).
-
-![Text³ in the dark theme: Markdown source on the left, the preview with a Mermaid sequence diagram on the right](docs/screenshots/markdown.webp)
+Text³ (“Text Cubed”) is a native, open-source text editor for everyday
+text, code and Markdown, written in Rust for Windows, macOS and Linux. It
+works offline, with no account, ads or telemetry, and every feature is free.
 
 > **Status: pre-alpha.** Download the latest release,
 > [0.2.7](https://github.com/Zanttux/text3/releases/tag/v0.2.7), or the
@@ -31,37 +42,51 @@ Text³ is pronounced “Text Cubed”. Written in Rust for Windows, macOS and Li
 > Intel, Linux x64 and Arm64. The Intel Mac, Windows Arm64 and Linux Arm64
 > builds are made natively in CI and have not yet been tried by a person.
 
-What is signed in these downloads:
-
-- **macOS**: signed with an Apple Developer ID and notarized by Apple, so
-  it opens normally.
-- **Windows**: not code-signed yet. SmartScreen may warn on the first
-  start: choose More info, then Run anyway.
-- **Linux**: not signed.
-
-**Free on GitHub, or a support build from a store.** The download above
-is always free, with every feature. The
-[Microsoft Store](https://apps.microsoft.com/detail/9PN9HLX007P7) version
-is a support build: same features, installs and updates through the
-store; buying it supports development. Mac App Store: coming soon.
-
 ## Fast and light
 
-Measured, not claimed: Text³'s rank against other editors in every test,
-from the latest runs. Method, machines, versions and all numbers:
-[docs/PERFORMANCE.md](docs/PERFORMANCE.md).
+Measured, not claimed: four of our eight tests, the same on every system,
+with every editor that was measured, also where Text³ is not first. Its
+lowest place is 6th of 8, on Linux without a GPU. All eight tests, ranks,
+machines and methods: [docs/PERFORMANCE.md](docs/PERFORMANCE.md#all-ranks).
 
-![Text³ against other editors](docs/performance/scoreboard.svg)
+<picture>
+  <source media="(max-width: 600px)" srcset="docs/performance/readme-windows-phone.svg">
+  <img src="docs/performance/readme-windows.svg" alt="Windows. Start-up: Text³ 293 ms, 2nd of 5. Open a 100 MB file: Text³ 309 ms, 1st of 5. Memory, small file: Text³ 92 MiB, 3rd of 5. Typing latency: Text³ 15.4 ms, 3rd of 5." width="880">
+</picture>
 
-## Why another editor, and where others win
+<picture>
+  <source media="(max-width: 600px)" srcset="docs/performance/readme-macos-phone.svg">
+  <img src="docs/performance/readme-macos.svg" alt="macOS. Start-up: Text³ 286 ms, 1st of 4. Open a 100 MB file: Text³ 323 ms, 1st of 4. Memory, small file: Text³ 106 MiB, 2nd of 4. Typing latency: Text³ 12.3 ms, 1st of 4." width="880">
+</picture>
+
+<picture>
+  <source media="(max-width: 600px)" srcset="docs/performance/readme-linux-phone.svg">
+  <img src="docs/performance/readme-linux.svg" alt="Linux. Start-up: Text³ 500 ms, 1st of 8. Open a 100 MB file: Text³ 1.7 s, 1st of 7. Memory, small file: Text³ 142 MiB, 5th of 8. Typing latency: Text³ 28.5 ms, 5th of 8." width="880">
+</picture>
+
+### Why another editor, and where others win
 
 - Why: most editors that open large files and start quickly are bare, and the full-featured ones are heavy, so Text³ aims to be both light and complete, with no account or telemetry.
 - Where it wins: on the Apple M5 it is first in start-up, opening 10 MB and 100 MB files, typing and Page Down, and on Linux it is first to start and to open a 100 MB file.
 - Where it loses: on Linux without a GPU (a virtual machine) it is 5th of 8 in typing (28.5 ms against gedit's 14.4 ms) and 6th in Page Down, because every frame is drawn in software; a CPU renderer is planned (#292).
+- On Windows: it is first in opening 10 MB and 100 MB files, second in start-up behind Sublime Text, and third in typing, Page Down and memory with a small file.
 - Where it loses: it is second in memory on the Mac (behind TextEdit) and 5th of 8 with a small file on that Linux machine (142 MiB against Geany's 76.8 MiB).
-- Missing: no plugins or extensions (VS Code, Sublime Text and Notepad++ have them), and Linux and some Windows and Mac builds are untried by a person; every number, machine and method is in [docs/PERFORMANCE.md](docs/PERFORMANCE.md).
+- Missing: no extensions that run code, only data packages with languages, themes and recipes (VS Code, Sublime Text and Notepad++ have full ones), and Linux and some Windows and Mac builds are untried by a person; every number, machine and method is in [docs/PERFORMANCE.md](docs/PERFORMANCE.md).
 
 ## Features
+
+| Area | What it does |
+|---|---|
+| **Editing** | Tabs, split editor, multiple cursors, folding, macros, command palette, Goto Anything |
+| **Your files stay intact** | Byte-for-byte saves, encodings and line endings kept, crash recovery, local history |
+| **Markdown** | Live preview with tables, task lists and Mermaid diagrams, drawn natively and offline |
+| **Data and code** | 40 languages, JSON, XML and YAML trees, an editable CSV grid, side-by-side comparison |
+| **Large files and logs** | Files of any size in the log viewer, with level colours, filter and follow mode |
+| **Find and replace** | Regular expressions, a preview before Replace All, search and replace in a folder |
+| **Comfort** | Light, dark and high-contrast themes, your own shortcuts, a Notepad++ preset, 26 languages |
+
+<details>
+<summary><b>Every feature in detail</b></summary>
 
 - **Editing:** tabs (drag to reorder, pin, close others), a split editor,
   multiple cursors (Option/Alt+click, Option/Alt+drag for a column
@@ -134,6 +159,8 @@ from the latest runs. Method, machines, versions and all numbers:
   exists and links to it. A daily check can be turned on in Settings; it
   is off by default. Text³ never downloads or installs anything itself.
 
+</details>
+
 | Editor | Find and replace |
 |---|---|
 | ![A Rust file with tabs and syntax highlighting](docs/screenshots/editor.png) | ![Find bar with highlighted matches](docs/screenshots/find.png) |
@@ -148,6 +175,26 @@ from the latest runs. Method, machines, versions and all numbers:
 
 Screenshots are from real builds, taken by `scripts/screenshots/shoot.py`
 (macOS, unless named), `shoot-windows.ps1` and `shoot-linux.sh`.
+
+## Download
+
+[Latest release](https://github.com/Zanttux/text3/releases/latest) ·
+[Nightly build](https://github.com/Zanttux/text3/releases/tag/nightly) ·
+[Microsoft Store](https://apps.microsoft.com/detail/9PN9HLX007P7)
+
+What is signed in these downloads:
+
+- **macOS**: signed with an Apple Developer ID and notarized by Apple, so
+  it opens normally.
+- **Windows**: not code-signed yet. SmartScreen may warn on the first
+  start: choose More info, then Run anyway.
+- **Linux**: not signed.
+
+**Free on GitHub, or a support build from a store.** The download above
+is always free, with every feature. The
+[Microsoft Store](https://apps.microsoft.com/detail/9PN9HLX007P7) version
+is a support build: same features, installs and updates through the
+store; buying it supports development. Mac App Store: coming soon.
 
 ## Principles
 
