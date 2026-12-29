@@ -1092,3 +1092,25 @@ fn two_processes_never_hold_the_lock_together() {
     take_turns(&config);
     assert!(other.wait().unwrap().success());
 }
+
+/// Another install removes the staging folder when it is empty, at any
+/// moment.
+#[test]
+fn a_staging_folder_removed_meanwhile_is_made_again() {
+    use std::sync::atomic::{AtomicBool, Ordering};
+    let home = Home::new();
+    let staging = home.config().join(STAGING);
+    let done = AtomicBool::new(false);
+    let failed = std::thread::scope(|s| {
+        s.spawn(|| {
+            while !done.load(Ordering::Relaxed) {
+                let _ = fs::remove_dir(&staging);
+                std::thread::sleep(Duration::from_micros(20));
+            }
+        });
+        let failed = (0..3000).find_map(|_| work_folder(&staging).and_then(fs::remove_dir).err());
+        done.store(true, Ordering::Relaxed);
+        failed
+    });
+    assert!(failed.is_none(), "{failed:?}");
+}

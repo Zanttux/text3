@@ -522,10 +522,12 @@ fn work_folder(staging: &Path) -> io::Result<PathBuf> {
     let work = staging.join(name);
     let mut tries = 0;
     loop {
-        fs::create_dir_all(staging)?;
-        match fs::create_dir(&work) {
-            // Another install removed the empty staging folder in between.
-            Err(e) if e.kind() == io::ErrorKind::NotFound && tries < 8 => tries += 1,
+        match fs::create_dir_all(staging).and_then(|()| fs::create_dir(&work)) {
+            // Another install may remove the empty staging folder at any
+            // moment, and each system says so in its own way (not found,
+            // already exists, invalid argument, access denied). An error
+            // that stays is reported.
+            Err(_) if tries < 100 => tries += 1,
             result => return result.map(|()| work),
         }
     }
