@@ -162,6 +162,7 @@ impl Shell {
                     self.compares.remove(&id);
                     self.indent_override.remove(&id);
                     self.indent_converts.remove(&id);
+                    self.action_runs.remove(&id);
                     // Comparisons of this tab close with it (#187).
                     let gone: Vec<TabId> = self
                         .compares

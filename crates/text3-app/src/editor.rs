@@ -5,7 +5,7 @@ use std::path::{Path, PathBuf};
 use text3_core::folding::{self, FoldMap};
 use text3_core::lines;
 use text3_core::selection::{self as sel, Selection, Selections};
-use text3_core::{Document, LineEnding, LineEndingCounts, Transaction};
+use text3_core::{Document, LineEnding, LineEndingCounter, LineEndingCounts, Transaction};
 use text3_io::{Fingerprint, LoadError, SaveError, SaveMode, TextEncoding};
 
 /// Editing commands a view can send. Text input arrives already composed
@@ -162,6 +162,52 @@ const LINE_ENDING_INLINE_BYTES: usize = 64 * 1024;
 struct LineEndingCache {
     style: Option<(text3_core::Revision, LineEnding)>,
     counts: Option<(text3_core::Revision, LineEndingCounts, ropey::Rope)>,
+}
+
+/// A style, or the file's or platform's default for a text with no break.
+fn or_default(style: LineEnding, default: &str) -> LineEnding {
+    match style {
+        LineEnding::None if default == "\r\n" => LineEnding::CrLf,
+        LineEnding::None => LineEnding::Lf,
+        other => other,
+    }
+}
+
+/// The break a text tool puts into a text of `style`: LF for a mix.
+fn tool_break(style: LineEnding) -> &'static str {
+    match style {
+        LineEnding::CrLf => "\r\n",
+        LineEnding::Cr => "\r",
+        _ => "\n",
+    }
+}
+
+fn add(total: &mut LineEndingCounts, more: LineEndingCounts) {
+    total.lf += more.lf;
+    total.crlf += more.crlf;
+    total.cr += more.cr;
+}
+
+/// The part of a document a recipe does not touch, as far as its line
+/// endings go (the default is an LF document with nothing outside).
+#[derive(Debug, Clone, Copy, Default)]
+pub struct LineContext {
+    outside: LineEndingCounts,
+    default: &'static str,
+}
+
+impl LineContext {
+    /// [`Editor::tool_newline`] of the document with `texts` in place of
+    /// the recipe's input.
+    pub fn newline(&self, texts: &[String]) -> &'static str {
+        let mut all = self.outside;
+        for text in texts {
+            let mut counter = LineEndingCounter::default();
+            counter.feed(text);
+            add(&mut all, counter.finish());
+        }
+        tool_break(or_default(all.style(), self.default))
+    }
 }
 
 /// The text a recipe runs on (#956), taken by [`Editor::recipe_input`].
@@ -544,11 +590,7 @@ impl Editor {
                 le
             }
         };
-        match detected {
-            LineEnding::None if self.newline == "\r\n" => LineEnding::CrLf,
-            LineEnding::None => LineEnding::Lf,
-            other => other,
-        }
+        or_default(detected, self.newline)
     }
 
     /// File name for titles and dialogs; `None` for an untitled buffer.
@@ -894,6 +936,32 @@ impl Editor {
             0..self.doc.len_chars()
         } else {
             r
+        }
+    }
+
+    /// The line ending a text tool puts in: the document's.
+    pub fn tool_newline(&self) -> &'static str {
+        tool_break(self.line_ending())
+    }
+
+    /// What a recipe on `ranges` (as [`Self::recipe_input`] has them)
+    /// needs to know of the rest of the document to break lines as
+    /// [`Self::tool_newline`] would. Scans the text outside them.
+    pub fn line_context(&self, ranges: &[std::ops::Range<usize>]) -> LineContext {
+        let rope = self.doc.rope();
+        let mut outside = LineEndingCounts::default();
+        let mut at = 0;
+        for range in ranges {
+            add(
+                &mut outside,
+                LineEndingCounts::of(rope.slice(at..range.start)),
+            );
+            at = range.end;
+        }
+        add(&mut outside, LineEndingCounts::of(rope.slice(at..)));
+        LineContext {
+            outside,
+            default: self.newline,
         }
     }
 
