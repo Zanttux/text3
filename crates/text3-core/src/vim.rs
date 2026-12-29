@@ -252,14 +252,40 @@ fn at(r: &Rope, i: usize) -> Option<char> {
 }
 
 fn next(r: &Rope, i: usize) -> usize {
+    // Two adjacent ASCII chars have a boundary between them except CRLF.
+    // This keeps ordinary long lines out of the Unicode segmenter.
+    if let (Some(a), Some(b)) = (at(r, i), at(r, i + 1))
+        && a.is_ascii()
+        && b.is_ascii()
+        && !(a == '\r' && b == '\n')
+    {
+        return i + 1;
+    }
     grapheme::next_boundary(r, i)
 }
 
 fn prev(r: &Rope, i: usize) -> usize {
+    if i > 0
+        && at(r, i - 1).is_some_and(|c| c.is_ascii())
+        && at(r, i).is_none_or(|c| c.is_ascii())
+        // A non-ASCII prepend character can join the preceding ASCII char.
+        && (i < 2 || at(r, i - 2).is_some_and(|c| c.is_ascii()))
+        && !(i >= 2 && at(r, i - 1) == Some('\n') && at(r, i - 2) == Some('\r'))
+    {
+        return i - 1;
+    }
     grapheme::prev_boundary(r, i)
 }
 
 fn step(r: &Rope, mut i: usize, count: usize, limit: usize, forward: bool) -> usize {
+    let span = if forward { i..limit } else { limit..i };
+    if count >= 64 && span.start < span.end && r.slice(span).chunks().all(str::is_ascii) {
+        return if forward {
+            i.saturating_add(count).min(limit)
+        } else {
+            i.saturating_sub(count).max(limit)
+        };
+    }
     for _ in 0..count {
         let j = if forward { next(r, i) } else { prev(r, i) };
         if j == i || (forward && j > limit) || (!forward && j < limit) {
@@ -1183,6 +1209,9 @@ impl Vim {
             }
             'j' | 'k' => {
                 let col = self.want_col.unwrap_or_else(|| {
+                    if r.slice(l.start..caret).chunks().all(str::is_ascii) {
+                        return caret - l.start;
+                    }
                     let mut i = l.start;
                     let mut col = 0;
                     while i < caret {
@@ -1823,6 +1852,21 @@ mod tests {
         for (spec, keys, want) in cases {
             assert_eq!(run(spec, keys), want, "{spec:?} + {keys:?}");
         }
+    }
+
+    #[test]
+    fn ascii_motion_shortcut_keeps_mixed_cluster_boundaries() {
+        let rope = Rope::from_str("ab\r\ne\u{301}🇫🇮👨‍👩‍👧z\u{600}ab");
+        let mut i = 0;
+        while i < rope.len_chars() {
+            let j = grapheme::next_boundary(&rope, i);
+            assert_eq!(next(&rope, i), j, "next from {i}");
+            assert_eq!(prev(&rope, j), i, "prev from {j}");
+            i = j;
+        }
+        let ascii = Rope::from_str(&"a".repeat(4096));
+        assert_eq!(step(&ascii, 1024, 1000, 4095, true), 2024);
+        assert_eq!(step(&ascii, 3072, 1000, 0, false), 2072);
     }
 
     #[test]

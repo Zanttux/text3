@@ -58,6 +58,12 @@ verification and the public launch.
   available to the account); the loop falls back to Claude.
 
 ## Done
+- #971 review follow-up: Vim refuses destructive keys on an external selection
+  ending inside a grapheme; Escape clears it. Headless editor regressions cover
+  both directions. The ASCII motion fast path brings counted horizontal and
+  vertical motions on a 4,096-character line within 5% of `main` in two
+  alternating headless release runs (method and raw medians in
+  `changelog.d/vim-graphemes-971.md`). No new crate or UI string.
 - #1069: leaving full screen through the window system ends distraction-free
   mode after full screen was observed, restoring chrome and the existing status
   message. Editor focus is requested only when no other field has focus;
