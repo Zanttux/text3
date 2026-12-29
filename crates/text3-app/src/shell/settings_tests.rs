@@ -70,6 +70,28 @@ fn frame(
     out.platform_output.accesskit_update.unwrap()
 }
 
+/// Settings › Editor › "Show example recipes" (#1028): a check box found
+/// by its name, on by default.
+#[test]
+fn example_recipes_check_box_is_named_and_on() {
+    let ctx = egui::Context::default();
+    ctx.enable_accesskit();
+    let mut shell = shell();
+    shell.settings_open = true;
+    shell.settings_tab = SettingsTab::Editor;
+    frame(&ctx, &mut shell, None);
+    let update = frame(&ctx, &mut shell, None);
+    let name = shell.t("settings-editor-example-recipes", &[]);
+    assert_eq!(name, "Show example recipes");
+    let (_, node) = update
+        .nodes
+        .iter()
+        .find(|(_, n)| n.label() == Some(name.as_str()))
+        .expect("the check box");
+    assert_eq!(node.role(), egui::accesskit::Role::CheckBox);
+    assert_eq!(node.toggled(), Some(egui::accesskit::Toggled::True));
+}
+
 /// Settings › Editor › "Suggest words while typing in code" (#465):
 /// a check box after Show minimap, on by default, its detail as its
 /// description.

@@ -400,6 +400,13 @@ impl Shell {
                                                 l("settings-show-counts"),
                                             );
                                             ui.end_row();
+                                            ui.label("");
+                                            setting_check(
+                                                ui,
+                                                &mut s.show_example_recipes,
+                                                l("settings-editor-example-recipes"),
+                                            );
+                                            ui.end_row();
                                             let name = l("settings-spelling-language");
                                             ui.label(&name);
                                             let match_l = l("settings-spelling-match");
