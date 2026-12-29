@@ -114,8 +114,7 @@ pub fn load_as(path: &Path, encoding: TextEncoding) -> Result<Loaded, LoadError>
         path: path.to_owned(),
         source,
     };
-    let bytes = fs::read(path).map_err(io_err)?;
-    let meta = fs::metadata(path).map_err(io_err)?;
+    let (bytes, meta) = read_loadable(path).map_err(io_err)?;
     let text = decode_as(&bytes, encoding).map_err(|source| LoadError::Decode {
         path: path.to_owned(),
         source,
@@ -207,7 +206,7 @@ fn load_into_chunked(
         path: path.to_owned(),
         source,
     };
-    let mut file = fs::File::open(path).map_err(io_err)?;
+    let mut file = open_loadable(path).map_err(io_err)?;
     let hash_apart = file.metadata().is_ok_and(|m| m.len() >= hash_apart_from);
     let mut head = Vec::with_capacity(STREAM_HEAD);
     (&mut file)
@@ -345,6 +344,69 @@ fn load_into_chunked(
 
 const BOM_LEN: usize = 3;
 
+/// Open `path` (following symlinks) for loading. A FIFO, a device or a
+/// socket is refused: reading it would wait for a writer or run until
+/// memory is gone (#1080). The open does not wait for a writer (on Unix
+/// it uses `O_NONBLOCK`), and the type is checked on the open handle, so
+/// there is no check-then-open race. Directories pass, so they still fail
+/// in the read with the error they always gave.
+fn open_loadable(path: &Path) -> io::Result<fs::File> {
+    let file = open_nonblocking(path)?;
+    let kind = file.metadata()?.file_type();
+    if kind.is_file() || kind.is_dir() {
+        Ok(file)
+    } else {
+        Err(io::Error::new(
+            io::ErrorKind::InvalidInput,
+            "not a regular file",
+        ))
+    }
+}
+
+/// Open for reading without waiting for a writer (a FIFO would block the
+/// plain open). Own copy, not `git::open_nonblocking`, so this file
+/// stands alone.
+#[cfg(unix)]
+fn open_nonblocking(path: &Path) -> io::Result<fs::File> {
+    use std::os::unix::fs::OpenOptionsExt;
+    // O_NONBLOCK: 0o4000 on Linux and Android, 0x4 on the BSDs and macOS.
+    #[cfg(any(target_os = "linux", target_os = "android"))]
+    const O_NONBLOCK: i32 = 0o4000;
+    #[cfg(not(any(target_os = "linux", target_os = "android")))]
+    const O_NONBLOCK: i32 = 0x4;
+    fs::OpenOptions::new()
+        .read(true)
+        .custom_flags(O_NONBLOCK)
+        .open(path)
+}
+
+#[cfg(not(unix))]
+fn open_nonblocking(path: &Path) -> io::Result<fs::File> {
+    fs::File::open(path)
+}
+
+/// The whole content of a loadable file and its metadata, from one open
+/// handle.
+fn read_loadable(path: &Path) -> io::Result<(Vec<u8>, fs::Metadata)> {
+    use std::io::Read;
+    let mut file = open_loadable(path)?;
+    let mut bytes = Vec::new();
+    file.read_to_end(&mut bytes)?;
+    let meta = file.metadata()?;
+    Ok((bytes, meta))
+}
+
+/// The bytes of a regular file, read as [`load_into`] does: a FIFO, a
+/// device or a socket is refused without reading (#1080).
+///
+/// # Errors
+///
+/// [`io::Error`] when the file cannot be opened or read, or is not a
+/// regular file.
+pub fn read_file(path: &Path) -> io::Result<Vec<u8>> {
+    read_loadable(path).map(|(bytes, _)| bytes)
+}
+
 /// [`load`], also returning the bytes that were read (one read, so the
 /// bytes and the fingerprint describe the same file contents).
 ///
@@ -357,8 +419,7 @@ pub fn load_with_bytes(path: &Path) -> Result<(Loaded, Vec<u8>), LoadError> {
         path: path.to_owned(),
         source,
     };
-    let bytes = fs::read(path).map_err(io_err)?;
-    let meta = fs::metadata(path).map_err(io_err)?;
+    let (bytes, meta) = read_loadable(path).map_err(io_err)?;
     let (text, encoding) = decode(&bytes).map_err(|source| LoadError::Decode {
         path: path.to_owned(),
         source,
