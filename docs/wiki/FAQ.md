@@ -7,7 +7,8 @@ under the Mozilla Public License 2.0.
 
 ## How do the store versions differ from the GitHub downloads?
 
-The Mac App Store and Microsoft Store versions have the same features.
+The Mac App Store and Microsoft Store versions have the same features,
+except that the Mac App Store version cannot stage Git changes.
 The store installs and updates them, so they have no update check of
 their own (see [[Settings]] and [[Install]]).
 

@@ -1,12 +1,47 @@
 # Extension packages
 
 An extension package adds syntax languages, colour themes and recipes
-to Text³ by copying a folder. A package is only
-data: no code runs, nothing is downloaded, and a package cannot read or
-change your files.
+to Text³. A package is only data: no code runs, nothing is downloaded,
+and a package cannot read or change your files.
 
-Open the folder with **Tools › Open Extensions Folder**. It is created if
-it does not exist. To remove a package, delete its folder.
+## Install
+
+**Tools › Extensions › Install Extension from Folder…** or **Install
+Extension from File…** (a `.zip` file) checks the package and then shows
+its name, version, author, contents and SHA-256. Cancel is the default.
+Nothing is installed before you choose **Install**, and installing is
+local: nothing runs and nothing goes to the network.
+
+In a `.zip`, `package.toml` is at the root (the package id is then the
+file's name without `.zip` and without a browser's copy number such as
+" (1)") or in one top folder (the folder's name). Only
+`package.toml`, `languages/*.language`, `themes/*.theme` and
+`recipes/*.t3recipe.json` are installed. The whole package is refused if
+anything in it could not be loaded, or if the source has a link, a device
+or other special file, a path that is absolute or has `..` or a backslash,
+a device name or a character Windows refuses in names (`: < > " | ? *`),
+two names that differ only in the case of a to z, an installed file whose
+name is not ASCII, more than 256 entries or 8 MB, or, in a `.zip`, data
+packed more than 100 to 1, encryption, a compression other than deflate,
+ZIP64 or headers that disagree. In a folder, only its own entries and the
+three folders above are looked at.
+
+Installing the same id again shows both versions and both hashes, and
+**Replace** removes the installed files. If Text³ stops half way, the old
+package is in `<id>.text3-kept` and is loaded from there. The empty file
+`extensions.lock` beside `extensions` keeps two installs apart; it stays.
+Packages you copy into `extensions` yourself are not held to the rules for
+names.
+
+The SHA-256 is over the installed files in the order of their paths: for
+each, the path (with `/`), a zero byte, the size as 8 bytes
+little-endian, and the content.
+
+## The folder
+
+**Tools › Extensions › Open Extensions Folder** opens it, and creates it
+if it does not exist. You can also copy a package folder there yourself.
+To remove a package, delete its folder.
 
 ## Layout
 
@@ -71,6 +106,7 @@ packages still load. At most 32 lines are shown, then "and N more".
 ## Cost
 
 When there is no `extensions` folder, Text³ makes one folder check at
-start and nothing else. When there is, the folder is read in the
+start and nothing else. An install removes what an interrupted one left in
+`extensions-staging`, beside `extensions`. When there is, the folder is read in the
 background; it is read again when the language menu or Settings ›
 Appearance or the recipe list opens and a file changed. Nothing watches the folder.

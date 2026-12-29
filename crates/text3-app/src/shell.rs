@@ -101,6 +101,7 @@ mod default_apps;
 mod dialogs;
 mod dispatch;
 pub(crate) mod end_session;
+mod extension_install;
 mod extension_packages;
 mod file_ops;
 mod floating_windows;
@@ -505,6 +506,7 @@ enum Then {
 #[derive(Debug, Clone, Copy)]
 enum Action {
     PurgeHistory,
+    InstallExtension,
     TrashFolder,
     ReplaceInFiles,
     Revert,
@@ -559,6 +561,8 @@ enum Dialog {
     ConfirmPurge,
     /// Confirm moving a folder to the trash: (folder, items in it).
     ConfirmTrash(std::path::PathBuf, usize),
+    /// Confirm installing the extension package in `Shell::install`.
+    ConfirmExtension,
 }
 
 /// The tab scroll arrows (#550) as last laid out: they come before the
@@ -692,6 +696,8 @@ pub struct Shell {
     /// dropped when it closes: nothing is read before that.
     recipe_list: Option<Vec<text3_app::recipes::Entry>>,
     recipe_listing: Option<text3_app::recipes::Listing>,
+    /// An extension package being installed (#943).
+    install: Option<extension_install::Install>,
     about_open: bool,
     /// The one-time support note is open (#917), its check box, and the
     /// first frame (Done takes focus).
@@ -1300,6 +1306,7 @@ impl Shell {
             recipe_job: None,
             recipe_list: None,
             recipe_listing: None,
+            install: None,
             about_open: false,
             support_open: false,
             support_off: false,
@@ -1629,6 +1636,8 @@ impl Shell {
             | A::CheckUpdates
             | A::OpenLanguagesFolder
             | A::OpenExtensionsFolder
+            | A::InstallExtensionFolder
+            | A::InstallExtensionFile
             | A::ClearHistory
             | A::FocusNextRegion
             | A::FocusPrevRegion
@@ -2246,6 +2255,7 @@ impl eframe::App for Shell {
         self.poll_fonts(&ctx);
         self.poll_user_languages();
         self.poll_extensions();
+        self.poll_install();
         self.poll_themes();
         self.apply_icon_pack();
         self.poll_icon_packs();

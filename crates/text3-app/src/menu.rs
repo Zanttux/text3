@@ -109,6 +109,8 @@ pub enum MenuAction {
     UnpinTab,
     OpenLanguagesFolder,
     OpenExtensionsFolder,
+    InstallExtensionFolder,
+    InstallExtensionFile,
     AddCursorAbove,
     AddCursorBelow,
     WordWrap,
@@ -195,7 +197,7 @@ pub enum MenuAction {
 }
 
 impl MenuAction {
-    pub const ALL: [MenuAction; 159] = [
+    pub const ALL: [MenuAction; 161] = [
         Self::New,
         Self::Open,
         Self::Save,
@@ -278,6 +280,8 @@ impl MenuAction {
         Self::UnpinTab,
         Self::OpenLanguagesFolder,
         Self::OpenExtensionsFolder,
+        Self::InstallExtensionFolder,
+        Self::InstallExtensionFile,
         Self::AddCursorAbove,
         Self::AddCursorBelow,
         Self::WordWrap,
@@ -442,6 +446,8 @@ impl MenuAction {
             Self::UnpinTab => "window.unpin-tab",
             Self::OpenLanguagesFolder => "view.open-languages-folder",
             Self::OpenExtensionsFolder => "tools.open-extensions-folder",
+            Self::InstallExtensionFolder => "tools.install-extension-folder",
+            Self::InstallExtensionFile => "tools.install-extension-file",
             Self::AddCursorAbove => "edit.add-cursor-above",
             Self::AddCursorBelow => "edit.add-cursor-below",
             Self::WordWrap => "view.word-wrap",
@@ -623,6 +629,8 @@ impl MenuAction {
             Self::UnpinTab => "tab-unpin",
             Self::OpenLanguagesFolder => "language-open-folder",
             Self::OpenExtensionsFolder => "extensions-open-folder",
+            Self::InstallExtensionFolder => "extensions-install-folder",
+            Self::InstallExtensionFile => "extensions-install-file",
             Self::AddCursorAbove => "edit-add-cursor-above",
             Self::AddCursorBelow => "edit-add-cursor-below",
             Self::WordWrap => "view-word-wrap",
@@ -881,6 +889,8 @@ impl MenuAction {
             | Self::UnpinTab
             | Self::OpenLanguagesFolder
             | Self::OpenExtensionsFolder
+            | Self::InstallExtensionFolder
+            | Self::InstallExtensionFile
             | Self::WordWrap
             | Self::Minimap
             | Self::VimMode
@@ -1151,6 +1161,11 @@ const RECIPE_ITEMS: &[Item] = &[
     A(MenuAction::SaveRecipe),
     A(MenuAction::OpenRecipesFolder),
 ];
+const EXTENSION_ITEMS: &[Item] = &[
+    A(MenuAction::InstallExtensionFolder),
+    A(MenuAction::InstallExtensionFile),
+    A(MenuAction::OpenExtensionsFolder),
+];
 const TOOLS_ITEMS: &[Item] = &[
     Sub("menu-format", FORMAT_ITEMS),
     Sub("menu-clean-lines", CLEAN_ITEMS),
@@ -1164,7 +1179,7 @@ const TOOLS_ITEMS: &[Item] = &[
     Sub("menu-macros", MACRO_ITEMS),
     Sub("menu-recipes", RECIPE_ITEMS),
     Sep,
-    A(MenuAction::OpenExtensionsFolder),
+    Sub("menu-extensions", EXTENSION_ITEMS),
     A(MenuAction::VimMode),
 ];
 const FOLDING_ITEMS: &[Item] = &[
@@ -1883,6 +1898,8 @@ mod native {
             | MenuAction::UnpinTab
             | MenuAction::OpenLanguagesFolder
             | MenuAction::OpenExtensionsFolder
+            | MenuAction::InstallExtensionFolder
+            | MenuAction::InstallExtensionFile
             | MenuAction::WordWrap
             | MenuAction::Minimap
             | MenuAction::VimMode

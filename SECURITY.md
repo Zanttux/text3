@@ -14,5 +14,7 @@ leakage, supply-chain issues in the build.
 
 Design rules: offline by default, no scripts or network from documents,
 bounded parsing, extension packages are data only (no code runs, caps on
-size and count, symbolic links never followed), `unsafe_code` forbidden in project crates, locked
+size and count, symbolic links never followed; an archive is checked and
+unpacked whole before anything is written, and the SHA-256 shown is that of
+the files installed), `unsafe_code` forbidden in project crates, locked
 dependencies.

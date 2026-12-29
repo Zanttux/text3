@@ -946,51 +946,52 @@ fn toolbar_appearance_controls_persist_and_reset_by_keyboard() {
     h.shell.settings_focus = true;
     h.shell.settings_tab = SettingsTab::Toolbar;
     h.frame(Vec::new());
-    let mut u = h.frame(Vec::new());
+    h.frame(Vec::new());
     // Focus a control by its accessible name, then operate it with keys.
-    // A name can be on several nodes ("Open" is also a toolbar button and
-    // a list row, which Tab skips), in no fixed order: take the first one
-    // Tab reaches.
-    fn focus(h: &mut H, u: &TreeUpdate, name: &str) {
-        let ids: Vec<_> = u
-            .nodes
-            .iter()
-            .filter(|(_, n)| n.label() == Some(name) && n.role() != Role::ListBoxOption)
-            .map(|(id, _)| *id)
-            .collect();
+    // Several nodes may have the name (a command is in the toolbar's list
+    // and in the icon picker) and the tree has no order: whichever Tab
+    // reaches first.
+    fn focus(h: &mut H, name: &str) {
         for _ in 0..150 {
-            if h.focused().is_some_and(|f| ids.contains(&f.accesskit_id())) {
-                return;
+            if let Some(focused) = h.focused() {
+                let u = h.frame(Vec::new());
+                let id = focused.accesskit_id();
+                if u.nodes
+                    .iter()
+                    .any(|(n, node)| *n == id && node.label() == Some(name))
+                {
+                    return;
+                }
             }
             h.key(Key::Tab, Modifiers::NONE);
         }
         panic!("Tab must reach {name}");
     }
-    focus(&mut h, &u, "Show");
+    focus(&mut h, "Show");
     h.key(Key::Enter, Modifiers::NONE);
-    u = h.frame(Vec::new());
+    let u = h.frame(Vec::new());
     assert!(node(&u, Role::RadioButton, "Icons only").is_some());
     assert!(node(&u, Role::RadioButton, "Text only").is_some());
-    focus(&mut h, &u, "Icons and text");
+    focus(&mut h, "Icons and text");
     h.key(Key::Space, Modifiers::NONE);
     assert_eq!(
         Settings::load(h.dir.path()).toolbar_appearance.display,
         text3_app::toolbar::Display::IconsAndText
     );
-    u = h.frame(Vec::new());
-    focus(&mut h, &u, "Icon size");
+    h.frame(Vec::new());
+    focus(&mut h, "Icon size");
     h.key(Key::Enter, Modifiers::NONE);
-    u = h.frame(Vec::new());
+    let u = h.frame(Vec::new());
     assert!(node(&u, Role::RadioButton, "Small").is_some());
-    focus(&mut h, &u, "Large");
+    focus(&mut h, "Large");
     h.key(Key::Space, Modifiers::NONE);
     assert!(Settings::load(h.dir.path()).toolbar_appearance.large);
     h.shell.toolbar_page.selected = Some(0);
-    u = h.frame(Vec::new());
-    focus(&mut h, &u, "Change Icon…");
+    h.frame(Vec::new());
+    focus(&mut h, "Change Icon…");
     h.key(Key::Enter, Modifiers::NONE);
-    u = h.frame(Vec::new());
-    focus(&mut h, &u, "Open");
+    h.frame(Vec::new());
+    focus(&mut h, "Open");
     h.key(Key::Space, Modifiers::NONE);
     let saved = Settings::load(h.dir.path()).toolbar_appearance;
     assert_eq!(
@@ -998,8 +999,8 @@ fn toolbar_appearance_controls_persist_and_reset_by_keyboard() {
         Some("file.open")
     );
     h.shell.settings.toolbar_appearance = saved;
-    u = h.frame(Vec::new());
-    focus(&mut h, &u, "Reset Icon");
+    h.frame(Vec::new());
+    focus(&mut h, "Reset Icon");
     h.key(Key::Space, Modifiers::NONE);
     assert!(
         Settings::load(h.dir.path())

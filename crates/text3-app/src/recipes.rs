@@ -277,6 +277,11 @@ pub const LABEL_MAX: usize = 80;
 /// [`LABEL_MAX`] characters. A recipe name, file name or step id is user
 /// data and must not reorder or hide what the notice says.
 pub fn clean_label(s: &str) -> String {
+    clean_label_within(s, LABEL_MAX)
+}
+
+/// [`clean_label`] for text that may be longer: at most `max` characters.
+pub fn clean_label_within(s: &str, max: usize) -> String {
     let mut out = String::new();
     let mut gap = false;
     for c in s.chars() {
@@ -293,8 +298,8 @@ pub fn clean_label(s: &str) -> String {
         }
         out.push(c);
     }
-    if out.chars().count() > LABEL_MAX {
-        out = out.chars().take(LABEL_MAX - 1).collect::<String>() + "…";
+    if out.chars().count() > max {
+        out = out.chars().take(max - 1).collect::<String>() + "…";
     }
     out
 }
