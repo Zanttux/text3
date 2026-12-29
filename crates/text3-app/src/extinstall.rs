@@ -20,7 +20,7 @@ use std::collections::{BTreeMap, HashMap};
 use std::fs;
 use std::io::{self, Read, Write};
 use std::path::{Path, PathBuf};
-use std::time::Duration;
+use std::time::{Duration, Instant};
 
 use crate::recipes;
 use crate::zipread::{self, MAX_ENTRIES, MAX_TOTAL, Refused};
@@ -35,10 +35,11 @@ pub const STAGING: &str = "extensions-staging";
 pub const KEPT: &str = ".text3-kept";
 /// A work folder this old was left by an install that no longer runs.
 const STALE: Duration = Duration::from_secs(24 * 60 * 60);
-/// The file that one install holds while it moves folders, and how old it
-/// is when its holder has died (the moves take milliseconds).
-const LOCK: &str = "commit.lock";
-const STALE_LOCK: Duration = Duration::from_secs(60);
+/// The file beside [`FOLDER`] that an install locks while it moves folders
+/// (the moves take milliseconds), and how long another one waits for it.
+/// The system releases the lock when its process ends; the file stays.
+const LOCK: &str = "extensions.lock";
+const LOCK_WAIT: Duration = Duration::from_secs(5);
 pub const MANIFEST: &str = "package.toml";
 pub const MAX_PACKAGES: usize = 32;
 const MAX_ID: usize = 32;
@@ -385,10 +386,15 @@ pub fn hash_folder(dir: &Path) -> Option<Hash> {
 /// Where the package `id` of the extensions folder is: `<id>`, or the
 /// [`KEPT`] one when a replacement stopped half way.
 pub fn folder_of(extensions: &Path, id: &str) -> Option<PathBuf> {
-    [id.to_owned(), format!("{id}{KEPT}")]
-        .into_iter()
-        .map(|name| extensions.join(name))
-        .find(|p| fs::symlink_metadata(p).is_ok())
+    let live = extensions.join(id);
+    if fs::symlink_metadata(&live).is_ok() {
+        return Some(live);
+    }
+    let kept = extensions.join(format!("{id}{KEPT}"));
+    // A plain file of that name is no package.
+    fs::symlink_metadata(&kept)
+        .is_ok_and(|m| !m.is_file())
+        .then_some(kept)
 }
 
 /// The ids of the package folders in `extensions`.
@@ -526,37 +532,50 @@ fn work_folder(staging: &Path) -> io::Result<PathBuf> {
 }
 
 /// Held while folders are moved, so that two installs do not move at once.
-struct Lock(PathBuf);
-
-impl Lock {
-    fn take(staging: &Path) -> io::Result<Self> {
-        let path = staging.join(LOCK);
-        for _ in 0..250 {
-            match fs::OpenOptions::new()
-                .write(true)
-                .create_new(true)
-                .open(&path)
-            {
-                Ok(_) => return Ok(Lock(path)),
-                // Windows says "access denied" while the last one is removed.
-                Err(e)
-                    if e.kind() == io::ErrorKind::AlreadyExists
-                        || (cfg!(windows) && e.kind() == io::ErrorKind::PermissionDenied) => {}
-                Err(e) => return Err(e),
-            }
-            if older_than(&path, STALE_LOCK) {
-                let _ = fs::remove_file(&path);
-            } else {
-                std::thread::sleep(Duration::from_millis(20));
-            }
-        }
-        Err(io::Error::other("another install does not finish"))
-    }
+/// Closing the file releases it.
+struct Lock {
+    _file: fs::File,
 }
 
-impl Drop for Lock {
-    fn drop(&mut self) {
-        let _ = fs::remove_file(&self.0);
+impl Lock {
+    fn take(config: &Path) -> io::Result<Self> {
+        Self::take_within(config, LOCK_WAIT)
+    }
+
+    /// A link, a folder or anything but a plain file at the path is
+    /// refused.
+    fn take_within(config: &Path, wait: Duration) -> io::Result<Self> {
+        let path = config.join(LOCK);
+        let mut options = fs::OpenOptions::new();
+        options.read(true).write(true).create(true).truncate(false);
+        #[cfg(unix)]
+        {
+            use std::os::unix::fs::OpenOptionsExt;
+            options.custom_flags(libc::O_NONBLOCK | libc::O_NOFOLLOW);
+        }
+        #[cfg(windows)]
+        {
+            use std::os::windows::fs::OpenOptionsExt;
+            // FILE_FLAG_OPEN_REPARSE_POINT, as in [`open_plain`].
+            options.custom_flags(0x0020_0000);
+        }
+        let file = options.open(&path)?;
+        if !file.metadata()?.is_file() || is_link(&path) {
+            return Err(io::Error::other("the lock is not a plain file"));
+        }
+        let end = Instant::now() + wait;
+        loop {
+            match file.try_lock() {
+                Ok(()) => return Ok(Lock { _file: file }),
+                Err(fs::TryLockError::Error(e)) => return Err(e),
+                Err(fs::TryLockError::WouldBlock) if Instant::now() < end => {
+                    std::thread::sleep(Duration::from_millis(20));
+                }
+                Err(fs::TryLockError::WouldBlock) => {
+                    return Err(io::Error::other("another install does not finish"));
+                }
+            }
+        }
     }
 }
 
@@ -683,23 +702,37 @@ fn check_copy<M, E>(
     Ok((meta, hash, installed))
 }
 
+/// Why [`commit`] installed nothing.
+#[derive(Debug)]
+pub enum CommitError {
+    /// What is installed is no longer what was shown.
+    Changed,
+    Write(io::Error),
+}
+
+impl From<io::Error> for CommitError {
+    fn from(e: io::Error) -> Self {
+        Self::Write(e)
+    }
+}
+
 /// Move the checked copy into `extensions/<id>/`, replacing what is there.
 /// The copy must still be the one that was hashed, and what it replaces
 /// the one that was there then. On an error the old package stays.
-pub fn commit<M>(prepared: Prepared<M>) -> io::Result<()> {
+pub fn commit<M>(prepared: Prepared<M>) -> Result<(), CommitError> {
     commit_with(prepared, |from, to| fs::rename(from, to))
 }
 
 fn commit_with<M>(
     prepared: Prepared<M>,
     mut rename: impl FnMut(&Path, &Path) -> io::Result<()>,
-) -> io::Result<()> {
+) -> Result<(), CommitError> {
     let extensions = prepared.config.join(FOLDER);
     if is_link(&extensions) {
-        return Err(io::Error::other("the extensions folder is a link"));
+        return Err(io::Error::other("the extensions folder is a link").into());
     }
     fs::create_dir_all(&extensions)?;
-    let _lock = Lock::take(&prepared.config.join(STAGING))?;
+    let _lock = Lock::take(&prepared.config)?;
     let live = extensions.join(&prepared.id);
     let kept = extensions.join(format!("{}{KEPT}", prepared.id));
     let there = |p: &Path| fs::symlink_metadata(p).is_ok();
@@ -720,11 +753,11 @@ fn commit_with<M>(
         Installed::Other { hash, .. } => Some(*hash),
     };
     if installed != shown {
-        return Err(io::Error::other("the installed package changed"));
+        return Err(CommitError::Changed);
     }
     let copy = prepared.work.join(&prepared.id);
     if hash_folder(&copy) != Some(prepared.hash) {
-        return Err(io::Error::other("the copy changed"));
+        return Err(io::Error::other("the copy changed").into());
     }
     if there(&live) {
         rename(&live, &kept)?;
@@ -734,7 +767,7 @@ fn commit_with<M>(
         if there(&kept) && !there(&live) {
             let _ = rename(&kept, &live);
         }
-        return Err(e);
+        return Err(e.into());
     }
     // The new package is in place whatever happens from here.
     let _ = sync_dir(&extensions);
