@@ -395,7 +395,7 @@ Private vulnerability reporting, Dependabot alerts and security updates,
 secret scanning and push protection on. Actions: GitHub-owned actions
 only, default token read-only, cannot approve PRs. Ruleset on `main`
 (no bypass): PR required, three CI checks required and up to date, no
-force push or deletion. Labels from config/labels.json; milestones M0–M8.
+force push or deletion. Labels from .github/labels.json; milestones M0–M8.
 Solo-owner policy: PRs need passing CI, no approving review is required
 because nobody independent exists; no fake approvals.
 

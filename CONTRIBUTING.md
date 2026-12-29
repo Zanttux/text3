@@ -8,7 +8,7 @@ from people and AI-assisted contributors go through the same review.
 
 - Questions and ideas: [GitHub Discussions](https://github.com/Zanttux/text3/discussions).
 - Bugs: [open an issue](https://github.com/Zanttux/text3/issues/new/choose).
-- Security problems: see [SECURITY.md](SECURITY.md), not a public issue.
+- Security problems: see [SECURITY.md](.github/SECURITY.md), not a public issue.
 - The same guide for non-programmers, with more on translations:
   [Contributing and translating](https://github.com/Zanttux/text3/wiki/Contributing-and-translating)
   on the wiki.
@@ -219,4 +219,4 @@ contribution starts after that. A small change that fixes an agreed issue,
 and a translation, is merged automatically when the reviews and CI pass.
 Other changes, such as new dependencies, build files, file saving or design,
 wait for a maintainer. Critique code, not people; see the
-[code of conduct](CODE_OF_CONDUCT.md).
+[code of conduct](.github/CODE_OF_CONDUCT.md).

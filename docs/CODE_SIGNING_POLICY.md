@@ -32,7 +32,7 @@ in THIRD_PARTY_NOTICES with their licences.
 - **Committers and reviewers:** the maintainer (GitHub
   [@Zanttux](https://github.com/Zanttux)), and Claude (Anthropic), which
   writes most changes under the maintainer's direction as described in
-  [AI_POLICY.md](../AI_POLICY.md). Every change goes through a pull request
+  [AI_POLICY.md](AI_POLICY.md). Every change goes through a pull request
   with required CI checks (format, lints, tests on Windows, macOS and
   Linux, dependency licence checks) on a protected `main` branch.
 - **Approvers:** the maintainer only. Signing secrets live in the
