@@ -1093,7 +1093,14 @@ impl Editor {
         layer.visual = None;
         if cur.anchor != cur.head {
             // The layer's head is on the last selected character.
-            let (lo, hi) = (cur.anchor.min(cur.head), cur.anchor.max(cur.head));
+            let (mut lo, mut hi) = (cur.anchor.min(cur.head), cur.anchor.max(cur.head));
+            let rope = self.doc.rope();
+            if !text3_core::grapheme::is_boundary(rope, lo) {
+                lo = text3_core::grapheme::prev_boundary(rope, lo);
+            }
+            if !text3_core::grapheme::is_boundary(rope, hi) {
+                hi = text3_core::grapheme::next_boundary(rope, hi);
+            }
             let last = text3_core::vim::last_char(self.doc.rope(), lo, hi);
             let (anchor, head) = if cur.head > cur.anchor {
                 (lo, last)
@@ -1862,6 +1869,39 @@ fn keeps_lines(before: &ropey::Rope, after: &ropey::Rope, tx: &Transaction) -> b
 mod tests {
     use super::*;
     use std::fs;
+
+    #[test]
+    fn vim_visual_selects_and_deletes_whole_graphemes_in_both_directions() {
+        use text3_core::vim::Key;
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("clusters.txt");
+        fs::write(&path, "e\u{301}🇫🇮👨‍👩‍👧z").unwrap();
+
+        let mut forward = Editor::open(&path).unwrap();
+        let mut layer = VimLayer::default();
+        forward.vim_key(&mut layer, Key::ch('v'));
+        forward.vim_key(&mut layer, Key::ch('l'));
+        let selection = forward.selections().primary();
+        assert_eq!((selection.anchor, selection.head), (0, 4));
+        forward.vim_key(&mut layer, Key::ch('d'));
+        assert_eq!(forward.document().text(), "👨‍👩‍👧z");
+
+        let mut backward = Editor::open(&path).unwrap();
+        backward.set_selection(4, 4);
+        let mut layer = VimLayer::default();
+        backward.vim_key(&mut layer, Key::ch('v'));
+        backward.vim_key(&mut layer, Key::ch('h'));
+        let selection = backward.selections().primary();
+        assert_eq!((selection.anchor, selection.head), (9, 2));
+        backward.vim_key(&mut layer, Key::ch('d'));
+        assert_eq!(backward.document().text(), "e\u{301}z");
+
+        let mut adopted = Editor::open(&path).unwrap();
+        adopted.set_selection(1, 3); // External selection cuts through two clusters.
+        let mut layer = VimLayer::default();
+        adopted.vim_key(&mut layer, Key::ch('d'));
+        assert_eq!(adopted.document().text(), "👨‍👩‍👧z");
+    }
 
     /// #959: whatever the keys, the arrows and the selections made outside
     /// the Vim layer, a CRLF is never split, the caret is never inside one,
