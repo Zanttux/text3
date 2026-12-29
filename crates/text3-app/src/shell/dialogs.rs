@@ -504,6 +504,9 @@ impl Shell {
         // The backdrop does not close the dialog (a choice is never lost
         // to a stray click); Escape picks Cancel in the button row.
         let modal_id = egui::Id::unique("text3-dialog");
+        let extension = matches!(dialog, Dialog::ConfirmExtension)
+            .then(|| self.extension_confirmation())
+            .flatten();
         egui::Modal::new(modal_id).show(ctx, |ui| {
             ui.set_max_width(420.0);
             let (title, body) = match &dialog {
@@ -546,6 +549,17 @@ impl Shell {
                         ),
                     )
                 }
+                Dialog::ConfirmExtension => match &extension {
+                    Some(c) => (
+                        c.title.clone(),
+                        c.lines
+                            .iter()
+                            .map(|(l, _)| l.as_str())
+                            .collect::<Vec<_>>()
+                            .join("\n"),
+                    ),
+                    None => Default::default(),
+                },
                 Dialog::ConfirmReplaceFiles(count, files) => (
                     self.t(
                         "replace-files-title",
@@ -584,7 +598,17 @@ impl Shell {
                 }
             });
             ui.strong(title);
-            if !body.is_empty() {
+            if let Some(c) = &extension {
+                // Scrolls when the window is small; the buttons stay.
+                let max = (ui.ctx().content_rect().height() - 160.0).max(80.0);
+                egui::ScrollArea::vertical().max_height(max).show(ui, |ui| {
+                    for (line, hash) in &c.lines {
+                        let text = egui::RichText::new(line);
+                        let text = if *hash { text.monospace() } else { text };
+                        ui.add(egui::Label::new(text).selectable(*hash).wrap());
+                    }
+                });
+            } else if !body.is_empty() {
                 if matches!(dialog, Dialog::OpenLink(_)) {
                     // The whole address, selectable, scheme and host first.
                     ui.add(
@@ -664,6 +688,24 @@ impl Shell {
                     vec![Then::Close(Some(Action::TrashFolder)), Then::Close(None)],
                     1,
                 ),
+                Dialog::ConfirmExtension => (
+                    vec![
+                        b(
+                            extension
+                                .as_ref()
+                                .map(|c| c.button.clone())
+                                .unwrap_or_default(),
+                            Role::Primary,
+                        ),
+                        cancel(),
+                    ],
+                    vec![
+                        Then::Close(Some(Action::InstallExtension)),
+                        Then::Close(None),
+                    ],
+                    // What is installed is someone else's: Cancel.
+                    1,
+                ),
                 Dialog::ConfirmPurge => (
                     vec![
                         b(self.t("history-purge-confirm", &[]), Role::Destructive),
@@ -714,6 +756,10 @@ impl Shell {
                 self.quit_recorded = false;
                 self.hot_exited.clear();
                 self.quit_history_done = false;
+                // Cancel removes the copy.
+                if matches!(dialog, Dialog::ConfirmExtension) {
+                    self.install = None;
+                }
             }
             self.focus_active();
             match after {
@@ -729,6 +775,7 @@ impl Shell {
                 Some(Action::Revert) => self.revert(),
                 Some(Action::ReplaceInFiles) => self.replace_in_files(ctx),
                 Some(Action::PurgeHistory) => self.purge_history(),
+                Some(Action::InstallExtension) => self.finish_install(),
                 Some(Action::TrashFolder) => {
                     if let Dialog::ConfirmTrash(path, _) = &dialog {
                         self.sidebar_trash(path);
