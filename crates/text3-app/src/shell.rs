@@ -123,6 +123,8 @@ mod preview_bench;
 mod preview_pane;
 mod print;
 mod quit_wait;
+#[cfg(test)]
+mod recipe_save_tests;
 mod recipes_run;
 #[cfg(test)]
 mod recipes_tests;
@@ -750,6 +752,10 @@ pub struct Shell {
     /// whether it was applied when the indentation was last guessed: Undo
     /// or Redo over it guesses again (#568).
     indent_converts: HashMap<TabId, (u64, bool)>,
+    /// The Smart Actions run on each tab, for Save Last Actions as Recipe…
+    /// (#957), and those the name field is asking about.
+    action_runs: HashMap<TabId, text3_app::recipe_save::History>,
+    recipe_draft: Vec<text3_app::recipe_save::Action>,
     /// The status bar's caret position (tab, text revision, caret, line,
     /// column): counting the grapheme clusters before a caret deep in a
     /// long line is not free, so it is done when the caret or text moves,
@@ -1317,6 +1323,8 @@ impl Shell {
             system_recent: None,
             tab_indent: HashMap::new(),
             indent_converts: HashMap::new(),
+            action_runs: HashMap::new(),
+            recipe_draft: Vec::new(),
             position: std::cell::Cell::new(None),
             split: None,
             window: WindowPlace::default(),

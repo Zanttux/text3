@@ -40,6 +40,8 @@ pub enum Mode {
     Recipes,
     /// Pick an example recipe to copy (#1028).
     CopyExample,
+    /// Name for saving the last actions as a recipe (#957).
+    RecipeSave,
 }
 
 /// One runnable entry as shown in the palette.

@@ -208,7 +208,7 @@ pub fn list(sources: &[Source]) -> Vec<Entry> {
 }
 
 /// Read and validate one file, never more than the size limit.
-fn read(path: &Path) -> Result<Recipe, RecipeError> {
+pub(crate) fn read(path: &Path) -> Result<Recipe, RecipeError> {
     use std::io::Read;
     // A FIFO or device must never be opened: that can block for ever.
     if !std::fs::metadata(path).is_ok_and(|m| m.is_file()) {

@@ -272,6 +272,40 @@ pub fn run(recipe: &Recipe, input: &str, cancelled: &dyn Fn() -> bool) -> Result
     Ok(text)
 }
 
+/// The recipe file for `steps` under `name`, as [`parse`] reads it
+/// (#957). The caller keeps to [`MAX_NAME_CHARS`] and [`MAX_STEPS`].
+pub fn file_text(name: &str, steps: &[Step]) -> String {
+    let steps: Vec<String> = steps.iter().map(step_text).collect();
+    format!(
+        "{{\n  \"version\": {VERSION},\n  \"name\": {},\n  \"steps\": [\n    {}\n  ]\n}}\n",
+        json::encode_string(name),
+        steps.join(",\n    ")
+    )
+}
+
+fn step_text(step: &Step) -> String {
+    let word = |tabs: bool| if tabs { "tabs" } else { "spaces" };
+    let args = match step {
+        Step::JsonFormat { tabs: true, .. } => r#""tabs": true"#.to_owned(),
+        Step::JsonFormat { indent, .. } => format!(r#""indent": {indent}"#),
+        Step::SortLines { descending } => format!(r#""descending": {descending}"#),
+        Step::ConvertNewlines { to } => {
+            let to = if *to == Newline::CrLf { "crlf" } else { "lf" };
+            format!(r#""to": "{to}""#)
+        }
+        Step::ConvertIndentation {
+            to_tabs,
+            indent,
+            tab,
+        } => format!(
+            r#""to": "{}", "indent": {indent}, "tab": {tab}"#,
+            word(*to_tabs)
+        ),
+        _ => return format!(r#"{{ "id": "{}" }}"#, step.id()),
+    };
+    format!(r#"{{ "id": "{}", "args": {{ {args} }} }}"#, step.id())
+}
+
 type Members = Vec<(String, Node)>;
 
 fn object(n: Node) -> Option<Members> {
@@ -480,6 +514,52 @@ mod tests {
 
     fn recipe(steps: &str) -> String {
         format!(r#"{{"version":1,"name":"t","steps":[{steps}]}}"#)
+    }
+
+    /// Every kind of step is read back as it was written (#957).
+    #[test]
+    fn a_written_recipe_parses_back_to_the_same_steps() {
+        let steps = [
+            Step::Base64Encode,
+            Step::Base64Decode,
+            Step::UrlEncode,
+            Step::UrlDecode,
+            Step::Timestamp,
+            Step::JsonFormat {
+                indent: 8,
+                tabs: false,
+            },
+            // The indentation of a tab step is not written.
+            Step::JsonFormat {
+                indent: 2,
+                tabs: true,
+            },
+            Step::JsonMinify,
+            Step::SortLines { descending: true },
+            Step::SortLines { descending: false },
+            Step::UniqueLines,
+            Step::RemoveEmptyLines,
+            Step::ReverseLines,
+            Step::TrimTrailing,
+            Step::ConvertNewlines { to: Newline::Lf },
+            Step::ConvertNewlines { to: Newline::CrLf },
+            Step::UpperCase,
+            Step::LowerCase,
+            Step::ConvertIndentation {
+                to_tabs: true,
+                indent: 16,
+                tab: 1,
+            },
+            Step::ConvertIndentation {
+                to_tabs: false,
+                indent: 3,
+                tab: 8,
+            },
+        ];
+        let name = "a \"quoted\" \\ näme";
+        let back = parse(&file_text(name, &steps)).unwrap();
+        assert_eq!(back.name, name);
+        assert_eq!(back.steps, steps);
     }
 
     #[test]

@@ -1,6 +1,7 @@
 //! Menu and toolbar actions: which are enabled, and what each does (part of #772).
 
 use super::*;
+use text3_app::recipe_save;
 
 impl Shell {
     /// What the menus show for `action` this frame (#188).
@@ -164,6 +165,9 @@ impl Shell {
                 }
                 MenuAction::CopyExampleRecipe | MenuAction::OpenRecipesFolder => {
                     self.settings_dir.is_some()
+                }
+                MenuAction::SaveRecipe => {
+                    !self.editor().document().is_read_only() && self.settings_dir.is_some()
                 }
                 MenuAction::UnpinTab => self.ws.active().pinned,
                 MenuAction::NextSpellingError | MenuAction::PrevSpellingError => {
@@ -501,7 +505,7 @@ impl Shell {
                     _ => false,
                 };
                 if !already {
-                    self.run_tool(action);
+                    self.run_recorded(action, |s| s.run_tool(action));
                 }
                 None
             }
@@ -512,7 +516,7 @@ impl Shell {
             | MenuAction::TimestampUtc
             | MenuAction::TimestampLocal
             | MenuAction::InsertUuid => {
-                self.run_convert(action);
+                self.run_recorded(action, |s| s.run_convert(action));
                 None
             }
             MenuAction::Settings => {
@@ -547,12 +551,15 @@ impl Shell {
                 // Tabs in the text count as wide as they are drawn (#568).
                 let tab = self.tab_width_of(id);
                 let to_tabs = action == MenuAction::IndentToTabs;
+                let step = self.saveable_action(action);
+                let before = recipe_save::mark(self.editor().document());
                 let result = self.editor_mut().transform(|t| {
                     Ok::<_, std::convert::Infallible>(text3_tools::convert_indentation(
                         t, to_tabs, width, tab,
                     ))
                 });
                 let changed = matches!(result, Ok(true));
+                self.record_action(before, step);
                 if changed {
                     // Guess the indentation again from the converted text,
                     // and again when Undo or Redo steps over the conversion.
@@ -941,6 +948,10 @@ impl Shell {
             }
             MenuAction::CopyExampleRecipe => {
                 self.palette.open(crate::palette::Mode::CopyExample);
+                return;
+            }
+            MenuAction::SaveRecipe => {
+                self.ask_recipe_name();
                 return;
             }
             MenuAction::OpenRecipesFolder => {
