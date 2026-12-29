@@ -1,7 +1,7 @@
 # Status
 
-Updated 2026-12-28. Version 0.2.7 (pre-alpha; released 2026-12-28; its
-Microsoft Store upload failed, #1053). `nightly`
+Updated 2026-12-29. Version 0.2.7 (pre-alpha; released 2026-12-28;
+published in the Microsoft Store by 2026-12-29). `nightly`
 pre-release published automatically from main (D23); its macOS build is
 signed and notarized, Windows and Linux builds are not signed.
 M0 complete except trademark search. M1 and M2 done. M3–M5 features
@@ -42,7 +42,7 @@ verification and the public launch.
   sidebar file operations (#953), extension data packages (#954).
 - Safety (2026-12-27): untrusted-folder Git and .editorconfig (#1024),
   private temporary file on save (#1032), preview image limits (#1033),
-  releases require cargo-deny (#1031); one zbus exception (#1037).
+  releases require cargo-deny (#1031); zbus advisory fixed, no exceptions (#1037).
 - Syntax: Groovy (#1045, outside contributor).
 - Print (#468): verified on macOS and Windows; Linux unverified on a real
   desktop.
@@ -116,9 +116,6 @@ verification and the public launch.
   step in `recipe.rs` and listed in docs/SMART_TOOLS.md. Tests
   `reverse_lines_keeps_line_ending_style_and_final_break` and
   `reverse_lines_step`. No menu command, no UI strings, no new crates.
-- #1037 (D63): `deny.toml` has one exception, RUSTSEC-2026-0724 (`zbus` 5,
-  Linux screen reader support), until AccessKit moves to `zbus` 6.9; an
-  exception that no longer matches fails the check.
 - #1020: temporary save files are created with mode 0600 on Unix.
 - #375, #900: Linux screenshots come from scripts/screenshots/shoot-linux.sh
   (Ubuntu 24.04, GNOME's window manager). The AppStream file follows.
