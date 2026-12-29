@@ -6,8 +6,10 @@
 
 use super::*;
 use text3_app::editor::RecipeInput;
+use text3_app::recipe_save::{self, Mark, SaveError};
 use text3_app::recipes::{self, Done, Entry as RecipeEntry, Failure, Job, Listing};
-use text3_tools::recipe::{RecipeError, RunError, StepFailure};
+use text3_tools::Newline;
+use text3_tools::recipe::{MAX_STEPS, RecipeError, RunError, Step, StepFailure};
 
 /// What a palette row runs: a menu command or the n-th listed recipe.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -30,7 +32,12 @@ impl Running {
     pub(super) fn for_test(s: &mut Shell, entry: &RecipeEntry) -> Running {
         let input = s.editor().recipe_input().unwrap();
         Running {
-            job: Job::start(entry.recipe.clone().unwrap(), Vec::new(), None),
+            job: Job::start(
+                entry.recipe.clone().unwrap(),
+                Vec::new(),
+                Default::default(),
+                None,
+            ),
             tab: s.ws.active().id,
             name: entry.name.clone(),
             input,
@@ -231,6 +238,134 @@ impl Shell {
         }
     }
 
+    /// The recipe step `action` is on the active tab as things stand now,
+    /// for those a recipe can repeat (#957). Local time and random UUIDs
+    /// give another result next time, so they are none.
+    pub(super) fn saveable_action(&mut self, action: MenuAction) -> Option<recipe_save::Action> {
+        use MenuAction as A;
+        let step = match action {
+            A::JsonFormat => Step::JsonFormat {
+                indent: if self.settings.insert_spaces {
+                    self.settings.tab_width.clamp(1, 8)
+                } else {
+                    2
+                },
+                tabs: !self.settings.insert_spaces,
+            },
+            A::JsonMinify => Step::JsonMinify,
+            A::SortLines => Step::SortLines { descending: false },
+            A::SortLinesDesc => Step::SortLines { descending: true },
+            A::UniqueLines => Step::UniqueLines,
+            A::TrimTrailing => Step::TrimTrailing,
+            A::UpperCase => Step::UpperCase,
+            A::LowerCase => Step::LowerCase,
+            A::Base64Encode => Step::Base64Encode,
+            A::Base64Decode => Step::Base64Decode,
+            A::UrlEncode => Step::UrlEncode,
+            A::UrlDecode => Step::UrlDecode,
+            A::TimestampUtc => Step::Timestamp,
+            A::ToLf => Step::ConvertNewlines { to: Newline::Lf },
+            A::ToCrLf => Step::ConvertNewlines { to: Newline::CrLf },
+            A::IndentToSpaces | A::IndentToTabs => {
+                let id = self.ws.active().id;
+                let width = |n: usize| n.clamp(1, 16) as u8;
+                Step::ConvertIndentation {
+                    to_tabs: action == A::IndentToTabs,
+                    indent: width(self.indent_of(id).1),
+                    tab: width(self.tab_width_of(id)),
+                }
+            }
+            _ => return None,
+        };
+        Some(recipe_save::Action {
+            step,
+            label: action.label_id(),
+        })
+    }
+
+    /// Remember `action`, run on the active tab from `before`.
+    pub(super) fn record_action(&mut self, before: Mark, action: Option<recipe_save::Action>) {
+        if let Some(action) = action {
+            let tab = self.ws.active();
+            let history = self.action_runs.entry(tab.id).or_default();
+            history.record(before, tab.editor.document(), action);
+        }
+    }
+
+    /// Run the menu command `action` with `run` and remember it.
+    pub(super) fn run_recorded(&mut self, action: MenuAction, run: impl FnOnce(&mut Self)) {
+        let step = self.saveable_action(action);
+        let before = recipe_save::mark(self.editor().document());
+        run(self);
+        self.record_action(before, step);
+    }
+
+    /// Tools › Recipes › Save Last Actions as Recipe…: ask for a name, or
+    /// say why there is nothing to save.
+    pub(super) fn ask_recipe_name(&mut self) {
+        let history = self.action_runs.get(&self.ws.active().id);
+        let run = history.map_or_else(Vec::new, |h| h.run(self.editor().document()));
+        let error = if run.is_empty() {
+            self.t("recipe-save-empty", &[])
+        } else if run.len() > MAX_STEPS {
+            let max = ("max", (MAX_STEPS as i64).into());
+            self.t("recipe-save-too-long", &[max])
+        } else {
+            self.recipe_draft = run;
+            self.palette.open(crate::palette::Mode::RecipeSave);
+            return;
+        };
+        self.status = Some((error, true));
+    }
+
+    /// The name field of [`Self::ask_recipe_name`], with the steps under it.
+    pub(super) fn recipe_name_input(&mut self, ctx: &egui::Context) {
+        let steps: Vec<String> = self
+            .recipe_draft
+            .iter()
+            .map(|a| self.t(a.label, &[]))
+            .collect();
+        let hint = self.t("recipe-save-hint", &[]);
+        let note = self.t("recipe-save-note", &[("steps", steps.join(", ").into())]);
+        let Some(typed) = self.palette.show_input(ctx, &hint, &note) else {
+            return;
+        };
+        match recipe_save::recipe_name(&typed) {
+            Some(name) => self.save_recipe(&name),
+            // No name: the field stays.
+            None => self.palette.open(crate::palette::Mode::RecipeSave),
+        }
+    }
+
+    fn save_recipe(&mut self, name: &str) {
+        let Some(config) = self.settings_dir.as_deref() else {
+            return;
+        };
+        let steps: Vec<Step> = self.recipe_draft.drain(..).map(|a| a.step).collect();
+        let saved = recipe_save::save(
+            &recipes::user_dir(config),
+            &config.join(crate::extensions::FOLDER),
+            name,
+            &steps,
+        );
+        self.status = Some(match saved {
+            Ok(_) => {
+                // Read again, with the new one.
+                self.recipe_list = None;
+                self.recipe_listing = None;
+                (self.t("recipe-saved", &[("name", name.into())]), false)
+            }
+            Err(SaveError::Full) => {
+                let max = ("max", (recipes::MAX_FILES as i64).into());
+                (self.t("recipe-save-full", &[max]), true)
+            }
+            Err(SaveError::Io(e)) => {
+                let reason = ("reason", e.to_string().into());
+                (self.t("recipe-save-failed", &[reason]), true)
+            }
+        });
+    }
+
     /// Run `entry` on the selections, or the whole document.
     pub(super) fn start_recipe(&mut self, entry: &RecipeEntry) {
         if self.recipe_job.is_some() {
@@ -255,7 +390,13 @@ impl Shell {
         };
         let bytes: usize = input.texts.iter().map(String::len).sum();
         let preview = recipes::needs_preview(input.whole, bytes).then_some(PREVIEW_LINES);
-        let job = Job::start(recipe, input.texts.clone(), preview);
+        // The rest of the document is read only for a step that asks.
+        let lines = if recipe.steps.iter().any(Step::needs_newline) {
+            self.editor().line_context(&input.ranges)
+        } else {
+            Default::default()
+        };
+        let job = Job::start(recipe, input.texts.clone(), lines, preview);
         self.recipe_job = Some(Running {
             job,
             tab: self.ws.active().id,
