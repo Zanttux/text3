@@ -108,9 +108,14 @@ impl Step {
         }
     }
 
-    /// Apply this step. Pure: the same text gives the same result. Line
-    /// breaks a step puts in are `newline`, the document's; the other
+    /// Whether [`Self::apply`] puts in line breaks of its own: the other
     /// steps keep or take theirs from the text or their arguments.
+    pub fn needs_newline(&self) -> bool {
+        matches!(self, Step::JsonFormat { .. })
+    }
+
+    /// Apply this step. Pure: the same text gives the same result.
+    /// `newline` is used only when [`Self::needs_newline`].
     pub fn apply(&self, text: &str, newline: &str) -> Result<String, StepFailure> {
         let converts = matches!(
             self,
@@ -250,35 +255,47 @@ impl RunError {
     }
 }
 
-/// Run every step in order. `newline` is the line ending of the document
-/// `input` is from ([`Step::apply`]). `cancelled` is polled before each
-/// step; the input is only borrowed, so any error leaves it untouched.
+/// Run every step in order on every text of `inputs`, the selections of
+/// one document; an empty one stays empty. Before a step that needs a line
+/// break, `newline` is asked for the document's with the texts as they are
+/// by then. `cancelled` is polled before each step; the inputs are only
+/// borrowed, so any error leaves them untouched.
 pub fn run(
     recipe: &Recipe,
-    input: &str,
-    newline: &str,
+    inputs: &[String],
+    newline: &dyn Fn(&[String]) -> &'static str,
     cancelled: &dyn Fn() -> bool,
-) -> Result<String, RunError> {
-    let mut text = input.to_owned();
+) -> Result<Vec<String>, RunError> {
+    let mut texts = inputs.to_vec();
     for (i, step) in recipe.steps.iter().enumerate() {
-        if cancelled() {
-            return Err(RunError::Cancelled);
-        }
-        text = step
-            .apply(&text, newline)
-            .map_err(|failure| RunError::Step {
-                step: i + 1,
-                id: step.id(),
-                failure,
-            })?;
-        if text.len() > MAX_INTERMEDIATE_BYTES {
-            return Err(RunError::TooLarge {
-                step: i + 1,
-                id: step.id(),
-            });
+        let newline = if step.needs_newline() {
+            newline(&texts)
+        } else {
+            ""
+        };
+        for (text, input) in texts.iter_mut().zip(inputs) {
+            if input.is_empty() {
+                continue;
+            }
+            if cancelled() {
+                return Err(RunError::Cancelled);
+            }
+            *text = step
+                .apply(text, newline)
+                .map_err(|failure| RunError::Step {
+                    step: i + 1,
+                    id: step.id(),
+                    failure,
+                })?;
+            if text.len() > MAX_INTERMEDIATE_BYTES {
+                return Err(RunError::TooLarge {
+                    step: i + 1,
+                    id: step.id(),
+                });
+            }
         }
     }
-    Ok(text)
+    Ok(texts)
 }
 
 /// The recipe file for `steps` under `name`, as [`parse`] reads it
@@ -519,6 +536,17 @@ mod tests {
 
     fn no_cancel() -> bool {
         false
+    }
+
+    /// [`super::run`] on one text in a document with `newline` breaks.
+    fn run(
+        recipe: &Recipe,
+        input: &str,
+        newline: &'static str,
+        cancelled: &dyn Fn() -> bool,
+    ) -> Result<String, RunError> {
+        let inputs = [input.to_owned()];
+        super::run(recipe, &inputs, &|_| newline, cancelled).map(|mut t| t.remove(0))
     }
 
     fn recipe(steps: &str) -> String {

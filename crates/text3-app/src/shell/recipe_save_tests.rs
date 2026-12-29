@@ -187,42 +187,228 @@ fn format_json_replays_with_the_documents_line_endings() {
     assert_eq!(replayed, expected, "the replay");
 }
 
+/// One shell for many replays, without the frames and the file.
+struct Replay {
+    s: Shell,
+    ctx: egui::Context,
+    _d: tempfile::TempDir,
+}
+
+impl Replay {
+    fn new() -> Self {
+        let d = tempfile::tempdir().unwrap();
+        Self {
+            s: shell(d.path()),
+            ctx: egui::Context::default(),
+            _d: d,
+        }
+    }
+
+    fn text(&self) -> String {
+        self.s.editor().document().text()
+    }
+
+    /// Run `actions` on `text[select]` (the whole document when empty),
+    /// undo them and run the recipe they make on the same: the text the
+    /// actions and the replay made.
+    fn run(
+        &mut self,
+        text: &str,
+        select: std::ops::Range<usize>,
+        actions: &[MenuAction],
+    ) -> (String, String) {
+        // Typed over twice, so that no earlier run goes on into this one.
+        for new in ["#", text] {
+            let len = self.s.editor().document().len_chars();
+            self.s.editor_mut().replace_range(0..len, new);
+        }
+        self.s.editor_mut().select(select.clone());
+        let mut changes = 0;
+        for &action in actions {
+            let was = self.text();
+            self.s.dispatch(action, &self.ctx);
+            changes += usize::from(self.text() != was);
+        }
+        let ran = self.text();
+        if changes == 0 {
+            return (ran.clone(), ran);
+        }
+        let history = &self.s.action_runs[&self.s.ws.active().id];
+        let run = history.run(self.s.editor().document());
+        let steps: Vec<_> = run.into_iter().map(|a| a.step).collect();
+        assert_eq!(steps.len(), changes, "{actions:?} on {text:?}");
+        for _ in 0..changes {
+            self.s.editor_mut().execute(Command::Undo);
+        }
+        assert_eq!(self.text(), text, "{actions:?}");
+        self.s.editor_mut().select(select);
+        let file = recipe::file_text("r", &steps);
+        let entry = text3_app::recipes::package_entry(Default::default(), "p", &file);
+        self.s.start_recipe(&entry);
+        for _ in 0..50_000 {
+            if self.s.recipe_job.is_none() {
+                break;
+            }
+            std::thread::sleep(std::time::Duration::from_micros(100));
+            let ctx = &self.ctx;
+            let s = &mut self.s;
+            let mut out = ctx.run_ui(egui::RawInput::default(), |ui| {
+                let c = ui.ctx().clone();
+                s.recipe_frame(&c);
+            });
+            out.textures_delta.clear();
+        }
+        // The whole document goes through the preview.
+        if let Some(r) = self.s.replace_preview.take().and_then(|p| p.recipe) {
+            self.s.apply_recipe_result(&r.input, r.after, r.steps);
+        }
+        (ran, self.text())
+    }
+}
+
+/// A later step breaks lines as the document does by then, not as it did
+/// before the first.
+#[test]
+fn a_later_step_follows_the_line_endings_the_earlier_ones_left() {
+    use MenuAction as A;
+    let encoded = text3_tools::convert::base64_encode("{\"a\":1,\r\n\"b\":2}");
+    let mut r = Replay::new();
+    let (mut ran, mut replayed, mut expected) = (Vec::new(), Vec::new(), Vec::new());
+    let mut case = |text: &str, select: std::ops::Range<usize>, first, out: &str| {
+        let (a, b) = r.run(text, select, &[first, A::JsonFormat]);
+        ran.push(a);
+        replayed.push(b);
+        expected.push(out.to_owned());
+    };
+    for (text, first, out) in [
+        (
+            "{\"a\":1,\r\n\"b\":2}",
+            A::ToLf,
+            "{\n\t\"a\": 1,\n\t\"b\": 2\n}",
+        ),
+        (
+            "{\"a\":1,\n\"b\":2}",
+            A::ToCrLf,
+            "{\r\n\t\"a\": 1,\r\n\t\"b\": 2\r\n}",
+        ),
+        (
+            encoded.as_str(),
+            A::Base64Decode,
+            "{\r\n\t\"a\": 1,\r\n\t\"b\": 2\r\n}",
+        ),
+    ] {
+        case(text, 0..0, first, out);
+        case(text, 0..text.chars().count(), first, out);
+    }
+    // Breaks outside the selection count too: CRLF around and LF inside is
+    // a mix, which breaks lines with LF.
+    let text = "x\r\n{\"a\":1,\r\n\"b\":2}\r\ny";
+    let out = "x\r\n{\n\t\"a\": 1,\n\t\"b\": 2\n}\r\ny";
+    case(text, 3..text.chars().count() - 3, A::ToLf, out);
+    assert_eq!(ran, expected, "the actions");
+    assert_eq!(replayed, expected, "the replay");
+}
+
+const SAVEABLE: [MenuAction; 17] = {
+    use MenuAction as A;
+    [
+        A::JsonFormat,
+        A::JsonMinify,
+        A::SortLines,
+        A::SortLinesDesc,
+        A::UniqueLines,
+        A::TrimTrailing,
+        A::UpperCase,
+        A::LowerCase,
+        A::Base64Encode,
+        A::Base64Decode,
+        A::UrlEncode,
+        A::UrlDecode,
+        A::TimestampUtc,
+        A::ToLf,
+        A::ToCrLf,
+        A::IndentToSpaces,
+        A::IndentToTabs,
+    ]
+};
+
+/// An input `action` changes, its lines broken with LF.
+fn input_for(action: MenuAction) -> String {
+    use MenuAction as A;
+    let lines = "b  \nA\nb\n\tc";
+    match action {
+        A::JsonFormat => "{\"b\":1,\n\"a\":[2]}".into(),
+        A::JsonMinify => "{ \"a\" : 1,\n\"b\": 2 }".into(),
+        A::UniqueLines => "a\nb\na".into(),
+        A::Base64Decode => text3_tools::convert::base64_encode("one\ntwo"),
+        A::UrlDecode => "a%20b\nc%0Ad".into(),
+        A::TimestampUtc => "0".into(),
+        A::IndentToSpaces => "\ta\n\t\tb".into(),
+        A::IndentToTabs => "    a\n        b".into(),
+        _ => lines.into(),
+    }
+}
+
+/// JSON that `first` changes or leaves as JSON, so that a JSON step after
+/// it has something to do.
+fn json_for(first: MenuAction) -> String {
+    use MenuAction as A;
+    let json = "{\"b\": \"x\",\n\"a\": [2]}";
+    let crlf = json.replace('\n', "\r\n");
+    match first {
+        A::Base64Decode => text3_tools::convert::base64_encode(&crlf),
+        A::UrlDecode => text3_tools::convert::url_encode(&crlf),
+        A::TimestampUtc => "0".into(),
+        A::TrimTrailing => "{\"a\": 1,  \n\"b\": 2}".into(),
+        A::IndentToSpaces => "{\n\t\"a\": 1}".into(),
+        A::IndentToTabs => "{\n    \"a\": 1}".into(),
+        _ => json.into(),
+    }
+}
+
+/// `inner` with `eol` breaks, as the whole document and as a selection
+/// with lines around it: the replay matches in both.
+fn replays(r: &mut Replay, inner: &str, eol: &str, actions: &[MenuAction]) {
+    let inner = inner.replace('\n', eol);
+    let (ran, replayed) = r.run(&inner, 0..0, actions);
+    assert_eq!(replayed, ran, "{actions:?} {eol:?}, whole document");
+    let all = format!("x{eol}{inner}{eol}y");
+    let start = 1 + eol.len();
+    let select = start..start + inner.chars().count();
+    let (ran, replayed) = r.run(&all, select, actions);
+    assert_eq!(replayed, ran, "{actions:?} {eol:?}, selection");
+}
+
 /// Every action a recipe can repeat gives the same text when the saved
 /// recipe runs on what the action ran on, whatever the line endings.
 #[test]
 fn each_saveable_action_replays_as_it_ran() {
     use MenuAction as A;
-    let lines = "b  \nA\nb\n\tc";
-    let encoded = text3_tools::convert::base64_encode("one\ntwo");
+    let mut r = Replay::new();
     for eol in ["\n", "\r\n", "\r"] {
-        for (action, text) in [
-            (A::JsonFormat, "{\"b\":1,\n\"a\":[2]}"),
-            (A::JsonMinify, "{ \"a\" : 1,\n\"b\": 2 }"),
-            (A::SortLines, lines),
-            (A::SortLinesDesc, lines),
-            (A::UniqueLines, "a\nb\na"),
-            (A::TrimTrailing, lines),
-            (A::UpperCase, lines),
-            (A::LowerCase, lines),
-            (A::Base64Encode, lines),
-            (A::Base64Decode, encoded.as_str()),
-            (A::UrlEncode, lines),
-            (A::UrlDecode, "a%20b\nc%0Ad"),
-            (A::TimestampUtc, "0"),
-            (A::ToLf, lines),
-            (A::ToCrLf, lines),
-            (A::IndentToSpaces, "\ta\n\t\tb"),
-            (A::IndentToTabs, "    a\n        b"),
-        ] {
-            // Lines around the selection give the document its ending.
-            let inner = text.replace('\n', eol);
-            let all = format!("x{eol}{inner}{eol}y");
-            let start = 1 + eol.len();
-            let select = start..start + inner.chars().count();
-            let (ran, replayed) = action_and_replay(&all, select, action);
+        for action in SAVEABLE {
+            let input = input_for(action);
+            let inner = input.replace('\n', eol);
+            let (ran, _) = r.run(&inner, 0..0, &[action]);
+            // A conversion to the ending the text has does nothing.
             let unchanged = matches!((action, eol), (A::ToLf, "\n") | (A::ToCrLf, "\r\n"));
-            assert_eq!(ran == all, unchanged, "{action:?} {eol:?}");
-            assert_eq!(replayed, ran, "{action:?} {eol:?}");
+            assert_eq!(ran == inner, unchanged, "{action:?} {eol:?}");
+            replays(&mut r, &input, eol, &[action]);
+        }
+    }
+}
+
+/// Every ordered pair of them, each on an input for its first and on JSON.
+#[test]
+fn every_pair_of_saveable_actions_replays_as_it_ran() {
+    let mut r = Replay::new();
+    for eol in ["\n", "\r\n", "\r"] {
+        for first in SAVEABLE {
+            for second in SAVEABLE {
+                for input in [input_for(first), json_for(first)] {
+                    replays(&mut r, &input, eol, &[first, second]);
+                }
+            }
         }
     }
 }

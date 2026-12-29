@@ -11,6 +11,8 @@ use std::time::{Duration, Instant};
 
 use text3_tools::recipe::{self, Recipe, RecipeError, RunError};
 
+use crate::editor::LineContext;
+
 /// File name ending of a recipe.
 pub const SUFFIX: &str = ".t3recipe.json";
 /// Most recipe files read from one folder.
@@ -364,18 +366,18 @@ pub struct Job {
 
 impl Job {
     /// Run `recipe` on each non-empty text of `inputs`; empty ones stay
-    /// empty. `newline` is the document's line ending. With `preview_lines` the worker also works out that many
+    /// empty. `lines` is the rest of the document's line endings. With `preview_lines` the worker also works out that many
     /// changed lines. Nothing is shared with the document.
     pub fn start(
         recipe: Recipe,
         inputs: Vec<String>,
-        newline: &'static str,
+        lines: LineContext,
         preview_lines: Option<usize>,
     ) -> Job {
         Self::spawn(
             recipe,
             inputs,
-            newline,
+            lines,
             preview_lines,
             Arc::new(AtomicBool::new(false)),
         )
@@ -384,7 +386,7 @@ impl Job {
     fn spawn(
         recipe: Recipe,
         inputs: Vec<String>,
-        newline: &'static str,
+        context: LineContext,
         preview_lines: Option<usize>,
         cancel: Arc<AtomicBool>,
     ) -> Job {
@@ -396,16 +398,8 @@ impl Job {
             .name("text3-recipe".into())
             .spawn(move || {
                 let stop = || flag.load(Ordering::Relaxed);
-                let out: Result<Vec<String>, RunError> = inputs
-                    .iter()
-                    .map(|t| {
-                        if t.is_empty() {
-                            Ok(String::new())
-                        } else {
-                            recipe::run(&recipe, t, newline, &stop)
-                        }
-                    })
-                    .collect();
+                let newline = |texts: &[String]| context.newline(texts);
+                let out = recipe::run(&recipe, &inputs, &newline, &stop);
                 let done = out.map_err(Failure::Run).map(|after| {
                     let lines = match preview_lines {
                         Some(max) if after != inputs => {
@@ -577,8 +571,8 @@ mod tests {
             assert!(e.example);
             let recipe = e.recipe.unwrap_or_else(|x| panic!("{slug}: {x:?}"));
             assert_eq!(
-                recipe::run(&recipe, input, "\n", &|| false).unwrap(),
-                output,
+                recipe::run(&recipe, &[input.to_owned()], &|_| "\n", &|| false).unwrap(),
+                [output],
                 "{slug}"
             );
         }
@@ -663,7 +657,7 @@ mod tests {
         let job = Job::start(
             r,
             vec!["Zm9v".into(), String::new(), "YmFy".into()],
-            "\n",
+            LineContext::default(),
             Some(10),
         );
         let d = wait(&job).unwrap();
@@ -674,7 +668,12 @@ mod tests {
     #[test]
     fn one_failing_selection_fails_the_whole_run() {
         let r = recipe::parse(B64).unwrap();
-        let job = Job::start(r, vec!["Zm9v".into(), "!!".into()], "\n", None);
+        let job = Job::start(
+            r,
+            vec!["Zm9v".into(), "!!".into()],
+            LineContext::default(),
+            None,
+        );
         assert!(matches!(
             wait(&job),
             Err(Failure::Run(RunError::Step { step: 1, .. }))
@@ -687,7 +686,7 @@ mod tests {
         let job = Job::spawn(
             r,
             vec!["Zm9v".into(); 50],
-            "\n",
+            LineContext::default(),
             None,
             Arc::new(AtomicBool::new(true)),
         );
