@@ -21,6 +21,7 @@ pub mod damage;
 pub mod defaults;
 pub mod editor;
 pub mod editorconfig;
+pub mod extinstall;
 pub mod fileops;
 pub mod filesearch;
 pub mod foldertree;
@@ -53,5 +54,6 @@ pub mod syntax;
 pub mod toolbar;
 pub mod update;
 pub mod workspace;
+pub mod zipread;
 
 pub use editor::{Command, Editor, SaveOutcome};

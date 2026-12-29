@@ -810,27 +810,7 @@ pub fn folder_reads() -> usize {
     FOLDER_READS.with(std::cell::Cell::get)
 }
 
-/// A Windows device name (`CON`, `PRN`, `AUX`, `NUL`, `COM0`–`COM9`,
-/// `LPT0`–`LPT9`, also with a superscript digit), in any case, with or
-/// without an extension: opening `NUL.theme` or `com1.theme` opens the
-/// device. Rejected on every system, so the rule is tested everywhere.
-pub(crate) fn is_device_name(stem: &str) -> bool {
-    let base = stem.split('.').next().unwrap_or_default();
-    let base = base.trim_end_matches([' ', '.']).to_ascii_uppercase();
-    if matches!(base.as_str(), "CON" | "PRN" | "AUX" | "NUL") {
-        return true;
-    }
-    let digit = |rest: &str| {
-        let mut chars = rest.chars();
-        matches!(
-            (chars.next(), chars.next()),
-            (Some('0'..='9' | '¹' | '²' | '³'), None)
-        )
-    };
-    ["COM", "LPT"]
-        .iter()
-        .any(|p| base.strip_prefix(p).is_some_and(digit))
-}
+pub(crate) use text3_app::extinstall::is_device_name;
 
 /// `a` and `b` are the same file (on a case-insensitive file system two
 /// spellings of one name are).

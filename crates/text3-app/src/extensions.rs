@@ -20,6 +20,8 @@ use std::path::{Path, PathBuf};
 use std::sync::Arc;
 use std::time::SystemTime;
 
+use text3_app::extinstall::{self, KEPT, MANIFEST, open_plain};
+pub use text3_app::extinstall::{FOLDER, MAX_PACKAGES, valid_id};
 use text3_app::languages::{self, FileError};
 use text3_app::recipes;
 use text3_language::user;
@@ -27,10 +29,6 @@ use text3_language::{Lang, UserLanguage};
 
 use crate::themes::{self, ThemeEntry, ThemeError};
 
-/// The folder in the settings folder.
-pub const FOLDER: &str = "extensions";
-const MANIFEST: &str = "package.toml";
-pub const MAX_PACKAGES: usize = 32;
 pub const MAX_FILES: usize = 64;
 pub const MAX_FILE_KB: u64 = 64;
 pub const MAX_MANIFEST_KB: u64 = 4;
@@ -38,7 +36,6 @@ pub const MAX_MANIFEST_KB: u64 = 4;
 pub const MAX_RECIPE_MB: u64 = 4;
 /// Entries looked at in one folder; more is an error, never a long read.
 const MAX_ENTRIES: usize = 512;
-const MAX_ID: usize = 32;
 const MAX_NAME: usize = 40;
 const MAX_VERSION: usize = 20;
 const MAX_DESCRIPTION: usize = 120;
@@ -180,15 +177,6 @@ impl Scan {
     }
 }
 
-/// A folder name usable as a package id: `[a-z0-9-]`, 1 to 32 characters.
-pub fn valid_id(id: &str) -> bool {
-    !id.is_empty()
-        && id.len() <= MAX_ID
-        && id
-            .bytes()
-            .all(|b| b.is_ascii_lowercase() || b.is_ascii_digit() || b == b'-')
-}
-
 fn name_of(path: &Path) -> String {
     path.file_name()
         .map(|n| n.to_string_lossy().into_owned())
@@ -243,7 +231,15 @@ pub fn scan(dir: &Path) -> Scan {
         });
     }
     for path in entries {
-        let id = name_of(&path);
+        let mut id = name_of(&path);
+        // A replacement that stopped half way (#943): the kept copy is the
+        // package until `<id>` is there.
+        if let Some(stem) = id.strip_suffix(KEPT).filter(|s| valid_id(s)) {
+            if extinstall::folder_of(dir, stem).as_deref() != Some(&*path) {
+                continue;
+            }
+            id = stem.to_owned();
+        }
         let Ok(meta) = std::fs::symlink_metadata(&path) else {
             continue;
         };
@@ -370,49 +366,6 @@ fn scan_package(
 /// Folders from the extensions folder down to a manifest and to the files.
 const MANIFEST_DEPTH: usize = 2;
 const FILE_DEPTH: usize = 3;
-
-/// Open `path` for reading if it is a regular file and not a link: no
-/// following (`O_NOFOLLOW`) and no waiting on a pipe (`O_NONBLOCK`) on
-/// Unix; the type is checked on the open handle. Its `depth` folders are
-/// looked at again after the open, so one that became a link since the
-/// listing is refused before anything is read. Not covered: a program that
-/// swaps a folder and swaps it back around the open. It needs write access
-/// to the settings folder, and what is read is only parsed as data.
-fn open_plain(path: &Path, depth: usize) -> std::io::Result<std::fs::File> {
-    let mut options = std::fs::OpenOptions::new();
-    options.read(true);
-    #[cfg(unix)]
-    {
-        use std::os::unix::fs::OpenOptionsExt;
-        options.custom_flags(libc::O_NONBLOCK | libc::O_NOFOLLOW);
-    }
-    #[cfg(windows)]
-    {
-        use std::os::windows::fs::OpenOptionsExt;
-        // FILE_FLAG_OPEN_REPARSE_POINT: a link is opened itself, not its
-        // target, and its attributes on the handle give it away.
-        options.custom_flags(0x0020_0000);
-    }
-    let f = options.open(path)?;
-    let meta = f.metadata()?;
-    if !meta.is_file() {
-        return Err(std::io::Error::other("not a regular file"));
-    }
-    #[cfg(windows)]
-    {
-        use std::os::windows::fs::MetadataExt;
-        // FILE_ATTRIBUTE_REPARSE_POINT
-        if meta.file_attributes() & 0x400 != 0 {
-            return Err(std::io::Error::other("a link"));
-        }
-    }
-    for dir in path.ancestors().skip(1).take(depth) {
-        if !std::fs::symlink_metadata(dir)?.is_dir() {
-            return Err(std::io::Error::other("a link"));
-        }
-    }
-    Ok(f)
-}
 
 /// At most `max_kb` KB of `path`; one byte more tells that it is larger.
 fn read_bounded(path: &Path, depth: usize, max_kb: u64) -> std::io::Result<Vec<u8>> {
@@ -788,6 +741,27 @@ mod tests {
         let l = load(&t.path().join(FOLDER));
         assert!(l.packages.is_empty() && l.errors.is_empty());
         assert_eq!(l.stamp, Stamp::default());
+    }
+
+    /// #943: a replacement that stopped half way.
+    #[test]
+    fn a_kept_copy_loads_only_while_the_package_is_missing() {
+        let t = tempfile::tempdir().unwrap();
+        // The user's own copy is not a package.
+        pkg(t.path(), "mine.old");
+        let l = load(t.path());
+        assert!(l.packages.is_empty());
+        assert_eq!(l.errors[0].reason, Reason::BadId);
+        fs::remove_dir_all(t.path().join("mine.old")).unwrap();
+        let d = pkg(t.path(), &format!("demo{KEPT}"));
+        put(&d, "themes", "night.theme", "name = Night\ndark = true");
+        let l = load(t.path());
+        assert!(l.errors.is_empty(), "{:?}", l.errors);
+        assert_eq!(l.themes[0].id, "ext:demo/night");
+        pkg(t.path(), "demo");
+        let l = load(t.path());
+        assert!(l.errors.is_empty() && l.themes.is_empty());
+        assert_eq!(l.packages.len(), 1);
     }
 
     #[test]
