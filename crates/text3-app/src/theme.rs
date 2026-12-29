@@ -3,6 +3,7 @@
 //! preference; bundled and user themes (see [`themes`]) replace them.
 
 use eframe::egui::{self, Color32, Theme};
+use std::sync::Arc;
 
 /// Syntax colours of a theme (see [`syntax`]).
 #[derive(Debug, Clone, Copy, PartialEq)]
@@ -111,6 +112,23 @@ impl SyntaxStyles {
         tag: 0,
         attribute: 0,
     };
+
+    /// Whether any syntax colour is bold, so drawing needs a second pass.
+    pub fn has_bold(&self) -> bool {
+        [
+            self.keyword,
+            self.string,
+            self.escape,
+            self.comment,
+            self.number,
+            self.function,
+            self.type_,
+            self.tag,
+            self.attribute,
+        ]
+        .iter()
+        .any(|bits| bits & font::BOLD != 0)
+    }
 }
 
 impl UiKeys {
@@ -857,11 +875,15 @@ pub fn syntax_font(p: &Palette, style: text3_language::Style) -> u8 {
     }
 }
 
+/// `expand_bg` of a bold span's format, read by [`bold_galley`]. Syntax
+/// spans have no background, so egui draws nothing differently for it.
+pub const BOLD_MARK: f32 = 0.0;
+
 /// The text format of a syntax span in colour `color` with font style
-/// bits `bits`. The editor font has only a regular face, so bold draws
-/// as regular (the colour still applies); italic is egui's slant and
-/// underline a 1 px line in the token colour. With no bits this is the
-/// plain format, byte for byte what it was before (#936).
+/// bits `bits`: italic is egui's slant, underline a 1 px line in the token
+/// colour, and bold only a mark ([`BOLD_MARK`]) for the second pass of
+/// [`paint_bold`]. With no bits this is the plain format, byte for byte
+/// what it was before (#936).
 pub fn token_format(font: &egui::FontId, color: Color32, bits: u8) -> egui::text::TextFormat {
     let mut f = egui::text::TextFormat::simple(font.clone(), color);
     if bits != 0 {
@@ -869,8 +891,85 @@ pub fn token_format(font: &egui::FontId, color: Color32, bits: u8) -> egui::text
         if bits & self::font::UNDERLINE != 0 {
             f.underline = egui::Stroke::new(1.0, color);
         }
+        if bits & self::font::BOLD != 0 {
+            f.expand_bg = BOLD_MARK;
+        }
     }
     f
+}
+
+/// The bold glyphs of a laid-out `galley` alone, to draw over it; `None`
+/// without any. Their quads are copied from the galley's own mesh, so
+/// nothing is shaped or rasterized again and each one sits exactly on the
+/// original. Colour emoji are left out: drawn twice they would smear.
+pub fn bold_galley(galley: &egui::Galley) -> Option<egui::Galley> {
+    let sections = &galley.job.sections;
+    if !sections.iter().any(|s| s.format.expand_bg == BOLD_MARK) {
+        return None;
+    }
+    // egui makes one glyph per character, so the glyphs walk the text.
+    let mut chars = galley.job.text.char_indices();
+    let mut section = 0;
+    let mut out = galley.clone();
+    (out.num_vertices, out.num_indices) = (0, 0);
+    for placed in &mut out.rows {
+        let mut mesh = egui::Mesh::with_texture(placed.row.visuals.mesh.texture_id);
+        for glyph in &placed.row.glyphs {
+            let Some((byte, _)) = chars.next() else {
+                break;
+            };
+            while sections
+                .get(section)
+                .is_some_and(|s| s.byte_range.end.0 <= byte)
+            {
+                section += 1;
+            }
+            let bold = sections
+                .get(section)
+                .is_some_and(|s| s.format.expand_bg == BOLD_MARK);
+            if !bold || glyph.is_color || glyph.uv_rect.is_nothing() {
+                continue;
+            }
+            let first = glyph.first_vertex as usize;
+            if let Some(quad) = placed.row.visuals.mesh.vertices.get(first..first + 4) {
+                let at = mesh.vertices.len() as u32;
+                mesh.add_triangle(at, at + 1, at + 2);
+                mesh.add_triangle(at + 2, at + 1, at + 3);
+                mesh.vertices.extend_from_slice(quad);
+            }
+        }
+        if placed.ends_with_newline {
+            chars.next();
+        }
+        out.num_vertices += mesh.vertices.len();
+        out.num_indices += mesh.indices.len();
+        let row = Arc::make_mut(&mut placed.row);
+        row.glyphs.clear();
+        row.visuals.glyph_vertex_range = 0..mesh.vertices.len();
+        row.visuals.mesh = mesh;
+    }
+    Some(out)
+}
+
+/// Draws the bold glyphs of `galley`, already painted at `pos`, once more
+/// shifted right: synthetic bold (#978). It works with any font, needs no
+/// bold face and leaves every advance, so every column, as it was. Call
+/// only when the theme has bold styles ([`SyntaxStyles::has_bold`]).
+pub fn paint_bold(painter: &egui::Painter, pos: egui::Pos2, galley: &egui::Galley) {
+    let Some(over) = bold_galley(galley) else {
+        return;
+    };
+    // One physical pixel, two from about 30 px text up; whole pixels, as
+    // egui snaps a galley's position to them.
+    let sections = &galley.job.sections;
+    let size = sections.first().map_or(0.0, |s| s.format.font_id.size);
+    let ppp = painter.ctx().pixels_per_point();
+    let dx = (size * ppp / 20.0).round().max(1.0) / ppp;
+    painter.galley(
+        pos + egui::vec2(dx, 0.0),
+        Arc::new(over),
+        Color32::TRANSPARENT,
+    );
 }
 
 #[cfg(test)]

@@ -2110,11 +2110,22 @@ fn code_frame_lang(ui: &mut egui::Ui, code: &str, lang: &str, st: &Style<'_>) {
 /// A code block's text: on paper laid out here, so its galley is known
 /// to the page (#670).
 fn code_label(ui: &mut egui::Ui, text: egui::WidgetText, st: &Style<'_>) {
-    let label = egui::Label::new(text).wrap_mode(code_wrap(st));
     if st.print.is_none() {
-        ui.add(label);
+        // Bold tokens are drawn again over the label (#978); unwrapped and
+        // left-aligned, its text starts at the label's corner.
+        let bold = match &text {
+            egui::WidgetText::LayoutJob(job) if st.p.ui.styles.has_bold() => Some(job.clone()),
+            _ => None,
+        };
+        let label = egui::Label::new(text).wrap_mode(code_wrap(st));
+        let response = ui.add(label);
+        if let Some(job) = bold {
+            let galley = ui.painter().layout_job((*job).clone());
+            crate::theme::paint_bold(ui.painter(), response.rect.min, &galley);
+        }
         return;
     }
+    let label = egui::Label::new(text).wrap_mode(code_wrap(st));
     let (pos, galley, _) = label.layout_in_ui(ui);
     ui.painter().galley(pos, galley.clone(), st.p.text);
     PRINT_CODE.with(|c| c.borrow_mut().push(galley));
@@ -5090,6 +5101,37 @@ pub(crate) mod tests {
                 _ => None,
             })
             .collect()
+    }
+
+    /// A bold token in a code block is drawn a second time just right of
+    /// the label's own text (#978).
+    #[test]
+    fn bold_code_block_tokens_are_drawn_over_the_label() {
+        let mut p = crate::theme::LIGHT;
+        p.ui.styles.keyword = crate::theme::font::BOLD;
+        let code = "let a = 1;";
+        let st = super::Style {
+            p: &p,
+            size: 14.0,
+            untranslated: &|s: &str| s.to_owned(),
+            format: &|id: &str, _: &[(&str, text3_i18n::FluentValue<'_>)]| id.to_owned(),
+            image: &|_: &str| crate::imagecache::ImageView::Note("image-remote"),
+            generation: 0,
+            print: None,
+        };
+        let ctx = egui::Context::default();
+        let spans = [text3_language::Span {
+            range: 0..3,
+            style: text3_language::Style::Keyword,
+        }];
+        let mut out = ctx.run_ui(Default::default(), |ui| {
+            let job = super::highlighted_job(code, &spans, egui::FontId::monospace(12.0), &p);
+            super::code_label(ui, job.into(), &st);
+        });
+        out.textures_delta.clear();
+        let at: Vec<egui::Pos2> = text_shapes(&out).iter().map(|t| t.0).collect();
+        assert_eq!(at.len(), 2, "{at:?}");
+        assert_eq!(at[1] - at[0], egui::vec2(1.0, 0.0));
     }
 
     /// Task boxes drawn, top to bottom (a nested item's box is drawn

@@ -75,8 +75,14 @@ these keys (#969).
 Font styles (#936): the nine syntax keys may add `bold`, `italic` and
 `underline` after the colour (`keyword = #569cd6 bold italic`, or just
 `comment = italic`). Italic is the font's synthetic slant, underline a
-1 px line in the token colour; the editor fonts have a regular face only,
-so `bold` is parsed but draws as regular until a bold face is loaded.
+1 px line in the token colour. Bold is synthetic too (#978): the glyphs
+of bold spans are drawn a second time one physical pixel to the right (two
+from about 30 px text up), in the editor and in the Markdown preview's
+code blocks (not in print). It uses the same face, so columns cannot move,
+and it works with every editor font and fallback glyph with no bold face
+to ship or load. The second pass copies the glyphs' quads from the laid-out
+row, so nothing is shaped or rasterized again; colour emoji are left as
+they are.
 Unset, nothing changes: the layout format is the same as before, so
 galley caches and the typing path cost the same. Bundled themes set none.
 

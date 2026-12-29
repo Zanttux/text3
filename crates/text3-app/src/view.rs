@@ -2200,6 +2200,8 @@ impl EditorView {
                 None => visible,
             };
             let painter = ui.painter_at(text_clip);
+            // Bold token styles draw a second pass (#978).
+            let bold = palette.ui.styles.has_bold();
             let first = (viewport.min.y / row_h).floor().max(0.0) as usize;
             let last = ((viewport.max.y / row_h).ceil() as usize + 1).min(rows.count());
             let rope = editor.document().rope();
@@ -2476,6 +2478,9 @@ impl EditorView {
                     );
                 }
                 painter.galley(pos2(gx, y), galley.clone(), palette.text);
+                if bold {
+                    theme::paint_bold(&painter, pos2(gx, y), &galley);
+                }
                 // Misspelled words: a wavy line under the text, after the
                 // selection so it shows on selected text too.
                 let first_sp = spelling.partition_point(|r| r.end <= start);
@@ -3251,7 +3256,130 @@ mod tests {
         assert!(!job.sections[1].format.italics, "plain text stays plain");
         p.ui.styles.keyword = font::BOLD;
         let job = line_job("fn x".into(), 0, &spans, &font_id, &p);
-        assert_eq!(job.sections[0].format, want, "bold alone: regular face");
+        let f = &job.sections[0].format;
+        // The same face as regular text: bold is a second pass (#978).
+        assert_eq!((&f.font_id, f.color), (&want.font_id, want.color));
+        assert_eq!(f.expand_bg, theme::BOLD_MARK);
+        assert_ne!(job.sections[1].format.expand_bg, theme::BOLD_MARK);
+    }
+
+    /// Bold never moves a column (#978): a bold theme's row has the plain
+    /// theme's glyph positions and advances, and the second pass is exactly
+    /// the bold glyphs' quads of the first, also after a tab, wide
+    /// characters, ligature candidates and a line break, without emoji.
+    #[test]
+    fn bold_tokens_keep_every_advance() {
+        use crate::theme::{SyntaxStyles, bold_galley, font};
+        use text3_language::Style;
+        let text = "fn\tnäin 漢字 = \"a 🙂 b\"\n// ffi ->";
+        let spans = [
+            CharSpan {
+                range: 0..2,
+                style: Style::Keyword,
+            },
+            CharSpan {
+                range: 13..20,
+                style: Style::String,
+            },
+        ];
+        let font_id = FontId::monospace(14.0);
+        let base = theme::DARK;
+        let mut p = base;
+        p.ui.styles = SyntaxStyles {
+            keyword: font::BOLD,
+            string: font::BOLD | font::ITALIC,
+            ..SyntaxStyles::NONE
+        };
+        let plain = line_job(text.into(), 0, &spans, &font_id, &base);
+        let bold = line_job(text.into(), 0, &spans, &font_id, &p);
+        let ctx = egui::Context::default();
+        let mut seen = Vec::new();
+        let mut out = ctx.run_ui(Default::default(), |ui| {
+            seen = [plain.clone(), bold.clone()]
+                .map(|job| ui.fonts_mut(|f| f.layout_job(job)))
+                .into();
+        });
+        out.textures_delta.clear();
+        let layout = |g: &egui::Galley| -> Vec<_> {
+            g.rows
+                .iter()
+                .flat_map(|r| &r.row.glyphs)
+                .map(|c| (c.chr, c.pos, c.advance_width))
+                .collect()
+        };
+        assert_eq!(layout(&seen[1]), layout(&seen[0]));
+        assert_eq!(seen[1].size(), seen[0].size());
+        assert!(bold_galley(&seen[0]).is_none(), "no bold, no second pass");
+        let over = bold_galley(&seen[1]).expect("bold spans");
+        let mut drawn = 0;
+        // Character index of each row's first glyph in the text.
+        let mut index = 0;
+        for (row, over) in seen[1].rows.iter().zip(&over.rows) {
+            let want: Vec<_> = row
+                .row
+                .glyphs
+                .iter()
+                .enumerate()
+                .filter(|(i, c)| {
+                    let i = index + i;
+                    ((0..2).contains(&i) || (13..20).contains(&i))
+                        && !c.is_color
+                        && !c.uv_rect.is_nothing()
+                })
+                .flat_map(|(_, c)| {
+                    let at = c.first_vertex as usize;
+                    row.row.visuals.mesh.vertices[at..at + 4].to_vec()
+                })
+                .collect();
+            assert_eq!(over.row.visuals.mesh.vertices, want);
+            drawn += want.len() / 4;
+            index += row.row.glyphs.len() + usize::from(row.ends_with_newline);
+        }
+        assert_eq!(index, text.chars().count());
+        // f n " a 🙂 b " (this emoji face is monochrome, so bold too)
+        assert_eq!(drawn, 7);
+        assert_eq!(over.num_vertices, drawn * 4);
+    }
+
+    /// The second pass is painted whole physical pixels to the right, and
+    /// only for rows that have bold text (#978).
+    #[test]
+    fn paint_bold_adds_one_shifted_pass() {
+        use crate::theme::{SyntaxStyles, font};
+        use text3_language::Style;
+        let spans = [CharSpan {
+            range: 0..2,
+            style: Style::Keyword,
+        }];
+        let mut bold = theme::DARK;
+        bold.ui.styles = SyntaxStyles {
+            keyword: font::BOLD,
+            ..SyntaxStyles::NONE
+        };
+        for (palette, ppp, passes) in [(theme::DARK, 2.0, 0), (bold, 1.0, 1), (bold, 2.0, 1)] {
+            let ctx = egui::Context::default();
+            ctx.set_pixels_per_point(ppp);
+            let job = line_job("fn x".into(), 0, &spans, &FontId::monospace(14.0), &palette);
+            let at = pos2(10.0, 10.0);
+            let mut out = ctx.run_ui(Default::default(), |ui| {
+                let galley = ui.fonts_mut(|f| f.layout_job(job.clone()));
+                theme::paint_bold(ui.painter(), at, &galley);
+            });
+            out.textures_delta.clear();
+            let drawn: Vec<_> = out
+                .shapes
+                .iter()
+                .filter_map(|s| match &s.shape {
+                    egui::Shape::Text(t) => Some(t.pos),
+                    _ => None,
+                })
+                .collect();
+            assert_eq!(drawn.len(), passes, "{ppp}");
+            for pos in drawn {
+                let px = (pos.x - at.x) * ppp;
+                assert_eq!((px, pos.y), (1.0, at.y), "{ppp}");
+            }
+        }
     }
 
     /// Minimap blocks: runs of non-blank characters per display row, tabs
