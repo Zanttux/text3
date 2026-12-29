@@ -146,3 +146,11 @@ does the same for the recovery folder.
 
 Unknown or invalid lines in the settings file are ignored, so a hand
 edit never stops Text³ from starting; the default is used instead.
+
+If the settings file cannot be read as UTF-8 or its first line is not a
+settings header Text³ knows (for example one written by a newer version),
+Text³ uses the defaults and, before the next save replaces the file, copies
+the old file to `settings.1.bak` in the same settings folder (or `settings.2.bak`,
+and so on, so an earlier copy is never replaced). If that copy cannot be
+written, the settings file is left as it was and the settings-save-failed
+message is shown.

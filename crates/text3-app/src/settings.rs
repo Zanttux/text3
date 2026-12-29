@@ -422,6 +422,8 @@ impl Settings {
     /// Parse settings; returns defaults for anything missing or invalid.
     /// `None` only if the header is wrong (a different or unknown format).
     pub fn decode(text: &str) -> Option<Self> {
+        // A UTF-8 byte-order mark added by some editors is not part of the header.
+        let text = text.strip_prefix('\u{feff}').unwrap_or(text);
         let mut lines = text.lines();
         if !matches!(lines.next()?.trim(), HEADER | LEGACY_HEADER) {
             return None;
@@ -535,9 +537,35 @@ impl Settings {
             .unwrap_or_default()
     }
 
+    /// Write `dir/settings`. If the file there cannot be read or decoded
+    /// (bad UTF-8, a different or newer header), it is first copied to
+    /// `settings.N.bak`, so saving never loses hand edits silently.
     pub fn save(&self, dir: &Path) -> io::Result<()> {
         fs::create_dir_all(dir)?;
-        text3_io::write_atomic(&dir.join("settings"), self.encode().as_bytes(), None).map(|_| ())
+        let path = dir.join("settings");
+        if path.exists() && !Self::fully_readable(&path) {
+            let backup = (1u64..)
+                .map(|n| dir.join(format!("settings.{n}.bak")))
+                .find(|p| !p.exists())
+                .ok_or_else(|| io::Error::other("no free settings backup name"))?;
+            // Via a temporary file, so a copy cut short never leaves a
+            // half-written backup behind; on failure the original stays.
+            text3_io::write_atomic(&backup, &fs::read(&path)?, None)?;
+        }
+        text3_io::write_atomic(&path, self.encode().as_bytes(), None).map(|_| ())
+    }
+
+    /// Whether the file at `path` is UTF-8 with a header this version
+    /// reads, so rewriting it from loaded settings loses nothing. An empty
+    /// file (or one holding only a byte-order mark and whitespace) has
+    /// nothing to lose.
+    fn fully_readable(path: &Path) -> bool {
+        fs::read(path)
+            .ok()
+            .and_then(|b| String::from_utf8(b).ok())
+            .is_some_and(|t| {
+                t.trim_start_matches('\u{feff}').trim().is_empty() || Self::decode(&t).is_some()
+            })
     }
 
     /// Text inserted by the Tab key.
