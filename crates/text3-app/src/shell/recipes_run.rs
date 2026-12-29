@@ -58,18 +58,39 @@ impl Shell {
             .collect()
     }
 
+    /// The built-in examples (#1028), unless they are turned off.
+    pub(super) fn example_entries(&self) -> Vec<RecipeEntry> {
+        if !self.settings.show_example_recipes {
+            return Vec::new();
+        }
+        recipes::EXAMPLES
+            .iter()
+            .map(|x| x.entry(&self.t(x.name_id, &[])))
+            .collect()
+    }
+
+    /// A list row's name. A long one is cut first, so the mark of an
+    /// example always shows whole.
+    pub(super) fn recipe_shown(&self, e: &RecipeEntry) -> String {
+        if e.example {
+            self.t("recipe-example-label", &[("name", e.short().into())])
+        } else {
+            e.short()
+        }
+    }
+
     /// The recipe list, read now if it was not read since the palette
-    /// opened.
-    /// Read on a background thread; empty until it is ready (the next
-    /// frames pick it up).
+    /// opened. The files are read on a background thread: until it is
+    /// ready (the next frames pick it up) the list holds the examples.
     pub(super) fn recipe_entries(&mut self) -> &[RecipeEntry] {
         if self.recipe_list.is_none() {
-            if self.recipe_listing.is_none() {
-                let sources = self.recipe_sources();
-                // Package recipes are read with their package.
-                self.refresh_extensions();
-                self.recipe_listing = Some(Listing::start(sources));
-            }
+            let sources = self.recipe_sources();
+            // Package recipes are read with their package.
+            self.refresh_extensions();
+            self.recipe_listing = Some(Listing::start(sources));
+            self.recipe_list = Some(self.example_entries());
+        }
+        if self.recipe_listing.is_some() {
             // Both reads are done before the list is made, so it never
             // misses a package or shows one as it was.
             let packages_read = !self.ext.is_loading();
@@ -80,6 +101,10 @@ impl Shell {
                     list.extend(p.recipes.iter().cloned());
                 }
                 recipes::sort(&mut list);
+                // After the user's and the packages' own.
+                let examples = self.example_entries();
+                self.palette.keep_tail(examples.len());
+                list.extend(examples);
                 self.recipe_listing = None;
                 self.recipe_list = Some(list);
                 self.ctx.request_repaint();
@@ -93,13 +118,19 @@ impl Shell {
 
     /// The list is still being read.
     fn recipe_loading(&self) -> bool {
-        self.recipe_list.is_none()
+        self.recipe_listing.is_some()
+    }
+
+    fn recipe_names(&mut self) -> Vec<String> {
+        self.recipe_entries();
+        let list = self.recipe_list.as_deref().unwrap_or_default();
+        list.iter().map(|e| self.recipe_shown(e)).collect()
     }
 
     /// "Recipe: Name" rows for the command palette.
     pub(super) fn recipe_palette_entries(&mut self) -> Vec<Entry<PaletteCmd>> {
         let can_run = self.enabled(MenuAction::RunRecipe);
-        let names: Vec<String> = self.recipe_entries().iter().map(|e| e.short()).collect();
+        let names = self.recipe_names();
         names
             .into_iter()
             .enumerate()
@@ -114,7 +145,7 @@ impl Shell {
 
     /// Tools › Recipes › Run Recipe…: the same list on its own.
     pub(super) fn recipe_picker(&mut self, ctx: &egui::Context) {
-        let names: Vec<String> = self.recipe_entries().iter().map(|e| e.short()).collect();
+        let names = self.recipe_names();
         let entries: Vec<Entry<usize>> = names
             .into_iter()
             .enumerate()
@@ -140,11 +171,57 @@ impl Shell {
         }
     }
 
+    /// `index` is a row of the list as it was drawn: it is not read again
+    /// here, which could put the files' rows in front of the examples.
     pub(super) fn run_listed_recipe(&mut self, index: usize) {
-        let Some(entry) = self.recipe_entries().get(index).cloned() else {
+        let list = self.recipe_list.as_deref().unwrap_or_default();
+        let Some(entry) = list.get(index).cloned() else {
             return;
         };
         self.start_recipe(&entry);
+    }
+
+    /// Tools › Recipes › Copy Example Recipe…: every example, also when
+    /// they are hidden from the other lists.
+    pub(super) fn example_picker(&mut self, ctx: &egui::Context) {
+        let entries: Vec<Entry<usize>> = recipes::EXAMPLES
+            .iter()
+            .enumerate()
+            .map(|(i, x)| Entry {
+                action: i,
+                label: recipes::elide(&self.t(x.name_id, &[])),
+                shortcut: String::new(),
+                enabled: true,
+            })
+            .collect();
+        let hint = self.t("recipe-copy-hint", &[]);
+        if let Some(i) = self.palette.show(ctx, &entries, &hint) {
+            self.copy_example(i);
+        }
+    }
+
+    /// Copy the `index`-th example to the user's recipes and open it.
+    pub(super) fn copy_example(&mut self, index: usize) {
+        let (Some(x), Some(dir)) = (recipes::EXAMPLES.get(index), self.settings_dir.as_deref())
+        else {
+            return;
+        };
+        let dir = recipes::user_dir(dir);
+        let name = self.t(x.name_id, &[]);
+        match x.copy_to(&dir, &name) {
+            Ok(path) => {
+                // Read again, with the copy.
+                self.recipe_list = None;
+                self.recipe_listing = None;
+                self.open(&path);
+                let msg = self.t("recipe-copied", &[("name", name.into())]);
+                self.status = Some((msg, false));
+            }
+            Err(e) => {
+                let msg = self.t("recipe-copy-failed", &[("reason", e.to_string().into())]);
+                self.status = Some((msg, true));
+            }
+        }
     }
 
     /// Tools › Recipes › Open Recipes Folder (made when missing).
@@ -182,7 +259,7 @@ impl Shell {
         self.recipe_job = Some(Running {
             job,
             tab: self.ws.active().id,
-            name: entry.short(),
+            name: self.recipe_shown(entry),
             input,
         });
         self.ctx.request_repaint();

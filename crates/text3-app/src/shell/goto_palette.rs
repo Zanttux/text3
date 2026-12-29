@@ -255,6 +255,10 @@ impl Shell {
                 self.recipe_picker(ctx);
                 None
             }
+            Mode::CopyExample => {
+                self.example_picker(ctx);
+                None
+            }
             Mode::Anything => {
                 self.goto_anything(ctx);
                 None
