@@ -54,9 +54,9 @@ To hide the examples from the palette and **Run Recipe…**, clear
 
 ## Save what you just did
 
-Use a few Tools actions, then choose **Tools › Recipes › Save Last Actions
-as Recipe…** (also in the command palette and on the toolbar). Type a name
-and press Return; Esc cancels. The note under the field lists the steps
+Use a few Tools actions, then choose
+**Tools › Recipes › Save Last Actions as Recipe…** (also in the command
+palette and on the toolbar). Type a name and press Return; Esc cancels. The note under the field lists the steps
 that will be saved.
 
 The steps are the unbroken run of actions on the current tab that led to
