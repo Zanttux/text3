@@ -485,6 +485,35 @@ fn the_highlight_stays_on_its_entry_when_the_list_lands() {
     );
 }
 
+/// Read at once and nothing done yet: the list starts on the user's own
+/// first recipe.
+#[test]
+fn a_quick_listing_starts_on_the_users_first_recipe() {
+    let mut h = Loading::new(MenuAction::RunRecipe);
+    h.settle();
+    h.land();
+    let shown = h.settle();
+    assert!(h.s.recipe_listing.is_none(), "landed");
+    assert_eq!(selected_option(&shown).as_deref(), Some("Tidy upper"));
+    h.frame(vec![press(egui::Key::Enter)]);
+    assert_eq!(h.text(), "A  \nb", "the selection, in upper case");
+}
+
+/// After a while the highlighted example may have been read: it stays.
+#[test]
+fn a_slow_listing_keeps_the_highlighted_entry() {
+    let mut h = Loading::new(MenuAction::RunRecipe);
+    h.settle();
+    h.time += 1.0;
+    h.land();
+    let shown = h.settle();
+    assert!(h.s.recipe_listing.is_none(), "landed");
+    assert_eq!(
+        selected_option(&shown).as_deref(),
+        Some("Tidy lines (example)")
+    );
+}
+
 /// A click that straddles the landing never runs the row that moved under
 /// the pointer.
 #[test]
