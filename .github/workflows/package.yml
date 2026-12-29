@@ -34,9 +34,13 @@ permissions:
   contents: read
 
 concurrency:
-  group: package-${{ github.ref }}
-  # Never interrupt a Store commit on a tag rerun.
-  cancel-in-progress: ${{ !startsWith(github.ref, 'refs/tags/v') }}
+  # The event is part of the group so that a manual run cannot take the
+  # place of a waiting push run, the only kind that publishes.
+  group: package-${{ github.event_name }}-${{ github.ref }}
+  # Only pull requests drop a superseded run. On main the running build
+  # finishes and publishes the nightly, and the newest commit is built next
+  # (#1101); on a tag a Store commit is never interrupted.
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 
 jobs:
   # Nothing is published from a commit whose dependencies fail the license,
@@ -510,6 +514,18 @@ jobs:
         run: |
           set -eu
           ls -l dist
+          if [ "$REF_TYPE" != tag ]; then
+            # A rerun of an older commit must not replace a newer nightly
+            # (#1101). No tag yet: nothing to compare with.
+            current=$(git ls-remote "https://github.com/$REPO" refs/tags/nightly | cut -f1)
+            if [ -n "$current" ]; then
+              order=$(gh api "repos/$REPO/compare/$current...$SHA" --jq .status)
+              if [ "$order" = behind ]; then
+                echo "::notice::The nightly is already at $current, newer than $SHA; not replaced."
+                exit 0
+              fi
+            fi
+          fi
           header="Development build of Text³ from commit ${SHA}.
           macOS: signed with Developer ID and notarized by Apple; opens
           normally. Windows and Linux: not signed yet (Windows SmartScreen

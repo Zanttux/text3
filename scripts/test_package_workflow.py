@@ -1,7 +1,11 @@
-"""Guard the build/signing boundary in the Package workflow (#1022)."""
+"""Guard the build/signing boundary (#1022) and the nightly (#1101) in the Package workflow."""
 
+import os
 from pathlib import Path
 import re
+import subprocess
+import tempfile
+import textwrap
 import unittest
 
 
@@ -72,6 +76,74 @@ class SigningBoundaryTests(unittest.TestCase):
         self.assertIn(package_command, sign)
         self.assertNotIn("cargo build", sign)
         self.assertNotIn("rustup toolchain install", sign)
+
+
+class ConcurrencyTests(unittest.TestCase):
+    def test_only_pull_requests_cancel_a_running_build(self):
+        text = WORKFLOW.read_text(encoding="utf-8")
+        block = text[text.index("\nconcurrency:\n") : text.index("\njobs:\n")]
+        self.assertIn("group: package-${{ github.event_name }}-${{ github.ref }}\n", block)
+        self.assertIn("cancel-in-progress: ${{ github.event_name == 'pull_request' }}\n", block)
+
+
+@unittest.skipIf(os.name == "nt", "the publish job runs in a POSIX shell")
+class NightlyOrderTests(unittest.TestCase):
+    """Runs the publish step's own script with stand-ins for gh, git and python3."""
+
+    def publish(self, current, order, ref_type="branch"):
+        step = jobs()["publish"].split("- name: Create or replace the release\n", 1)[1]
+        script = textwrap.dedent(step.split("run: |\n", 1)[1])
+        with tempfile.TemporaryDirectory() as tmp:
+            tmp = Path(tmp)
+            (tmp / "dist").mkdir()
+            (tmp / "dist/text3.zip").touch()
+            (tmp / "bin").mkdir()
+            stubs = {
+                "gh": f'echo "gh $1 $2 $3" >>"$LOG"\n[ "$1" != api ] || {order}\n',
+                "git": f'printf "%s" "{current}"\n',
+                "python3": "echo notes\n",
+            }
+            for name, body in stubs.items():
+                (tmp / "bin" / name).write_text("#!/bin/sh\n" + body, encoding="utf-8")
+                (tmp / "bin" / name).chmod(0o755)
+            env = {
+                "PATH": f"{tmp / 'bin'}{os.pathsep}{os.environ['PATH']}",
+                "LOG": str(tmp / "log"),
+                "REPO": "Zanttux/text3",
+                "REF_NAME": "v9.9.9" if ref_type == "tag" else "main",
+                "REF_TYPE": ref_type,
+                "SHA": "new",
+            }
+            run = subprocess.run(
+                ["bash", "-e", "-c", script], cwd=tmp, env=env, capture_output=True, text=True
+            )
+            log = tmp / "log"
+            return run.returncode, log.read_text(encoding="utf-8") if log.exists() else ""
+
+    def test_a_newer_commit_replaces_the_nightly(self):
+        for order in ("ahead", "identical"):
+            code, log = self.publish("old\trefs/tags/nightly", f"echo {order}")
+            self.assertEqual(code, 0)
+            self.assertIn("compare/old...new", log)
+            self.assertIn("gh release delete nightly", log)
+            self.assertIn("gh release create nightly", log)
+
+    def test_an_older_commit_leaves_the_nightly_alone(self):
+        code, log = self.publish("old\trefs/tags/nightly", "echo behind")
+        self.assertEqual(code, 0)
+        self.assertNotIn("gh release", log)
+
+    def test_an_unknown_order_fails_and_leaves_the_nightly_alone(self):
+        code, log = self.publish("old\trefs/tags/nightly", "exit 1")
+        self.assertNotEqual(code, 0)
+        self.assertNotIn("gh release", log)
+
+    def test_the_first_nightly_and_a_version_tag_need_no_comparison(self):
+        for args in (("", "exit 1"), ("old\trefs/tags/nightly", "exit 1", "tag")):
+            code, log = self.publish(*args)
+            self.assertEqual(code, 0)
+            self.assertNotIn("gh api", log)
+            self.assertIn("gh release create", log)
 
 
 if __name__ == "__main__":
