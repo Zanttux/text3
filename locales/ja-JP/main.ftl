@@ -408,6 +408,7 @@ spell-no-suggestions = 候補はありません
 spell-add = 辞書に追加
 spell-ignore = この文書では無視
 spell-no-errors = スペルミスはありません。
+spell-dictionary-add-failed = 単語を追加できませんでした: { $error }。保存済みの単語は変更されていません。個人用辞書のファイルを確認して、もう一度お試しください。
 spell-search-paused = スペルミスをまだ検索中です。続けるにはもう一度 { $shortcut } を押してください。
 spell-search-paused-no-shortcut = スペルミスをまだ検索中です。続けるにはもう一度「{ $command }」を選んでください。
 spell-misspelled = スペルミス: { $word }。候補: { $suggestions }。

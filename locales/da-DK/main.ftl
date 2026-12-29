@@ -422,6 +422,7 @@ spell-no-suggestions = Ingen forslag
 spell-add = Føj til ordbogen
 spell-ignore = Ignorer i dette dokument
 spell-no-errors = Ingen stavefejl.
+spell-dictionary-add-failed = Ordet kunne ikke tilføjes: { $error }. Gemte ord er uændrede. Kontrollér filen med den personlige ordbog, og prøv igen.
 spell-search-paused = Leder stadig efter stavefejl. Tryk på { $shortcut } igen for at fortsætte.
 spell-search-paused-no-shortcut = Leder stadig efter stavefejl. Vælg { $command } igen for at fortsætte.
 spell-misspelled = Stavefejl: { $word }. Forslag: { $suggestions }.

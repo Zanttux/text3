@@ -422,6 +422,7 @@ spell-no-suggestions = Keine Vorschläge
 spell-add = Zum Wörterbuch hinzufügen
 spell-ignore = In diesem Dokument ignorieren
 spell-no-errors = Keine Rechtschreibfehler.
+spell-dictionary-add-failed = Das Wort konnte nicht hinzugefügt werden: { $error }. Gespeicherte Wörter sind unverändert. Prüfen Sie die Datei des persönlichen Wörterbuchs und versuchen Sie es erneut.
 spell-search-paused = Die Suche nach Rechtschreibfehlern läuft noch. Drücken Sie erneut { $shortcut }, um fortzufahren.
 spell-search-paused-no-shortcut = Die Suche nach Rechtschreibfehlern läuft noch. Wählen Sie erneut { $command }, um fortzufahren.
 spell-misspelled = Falsch geschrieben: { $word }. Vorschläge: { $suggestions }.

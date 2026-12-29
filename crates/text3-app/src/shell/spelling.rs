@@ -953,11 +953,16 @@ impl Shell {
         self.spell.lines.clear();
         match action {
             SpellAction::Add(word) => {
-                if let Some((_, e)) = self.spell.engine.as_mut() {
-                    e.learn(&word);
-                }
                 if let Err(e) = self.personal().add(&word) {
-                    self.status = Some((e.to_string(), true));
+                    self.status = Some((
+                        self.t(
+                            "spell-dictionary-add-failed",
+                            &[("error", e.to_string().into())],
+                        ),
+                        true,
+                    ));
+                } else if let Some((_, e)) = self.spell.engine.as_mut() {
+                    e.learn(&word);
                 }
             }
             SpellAction::Ignore(word) => {
@@ -1638,6 +1643,23 @@ mod tests {
         s.toggle_spelling(&ctx);
         assert!(!s.spell_enabled(id));
         assert!(s.spell_view(&ctx, id, 0..2).0.is_empty());
+    }
+
+    #[test]
+    fn add_to_damaged_dictionary_reports_preserved_words() {
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("dictionary.txt");
+        let original = b"saved\n\xffanother\n";
+        std::fs::write(&path, original).unwrap();
+        let mut s = shell("");
+        s.settings_dir = Some(dir.path().to_owned());
+        let id = s.ws.active().id;
+        s.spell_action(id, SpellAction::Add("new".into()));
+        let (message, is_error) = s.status.as_ref().unwrap();
+        assert!(*is_error);
+        assert!(message.contains("Saved words are unchanged"), "{message}");
+        assert!(message.contains("Check the personal dictionary file"));
+        assert_eq!(std::fs::read(path).unwrap(), original);
     }
 
     /// A frame without an edit reads only the lines that came into view;

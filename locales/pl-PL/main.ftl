@@ -448,6 +448,7 @@ spell-no-suggestions = Brak propozycji
 spell-add = Dodaj do słownika
 spell-ignore = Ignoruj w tym dokumencie
 spell-no-errors = Brak błędów pisowni.
+spell-dictionary-add-failed = Nie udało się dodać słowa: { $error }. Zapisane słowa pozostały bez zmian. Sprawdź plik słownika osobistego i spróbuj ponownie.
 spell-search-paused = Wyszukiwanie błędów pisowni jeszcze trwa. Naciśnij ponownie { $shortcut }, aby kontynuować.
 spell-search-paused-no-shortcut = Wyszukiwanie błędów pisowni jeszcze trwa. Wybierz ponownie { $command }, aby kontynuować.
 spell-misspelled = Błąd pisowni: { $word }. Propozycje: { $suggestions }.

@@ -435,6 +435,7 @@ spell-no-suggestions = Nicio sugestie
 spell-add = Adaugă în dicționar
 spell-ignore = Ignoră în acest document
 spell-no-errors = Nicio greșeală de ortografie.
+spell-dictionary-add-failed = Cuvântul nu a putut fi adăugat: { $error }. Cuvintele salvate au rămas neschimbate. Verificați fișierul dicționarului personal și încercați din nou.
 spell-search-paused = Căutarea greșelilor de ortografie continuă. Apăsați din nou { $shortcut } pentru a continua.
 spell-search-paused-no-shortcut = Căutarea greșelilor de ortografie continuă. Alegeți din nou { $command } pentru a continua.
 spell-misspelled = Greșit scris: { $word }. Sugestii: { $suggestions }.

@@ -289,34 +289,98 @@ impl Personal {
         let words = path
             .as_ref()
             .and_then(|p| std::fs::read_to_string(p).ok())
-            .map(|t| {
-                t.lines()
-                    .map(str::trim)
-                    .filter(|w| !w.is_empty())
-                    .map(str::to_owned)
-                    .collect()
-            })
+            .map(|text| Self::parse_words(&text))
             .unwrap_or_default();
         Self { path, words }
+    }
+
+    fn parse_words(text: &str) -> HashSet<String> {
+        text.trim_start_matches('\u{feff}')
+            .lines()
+            .map(str::trim)
+            .filter(|w| !w.is_empty())
+            .map(str::to_owned)
+            .collect()
     }
 
     pub fn contains(&self, word: &str) -> bool {
         self.words.contains(word)
     }
 
-    /// Add `word` and write the file (sorted, one word per line).
+    /// Add `word` without changing the existing dictionary bytes.
     pub fn add(&mut self, word: &str) -> std::io::Result<()> {
-        self.words.insert(word.to_owned());
+        use std::io::{ErrorKind, Read, Write};
+
         let Some(path) = &self.path else {
+            self.words.insert(word.to_owned());
             return Ok(());
         };
         if let Some(dir) = path.parent() {
             std::fs::create_dir_all(dir)?;
         }
-        let mut list: Vec<&String> = self.words.iter().collect();
-        list.sort();
-        let text: String = list.into_iter().map(|w| format!("{w}\n")).collect();
-        std::fs::write(path, text)
+        // Keep symlinks, and append through the existing inode so hard links
+        // and concurrent additions are not replaced by a stale snapshot.
+        let target = text3_io::resolve_target(path)?;
+        let mut file = loop {
+            match std::fs::OpenOptions::new()
+                .read(true)
+                .append(true)
+                .open(&target)
+            {
+                Ok(file) => break file,
+                Err(e) if e.kind() == ErrorKind::NotFound => {
+                    match std::fs::OpenOptions::new()
+                        .read(true)
+                        .append(true)
+                        .create_new(true)
+                        .open(&target)
+                    {
+                        Ok(file) => break file,
+                        Err(e) if e.kind() == ErrorKind::AlreadyExists => continue,
+                        Err(e) => return Err(e),
+                    }
+                }
+                Err(e) => return Err(e),
+            }
+        };
+        file.lock()?;
+        // An open writable handle can still refer to a read-only file for
+        // a privileged process. Refuse it explicitly, as document save does.
+        if file.metadata()?.permissions().readonly() {
+            return Err(std::io::Error::new(
+                ErrorKind::PermissionDenied,
+                "personal dictionary is read-only",
+            ));
+        }
+        let mut bytes = Vec::new();
+        file.read_to_end(&mut bytes)?;
+        let text = std::str::from_utf8(&bytes).map_err(|e| {
+            std::io::Error::new(
+                ErrorKind::InvalidData,
+                format!("invalid dictionary text: {e}"),
+            )
+        })?;
+        let mut words = Self::parse_words(text);
+        if !words.contains(word) {
+            // Match the last existing line ending; leave the prefix byte for
+            // byte intact, including a BOM, blank lines and word order.
+            let ending: &[u8] = match bytes.iter().rposition(|b| *b == b'\n' || *b == b'\r') {
+                Some(i) if bytes[i] == b'\r' => b"\r",
+                Some(i) if i > 0 && bytes[i - 1] == b'\r' => b"\r\n",
+                _ => b"\n",
+            };
+            let mut addition = Vec::with_capacity(word.len() + 2 * ending.len());
+            if !bytes.is_empty() && !bytes.ends_with(b"\n") && !bytes.ends_with(b"\r") {
+                addition.extend_from_slice(ending);
+            }
+            addition.extend_from_slice(word.as_bytes());
+            addition.extend_from_slice(ending);
+            file.write_all(&addition)?;
+            file.sync_all()?;
+            words.insert(word.to_owned());
+        }
+        self.words = words;
+        Ok(())
     }
 }
 
@@ -738,6 +802,152 @@ mod tests {
         assert!(again.contains("Texteditori") && again.contains("abc"));
         let text = std::fs::read_to_string(dir.path().join("dictionary.txt")).unwrap();
         assert_eq!(text, "Texteditori\nabc\n");
+    }
+
+    #[test]
+    fn personal_dictionary_bad_encoding_is_never_replaced() {
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("dictionary.txt");
+        let original = b"saved\n\xffanother\n";
+        std::fs::write(&path, original).unwrap();
+        let mut p = Personal::load(Some(dir.path()));
+        assert!(p.add("new").is_err());
+        assert_eq!(std::fs::read(&path).unwrap(), original);
+        assert!(!p.contains("new"));
+
+        // The file may become damaged after the dictionary was loaded.
+        std::fs::write(&path, b"saved\n").unwrap();
+        let mut p = Personal::load(Some(dir.path()));
+        std::fs::write(&path, original).unwrap();
+        assert!(p.add("new").is_err());
+        assert_eq!(std::fs::read(&path).unwrap(), original);
+        assert!(!p.contains("new"));
+    }
+
+    #[test]
+    fn personal_dictionary_ignores_utf8_bom() {
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("dictionary.txt");
+        std::fs::write(&path, b"\xef\xbb\xbfFirst\nSecond\n").unwrap();
+        let mut p = Personal::load(Some(dir.path()));
+        assert!(p.contains("First"));
+        assert!(p.contains("Second"));
+        p.add("Third").unwrap();
+        let again = Personal::load(Some(dir.path()));
+        assert!(again.contains("First"));
+        assert!(again.contains("Third"));
+    }
+
+    #[test]
+    fn personal_dictionary_preserves_existing_bytes() {
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("dictionary.txt");
+        let original = b"\xef\xbb\xbfZebra\r\n\r\n alpha \r\nBeta";
+        std::fs::write(&path, original).unwrap();
+        let mut p = Personal::load(Some(dir.path()));
+        p.add("Gamma").unwrap();
+        assert_eq!(
+            std::fs::read(&path).unwrap(),
+            [original.as_slice(), b"\r\nGamma\r\n"].concat()
+        );
+        p.add("alpha").unwrap();
+        assert_eq!(
+            std::fs::read(&path).unwrap(),
+            [original.as_slice(), b"\r\nGamma\r\n"].concat()
+        );
+        assert!(p.contains("Zebra") && p.contains("alpha") && p.contains("Gamma"));
+    }
+
+    #[test]
+    fn personal_dictionary_keeps_external_edits_after_load() {
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("dictionary.txt");
+        std::fs::write(&path, b"First\n").unwrap();
+        let mut p = Personal::load(Some(dir.path()));
+        std::fs::write(&path, b"External\nFirst\n").unwrap();
+        p.add("Third").unwrap();
+        assert_eq!(std::fs::read(&path).unwrap(), b"External\nFirst\nThird\n");
+        assert!(p.contains("External"));
+    }
+
+    #[test]
+    fn personal_dictionary_concurrent_adds_and_creation_keep_all_words() {
+        let dir = tempfile::tempdir().unwrap();
+        std::thread::scope(|scope| {
+            for i in 0..16 {
+                let path = dir.path();
+                scope.spawn(move || {
+                    let mut p = Personal::load(Some(path));
+                    p.add(&format!("word{i}")).unwrap();
+                });
+            }
+        });
+        let p = Personal::load(Some(dir.path()));
+        for i in 0..16 {
+            assert!(p.contains(&format!("word{i}")));
+        }
+        assert_eq!(
+            std::fs::read_to_string(dir.path().join("dictionary.txt"))
+                .unwrap()
+                .lines()
+                .count(),
+            16
+        );
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn personal_dictionary_refuses_read_only_file() {
+        use std::os::unix::fs::PermissionsExt;
+
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("dictionary.txt");
+        std::fs::write(&path, b"saved\n").unwrap();
+        std::fs::set_permissions(&path, std::fs::Permissions::from_mode(0o444)).unwrap();
+        let mut p = Personal::load(Some(dir.path()));
+        assert!(p.add("new").is_err());
+        assert_eq!(std::fs::read(&path).unwrap(), b"saved\n");
+        assert!(!p.contains("new"));
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn personal_dictionary_add_keeps_hard_links() {
+        use std::os::unix::fs::MetadataExt;
+
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("dictionary.txt");
+        let other = dir.path().join("words.txt");
+        std::fs::write(&path, b"saved\n").unwrap();
+        std::fs::hard_link(&path, &other).unwrap();
+        let inode = std::fs::metadata(&path).unwrap().ino();
+        let mut p = Personal::load(Some(dir.path()));
+        p.add("new").unwrap();
+        assert_eq!(std::fs::metadata(&path).unwrap().ino(), inode);
+        assert_eq!(std::fs::metadata(&other).unwrap().ino(), inode);
+        assert_eq!(std::fs::read(&other).unwrap(), b"saved\nnew\n");
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn personal_dictionary_add_keeps_symlink() {
+        use std::os::unix::fs::symlink;
+
+        let dir = tempfile::tempdir().unwrap();
+        let target = dir.path().join("words.txt");
+        std::fs::write(&target, b"saved\n").unwrap();
+        let link = dir.path().join("dictionary.txt");
+        symlink(&target, &link).unwrap();
+        let mut p = Personal::load(Some(dir.path()));
+        p.add("new").unwrap();
+        assert!(
+            std::fs::symlink_metadata(&link)
+                .unwrap()
+                .file_type()
+                .is_symlink()
+        );
+        assert_eq!(std::fs::read_to_string(&target).unwrap(), "saved\nnew\n");
+        assert!(p.contains("saved") && p.contains("new"));
     }
 
     #[test]

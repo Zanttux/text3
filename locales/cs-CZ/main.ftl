@@ -448,6 +448,7 @@ spell-no-suggestions = Žádné návrhy
 spell-add = Přidat do slovníku
 spell-ignore = Ignorovat v tomto dokumentu
 spell-no-errors = Žádné pravopisné chyby.
+spell-dictionary-add-failed = Slovo se nepodařilo přidat: { $error }. Uložená slova zůstala beze změny. Zkontrolujte soubor osobního slovníku a zkuste to znovu.
 spell-search-paused = Hledání pravopisných chyb ještě neskončilo. Pokračujte dalším stisknutím { $shortcut }.
 spell-search-paused-no-shortcut = Hledání pravopisných chyb ještě neskončilo. Pokračujte dalším výběrem příkazu { $command }.
 spell-misspelled = Chyba: { $word }. Návrhy: { $suggestions }.
