@@ -1094,6 +1094,7 @@ extension-error-entry = «{ $file }»: недозволений шлях
 extension-error-duplicate = «{ $file }» трапляється двічі
 extension-error-archive-size = архів розпаковується в завеликий обсяг даних
 extension-error-write = не вдалося записати файли
+extension-error-changed = установлене розширення змінилося після показу діалогового вікна
 extension-error-read = не вдалося прочитати файли
 extension-what-mb = МБ
 extension-error-package = { $package }: { $reason }

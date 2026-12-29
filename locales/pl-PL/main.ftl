@@ -1086,6 +1086,7 @@ extension-error-entry = „{ $file }” ma niedozwoloną ścieżkę
 extension-error-duplicate = „{ $file }” występuje dwukrotnie
 extension-error-archive-size = po rozpakowaniu archiwum danych jest zbyt dużo
 extension-error-write = nie można zapisać plików
+extension-error-changed = zainstalowane rozszerzenie zmieniło się po wyświetleniu okna dialogowego
 extension-error-read = nie można odczytać plików
 extension-what-mb = MB
 extension-error-package = { $package }: { $reason }

@@ -1032,6 +1032,7 @@ extension-error-entry = ”{ $file }” har en otillåten sökväg
 extension-error-duplicate = ”{ $file }” förekommer två gånger
 extension-error-archive-size = arkivet innehåller för mycket data när det packas upp
 extension-error-write = filerna kunde inte skrivas
+extension-error-changed = det installerade tillägget ändrades efter att dialogrutan visades
 extension-error-read = filerna kunde inte läsas
 extension-what-mb = MB
 extension-error-package = { $package }: { $reason }

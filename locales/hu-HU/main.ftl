@@ -1032,6 +1032,7 @@ extension-error-entry = a(z) „{ $file }” elérési útja nem engedélyezett
 extension-error-duplicate = a(z) „{ $file }” kétszer szerepel
 extension-error-archive-size = az archívum kicsomagolva túl sok adat
 extension-error-write = a fájlokat nem sikerült kiírni
+extension-error-changed = a telepített bővítmény megváltozott a párbeszédablak megjelenítése után
 extension-error-read = a fájlokat nem sikerült beolvasni
 extension-what-mb = MB
 extension-error-package = { $package }: { $reason }

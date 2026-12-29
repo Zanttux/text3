@@ -1036,6 +1036,7 @@ extension-error-entry = “{ $file }” har en sti, der ikke er tilladt
 extension-error-duplicate = “{ $file }” forekommer to gange
 extension-error-archive-size = arkivet indeholder for mange data, når det pakkes ud
 extension-error-write = filerne kunne ikke skrives
+extension-error-changed = den installerede udvidelse blev ændret, efter at dialogen blev vist
 extension-error-read = filerne kunne ikke læses
 extension-what-mb = MB
 extension-error-package = { $package }: { $reason }

@@ -396,9 +396,65 @@ fn the_package_s_text_is_labelled_and_on_one_line() {
         line.starts_with("Description: Colours. SHA-256 0a1b"),
         "{line}"
     );
-    assert!(line.chars().count() <= "Description: ".len() + 80, "{line}");
+    assert!(
+        line.chars().count() <= "Description: ".len() + 120,
+        "{line}"
+    );
     assert!(!body.contains(['\u{3000}', '\u{2800}']), "{body}");
     assert!(!body.lines().any(|l| l.starts_with("SHA-256 0a")), "{body}");
+}
+
+#[test]
+fn a_description_of_the_longest_allowed_length_is_shown_whole() {
+    let mut h = Harness::new();
+    let source = h.package("1");
+    let description = "a".repeat(extensions::MAX_DESCRIPTION);
+    std::fs::write(
+        source.join("package.toml"),
+        format!("format = 1\nname = Demo\nversion = 1\ndescription = {description}\n"),
+    )
+    .unwrap();
+    let update = h.choose(Source::Folder(source));
+    let (_, body) = dialog(&update).expect("a dialog");
+    assert!(
+        body.contains(&format!("Description: {description}\n")),
+        "{body}"
+    );
+}
+
+#[test]
+fn a_package_changed_behind_the_dialog_is_said_so() {
+    let mut h = Harness::new();
+    let source = h.package("1");
+    let update = h.choose(Source::Folder(source));
+    let other = h.config().join("extensions/demo");
+    std::fs::create_dir_all(&other).unwrap();
+    std::fs::write(other.join("package.toml"), "format = 1\nname = Other\n").unwrap();
+    h.click(&update, "Install");
+    assert_eq!(
+        h.status(),
+        "Not installed: the installed extension changed after the dialog was shown. \
+         Nothing was changed."
+    );
+}
+
+/// An answer that arrives when nothing waits for one takes nothing away.
+#[test]
+fn an_answer_out_of_turn_keeps_the_install() {
+    let mut h = Harness::new();
+    let source = h.package("1");
+    h.s.start_install(Source::Folder(source.clone()));
+    h.s.cancel_install();
+    h.s.finish_install();
+    assert!(matches!(h.s.install, Some(Install::Preparing(..))));
+    h.settle();
+    h.frame(Vec::new());
+    h.s.finish_install();
+    h.s.cancel_install();
+    h.s.finish_install();
+    assert!(matches!(h.s.install, Some(Install::Committing(..))));
+    h.settle();
+    assert_eq!(h.status(), "Extension installed: Demo");
 }
 
 #[test]

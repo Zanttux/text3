@@ -1003,6 +1003,7 @@ extension-error-entry = “{ $file }”의 경로는 허용되지 않습니다
 extension-error-duplicate = “{ $file }”이(가) 두 번 나옵니다
 extension-error-archive-size = 압축을 풀면 데이터가 너무 많습니다
 extension-error-write = 파일을 쓸 수 없습니다
+extension-error-changed = 대화 상자가 표시된 후 설치된 확장이 변경되었습니다
 extension-error-read = 파일을 읽을 수 없습니다
 extension-what-mb = MB
 extension-error-package = { $package }: { $reason }

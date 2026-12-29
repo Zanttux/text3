@@ -1058,6 +1058,7 @@ extension-error-entry = „{ $file }” are o cale nepermisă
 extension-error-duplicate = „{ $file }” apare de două ori
 extension-error-archive-size = arhiva conține prea multe date după dezarhivare
 extension-error-write = fișierele nu au putut fi scrise
+extension-error-changed = extensia instalată s-a schimbat după afișarea dialogului
 extension-error-read = fișierele nu au putut fi citite
 extension-what-mb = MB
 extension-error-package = { $package }: { $reason }

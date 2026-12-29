@@ -1032,6 +1032,7 @@ extension-error-entry = το «{ $file }» έχει διαδρομή που δε
 extension-error-duplicate = το «{ $file }» εμφανίζεται δύο φορές
 extension-error-archive-size = η αρχειοθήκη αποσυμπιέζεται σε υπερβολικά πολλά δεδομένα
 extension-error-write = τα αρχεία δεν ήταν δυνατό να εγγραφούν
+extension-error-changed = η εγκατεστημένη επέκταση άλλαξε μετά την εμφάνιση του διαλόγου
 extension-error-read = τα αρχεία δεν ήταν δυνατό να διαβαστούν
 extension-what-mb = MB
 extension-error-package = { $package }: { $reason }

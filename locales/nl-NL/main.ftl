@@ -1032,6 +1032,7 @@ extension-error-entry = “{ $file }” heeft een niet-toegestaan pad
 extension-error-duplicate = “{ $file }” komt twee keer voor
 extension-error-archive-size = het archief bevat uitgepakt te veel gegevens
 extension-error-write = de bestanden konden niet worden geschreven
+extension-error-changed = de geïnstalleerde extensie is gewijzigd nadat het venster werd getoond
 extension-error-read = de bestanden konden niet worden gelezen
 extension-what-mb = MB
 extension-error-package = { $package }: { $reason }

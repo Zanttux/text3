@@ -1033,6 +1033,7 @@ extension-error-entry = «{ $file }» ha un percorso non consentito
 extension-error-duplicate = «{ $file }» compare due volte
 extension-error-archive-size = l’archivio estratto contiene troppi dati
 extension-error-write = impossibile scrivere i file
+extension-error-changed = l’estensione installata è cambiata dopo la visualizzazione della finestra di dialogo
 extension-error-read = impossibile leggere i file
 extension-what-mb = MB
 extension-error-package = { $package }: { $reason }

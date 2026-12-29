@@ -1040,6 +1040,7 @@ extension-error-entry = “{ $file }” izin verilmeyen bir yola sahip
 extension-error-duplicate = “{ $file }” iki kez geçiyor
 extension-error-archive-size = arşiv açıldığında çok fazla veri içeriyor
 extension-error-write = dosyalar yazılamadı
+extension-error-changed = yüklü uzantı, iletişim kutusu gösterildikten sonra değişti
 extension-error-read = dosyalar okunamadı
 extension-what-mb = MB
 extension-error-package = { $package }: { $reason }

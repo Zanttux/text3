@@ -1003,6 +1003,7 @@ extension-error-entry = “{ $file }” memiliki jalur yang tidak diizinkan
 extension-error-duplicate = “{ $file }” muncul dua kali
 extension-error-archive-size = isi arsip terlalu besar setelah diekstrak
 extension-error-write = berkas tidak dapat ditulis
+extension-error-changed = ekstensi yang terpasang berubah setelah dialog ditampilkan
 extension-error-read = berkas tidak dapat dibaca
 extension-what-mb = MB
 extension-error-package = { $package }: { $reason }

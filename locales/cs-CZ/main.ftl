@@ -1094,6 +1094,7 @@ extension-error-entry = „{ $file }“ má nepovolenou cestu
 extension-error-duplicate = „{ $file }“ se vyskytuje dvakrát
 extension-error-archive-size = archiv se rozbalí na příliš mnoho dat
 extension-error-write = soubory se nepodařilo zapsat
+extension-error-changed = nainstalované rozšíření se po zobrazení dialogu změnilo
 extension-error-read = soubory se nepodařilo přečíst
 extension-what-mb = MB
 extension-error-package = { $package }: { $reason }

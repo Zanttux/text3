@@ -1003,6 +1003,7 @@ extension-error-entry = 「{ $file }」的路徑不被允許
 extension-error-duplicate = 「{ $file }」出現了兩次
 extension-error-archive-size = 壓縮檔解開後的資料過多
 extension-error-write = 無法寫入檔案
+extension-error-changed = 對話框顯示後，已安裝的擴充功能發生了變更
 extension-error-read = 無法讀取檔案
 extension-what-mb = MB
 extension-error-package = { $package }：{ $reason }

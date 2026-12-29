@@ -1032,6 +1032,7 @@ extension-error-entry = „{ $file }“ hat einen nicht erlaubten Pfad
 extension-error-duplicate = „{ $file }“ kommt zweimal vor
 extension-error-archive-size = das Archiv ergibt entpackt zu viele Daten
 extension-error-write = die Dateien konnten nicht geschrieben werden
+extension-error-changed = die installierte Erweiterung wurde geändert, nachdem der Dialog angezeigt wurde
 extension-error-read = die Dateien konnten nicht gelesen werden
 extension-what-mb = MB
 extension-error-package = { $package }: { $reason }

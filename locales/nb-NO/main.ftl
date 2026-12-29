@@ -1032,6 +1032,7 @@ extension-error-entry = «{ $file }» har en bane som ikke er tillatt
 extension-error-duplicate = «{ $file }» forekommer to ganger
 extension-error-archive-size = arkivet inneholder for mye data når det pakkes ut
 extension-error-write = filene kunne ikke skrives
+extension-error-changed = den installerte utvidelsen ble endret etter at dialogen ble vist
 extension-error-read = filene kunne ikke leses
 extension-what-mb = MB
 extension-error-package = { $package }: { $reason }

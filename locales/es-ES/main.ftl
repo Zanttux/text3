@@ -1033,6 +1033,7 @@ extension-error-entry = «{ $file }» tiene una ruta no permitida
 extension-error-duplicate = «{ $file }» aparece dos veces
 extension-error-archive-size = el archivo comprimido contiene demasiados datos al descomprimirse
 extension-error-write = no se han podido escribir los archivos
+extension-error-changed = la extensión instalada cambió después de mostrarse el diálogo
 extension-error-read = no se han podido leer los archivos
 extension-what-mb = MB
 extension-error-package = { $package }: { $reason }

@@ -6,7 +6,7 @@
 
 use std::sync::mpsc::{Receiver, TryRecvError, channel};
 
-use text3_app::extinstall::{self, Error, Installed, Prepared, Source};
+use text3_app::extinstall::{self, CommitError, Error, Installed, Prepared, Source};
 use text3_app::zipread::{MAX_ENTRIES, MAX_TOTAL, Refused};
 
 use super::*;
@@ -20,7 +20,7 @@ pub(super) enum Install {
     /// Waiting for the answer in [`Dialog::ConfirmExtension`].
     Ready(Box<Prepared<Info>>),
     /// Being moved into place: the package's name.
-    Committing(Receiver<bool>, String),
+    Committing(Receiver<Result<(), CommitError>>, String),
 }
 
 /// The confirmation's text. `hash` marks a line of hex digits.
@@ -33,7 +33,11 @@ pub(super) struct Confirmation {
 /// Text of the package's own, on one line and not too long. The blank
 /// Braille pattern is no white space, but looks like it.
 fn package_text(s: &str) -> String {
-    text3_app::recipes::clean_label(&s.replace('\u{2800}', " "))
+    package_text_within(s, text3_app::recipes::LABEL_MAX)
+}
+
+fn package_text_within(s: &str, max: usize) -> String {
+    text3_app::recipes::clean_label_within(&s.replace('\u{2800}', " "), max)
 }
 
 /// 64 hex digits in groups of 8.
@@ -125,14 +129,16 @@ impl Shell {
                 self.ctx.request_repaint();
             }
             Some(Install::Committing(rx, name)) => {
-                let installed = match rx.try_recv() {
-                    Ok(installed) => installed,
+                let result = match rx.try_recv() {
+                    Ok(result) => result,
                     Err(TryRecvError::Empty) => return,
-                    Err(TryRecvError::Disconnected) => false,
+                    Err(TryRecvError::Disconnected) => {
+                        Err(CommitError::Write(std::io::ErrorKind::Other.into()))
+                    }
                 };
                 let name = name.clone();
                 self.install = None;
-                self.installed(installed, name);
+                self.installed(&result, name);
             }
             _ => {}
         }
@@ -188,7 +194,7 @@ impl Shell {
         let name = ("name", package_text(&m.name).into());
         let new_version = package_text(&m.version);
         let author = package_text(&m.author);
-        let description = package_text(&m.description);
+        let description = package_text_within(&m.description, extensions::MAX_DESCRIPTION);
         let version = |id: &str, v: &str| self.t(id, &[("version", v.to_owned().into())]);
         let mut lines = Vec::new();
         let mut line = |text: String| lines.push((text, false));
@@ -245,7 +251,9 @@ impl Shell {
 
     /// Cancel: the copy is removed.
     pub(super) fn cancel_install(&mut self) {
-        if let Some(Install::Ready(p)) = self.install.take() {
+        if matches!(self.install, Some(Install::Ready(_)))
+            && let Some(Install::Ready(p)) = self.install.take()
+        {
             // Without a thread the closure, and the copy, are dropped here.
             let _ = std::thread::Builder::new()
                 .name("text3-install".into())
@@ -255,6 +263,9 @@ impl Shell {
 
     /// Install or Replace was chosen.
     pub(super) fn finish_install(&mut self) {
+        if !matches!(self.install, Some(Install::Ready(_))) {
+            return;
+        }
         let Some(Install::Ready(p)) = self.install.take() else {
             return;
         };
@@ -264,21 +275,27 @@ impl Shell {
         let spawned = std::thread::Builder::new()
             .name("text3-install".into())
             .spawn(move || {
-                let _ = tx.send(extinstall::commit(*p).is_ok());
+                let _ = tx.send(extinstall::commit(*p));
                 ctx.request_repaint();
             });
         match spawned {
             Ok(_) => self.install = Some(Install::Committing(rx, name)),
-            Err(_) => self.installed(false, name),
+            Err(e) => self.installed(&Err(CommitError::Write(e)), name),
         }
     }
 
-    fn installed(&mut self, installed: bool, name: String) {
-        if installed {
-            let line = self.t("extension-installed", &[("name", name.into())]);
-            self.status = Some((line, false));
-        } else {
-            self.install_failed(self.t("extension-error-write", &[]));
+    fn installed(&mut self, result: &Result<(), CommitError>, name: String) {
+        match result {
+            Ok(()) => {
+                let line = self.t("extension-installed", &[("name", name.into())]);
+                self.status = Some((line, false));
+            }
+            Err(CommitError::Changed) => {
+                self.install_failed(self.t("extension-error-changed", &[]));
+            }
+            Err(CommitError::Write(_)) => {
+                self.install_failed(self.t("extension-error-write", &[]));
+            }
         }
         // Languages, themes and the recipe list.
         self.read_extensions(true);

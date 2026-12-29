@@ -1043,6 +1043,7 @@ extension-error-entry = ”{ $file }”: polku ei ole sallittu
 extension-error-duplicate = ”{ $file }” esiintyy kahdesti
 extension-error-archive-size = paketti purkautuu liian suureksi
 extension-error-write = tiedostoja ei voitu kirjoittaa
+extension-error-changed = asennettu laajennus muuttui valintaikkunan näyttämisen jälkeen
 extension-error-read = tiedostoja ei voitu lukea
 extension-what-mb = Mt
 extension-error-package = { $package }: { $reason }

@@ -28,8 +28,10 @@ three folders above are looked at.
 
 Installing the same id again shows both versions and both hashes, and
 **Replace** removes the installed files. If Text³ stops half way, the old
-package is in `<id>.text3-kept` and is loaded from there. Packages you copy
-into `extensions` yourself are not held to the rules for names.
+package is in `<id>.text3-kept` and is loaded from there. The empty file
+`extensions.lock` beside `extensions` keeps two installs apart; it stays.
+Packages you copy into `extensions` yourself are not held to the rules for
+names.
 
 The SHA-256 is over the installed files in the order of their paths: for
 each, the path (with `/`), a zero byte, the size as 8 bytes

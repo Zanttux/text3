@@ -38,7 +38,7 @@ pub const MAX_RECIPE_MB: u64 = 4;
 const MAX_ENTRIES: usize = 512;
 const MAX_NAME: usize = 40;
 const MAX_VERSION: usize = 20;
-const MAX_DESCRIPTION: usize = 120;
+pub const MAX_DESCRIPTION: usize = 120;
 const MAX_AUTHOR: usize = 60;
 
 /// The first frame's whole cost: is there an extensions folder?

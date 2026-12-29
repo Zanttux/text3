@@ -1003,6 +1003,7 @@ extension-error-entry = 「{ $file }」のパスは許可されていません
 extension-error-duplicate = 「{ $file }」が2回含まれています
 extension-error-archive-size = アーカイブの展開後のデータが大きすぎます
 extension-error-write = ファイルを書き込めませんでした
+extension-error-changed = ダイアログの表示後に、インストール済みの拡張機能が変更されました
 extension-error-read = ファイルを読み取れませんでした
 extension-what-mb = MB
 extension-error-package = { $package }: { $reason }

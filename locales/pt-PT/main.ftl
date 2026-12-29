@@ -1057,6 +1057,7 @@ extension-error-entry = “{ $file }” tem um caminho não permitido
 extension-error-duplicate = “{ $file }” aparece duas vezes
 extension-error-archive-size = o arquivo contém demasiados dados quando descomprimido
 extension-error-write = não foi possível escrever os ficheiros
+extension-error-changed = a extensão instalada mudou depois de a caixa de diálogo ser mostrada
 extension-error-read = não foi possível ler os ficheiros
 extension-what-mb = MB
 extension-error-package = { $package }: { $reason }

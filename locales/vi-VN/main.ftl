@@ -1003,6 +1003,7 @@ extension-error-entry = “{ $file }” có đường dẫn không được phé
 extension-error-duplicate = “{ $file }” xuất hiện hai lần
 extension-error-archive-size = tệp nén giải ra quá nhiều dữ liệu
 extension-error-write = không ghi được các tệp
+extension-error-changed = tiện ích đã cài đã thay đổi sau khi hộp thoại hiện ra
 extension-error-read = không đọc được các tệp
 extension-what-mb = MB
 extension-error-package = { $package }: { $reason }

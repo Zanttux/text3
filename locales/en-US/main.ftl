@@ -1119,6 +1119,7 @@ extension-error-entry = “{ $file }” has a path that is not allowed
 extension-error-duplicate = “{ $file }” appears twice
 extension-error-archive-size = the archive unpacks to too much data
 extension-error-write = the files could not be written
+extension-error-changed = the installed extension changed after the dialog was shown
 extension-error-read = the files could not be read
 extension-what-mb = MB
 extension-error-package = { $package }: { $reason }

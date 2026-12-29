@@ -1003,6 +1003,7 @@ extension-error-entry = “{ $file }”的路径不允许
 extension-error-duplicate = “{ $file }”出现了两次
 extension-error-archive-size = 压缩包解压后的数据过多
 extension-error-write = 无法写入文件
+extension-error-changed = 对话框显示后，已安装的扩展发生了变化
 extension-error-read = 无法读取文件
 extension-what-mb = MB
 extension-error-package = { $package }：{ $reason }
