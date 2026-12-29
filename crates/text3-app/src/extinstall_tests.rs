@@ -210,13 +210,13 @@ fn a_root_manifest_takes_the_id_from_the_file_name() {
     let home = Home::new();
     let data = zip(&[base()]);
     let ready = home.prepare(&home.archive("My.ZIP", &data));
-    assert_eq!(ready.unwrap_err(), Error::BadId);
+    assert_eq!(ready.unwrap_err(), Error::BadFileName);
     let ready = home.prepare(&home.archive("my-pack.ZIP", &data)).unwrap();
     assert_eq!(ready.id, "my-pack");
     drop(ready);
     for name in ["ä.zip", "con.zip", "a.b.zip", ".zip"] {
         let error = home.prepare(&home.archive(name, &data)).unwrap_err();
-        assert_eq!(error, Error::BadId, "{name}");
+        assert_eq!(error, Error::BadFileName, "{name}");
     }
     // No manifest, or two places for one.
     for data in [
@@ -397,9 +397,6 @@ fn names_that_are_one_file_somewhere_are_refused() {
         ("x", "x"),
         ("themes/A.theme", "themes/a.theme"),
         ("themes/a.theme", "Themes/b.theme"),
-        // Composed and decomposed.
-        ("\u{e9}", "e\u{301}"),
-        ("STRASSE", "stra\u{df}e"),
         ("a", "a/b"),
         ("a/b", "a"),
         ("d/", "d/"),
@@ -528,10 +525,16 @@ fn cancelling_and_leftovers_remove_the_staging_folder() {
     assert!(home.config().join(STAGING).is_dir());
     drop(ready);
     assert!(!home.config().join(STAGING).exists());
-    fs::create_dir_all(home.config().join(STAGING).join("dead/demo")).unwrap();
-    let ready = home.prepare(&Source::Folder(dir)).unwrap();
-    assert!(!home.config().join(STAGING).join("dead").exists());
-    drop(ready);
+    // A day old, it was left by a crash.
+    #[cfg(unix)]
+    {
+        let dead = home.config().join(STAGING).join("dead");
+        fs::create_dir_all(dead.join("demo")).unwrap();
+        age(&dead, STALE);
+        let ready = home.prepare(&Source::Folder(dir)).unwrap();
+        assert!(!dead.exists());
+        drop(ready);
+    }
     // A failed check leaves nothing either.
     let empty = home.path().join("src/empty");
     fs::create_dir(&empty).unwrap();
@@ -590,7 +593,7 @@ fn a_replacement_stopped_at_any_step_leaves_a_working_package() {
                 let dir = folder(&home, "demo", "1");
                 install(&home, &dir);
                 if stale {
-                    let old = home.config().join("extensions/demo.old");
+                    let old = home.config().join("extensions/demo.text3-kept");
                     fs::create_dir(&old).unwrap();
                     fs::write(old.join(MANIFEST), "version = 0\n").unwrap();
                 }
@@ -626,12 +629,12 @@ fn a_crash_leftover_is_the_installed_version() {
     let dir = folder(&home, "demo", "1");
     install(&home, &dir);
     let extensions = home.config().join(FOLDER);
-    fs::rename(extensions.join("demo"), extensions.join("demo.old")).unwrap();
+    fs::rename(extensions.join("demo"), extensions.join("demo.text3-kept")).unwrap();
     assert_eq!(version(&home).as_deref(), Some("1"));
     folder(&home, "demo", "2");
     let ready = home.prepare(&Source::Folder(dir)).unwrap();
     assert!(
-        matches!(&ready.installed, Installed::Other { folder, .. } if folder.ends_with("demo.old"))
+        matches!(&ready.installed, Installed::Other { folder, .. } if folder.ends_with("demo.text3-kept"))
     );
     commit(ready).unwrap();
     assert_eq!(installed_names(&home), ["demo"]);
@@ -723,4 +726,242 @@ fn a_folder_with_links_or_pipes_is_refused_without_waiting() {
     assert_eq!(version(&home).as_deref(), Some("1"));
     assert_eq!(installed_names(&home), ["demo"]);
     assert!(target.join(MANIFEST).is_file());
+}
+
+#[test]
+fn installed_names_are_ascii_and_windows_can_hold_every_name() {
+    for name in ["themes/y\u{e4}.theme", "themes/\u{e9}.theme"] {
+        assert_eq!(with(stored(name, b"x")), entry(name));
+    }
+    // A file that is not installed only needs a path that is allowed.
+    let home = Home::new();
+    let data = zip(&[base(), stored("lue min\u{e4}.txt", b"x")]);
+    home.prepare(&home.archive("p.zip", &data)).unwrap();
+    for name in [
+        "a<b",
+        "a>b",
+        "a\"b",
+        "a|b",
+        "a?b",
+        "a*b",
+        "themes/CONIN$",
+        "conout$.x",
+    ] {
+        assert_eq!(with(stored(name, b"x")), entry(name), "{name}");
+    }
+    let dir = folder(&home, "demo", "1");
+    fs::write(dir.join("themes/\u{e4}.theme"), "name = N\n").unwrap();
+    let error = home.prepare(&Source::Folder(dir.clone())).unwrap_err();
+    assert!(
+        matches!(&error, Error::Refused(Refused::Entry(f)) if f.ends_with(".theme")),
+        "{error:?}"
+    );
+    // A package put there by hand is still read.
+    assert!(hash_folder(&dir).is_some());
+}
+
+#[test]
+fn a_browser_s_copy_number_is_not_part_of_the_id() {
+    let home = Home::new();
+    let data = zip(&[base()]);
+    for name in ["demo (1).zip", "demo(12).zip", "demo.zip"] {
+        let ready = home.prepare(&home.archive(name, &data)).unwrap();
+        assert_eq!(ready.id, "demo", "{name}");
+    }
+    for name in ["demo (a).zip", "demo ().zip", "My Theme (1).zip"] {
+        let error = home.prepare(&home.archive(name, &data)).unwrap_err();
+        assert_eq!(error, Error::BadFileName, "{name}");
+    }
+}
+
+#[test]
+fn the_users_own_old_copy_is_left_alone() {
+    for is_file in [false, true] {
+        let home = Home::new();
+        let dir = folder(&home, "demo", "1");
+        install(&home, &dir);
+        let old = home.config().join("extensions/demo.old");
+        let mine = if is_file {
+            old.clone()
+        } else {
+            fs::create_dir(&old).unwrap();
+            old.join("my-backup.txt")
+        };
+        fs::write(&mine, "mine").unwrap();
+        folder(&home, "demo", "2");
+        install(&home, &dir);
+        assert_eq!(fs::read(&mine).unwrap(), b"mine", "file: {is_file}");
+        assert_eq!(version(&home).as_deref(), Some("2"));
+        // Nor is it the package when `demo` is gone.
+        fs::remove_dir_all(home.config().join("extensions/demo")).unwrap();
+        assert_eq!(version(&home), None);
+    }
+}
+
+#[cfg(unix)]
+#[test]
+fn a_leftover_that_cannot_be_deleted_blocks_nothing() {
+    use std::os::unix::fs::PermissionsExt;
+    let mode = |p: &Path, m| fs::set_permissions(p, fs::Permissions::from_mode(m)).unwrap();
+    let home = Home::new();
+    let dir = folder(&home, "demo", "1");
+    install(&home, &dir);
+    let locked = home.config().join("extensions/demo/notes");
+    fs::create_dir(&locked).unwrap();
+    fs::write(locked.join("a"), "a").unwrap();
+    mode(&locked, 0o500);
+    folder(&home, "demo", "2");
+    install(&home, &dir);
+    // The next package and the next version install, also once the
+    // leftover is old enough to be tried again.
+    let staging = home.config().join(STAGING);
+    for work in fs::read_dir(&staging).unwrap() {
+        age(&work.unwrap().path(), STALE);
+    }
+    install(&home, &folder(&home, "other", "1"));
+    folder(&home, "demo", "3");
+    install(&home, &dir);
+    assert_eq!(version(&home).as_deref(), Some("3"));
+    for work in fs::read_dir(&staging).unwrap() {
+        let notes = work.unwrap().path().join("removed/notes");
+        if notes.exists() {
+            mode(&notes, 0o700);
+        }
+    }
+}
+
+/// Make `path` look last changed longer than `by` ago.
+#[cfg(unix)]
+fn age(path: &Path, by: Duration) {
+    let then = std::time::SystemTime::now() - by - Duration::from_secs(60);
+    fs::File::open(path).unwrap().set_modified(then).unwrap();
+}
+
+#[test]
+fn another_install_s_work_folder_is_kept_until_it_is_stale() {
+    let home = Home::new();
+    let dir = folder(&home, "demo", "1");
+    let first = home.prepare(&Source::Folder(dir.clone())).unwrap();
+    let second = home.prepare(&Source::Folder(dir.clone())).unwrap();
+    assert_ne!(first.work, second.work);
+    assert!(first.work.is_dir(), "in use");
+    #[cfg(unix)]
+    {
+        age(&first.work, STALE);
+        let lock = home.config().join(STAGING).join(LOCK);
+        fs::write(&lock, "").unwrap();
+        age(&lock, STALE_LOCK);
+        let third = home.prepare(&Source::Folder(dir)).unwrap();
+        assert!(!first.work.exists() && second.work.is_dir());
+        commit(third).unwrap();
+        assert_eq!(version(&home).as_deref(), Some("1"));
+    }
+}
+
+#[test]
+fn a_package_that_changed_since_it_was_shown_is_not_replaced() {
+    let home = Home::new();
+    let dir = folder(&home, "demo", "1");
+    let fresh = home.prepare(&Source::Folder(dir.clone())).unwrap();
+    folder(&home, "demo", "2");
+    install(&home, &dir);
+    commit(fresh).unwrap_err();
+    assert_eq!(version(&home).as_deref(), Some("2"));
+}
+
+/// A source with many files, so that two installs overlap.
+fn big(home: &Home, version: &str) -> PathBuf {
+    let dir = home.path().join(version).join("demo");
+    fs::create_dir_all(dir.join("themes")).unwrap();
+    fs::create_dir_all(dir.join("languages")).unwrap();
+    fs::write(dir.join(MANIFEST), format!("version = {version}\n")).unwrap();
+    for i in 0..20 {
+        fs::write(dir.join(format!("themes/{i}.theme")), "x").unwrap();
+        fs::write(dir.join(format!("languages/{i}.language")), "x").unwrap();
+    }
+    dir
+}
+
+/// What is installed is one of the two sources, whole.
+fn whole(home: &Home, sources: [&Path; 2]) {
+    let live = home.config().join("extensions/demo");
+    let installed = hash_folder(&live);
+    assert!(
+        installed.is_some() && sources.map(hash_folder).contains(&installed),
+        "{:?}",
+        from_folder(&live).map(|f| f.len())
+    );
+}
+
+/// Install `dir` into `config`: whether it was reported as installed.
+/// Preparing never fails because of another install.
+fn race(config: &Path, dir: &Path) -> bool {
+    let ready = prepare(config, &Source::Folder(dir.to_owned()), check).unwrap();
+    commit(ready).is_ok()
+}
+
+#[test]
+fn two_installs_at_once_leave_a_whole_package() {
+    for round in 0..24_u64 {
+        let home = Home::new();
+        install(&home, &folder(&home, "demo", "1"));
+        let (a, b) = (big(&home, "2"), big(&home, "3"));
+        let config = home.config();
+        let done = std::thread::scope(|s| {
+            let first = s.spawn(|| race(&config, &a));
+            let second = s.spawn(|| {
+                std::thread::sleep(Duration::from_micros(round * 137 % 9000));
+                race(&config, &b)
+            });
+            [first.join().unwrap(), second.join().unwrap()]
+        });
+        assert!(done.contains(&true), "round {round}");
+        whole(&home, [&a, &b]);
+    }
+}
+
+/// The other process of [`two_processes_at_once_leave_a_whole_package`];
+/// nothing on its own.
+#[test]
+fn other_process() {
+    let var = std::env::var_os;
+    if let (Some(config), Some(dir)) = (var("TEXT3_TEST_CONFIG"), var("TEXT3_TEST_SOURCE")) {
+        for _ in 0..12 {
+            race(Path::new(&config), Path::new(&dir));
+        }
+    }
+}
+
+#[test]
+fn two_processes_at_once_leave_a_whole_package() {
+    let home = Home::new();
+    let (a, b) = (big(&home, "2"), big(&home, "3"));
+    install(&home, &a);
+    let mut other = std::process::Command::new(std::env::current_exe().unwrap())
+        .args(["--exact", "extinstall::tests::other_process"])
+        .env("TEXT3_TEST_CONFIG", home.config())
+        .env("TEXT3_TEST_SOURCE", &b)
+        .stdout(std::process::Stdio::null())
+        .spawn()
+        .unwrap();
+    for _ in 0..12 {
+        race(&home.config(), &a);
+        whole(&home, [&a, &b]);
+    }
+    assert!(other.wait().unwrap().success());
+    whole(&home, [&a, &b]);
+}
+
+#[cfg(unix)]
+#[test]
+fn commit_does_not_write_through_a_link() {
+    let home = Home::new();
+    let ready = home
+        .prepare(&Source::Folder(folder(&home, "demo", "1")))
+        .unwrap();
+    let elsewhere = home.path().join("elsewhere");
+    fs::create_dir(&elsewhere).unwrap();
+    std::os::unix::fs::symlink(&elsewhere, home.config().join(FOLDER)).unwrap();
+    commit(ready).unwrap_err();
+    assert_eq!(fs::read_dir(&elsewhere).unwrap().count(), 0);
 }
