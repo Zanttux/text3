@@ -539,18 +539,19 @@ impl Settings {
 
     /// Write `dir/settings`. If the file there cannot be read or decoded
     /// (bad UTF-8, a different or newer header), it is first copied to
-    /// `settings.N.bak`, so saving never loses hand edits silently.
+    /// `settings.N.bak` with the same permissions, so saving never loses
+    /// hand edits silently.
     pub fn save(&self, dir: &Path) -> io::Result<()> {
         fs::create_dir_all(dir)?;
         let path = dir.join("settings");
         if path.exists() && !Self::fully_readable(&path) {
-            let backup = (1u64..)
-                .map(|n| dir.join(format!("settings.{n}.bak")))
-                .find(|p| !p.exists())
-                .ok_or_else(|| io::Error::other("no free settings backup name"))?;
+            let perms = fs::metadata(&path)?.permissions();
+            // `write_new` never replaces a file: a backup another window
+            // takes first is skipped, and the next free number is used.
+            let names = (1u64..).map(|n| dir.join(format!("settings.{n}.bak")));
             // Via a temporary file, so a copy cut short never leaves a
             // half-written backup behind; on failure the original stays.
-            text3_io::write_atomic(&backup, &fs::read(&path)?, None)?;
+            text3_io::write_new(dir, &fs::read(&path)?, Some(perms), names)?;
         }
         text3_io::write_atomic(&path, self.encode().as_bytes(), None).map(|_| ())
     }

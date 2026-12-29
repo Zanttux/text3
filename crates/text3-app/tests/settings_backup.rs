@@ -61,3 +61,20 @@ fn saving_over_an_unreadable_settings_file_keeps_a_backup() {
         "byte-order mark ignored"
     );
 }
+
+/// A backup gets the original's permissions, so an owner-only file does not
+/// become readable by others through its copy.
+#[cfg(unix)]
+#[test]
+fn backup_keeps_the_original_permissions() {
+    use std::os::unix::fs::PermissionsExt;
+
+    let d = tempfile::tempdir().unwrap();
+    let dir = d.path();
+    let file = dir.join("settings");
+    fs::write(&file, b"text3-settings 2\nfont_size=14\n").unwrap();
+    fs::set_permissions(&file, fs::Permissions::from_mode(0o600)).unwrap();
+    Settings::default().save(dir).unwrap();
+    let mode = |p: &std::path::Path| fs::metadata(p).unwrap().permissions().mode() & 0o777;
+    assert_eq!(mode(&dir.join("settings.1.bak")), 0o600, "backup mode");
+}
