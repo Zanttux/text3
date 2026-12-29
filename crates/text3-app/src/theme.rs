@@ -965,7 +965,8 @@ fn embolden_row(row: &Row, step: f32, ppp: f32) -> Option<Row> {
         let cell = (glyph.advance_width > 0.0).then_some(glyph.pos.x + glyph.advance_width);
         let next = row.glyphs[i + 1..]
             .iter()
-            .find(|g| !g.uv_rect.is_nothing())
+            // A mark stacked on this glyph has no width and is not the next one.
+            .find(|g| !g.uv_rect.is_nothing() && g.advance_width > 0.0)
             .and_then(|g| old.vertices.get(g.first_vertex as usize))
             .map(|v| v.pos.x)
             .filter(|&x| x > quad[0].pos.x);
@@ -1085,6 +1086,36 @@ pub fn emboldened(ctx: &egui::Context, galley: Arc<Galley>) -> Arc<Galley> {
 mod tests {
     use super::*;
     use crate::dialogbuttons::contrast;
+
+    /// A mark stacked on a letter (Thai vowels and tones) is not the next
+    /// letter: the letter's copy keeps its width.
+    #[test]
+    fn a_stacked_mark_does_not_cut_the_bold_copy() {
+        let ctx = egui::Context::default();
+        let mut widths = None;
+        let mut out = ctx.run_ui(Default::default(), |ui| {
+            let mut job = egui::text::LayoutJob::default();
+            let color = Color32::from_rgba_unmultiplied(200, 200, 200, BOLD_ALPHA);
+            let format = egui::TextFormat::simple(egui::FontId::monospace(14.0), color);
+            job.append("na", 0.0, format);
+            let galley = ui.fonts_mut(|f| f.layout_job(job));
+            let mut row = (*galley.rows[0].row).clone();
+            // Make the second glyph such a mark: no width, over the first.
+            row.glyphs[1].advance_width = 0.0;
+            let (base, mark) = (row.glyphs[0].first_vertex, row.glyphs[1].first_vertex);
+            let vertices = &mut row.visuals.mesh.vertices;
+            let by = vertices[base as usize].pos.x + 1.0 - vertices[mark as usize].pos.x;
+            for v in &mut vertices[mark as usize..mark as usize + 4] {
+                v.pos.x += by;
+            }
+            let bold = embolden_row(&row, 1.0, 1.0).expect("bold glyphs");
+            let v = &bold.visuals.mesh.vertices[base as usize..];
+            widths = Some((v[1].pos.x - v[0].pos.x, v[5].pos.x - v[4].pos.x));
+        });
+        out.textures_delta.clear();
+        let (letter, copy) = widths.expect("laid out");
+        assert!(copy > letter / 2.0, "letter {letter}, copy {copy}");
+    }
 
     /// #365: on Windows egui does not set the window theme itself (its
     /// caption refresh would tell the app it lost and regained focus);
