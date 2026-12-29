@@ -768,7 +768,7 @@ impl Shell {
                     return;
                 };
                 let enc = self.editor().encoding();
-                let text = std::fs::read(&path)
+                let text = text3_io::read_file(&path)
                     .map_err(|e| e.to_string())
                     .and_then(|b| text3_io::decode_as(&b, enc).map_err(|e| e.to_string()));
                 match text {
