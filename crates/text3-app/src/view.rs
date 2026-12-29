@@ -2200,6 +2200,8 @@ impl EditorView {
                 None => visible,
             };
             let painter = ui.painter_at(text_clip);
+            // Bold token styles are drawn into the galleys (#978).
+            let bold = palette.ui.styles.has_bold();
             let first = (viewport.min.y / row_h).floor().max(0.0) as usize;
             let last = ((viewport.max.y / row_h).ceil() as usize + 1).min(rows.count());
             let rope = editor.document().rope();
@@ -2475,7 +2477,12 @@ impl EditorView {
                         palette.muted,
                     );
                 }
-                painter.galley(pos2(gx, y), galley.clone(), palette.text);
+                let shown = if bold {
+                    theme::emboldened(ui.ctx(), galley.clone())
+                } else {
+                    galley.clone()
+                };
+                painter.galley(pos2(gx, y), shown, palette.text);
                 // Misspelled words: a wavy line under the text, after the
                 // selection so it shows on selected text too.
                 let first_sp = spelling.partition_point(|r| r.end <= start);
@@ -3251,7 +3258,189 @@ mod tests {
         assert!(!job.sections[1].format.italics, "plain text stays plain");
         p.ui.styles.keyword = font::BOLD;
         let job = line_job("fn x".into(), 0, &spans, &font_id, &p);
-        assert_eq!(job.sections[0].format, want, "bold alone: regular face");
+        let f = &job.sections[0].format;
+        // The same face as regular text: bold is a second pass (#978).
+        assert_eq!(f.font_id, want.font_id);
+        assert_eq!(f.color.to_array()[..3], want.color.to_array()[..3]);
+        assert!(theme::is_bold(f.color));
+        assert!(!theme::is_bold(job.sections[1].format.color));
+    }
+
+    /// Bold never moves a column (#978): a bold theme's row has the plain
+    /// theme's glyph positions and advances, also after a tab, wide
+    /// characters, ligature candidates and a line break, and emboldening
+    /// moves no glyph either. Each copy sits right after its original,
+    /// stays inside the cell and keeps a selection's vertex ranges whole.
+    #[test]
+    fn bold_tokens_keep_every_advance() {
+        use crate::theme::{SyntaxStyles, emboldened, font};
+        use text3_language::Style;
+        let text = "fn\tnäin 漢字 = \"a mw b\"\n// ffi ->";
+        let spans = [
+            CharSpan {
+                range: 0..2,
+                style: Style::Keyword,
+            },
+            CharSpan {
+                range: 13..21,
+                style: Style::String,
+            },
+        ];
+        let base = theme::DARK;
+        let mut p = base;
+        p.ui.styles = SyntaxStyles {
+            keyword: font::BOLD,
+            string: font::BOLD | font::ITALIC | font::UNDERLINE,
+            ..SyntaxStyles::NONE
+        };
+        // Sizes in physical pixels with the step each gets.
+        for (size, ppp, step) in [
+            (14.0, 1.0, 1.0),
+            (12.0, 2.0, 1.0),
+            (13.5, 2.0, 1.5),
+            (14.0, 2.0, 1.5),
+            (15.0, 2.0, 1.5),
+            (16.0, 2.0, 2.0),
+        ] {
+            let font_id = FontId::monospace(size);
+            let plain = line_job(text.into(), 0, &spans, &font_id, &base);
+            let bold = line_job(text.into(), 0, &spans, &font_id, &p);
+            let ctx = egui::Context::default();
+            ctx.set_pixels_per_point(ppp);
+            let mut seen = Vec::new();
+            let mut out = ctx.run_ui(Default::default(), |ui| {
+                seen = [plain.clone(), bold.clone()]
+                    .map(|job| ui.fonts_mut(|f| f.layout_job(job)))
+                    .into();
+                let same = emboldened(ui.ctx(), seen[0].clone());
+                assert!(Arc::ptr_eq(&same, &seen[0]), "no bold, no work");
+                seen.push(emboldened(ui.ctx(), seen[1].clone()));
+            });
+            out.textures_delta.clear();
+            let layout = |g: &egui::Galley| -> Vec<_> {
+                g.rows
+                    .iter()
+                    .flat_map(|r| &r.row.glyphs)
+                    .map(|c| (c.chr, c.pos, c.advance_width))
+                    .collect()
+            };
+            assert_eq!(layout(&seen[1]), layout(&seen[0]));
+            assert_eq!(layout(&seen[2]), layout(&seen[0]));
+            assert_eq!(seen[2].size(), seen[0].size());
+            let mut copies = 0;
+            for (row, over) in seen[1].rows.iter().zip(&seen[2].rows) {
+                let (old, new) = (&row.row.visuals, &over.row.visuals);
+                for (a, b) in row.row.glyphs.iter().zip(&over.row.glyphs) {
+                    if a.uv_rect.is_nothing() {
+                        continue;
+                    }
+                    let (i, j) = (a.first_vertex as usize, b.first_vertex as usize);
+                    let quad = &old.mesh.vertices[i..i + 4];
+                    assert_eq!(&new.mesh.vertices[j..j + 4], quad);
+                    if !theme::is_bold(quad[0].color) {
+                        continue;
+                    }
+                    copies += 1;
+                    let copy = &new.mesh.vertices[j + 4..j + 8];
+                    assert_eq!((copy[0].pos.x - quad[0].pos.x) * ppp, step, "{size}");
+                    let cell = a.pos.x + a.advance_width - 1.0 / ppp;
+                    for k in [1, 3] {
+                        let right = copy[k].pos.x;
+                        // Never past the cell unless the original is, and
+                        // then never at all.
+                        assert!(right <= cell.max(copy[k - 1].pos.x) + 0.01, "{}", a.chr);
+                        assert!(right <= quad[k].pos.x + step / ppp + 0.01);
+                    }
+                }
+                let added = new.mesh.vertices.len() - old.mesh.vertices.len();
+                assert_eq!(
+                    new.mesh.indices.len() - old.mesh.indices.len(),
+                    added / 4 * 6
+                );
+                assert_eq!(
+                    new.glyph_vertex_range.len() - old.glyph_vertex_range.len(),
+                    added
+                );
+                assert!(new.mesh.is_valid());
+            }
+            // f n " a m w b "
+            assert_eq!(copies, 8);
+            assert_eq!(
+                seen[2].num_vertices,
+                seen[1].num_vertices + 4 * copies,
+                "{size}"
+            );
+        }
+    }
+
+    /// The characters of `galley` that are drawn twice.
+    fn bolded(ctx: &egui::Context, galley: &Arc<Galley>) -> String {
+        let over = theme::emboldened(ctx, galley.clone());
+        let mut out = String::new();
+        for (row, over) in galley.rows.iter().zip(&over.rows) {
+            for (i, c) in over.row.glyphs.iter().enumerate() {
+                let end = over
+                    .row
+                    .glyphs
+                    .get(i + 1)
+                    .map_or(over.row.visuals.glyph_vertex_range.end as u32, |n| {
+                        n.first_vertex
+                    });
+                if end - c.first_vertex == 8 {
+                    out.push(row.row.glyphs[i].chr);
+                }
+            }
+        }
+        out
+    }
+
+    /// Bold falls on the bold token's glyphs whatever comes before it:
+    /// egui makes extra glyphs for right-to-left runs (#1093 review), in
+    /// one row and across the lines of a preview code block.
+    #[test]
+    fn bold_stays_on_its_token_after_any_script() {
+        use crate::theme::{SyntaxStyles, font};
+        use text3_language::Style;
+        let mut p = theme::DARK;
+        p.ui.styles = SyntaxStyles {
+            keyword: font::BOLD,
+            ..SyntaxStyles::NONE
+        };
+        // Only the tokens use these letters.
+        let token = "retun";
+        for before in [
+            "\"שלום עולם\" + ",
+            "\"مرحبا\" + ",
+            "e\u{301}a\u{301} ",
+            "👨\u{200d}👩 🇫🇮 ",
+            "漢字 かな ",
+            "a\t",
+        ] {
+            for code in [
+                format!("{before}{token} x"),
+                format!("{before}{token} x;\n{before}y {token}\n{token}"),
+            ] {
+                let spans: Vec<CharSpan> = code
+                    .match_indices(token)
+                    .map(|(b, _)| {
+                        let at = code[..b].chars().count();
+                        CharSpan {
+                            range: at as u32..(at + token.len()) as u32,
+                            style: Style::Keyword,
+                        }
+                    })
+                    .collect();
+                let job = line_job(code.clone(), 0, &spans, &FontId::monospace(14.0), &p);
+                let ctx = egui::Context::default();
+                let mut got = String::new();
+                let mut out = ctx.run_ui(Default::default(), |ui| {
+                    let galley = ui.fonts_mut(|f| f.layout_job(job.clone()));
+                    got = bolded(ui.ctx(), &galley);
+                });
+                out.textures_delta.clear();
+                assert_eq!(got, token.repeat(spans.len()), "{code:?}");
+            }
+        }
     }
 
     /// Minimap blocks: runs of non-blank characters per display row, tabs
