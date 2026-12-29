@@ -517,7 +517,9 @@ jobs:
           if [ "$REF_TYPE" != tag ]; then
             # A rerun of an older commit must not replace a newer nightly
             # (#1101). No tag yet: nothing to compare with.
-            current=$(git ls-remote "https://github.com/$REPO" refs/tags/nightly | cut -f1)
+            # Not piped: a failed lookup must stop the step.
+            current=$(git ls-remote "https://github.com/$REPO" refs/tags/nightly)
+            current=${current%%[[:space:]]*}
             if [ -n "$current" ]; then
               order=$(gh api "repos/$REPO/compare/$current...$SHA" --jq .status)
               if [ "$order" = behind ]; then

@@ -90,7 +90,7 @@ class ConcurrencyTests(unittest.TestCase):
 class NightlyOrderTests(unittest.TestCase):
     """Runs the publish step's own script with stand-ins for gh, git and python3."""
 
-    def publish(self, current, order, ref_type="branch"):
+    def publish(self, current, order, ref_type="branch", lookup=0):
         step = jobs()["publish"].split("- name: Create or replace the release\n", 1)[1]
         script = textwrap.dedent(step.split("run: |\n", 1)[1])
         with tempfile.TemporaryDirectory() as tmp:
@@ -100,7 +100,7 @@ class NightlyOrderTests(unittest.TestCase):
             (tmp / "bin").mkdir()
             stubs = {
                 "gh": f'echo "gh $1 $2 $3" >>"$LOG"\n[ "$1" != api ] || {order}\n',
-                "git": f'printf "%s" "{current}"\n',
+                "git": f'printf "%s" "{current}"\nexit {lookup}\n',
                 "python3": "echo notes\n",
             }
             for name, body in stubs.items():
@@ -135,6 +135,11 @@ class NightlyOrderTests(unittest.TestCase):
 
     def test_an_unknown_order_fails_and_leaves_the_nightly_alone(self):
         code, log = self.publish("old\trefs/tags/nightly", "exit 1")
+        self.assertNotEqual(code, 0)
+        self.assertNotIn("gh release", log)
+
+    def test_a_failed_lookup_leaves_the_nightly_alone(self):
+        code, log = self.publish("", "echo ahead", lookup=128)
         self.assertNotEqual(code, 0)
         self.assertNotIn("gh release", log)
 
