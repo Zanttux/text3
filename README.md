@@ -142,7 +142,7 @@ from the latest runs. Method, machines, versions and all numbers:
 | **Split editor** | **Log viewer** |
 | ![Two files side by side in a split editor](docs/screenshots/split.png) | ![Log viewer with level colours and a filter](docs/screenshots/log.png) |
 | **Windows** | **Linux** |
-| ![Text³ on Windows 11 with a Markdown file and its preview](store/msstore/en-US/screenshots/2-markdown.png) | ![Text³ on Linux with the find bar open](docs/screenshots/linux/find.png) |
+| ![Text³ on Windows 11 with a Markdown file and its preview](store/msstore/en-US/screenshots/02-markdown.png) | ![Text³ on Linux with the find bar open](docs/screenshots/linux/find.png) |
 | **High contrast** | |
 | ![Editor in the high-contrast theme](docs/screenshots/contrast.png) | |
 
