@@ -310,6 +310,11 @@ impl Chunked {
     }
 
     #[cfg(test)]
+    pub(crate) fn bigs_at_starts(&self) -> bool {
+        self.bigs.iter().all(|g| self.starts.contains(&g.start))
+    }
+
+    #[cfg(test)]
     pub(crate) fn big_syntaxes(&self) -> Vec<&crate::Syntax> {
         self.bigs.iter().map(|g| &*g.syn).collect()
     }
@@ -2042,6 +2047,12 @@ impl Highlighter {
                 }
             }
         }
+        // Analysed alone: only the place of a large block after it moves.
+        for g in &mut kept.bigs {
+            if g.start > edit.start_byte {
+                g.start = delta(g.start);
+            }
+        }
         let Some(top) = kept.fences[k].layer.as_deref_mut() else {
             return Ok(None);
         };
@@ -2306,14 +2317,14 @@ impl Highlighter {
 
     /// A document whose chunk at `broken` has a syntax error the chunks
     /// cannot keep, after the chunks `kept` (with `spans`) without one:
-    /// analysed whole as by [`Self::whole`], but parsed only from a heading
-    /// at least [`BEFORE_ERROR`] chunks before the error, under the
-    /// headings it is in, and highlighted only from the error's chunk on
-    /// (#577). The text before parses as it did in chunks, unless the error
-    /// takes some of it in: that shows in the chunks parsed before it, and
-    /// then `None`, as when there is no such heading. `kept` and `spans` are
-    /// taken into the result, else of no more use. Also where the text
-    /// highlighted starts.
+    /// analysed whole as by [`Self::whole`], but parsed only from a chunk
+    /// at least [`BEFORE_ERROR`] chunks before the error (a heading's, else
+    /// a paragraph's, outside block quotes), under the headings it is in,
+    /// and highlighted only from the error's chunk on (#577). The text
+    /// before parses as it did in chunks, unless the error takes some of it
+    /// in: that shows in the chunks parsed before it, and then `None`, as
+    /// when there is no such chunk. `kept` and `spans` are taken into the
+    /// result, else of no more use. Also where the text highlighted starts.
     fn tail(
         &mut self,
         kept: &mut Chunked,
@@ -2324,11 +2335,14 @@ impl Highlighter {
     ) -> Result<Option<(Analysis, usize)>, HighlightError> {
         // Where chunks start up to the error's.
         kept.starts.push(broken);
-        let Some(first) = kept
-            .starts
-            .len()
-            .checked_sub(BEFORE_ERROR + 1)
-            .and_then(|last| (1..=last).rev().find(|&i| heading_line(b, kept.starts[i])))
+        let Some(last) = kept.starts.len().checked_sub(BEFORE_ERROR + 1) else {
+            return Ok(None);
+        };
+        let latest = |f: &dyn Fn(usize) -> bool| (1..=last).rev().find(|&i| f(kept.starts[i]));
+        let Some(first) = latest(&|s| heading_line(b, s))
+            // A block at the top level starts at every chunk so far: so does
+            // a paragraph's (not one in a quote).
+            .or_else(|| latest(&|s| !quote_line(b, s)))
         else {
             return Ok(None);
         };
@@ -2336,9 +2350,12 @@ impl Highlighter {
         let row = lines(&b[..start]);
         // The headings whose sections `start` is in: of a higher level than
         // its own, with no heading in between that ends them.
-        let level = b[start..].iter().take_while(|&&c| c == b'#').count();
+        let mut above = if heading_line(b, start) {
+            b[start..].iter().take_while(|&&c| c == b'#').count()
+        } else {
+            usize::from(folds::NO_HEADING)
+        };
         let mut open: Vec<folds::Heading> = Vec::new();
-        let mut above = level;
         for h in kept.headings.iter().rev().filter(|h| h.row < row) {
             if usize::from(h.level) < above {
                 above = usize::from(h.level);
@@ -2395,7 +2412,16 @@ impl Highlighter {
         // not kept so, for when it is gone.
         let before = kept.headings.clone();
         for h in &mut kept.headings {
-            if let Ok(i) = headings.binary_search_by_key(&h.row, |t| t.row) {
+            // The text before the first heading starts this tree's section
+            // where no heading is open.
+            let at = if h.level == folds::NO_HEADING && open.is_empty() {
+                row
+            } else {
+                h.row
+            };
+            if let Ok(i) = headings.binary_search_by_key(&at, |t| t.row)
+                && headings[i].level == h.level
+            {
                 h.last = headings[i].last;
             }
         }
@@ -4414,6 +4440,66 @@ mod tests {
         assert!(!syn.may_differ_from_fresh());
     }
 
+    /// Without a heading near it (none at all, or only a title in the
+    /// first chunk), a syntax error is still settled from near it, from a
+    /// paragraph's start (#577).
+    #[test]
+    fn a_syntax_error_is_settled_from_near_it_without_headings() {
+        let part = |i: usize| format!("Part {i}\n\nSome *text* and `code`.\n\n- item\n\n");
+        for head in ["", "# Title\n\n", "## Sub\n\nx\n\n# Title\n\n"] {
+            let doc: String = std::iter::once(head.to_owned())
+                .chain((0..200).map(part))
+                .collect();
+            let at = doc.find("Part 150").unwrap();
+            let mut h = Highlighter::new();
+            h.set_markdown_chunks(0, 64, 1024);
+            let mut syn = h.analyze(Lang::Markdown, doc.clone(), None, None).unwrap();
+            let error = "| `y |\n|--\n**b\n\n";
+            let broken = format!("{}{error}{}", &doc[..at], &doc[at..]);
+            let early = broken.replacen("Part 20\n", "Part *20*\n", 1);
+            for (name, text) in [("broken", &broken), ("edited before", &early)] {
+                syn = h
+                    .analyze(Lang::Markdown, text.clone(), Some(&syn), None)
+                    .unwrap();
+                let settled = h
+                    .settle_parts(&mut syn, true, None)
+                    .unwrap()
+                    .unwrap_or_else(|| panic!("{head:?} {name}: not in parts"));
+                let fresh = Highlighter::new()
+                    .analyze(Lang::Markdown, text.clone(), None, None)
+                    .unwrap();
+                assert_eq!(settled.spans(), fresh.spans(), "{head:?} {name}");
+                assert_eq!(settled.folds(), fresh.folds(), "{head:?} {name}");
+                let region = settled.rehighlighted();
+                assert!(
+                    region.start > at - 1024,
+                    "{head:?} {name}: {region:?}, error at {at}"
+                );
+                syn = settled;
+            }
+            assert!(h.tails >= 2, "{head:?}: {}", h.tails);
+        }
+    }
+
+    /// Typing in a large fenced block moves the large blocks after it too:
+    /// their places stayed where they were, and settling then analysed from
+    /// the middle of a chunk (#577).
+    #[test]
+    fn typing_in_a_fenced_block_moves_the_large_blocks_after_it() {
+        let code = "let x = 1;\n".repeat(20);
+        let list = "1. item *x*\n\n".repeat(20);
+        let doc = format!("# A\n\n```rust\n{code}```\n\n{list}# B\n\ntext\n");
+        let mut h = Highlighter::new();
+        h.set_markdown_chunks(0, 16, 64);
+        let syn = h.analyze(Lang::Markdown, doc.clone(), None, None).unwrap();
+        assert_eq!((syn.fence_chunks(), syn.big_chunks()), (1, 1));
+        let mut text = doc.clone();
+        text.insert_str(doc.find("x = 1").unwrap(), "yy");
+        let syn = h.analyze(Lang::Markdown, text, Some(&syn), None).unwrap();
+        assert_eq!(syn.big_chunks(), 1);
+        assert!(syn.big_chunks_at_starts());
+    }
+
     /// Large enough random documents that a syntax error is parsed from
     /// near it on (#577), and random edits from results settled so: equal
     /// to the whole document's analysis. As [`long_edit_fuzz`] for the
@@ -4434,11 +4520,22 @@ mod tests {
         for round in 0..rounds {
             let max = if round % 2 == 1 { 160 } else { usize::MAX };
             h.set_markdown_chunks(0, [1, 16, 64][round as usize % 3], max);
+            // Every third round without headings, but perhaps a title.
+            let flat = round % 3 == 0;
             let mut text = String::new();
+            if flat && rng.below(2) == 0 {
+                text.push_str("# T\n\n");
+            }
             for i in 0..30 {
                 text.push_str(match rng.below(4) {
+                    0 if flat => {
+                        ["Plain.\n\n", "1 one\n\n", "Setext\n===\n\n", "- x\n\ny\n\n"][rng.below(4)]
+                    }
                     0 => ["# A\n\n", "## B\n\n", "### C\n", " ## D\n\n"][rng.below(4)],
-                    1 if i > 15 => pieces[rng.below(pieces.len())],
+                    1 if i > 15 => match pieces[rng.below(pieces.len())] {
+                        p if flat && p.contains('#') => "text *a*\n\n",
+                        p => p,
+                    },
                     _ => clean[rng.below(clean.len())],
                 });
             }
