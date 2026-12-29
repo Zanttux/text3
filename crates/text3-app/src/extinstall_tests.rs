@@ -252,6 +252,13 @@ fn paths_that_leave_the_folder_or_name_devices_are_refused() {
             "{name:?}: {error:?}"
         );
     }
+    // A path made of thousands of folders must not cost their square.
+    for name in ["a/".repeat(30_000) + "x", "n".repeat(MAX_PATH + 1)] {
+        assert!(matches!(
+            with(stored(&name, b"x")),
+            Error::Refused(Refused::Entry(_))
+        ));
+    }
     let mut latin = stored("x", b"x");
     latin.name = b"caf\xe9".to_vec();
     latin.local_name = latin.name.clone();

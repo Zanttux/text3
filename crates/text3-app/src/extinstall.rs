@@ -31,6 +31,9 @@ pub const OLD: &str = ".old";
 pub const MANIFEST: &str = "package.toml";
 pub const MAX_PACKAGES: usize = 32;
 const MAX_ID: usize = 32;
+/// A path inside a package, in bytes: each of its parents is compared, so
+/// the work grows with the square of the length.
+const MAX_PATH: usize = 255;
 /// A `.zip` file itself: the unpacked limit and room for its records.
 const MAX_ARCHIVE: usize = MAX_TOTAL + 1024 * 1024;
 /// The folders of a package and the files read in each.
@@ -134,14 +137,16 @@ fn is_package_file(path: &str) -> bool {
 
 /// A relative path that means the same, and only itself, everywhere: no
 /// `..`, no absolute path or drive, no backslash, control character,
-/// trailing dot or space, or device name.
+/// trailing dot or space, or device name; at most [`MAX_PATH`] bytes.
 fn check_path(path: &str) -> Result<(), Refused> {
-    let bad = path.split('/').any(|part| {
-        part.is_empty()
-            || part.ends_with(['.', ' '])
-            || part.contains(|c: char| c == '\\' || c == ':' || c.is_control())
-            || is_device_name(part)
-    });
+    let long = path.len() > MAX_PATH;
+    let bad = long
+        || path.split('/').any(|part| {
+            part.is_empty()
+                || part.ends_with(['.', ' '])
+                || part.contains(|c: char| c == '\\' || c == ':' || c.is_control())
+                || is_device_name(part)
+        });
     if bad {
         Err(Refused::Entry(path.to_owned()))
     } else {
