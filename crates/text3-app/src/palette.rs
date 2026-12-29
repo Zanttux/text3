@@ -40,6 +40,8 @@ pub enum Mode {
     Recipes,
     /// Pick an example recipe to copy (#1028).
     CopyExample,
+    /// Name for saving the last actions as a recipe (#957).
+    RecipeSave,
 }
 
 /// One runnable entry as shown in the palette.
@@ -186,7 +188,7 @@ impl Palette {
         if self.selected >= ranked.len() {
             self.selected = ranked.len().saturating_sub(1);
         }
-        let (down, up, enter, escape, command) = ctx.input(|i| {
+        let (down, up, mut enter, escape, command) = ctx.input(|i| {
             (
                 i.key_pressed(Key::ArrowDown),
                 i.key_pressed(Key::ArrowUp),
@@ -200,8 +202,15 @@ impl Palette {
             (i.time, p.any_down() || p.any_pressed() || p.any_released())
         });
         let early = time - *self.opened_at.get_or_insert(time) <= EARLY_ROWS;
-        let moved = self.keep_tail.take().zip(self.highlighted);
+        let landed = self.keep_tail.take();
+        let moved = landed.zip(self.highlighted);
         let followed = moved.is_some();
+        // Nothing was highlighted before the list grew: Enter in that frame
+        // would run an entry nobody has seen. The field keeps the keys.
+        if landed.is_some() && self.highlighted.is_none() && enter {
+            enter = false;
+            self.focus = true;
+        }
         if let Some((tail, (was, len))) = moved {
             if early && !self.touched && self.query.is_empty() && !enter && !pointer {
                 self.selected = 0;
@@ -234,6 +243,7 @@ impl Palette {
             self.selected = (self.selected + ranked.len() - 1) % ranked.len();
         }
         let mut chosen = None;
+        let mut typed = false;
         let width = 520.0_f32.min(ctx.content_rect().width() - 32.0);
         let area = egui::Area::new(egui::Id::unique("text3-palette"))
             .order(egui::Order::Foreground)
@@ -254,7 +264,8 @@ impl Palette {
                         if std::mem::take(&mut self.focus) {
                             r.request_focus();
                         }
-                        if r.changed() {
+                        typed = r.changed();
+                        if typed {
                             self.touched = true;
                             self.selected = 0;
                         }
@@ -387,7 +398,10 @@ impl Palette {
                         }
                     });
             });
-        self.highlighted = ranked.get(self.selected).map(|&i| (i, entries.len()));
+        // Typed this frame: the ranking is of the text before, so what it
+        // puts first is not yet the choice.
+        let shown = ranked.get(self.selected).filter(|_| !typed);
+        self.highlighted = shown.map(|&i| (i, entries.len()));
         if enter
             && let Some(&i) = ranked.get(self.selected)
             && entries[i].enabled

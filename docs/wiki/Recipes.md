@@ -24,6 +24,7 @@ the status bar says which step failed and why.
   preview panel as Replace All: the changed lines, then **Apply Recipe** or
   Cancel.
 - All steps and all cursors are one undo step.
+- Line breaks a step adds (Format JSON) are the file's own line endings.
 - Long runs happen in the background. After 300 ms a small window shows
   progress and a Cancel button (Esc also cancels). Cancelling leaves your
   text untouched.
@@ -51,6 +52,46 @@ existing file, and opens in a tab. It is your own recipe from then on.
 
 To hide the examples from the palette and **Run Recipe…**, clear
 **Settings › Editor › Show example recipes**. **Copy Example Recipe…** still lists them.
+
+## Save what you just did
+
+Use a few Tools actions, then choose
+**Tools › Recipes › Save Last Actions as Recipe…** (also in the command
+palette and on the toolbar). Type a name and press Return; Esc cancels. The note under the field lists the steps
+that will be saved.
+
+The steps are the unbroken run of actions on the current tab that led to
+the text as it is now:
+
+- Typing, pasting, reloading the file, running a recipe or using an action
+  that is not in the table ends the run. The next action starts a new one.
+- Undo removes the last step and Redo puts it back. Moving the cursor or
+  changing the selection does not end the run.
+- An action that changed nothing or failed is not a step.
+- The run is kept in memory only, for each tab, until you quit.
+
+| Menu action | Step |
+|---|---|
+| Format JSON | `json.format` with the indentation in Settings (`indent` at most 8, or `tabs`) |
+| Minify JSON | `json.minify` |
+| Sort Lines, Sort Lines Descending | `lines.sort` (`descending`) |
+| Remove Duplicate Lines | `lines.unique` |
+| Trim Trailing Whitespace | `lines.trim_trailing` |
+| Upper Case, Lower Case | `text.upper_case`, `text.lower_case` |
+| Base64 Encode, Base64 Decode | `convert.base64_encode`, `convert.base64_decode` |
+| URL Encode, URL Decode | `convert.url_encode`, `convert.url_decode` |
+| Convert Timestamp (UTC) | `convert.timestamp` |
+| Convert Line Endings to LF, to CRLF | `lines.convert_newlines` |
+| Convert Indentation to Spaces, to Tabs | `indent.convert` with the width and tab width used |
+
+Convert Timestamp (Local), Insert UUID and Format XML are not saved,
+because a recipe has to give the same result every time or has no step for
+them. Selections are not stored: a recipe runs on whatever is selected when
+you run it.
+
+A recipe of yours with the same name is replaced. A file that is not a
+valid recipe, or a recipe with another name, is never overwritten: the new
+one gets a file name of its own. At most 32 actions fit in a recipe.
 
 ## Where recipes live
 

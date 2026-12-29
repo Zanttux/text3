@@ -1029,6 +1029,14 @@ pub fn of(action: MenuAction) -> Option<&'static [Seg]> {
             Line(&[(9.0, 8.0), (15.0, 8.0)]),
             Line(&[(12.0, 5.0), (12.0, 11.0)]),
         ],
+        // The recipe's lines beside the disk of Save.
+        A::SaveRecipe => &[
+            Line(&[(2.0, 4.0), (9.0, 4.0)]),
+            Line(&[(2.0, 8.0), (6.0, 8.0)]),
+            Line(&[(2.0, 12.0), (6.0, 12.0)]),
+            Closed(&[(8.5, 7.0), (15.0, 7.0), (15.0, 14.0), (8.5, 14.0)]),
+            Line(&[(10.0, 7.0), (10.0, 9.5), (13.5, 9.5), (13.5, 7.0)]),
+        ],
         A::OpenRecipesFolder => &[Closed(&[
             (1.5, 4.0),
             (6.0, 4.0),
