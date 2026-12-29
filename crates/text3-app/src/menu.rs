@@ -188,10 +188,16 @@ pub enum MenuAction {
     Toolbar,
     Print,
     ExportPdf,
+    /// The user guide (the wiki's front page), after a confirmation (#1100).
+    Help,
+    /// Settings › Keyboard shortcuts.
+    KeyboardShortcuts,
+    /// The issue tracker's forms, after a confirmation.
+    ReportProblem,
 }
 
 impl MenuAction {
-    pub const ALL: [MenuAction; 158] = [
+    pub const ALL: [MenuAction; 161] = [
         Self::New,
         Self::Open,
         Self::Save,
@@ -323,6 +329,9 @@ impl MenuAction {
         Self::FocusNextRegion,
         Self::FocusPrevRegion,
         Self::About,
+        Self::Help,
+        Self::KeyboardShortcuts,
+        Self::ReportProblem,
         Self::XmlValidate,
         Self::XmlFormat,
         Self::YamlValidate,
@@ -487,6 +496,9 @@ impl MenuAction {
             Self::FocusNextRegion => "view.focus-next-region",
             Self::FocusPrevRegion => "view.focus-prev-region",
             Self::About => "app.about",
+            Self::Help => "app.help",
+            Self::KeyboardShortcuts => "app.keyboard-shortcuts",
+            Self::ReportProblem => "app.report-problem",
             Self::XmlValidate => "tools.xml-validate",
             Self::XmlFormat => "tools.xml-format",
             Self::YamlValidate => "tools.yaml-validate",
@@ -666,6 +678,9 @@ impl MenuAction {
             Self::FocusNextRegion => "view-focus-next-region",
             Self::FocusPrevRegion => "view-focus-prev-region",
             Self::About => "app-about",
+            Self::Help => "app-help",
+            Self::KeyboardShortcuts => "app-keyboard-shortcuts",
+            Self::ReportProblem => "app-report-problem",
             Self::XmlValidate => "tools-xml-validate",
             Self::XmlFormat => "tools-xml-format",
             Self::YamlValidate => "tools-yaml-validate",
@@ -709,6 +724,9 @@ impl MenuAction {
             return None;
         }
         match keymap.binding(self.id()) {
+            // F1 came after users could bind it: a command of theirs on it
+            // keeps it (#1100).
+            Binding::Default if self == Self::Help && binds_f1(keymap) => None,
             Binding::Default => self.default_shortcut(),
             Binding::None => None,
             Binding::Chord(c) => chord_to_egui(&c),
@@ -740,6 +758,10 @@ impl MenuAction {
             Self::SaveAll => (cmd.plus(Modifiers::ALT), Key::S),
             Self::OpenRecent => (cmd_shift, Key::E),
             Self::Quit => (cmd, Key::Q),
+            // macOS: F1 needs Fn there, and Cmd+? is the system's "open the
+            // Help menu".
+            Self::Help if cfg!(target_os = "macos") => return None,
+            Self::Help => (Modifiers::NONE, Key::F1),
             Self::Undo => (cmd, Key::Z),
             Self::Redo => (cmd_shift, Key::Z),
             Self::Cut => (cmd, Key::X),
@@ -873,6 +895,8 @@ impl MenuAction {
             | Self::Minimap
             | Self::VimMode
             | Self::About
+            | Self::KeyboardShortcuts
+            | Self::ReportProblem
             | Self::XmlValidate
             | Self::XmlFormat
             | Self::YamlValidate
@@ -907,6 +931,16 @@ impl MenuAction {
         };
         Some(KeyboardShortcut::new(mods, key))
     }
+}
+
+/// Whether the user bound some command to plain F1.
+fn binds_f1(keymap: &Keymap) -> bool {
+    let f1 = KeyboardShortcut::new(Modifiers::NONE, Key::F1);
+    keymap
+        .custom
+        .values()
+        .flatten()
+        .any(|c| chord_to_egui(c) == Some(f1))
 }
 
 pub fn chord_to_egui(c: &Chord) -> Option<KeyboardShortcut> {
@@ -1392,6 +1426,13 @@ fn edit_items_for(store: bool) -> Vec<Item> {
     items
 }
 
+/// Help's items before About, which macOS keeps in the app menu (#1100).
+const HELP_ITEMS: &[Item] = &[
+    A(MenuAction::Help),
+    A(MenuAction::KeyboardShortcuts),
+    A(MenuAction::ReportProblem),
+];
+
 /// The top-level menus in order, with their title ids. The File menu's
 /// tail depends on the build (store builds have no update check).
 fn top_level() -> Vec<(&'static str, Vec<Item>)> {
@@ -1409,13 +1450,15 @@ fn top_level_for(store: bool) -> Vec<(&'static str, Vec<Item>)> {
         file.push(A(MenuAction::CheckUpdates));
     }
     file.extend([Sep, A(MenuAction::Quit)]);
+    let mut help = HELP_ITEMS.to_vec();
+    help.extend([Sep, A(MenuAction::About)]);
     vec![
         ("menu-file", file),
         ("menu-edit", edit_items_for(store)),
         ("menu-view", VIEW_ITEMS.to_vec()),
         ("menu-tools", TOOLS_ITEMS.to_vec()),
         ("menu-window", WINDOW_ITEMS.to_vec()),
-        ("menu-help", vec![A(MenuAction::About)]),
+        ("menu-help", help),
     ]
 }
 
@@ -1861,6 +1904,10 @@ mod native {
             | MenuAction::Minimap
             | MenuAction::VimMode
             | MenuAction::About
+            // No key on the Mac (#1100).
+            | MenuAction::Help
+            | MenuAction::KeyboardShortcuts
+            | MenuAction::ReportProblem
             | MenuAction::XmlValidate
             | MenuAction::XmlFormat
             | MenuAction::YamlValidate
@@ -1975,15 +2022,15 @@ mod native {
             let minimize = label("window-minimize");
             let zoom = label("window-zoom");
             let mut menus: Vec<Submenu> = Vec::new();
+            // The two menus macOS is told about.
+            let (mut window, mut help) = (None, None);
             for (title, list) in super::top_level() {
-                // File's settings, update and quit items live in the app menu.
-                if title == "menu-help" {
-                    continue;
-                }
-                let list: Vec<Item> = if title == "menu-file" {
-                    super::file_items()
-                } else {
-                    list
+                // File's settings, update and quit items and Help's About
+                // live in the app menu.
+                let list: Vec<Item> = match title {
+                    "menu-file" => super::file_items(),
+                    "menu-help" => super::HELP_ITEMS.to_vec(),
+                    _ => list,
                 };
                 let mut children = section(&list, label, &mut make_one);
                 if title == "menu-window" {
@@ -1993,9 +2040,15 @@ mod native {
                 }
                 let refs: Vec<&dyn muda::IsMenuItem> =
                     children.iter().map(|b| b.as_ref()).collect();
-                menus.push(Submenu::with_items(label(title), true, &refs).ok()?);
+                let submenu = Submenu::with_items(label(title), true, &refs).ok()?;
+                match title {
+                    "menu-window" => window = Some(submenu.clone()),
+                    "menu-help" => help = Some(submenu.clone()),
+                    _ => {}
+                }
+                menus.push(submenu);
             }
-            let window = menus.last()?.clone();
+            let (window, help) = (window?, help?);
             let mut top: Vec<&dyn muda::IsMenuItem> = vec![&app];
             top.extend(menus.iter().map(|m| m as &dyn muda::IsMenuItem));
             let menu = Menu::with_items(&top).ok()?;
@@ -2003,6 +2056,8 @@ mod native {
             // Commands without a shortcut were marked, not left empty.
             text3_platform::clear_marked_menu_keys();
             window.set_as_windows_menu_for_nsapp();
+            // Gives it the system's search field and Cmd+?.
+            help.set_as_help_menu_for_nsapp();
 
             let (tx, rx) = channel();
             MenuEvent::set_event_handler(Some(std::sync::Arc::new(move |e: MenuEvent| {
@@ -2444,6 +2499,41 @@ mod tests {
             let store = edit_items_for(true);
             assert!(!has(&store, MenuAction::StageChange));
             assert!(has(&store, MenuAction::DiscardChange));
+        }
+    }
+
+    /// #1100: Help's order; on macOS its menu is the same without About,
+    /// which is in the app menu, and without a trailing separator.
+    #[test]
+    fn help_menu_order_and_about_last() {
+        let (title, help) = top_level().pop().unwrap();
+        assert_eq!(title, "menu-help");
+        assert!(matches!(
+            help.as_slice(),
+            [
+                A(MenuAction::Help),
+                A(MenuAction::KeyboardShortcuts),
+                A(MenuAction::ReportProblem),
+                Sep,
+                A(MenuAction::About)
+            ]
+        ));
+        assert!(matches!(
+            HELP_ITEMS,
+            [
+                A(MenuAction::Help),
+                A(MenuAction::KeyboardShortcuts),
+                A(MenuAction::ReportProblem)
+            ]
+        ));
+        let l10n = text3_i18n::Localizer::new(&["en-US"]).unwrap();
+        for (a, label) in [
+            (MenuAction::Help, "Text³ Help"),
+            (MenuAction::KeyboardShortcuts, "Keyboard Shortcuts"),
+            (MenuAction::ReportProblem, "Report a Problem"),
+        ] {
+            assert_eq!(l10n.get(a.label_id()), label);
+            assert!(MenuAction::ALL.contains(&a), "palette");
         }
     }
 
