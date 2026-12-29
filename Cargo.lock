@@ -3758,6 +3758,9 @@ name = "text3-app"
 version = "0.2.7"
 dependencies = [
  "arboard",
+ "aws-lc-rs",
+ "caseless",
+ "crc32fast",
  "eframe",
  "egui-wgpu",
  "egui_extras",
@@ -3784,6 +3787,7 @@ dependencies = [
  "text3-markdown",
  "text3-platform",
  "text3-tools",
+ "unicode-normalization",
  "ureq",
  "wgpu",
 ]

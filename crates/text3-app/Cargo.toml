@@ -51,6 +51,14 @@ image = { version = "0.25", default-features = false, features = ["png", "jpeg",
 # Font metrics and outlines, to size the fallback CJK faces to the first
 # one (#708). Already built for egui (epaint), same version and features.
 skrifa = { version = "0.44", default-features = false, features = ["std"] }
+# Installing an extension package (#943), all already built for something
+# else: inflating a .zip and its CRC-32 (png), SHA-256 (the TLS of the
+# update check) and names compared without case or normalisation (comrak).
+miniz_oxide.workspace = true
+crc32fast = "1"
+aws-lc-rs = { version = "1", default-features = false, features = ["aws-lc-sys"] }
+caseless = "0.2"
+unicode-normalization = "0.1"
 
 # Linux spell check (roadmap): Hunspell dictionaries installed by the
 # system, read by a pure-Rust Hunspell-compatible checker (MPL-2.0, Helix).
@@ -102,8 +110,6 @@ libc = "0.2"
 
 [dev-dependencies]
 tempfile.workspace = true
-# Writes the Git objects of the change-mark tests' repositories (#466).
-miniz_oxide.workspace = true
 # The PDF readers that tests/print_pdf.rs checks printed pages with (#544);
 # cargo builds the feature only for tests, never into the text3 binary.
 text3-platform = { path = "../text3-platform", features = ["test-support"] }

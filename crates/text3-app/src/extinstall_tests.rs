@@ -1,0 +1,719 @@
+use super::*;
+use miniz_oxide::deflate::compress_to_vec;
+use zipread::MAX_RATIO;
+
+const MANIFEST_1: &[u8] = b"format = 1\nname = Demo\nversion = 1\n";
+
+/// One entry of a test archive, written from APPNOTE.TXT; every field can
+/// be made to lie.
+#[derive(Clone)]
+struct E {
+    name: Vec<u8>,
+    local_name: Vec<u8>,
+    data: Vec<u8>,
+    packed: Vec<u8>,
+    method: u16,
+    flags: u16,
+    local_flags: u16,
+    size: u32,
+    local_size: u32,
+    crc: u32,
+    attributes: u32,
+    extra: Vec<u8>,
+    descriptor: bool,
+}
+
+fn stored(name: &str, data: &[u8]) -> E {
+    E {
+        name: name.into(),
+        local_name: name.into(),
+        data: data.to_vec(),
+        packed: data.to_vec(),
+        method: 0,
+        flags: 0,
+        local_flags: 0,
+        size: data.len() as u32,
+        local_size: data.len() as u32,
+        crc: crc32fast::hash(data),
+        attributes: 0,
+        extra: Vec::new(),
+        descriptor: false,
+    }
+}
+
+fn deflated(name: &str, data: &[u8]) -> E {
+    E {
+        method: 8,
+        packed: compress_to_vec(data, 6),
+        ..stored(name, data)
+    }
+}
+
+fn zip(entries: &[E]) -> Vec<u8> {
+    let le16 = |v: &mut Vec<u8>, n: u16| v.extend(n.to_le_bytes());
+    let le32 = |v: &mut Vec<u8>, n: u32| v.extend(n.to_le_bytes());
+    let (mut out, mut dir) = (Vec::new(), Vec::new());
+    for e in entries {
+        let at = out.len() as u32;
+        let bit = if e.descriptor { 8 } else { 0 };
+        le32(&mut out, 0x0403_4b50);
+        le16(&mut out, 20);
+        le16(&mut out, e.local_flags | bit);
+        le16(&mut out, e.method);
+        le32(&mut out, 0);
+        let (crc, packed, size) = if e.descriptor {
+            (0, 0, 0)
+        } else {
+            (e.crc, e.packed.len() as u32, e.local_size)
+        };
+        le32(&mut out, crc);
+        le32(&mut out, packed);
+        le32(&mut out, size);
+        le16(&mut out, e.local_name.len() as u16);
+        le16(&mut out, 0);
+        out.extend(&e.local_name);
+        out.extend(&e.packed);
+        if e.descriptor {
+            le32(&mut out, 0x0807_4b50);
+            le32(&mut out, e.crc);
+            le32(&mut out, e.packed.len() as u32);
+            le32(&mut out, e.size);
+        }
+        le32(&mut dir, 0x0201_4b50);
+        le16(&mut dir, 3 << 8 | 20);
+        le16(&mut dir, 20);
+        le16(&mut dir, e.flags | bit);
+        le16(&mut dir, e.method);
+        le32(&mut dir, 0);
+        le32(&mut dir, e.crc);
+        le32(&mut dir, e.packed.len() as u32);
+        le32(&mut dir, e.size);
+        le16(&mut dir, e.name.len() as u16);
+        le16(&mut dir, e.extra.len() as u16);
+        le16(&mut dir, 0);
+        le16(&mut dir, 0);
+        le16(&mut dir, 0);
+        le32(&mut dir, e.attributes);
+        le32(&mut dir, at);
+        dir.extend(&e.name);
+        dir.extend(&e.extra);
+    }
+    let (at, len) = (out.len() as u32, dir.len() as u32);
+    out.extend(dir);
+    le32(&mut out, 0x0605_4b50);
+    le32(&mut out, 0);
+    le16(&mut out, entries.len() as u16);
+    le16(&mut out, entries.len() as u16);
+    le32(&mut out, len);
+    le32(&mut out, at);
+    le16(&mut out, 0);
+    out
+}
+
+/// Stands in for the loader: the manifest must be there.
+fn check(work: &Path, id: &str) -> Result<String, ()> {
+    fs::read_to_string(work.join(id).join(MANIFEST)).map_err(|_| ())
+}
+
+struct Home(tempfile::TempDir);
+
+impl Home {
+    fn new() -> Self {
+        let t = tempfile::tempdir().unwrap();
+        fs::create_dir(t.path().join("config")).unwrap();
+        Home(t)
+    }
+
+    fn path(&self) -> &Path {
+        self.0.path()
+    }
+
+    fn config(&self) -> PathBuf {
+        self.path().join("config")
+    }
+
+    fn archive(&self, name: &str, data: &[u8]) -> Source {
+        let path = self.path().join(name);
+        fs::write(&path, data).unwrap();
+        Source::Archive(path)
+    }
+
+    fn prepare(&self, source: &Source) -> Result<Prepared<String>, Error<()>> {
+        prepare(&self.config(), source, check)
+    }
+
+    /// Nothing was written for a refused source.
+    fn refused(&self, data: &[u8]) -> Error<()> {
+        let error = self.prepare(&self.archive("pack.zip", data)).unwrap_err();
+        assert!(!self.config().join(FOLDER).exists(), "{error:?}");
+        assert!(!self.config().join(STAGING).exists(), "{error:?}");
+        error
+    }
+}
+
+fn base() -> E {
+    stored(MANIFEST, MANIFEST_1)
+}
+
+/// The refusal for an archive of the manifest and `e`.
+fn with(e: E) -> Error<()> {
+    Home::new().refused(&zip(&[base(), e]))
+}
+
+fn entry(name: &str) -> Error<()> {
+    Error::Refused(Refused::Entry(name.into()))
+}
+
+const DAMAGED: Error<()> = Error::Refused(Refused::Damaged);
+const TOO_BIG: Error<()> = Error::Refused(Refused::TooBig);
+
+#[test]
+fn installs_only_the_package_files_from_a_top_folder() {
+    let home = Home::new();
+    let data = zip(&[
+        stored("pack/", b""),
+        deflated("pack/package.toml", MANIFEST_1),
+        E {
+            descriptor: true,
+            ..deflated("pack/languages/a.language", b"name = Ay\n")
+        },
+        stored("pack/themes/n.theme", b"name = N\n"),
+        stored("pack/README.md", b"read me"),
+        stored("pack/themes/deep/x.theme", b"no"),
+        stored("__MACOSX/pack/._package.toml", b"apple"),
+        // What `ditto -c -k` puts beside each file.
+        stored("pack/themes/._n.theme", b"apple"),
+    ]);
+    let ready = home
+        .prepare(&home.archive("other-name.zip", &data))
+        .unwrap();
+    assert_eq!(
+        (&ready.id[..], &ready.installed),
+        ("pack", &Installed::Nothing)
+    );
+    let shown = ready.hash;
+    commit(ready).unwrap();
+    let live = home.config().join("extensions/pack");
+    let files = from_folder(&live).unwrap();
+    assert_eq!(
+        files.keys().collect::<Vec<_>>(),
+        ["languages/a.language", "package.toml", "themes/n.theme"]
+    );
+    assert_eq!(files["languages/a.language"], b"name = Ay\n");
+    assert!(!live.join("README.md").exists());
+    assert_eq!(hash(&files), shown, "what was shown is what is installed");
+    assert!(!home.config().join(STAGING).exists());
+}
+
+#[test]
+fn a_root_manifest_takes_the_id_from_the_file_name() {
+    let home = Home::new();
+    let data = zip(&[base()]);
+    let ready = home.prepare(&home.archive("My.ZIP", &data));
+    assert_eq!(ready.unwrap_err(), Error::BadId);
+    let ready = home.prepare(&home.archive("my-pack.ZIP", &data)).unwrap();
+    assert_eq!(ready.id, "my-pack");
+    drop(ready);
+    for name in ["ä.zip", "con.zip", "a.b.zip", ".zip"] {
+        let error = home.prepare(&home.archive(name, &data)).unwrap_err();
+        assert_eq!(error, Error::BadId, "{name}");
+    }
+    // No manifest, or two places for one.
+    for data in [
+        zip(&[stored("readme", b"x")]),
+        zip(&[stored("a/package.toml", b""), stored("b/package.toml", b"")]),
+        zip(&[stored("a/b/package.toml", b"")]),
+    ] {
+        assert_eq!(home.refused(&data), Error::NoManifest);
+    }
+}
+
+#[test]
+fn paths_that_leave_the_folder_or_name_devices_are_refused() {
+    for name in [
+        "/etc/passwd",
+        "../x",
+        "a/../../x",
+        "a\\..\\x",
+        "C:/x",
+        "./x",
+        "a//x",
+        "a/CON",
+        "themes/aux.theme",
+        "themes/lpt1.theme",
+        "x.",
+        "x ",
+        "a\u{0}b",
+        "a\nb",
+    ] {
+        let error = with(stored(name, b"x"));
+        assert!(
+            matches!(&error, Error::Refused(Refused::Entry(_))),
+            "{name:?}: {error:?}"
+        );
+    }
+    let mut latin = stored("x", b"x");
+    latin.name = b"caf\xe9".to_vec();
+    latin.local_name = latin.name.clone();
+    assert!(matches!(with(latin), Error::Refused(Refused::Entry(_))));
+}
+
+#[test]
+fn links_and_special_files_are_refused() {
+    let mode = |mode: u32| E {
+        attributes: mode << 16,
+        ..stored("themes/l.theme", b"/etc/passwd")
+    };
+    let link = Error::Refused(Refused::Link("themes/l.theme".into()));
+    assert_eq!(with(mode(0o120_777)), link);
+    let reparse = E {
+        attributes: 0x400,
+        ..mode(0)
+    };
+    assert_eq!(with(reparse), link);
+    // FIFO, character device, block device, socket, a folder without `/`.
+    for kind in [0o010_000, 0o020_000, 0o060_000, 0o140_000, 0o040_000] {
+        assert_eq!(
+            with(mode(kind | 0o644)),
+            entry("themes/l.theme"),
+            "{kind:o}"
+        );
+    }
+}
+
+#[test]
+fn encrypted_unknown_and_zip64_entries_are_refused() {
+    let flagged = |flags: u16| E {
+        flags,
+        local_flags: flags,
+        ..stored("x", b"x")
+    };
+    for flags in [1, 1 << 6, 1 << 13, 1 << 4] {
+        assert_eq!(with(flagged(flags)), DAMAGED, "{flags}");
+    }
+    let method = E {
+        method: 12,
+        ..stored("x", b"x")
+    };
+    assert_eq!(with(method), DAMAGED);
+    let zip64 = E {
+        extra: vec![1, 0, 0, 0],
+        ..stored("x", b"x")
+    };
+    assert_eq!(with(zip64), DAMAGED);
+    let other_name = E {
+        extra: [&[0x75, 0x70, 7, 0, 1, 0, 0, 0, 0][..], b"../x"].concat(),
+        ..stored("x", b"x")
+    };
+    assert_eq!(with(other_name), DAMAGED);
+}
+
+#[test]
+fn headers_that_disagree_are_refused() {
+    let x = || stored("x", b"xx");
+    for e in [
+        E {
+            local_name: b"y".to_vec(),
+            ..x()
+        },
+        E {
+            local_flags: 1 << 11,
+            ..x()
+        },
+        E {
+            local_size: 1,
+            ..x()
+        },
+        // Both headers agree and both lie.
+        E {
+            size: 1,
+            local_size: 1,
+            ..x()
+        },
+        E {
+            size: 3,
+            local_size: 3,
+            ..x()
+        },
+        E { crc: 0, ..x() },
+        // Bytes after the end of the deflate stream.
+        E {
+            method: 8,
+            packed: [compress_to_vec(b"xx", 6), vec![0]].concat(),
+            ..x()
+        },
+        E {
+            method: 8,
+            packed: vec![0xff; 4],
+            ..x()
+        },
+    ] {
+        assert_eq!(with(e), DAMAGED);
+    }
+}
+
+#[test]
+fn damaged_or_dressed_up_archives_are_refused() {
+    let home = Home::new();
+    let good = zip(&[base(), stored("x", b"x")]);
+    assert_eq!(home.refused(b""), DAMAGED);
+    assert_eq!(home.refused(b"not a zip, but long enough to look"), DAMAGED);
+    assert_eq!(home.refused(&good[..good.len() - 1]), DAMAGED);
+    assert_eq!(home.refused(&[&good[..], b"tail"].concat()), DAMAGED);
+    assert_eq!(home.refused(&[b"stub", &good[..]].concat()), DAMAGED);
+    // A local entry the directory does not list.
+    let mut hidden = good.clone();
+    let count = hidden.len() - 22 + 8;
+    hidden[count] = 1;
+    hidden[count + 2] = 1;
+    assert_eq!(home.refused(&hidden), DAMAGED);
+    // Several disks.
+    let mut disk = good.clone();
+    let at = disk.len() - 22 + 4;
+    disk[at] = 1;
+    assert_eq!(home.refused(&disk), DAMAGED);
+    // Every cut and every changed byte is an answer, never a crash.
+    let small = zip(&[deflated(MANIFEST, MANIFEST_1)]);
+    for at in 0..small.len() {
+        let _ = zipread::read(&small[..at], |_, _| Ok(()));
+        for byte in [0, 1, 0xff, small[at] ^ 0x80] {
+            let mut changed = small.clone();
+            changed[at] = byte;
+            let _ = zipread::read(&changed, |_, _| Ok(()));
+        }
+    }
+}
+
+#[test]
+fn names_that_are_one_file_somewhere_are_refused() {
+    for (a, b) in [
+        ("x", "x"),
+        ("themes/A.theme", "themes/a.theme"),
+        ("themes/a.theme", "Themes/b.theme"),
+        // Composed and decomposed.
+        ("\u{e9}", "e\u{301}"),
+        ("STRASSE", "stra\u{df}e"),
+        ("a", "a/b"),
+        ("a/b", "a"),
+        ("d/", "d/"),
+    ] {
+        let data = zip(&[base(), stored(a, b""), stored(b, b"")]);
+        let error = Home::new().refused(&data);
+        assert!(
+            matches!(&error, Error::Refused(Refused::Duplicate(_))),
+            "{a:?} {b:?}: {error:?}"
+        );
+    }
+    // A folder's own entry may come before or after what is in it.
+    let data = zip(&[base(), stored("d/x", b""), stored("d/", b"")]);
+    let home = Home::new();
+    home.prepare(&home.archive("p.zip", &data)).unwrap();
+}
+
+#[test]
+fn counts_sizes_and_ratios_are_limited_by_what_is_unpacked() {
+    let many = |n: usize| {
+        let mut all = vec![base()];
+        all.extend((1..n).map(|i| stored(&format!("f{i}"), b"")));
+        zip(&all)
+    };
+    let home = Home::new();
+    home.prepare(&home.archive("p.zip", &many(MAX_ENTRIES)))
+        .unwrap();
+    assert_eq!(
+        Home::new().refused(&many(MAX_ENTRIES + 1)),
+        Error::Refused(Refused::TooMany)
+    );
+    // A bomb that tells the truth, and one that claims to be small.
+    let zeros = vec![0; MAX_TOTAL + 1];
+    assert_eq!(with(deflated("z", &zeros)), TOO_BIG);
+    let lying = E {
+        size: 10,
+        local_size: 10,
+        ..deflated("z", &zeros)
+    };
+    assert_eq!(with(lying), TOO_BIG);
+    // Within the total, but packed too well.
+    let ratio = deflated("z", &vec![0; 1000 * MAX_RATIO]);
+    assert!(ratio.data.len() > ratio.packed.len() * MAX_RATIO);
+    assert_eq!(with(ratio), TOO_BIG);
+    // Together over the total.
+    let half = vec![7; MAX_TOTAL / 2];
+    let data = zip(&[base(), stored("a", &half), stored("b", &half)]);
+    assert_eq!(Home::new().refused(&data), TOO_BIG);
+    assert_eq!(Home::new().refused(&vec![0; MAX_ARCHIVE + 1]), TOO_BIG);
+}
+
+/// A package folder outside the settings folder.
+fn folder(home: &Home, id: &str, version: &str) -> PathBuf {
+    let dir = home.path().join("src").join(id);
+    fs::create_dir_all(dir.join("themes")).unwrap();
+    fs::write(
+        dir.join(MANIFEST),
+        format!("format = 1\nname = Demo\nversion = {version}\n"),
+    )
+    .unwrap();
+    fs::write(dir.join("themes/n.theme"), "name = N\n").unwrap();
+    dir
+}
+
+fn install(home: &Home, dir: &Path) {
+    let ready = home.prepare(&Source::Folder(dir.to_owned())).unwrap();
+    commit(ready).unwrap();
+}
+
+fn version(home: &Home) -> Option<String> {
+    let live = folder_of(&home.config().join(FOLDER), "demo")?;
+    fs::read_to_string(live.join(MANIFEST))
+        .ok()?
+        .lines()
+        .find_map(|l| l.strip_prefix("version = ").map(str::to_owned))
+}
+
+#[test]
+fn a_folder_is_copied_first_and_later_changes_have_no_effect() {
+    let home = Home::new();
+    let dir = folder(&home, "demo", "1");
+    fs::write(dir.join("notes.txt"), "mine").unwrap();
+    fs::create_dir(dir.join(".git")).unwrap();
+    let ready = home.prepare(&Source::Folder(dir.clone())).unwrap();
+    let shown = ready.hash;
+    fs::write(dir.join("themes/n.theme"), "name = Changed\n").unwrap();
+    commit(ready).unwrap();
+    let live = home.config().join("extensions/demo");
+    assert_eq!(hash_folder(&live), Some(shown));
+    assert_eq!(
+        fs::read(live.join("themes/n.theme")).unwrap(),
+        b"name = N\n"
+    );
+    assert!(!live.join("notes.txt").exists() && !live.join(".git").exists());
+    assert_eq!(fs::read(dir.join("notes.txt")).unwrap(), b"mine");
+}
+
+#[test]
+fn one_changed_byte_changes_the_hash() {
+    let home = Home::new();
+    let dir = folder(&home, "demo", "1");
+    let first = hash_folder(&dir).unwrap();
+    fs::write(dir.join("themes/n.theme"), "name = M\n").unwrap();
+    assert_ne!(hash_folder(&dir).unwrap(), first);
+    // A byte moved from a name to the content is not the same package.
+    let a = Files::from([("ab".into(), b"c".to_vec())]);
+    let b = Files::from([("a".into(), b"bc".to_vec())]);
+    assert_ne!(hash(&a), hash(&b));
+}
+
+#[test]
+fn a_copy_that_changed_after_it_was_shown_is_not_installed() {
+    let home = Home::new();
+    let dir = folder(&home, "demo", "1");
+    let ready = home.prepare(&Source::Folder(dir)).unwrap();
+    fs::write(ready.work.join("demo/themes/n.theme"), "name = M\n").unwrap();
+    commit(ready).unwrap_err();
+    assert_eq!(version(&home), None);
+}
+
+#[test]
+fn cancelling_and_leftovers_remove_the_staging_folder() {
+    let home = Home::new();
+    let dir = folder(&home, "demo", "1");
+    let ready = home.prepare(&Source::Folder(dir.clone())).unwrap();
+    assert!(home.config().join(STAGING).is_dir());
+    drop(ready);
+    assert!(!home.config().join(STAGING).exists());
+    fs::create_dir_all(home.config().join(STAGING).join("dead/demo")).unwrap();
+    let ready = home.prepare(&Source::Folder(dir)).unwrap();
+    assert!(!home.config().join(STAGING).join("dead").exists());
+    drop(ready);
+    // A failed check leaves nothing either.
+    let empty = home.path().join("src/empty");
+    fs::create_dir(&empty).unwrap();
+    let error = home.prepare(&Source::Folder(empty)).unwrap_err();
+    assert_eq!(error, Error::Invalid(()));
+    assert!(!home.config().join(STAGING).exists());
+}
+
+#[test]
+fn the_same_files_are_noticed_and_another_version_replaces() {
+    let home = Home::new();
+    let dir = folder(&home, "demo", "1");
+    install(&home, &dir);
+    let again = home.prepare(&Source::Folder(dir.clone())).unwrap();
+    assert_eq!(again.installed, Installed::Same);
+    drop(again);
+    // Installing the installed folder itself changes nothing.
+    let live = home.config().join("extensions/demo");
+    let ready = home.prepare(&Source::Folder(live.clone())).unwrap();
+    assert_eq!(ready.installed, Installed::Same);
+    drop(ready);
+    let old = hash_folder(&live);
+    folder(&home, "demo", "2");
+    let ready = home.prepare(&Source::Folder(dir)).unwrap();
+    assert_eq!(
+        ready.installed,
+        Installed::Other {
+            folder: live,
+            hash: old
+        }
+    );
+    commit(ready).unwrap();
+    assert_eq!(version(&home).as_deref(), Some("2"));
+    let left: Vec<_> = installed_names(&home);
+    assert_eq!(left, ["demo"]);
+}
+
+fn installed_names(home: &Home) -> Vec<String> {
+    let mut names: Vec<_> = fs::read_dir(home.config().join(FOLDER))
+        .unwrap()
+        .map(|e| e.unwrap().file_name().into_string().unwrap())
+        .collect();
+    names.sort();
+    names
+}
+
+/// A rename that fails, or a crash (a panic, so nothing is put back), at
+/// each step of a replacement: the old or the new version still loads,
+/// and the next install works.
+#[test]
+fn a_replacement_stopped_at_any_step_leaves_a_working_package() {
+    for crash in [false, true] {
+        for stale in [false, true] {
+            for step in 0..4 {
+                let home = Home::new();
+                let dir = folder(&home, "demo", "1");
+                install(&home, &dir);
+                if stale {
+                    let old = home.config().join("extensions/demo.old");
+                    fs::create_dir(&old).unwrap();
+                    fs::write(old.join(MANIFEST), "version = 0\n").unwrap();
+                }
+                folder(&home, "demo", "2");
+                let ready = home.prepare(&Source::Folder(dir.clone())).unwrap();
+                let mut at = 0;
+                let result = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
+                    commit_with(ready, |from, to| {
+                        at += 1;
+                        if at == step + 1 {
+                            assert!(!crash, "stop here");
+                            return Err(io::Error::other("stop here"));
+                        }
+                        fs::rename(from, to)
+                    })
+                }));
+                let what = format!("crash {crash}, stale {stale}, step {step}");
+                let now = version(&home);
+                assert!(matches!(now.as_deref(), Some("1" | "2")), "{what}: {now:?}");
+                if let Ok(Ok(())) = result {
+                    assert_eq!(now.as_deref(), Some("2"), "{what}");
+                }
+                install(&home, &dir);
+                assert_eq!(version(&home).as_deref(), Some("2"), "{what}: retry");
+            }
+        }
+    }
+}
+
+#[test]
+fn a_crash_leftover_is_the_installed_version() {
+    let home = Home::new();
+    let dir = folder(&home, "demo", "1");
+    install(&home, &dir);
+    let extensions = home.config().join(FOLDER);
+    fs::rename(extensions.join("demo"), extensions.join("demo.old")).unwrap();
+    assert_eq!(version(&home).as_deref(), Some("1"));
+    folder(&home, "demo", "2");
+    let ready = home.prepare(&Source::Folder(dir)).unwrap();
+    assert!(
+        matches!(&ready.installed, Installed::Other { folder, .. } if folder.ends_with("demo.old"))
+    );
+    commit(ready).unwrap();
+    assert_eq!(installed_names(&home), ["demo"]);
+}
+
+#[test]
+fn the_thirty_third_package_is_refused() {
+    let home = Home::new();
+    for i in 0..MAX_PACKAGES {
+        fs::create_dir_all(home.config().join(FOLDER).join(format!("p{i}"))).unwrap();
+    }
+    let dir = folder(&home, "demo", "1");
+    let error = home.prepare(&Source::Folder(dir)).unwrap_err();
+    assert_eq!(error, Error::TooManyPackages);
+    // Replacing one of them is fine.
+    let dir = folder(&home, "p1", "1");
+    home.prepare(&Source::Folder(dir)).unwrap();
+}
+
+#[test]
+fn a_folder_with_too_much_is_refused() {
+    let home = Home::new();
+    let dir = folder(&home, "demo", "1");
+    let big = fs::File::create(dir.join("big.bin")).unwrap();
+    big.set_len(MAX_TOTAL as u64).unwrap();
+    let error = home.prepare(&Source::Folder(dir.clone())).unwrap_err();
+    assert_eq!(error, TOO_BIG);
+    fs::remove_file(dir.join("big.bin")).unwrap();
+    for i in 0..MAX_ENTRIES {
+        fs::write(dir.join(format!("f{i}")), "").unwrap();
+    }
+    let error = home.prepare(&Source::Folder(dir)).unwrap_err();
+    assert_eq!(error, Error::Refused(Refused::TooMany));
+}
+
+#[cfg(unix)]
+#[test]
+fn a_folder_with_links_or_pipes_is_refused_without_waiting() {
+    use std::os::unix::fs::symlink;
+    let home = Home::new();
+    let dir = folder(&home, "demo", "1");
+    let secret = home.path().join("secret");
+    fs::write(&secret, "secret").unwrap();
+    for name in ["themes/s.theme", "package.toml", "notes"] {
+        let path = dir.join(name);
+        let kept = fs::read(&path).ok();
+        let _ = fs::remove_file(&path);
+        symlink(&secret, &path).unwrap();
+        let error = home.prepare(&Source::Folder(dir.clone())).unwrap_err();
+        assert_eq!(error, Error::Refused(Refused::Link(name.into())));
+        fs::remove_file(&path).unwrap();
+        if let Some(bytes) = kept {
+            fs::write(&path, bytes).unwrap();
+        }
+    }
+    // The chosen folder, and the extensions folder, as links.
+    let link = home.path().join("demo");
+    symlink(&dir, &link).unwrap();
+    let error = home.prepare(&Source::Folder(link)).unwrap_err();
+    assert_eq!(error, Error::Refused(Refused::Link("demo".into())));
+    let elsewhere = home.path().join("elsewhere");
+    fs::create_dir(&elsewhere).unwrap();
+    symlink(&elsewhere, home.config().join(FOLDER)).unwrap();
+    let error = home.prepare(&Source::Folder(dir.clone())).unwrap_err();
+    assert_eq!(error, Error::Refused(Refused::Link(FOLDER.into())));
+    assert_eq!(fs::read_dir(&elsewhere).unwrap().count(), 0);
+    fs::remove_file(home.config().join(FOLDER)).unwrap();
+    // A pipe: opening it for reading would wait for a writer.
+    let pipe = dir.join("themes/p.theme");
+    let made = std::process::Command::new("/usr/bin/mkfifo")
+        .arg(&pipe)
+        .status()
+        .unwrap();
+    assert!(made.success());
+    let error = home.prepare(&Source::Folder(dir.clone())).unwrap_err();
+    assert_eq!(error, entry("themes/p.theme"));
+    assert_eq!(
+        open_plain(&pipe, 1).unwrap_err().to_string(),
+        "not a regular file"
+    );
+    let error = home.prepare(&Source::Archive(pipe)).unwrap_err();
+    assert_eq!(error, DAMAGED);
+    // A link installed by hand is replaced, its target kept.
+    fs::remove_file(dir.join("themes/p.theme")).unwrap();
+    fs::create_dir(home.config().join(FOLDER)).unwrap();
+    let target = folder(&home, "target", "0");
+    symlink(&target, home.config().join("extensions/demo")).unwrap();
+    install(&home, &dir);
+    assert_eq!(version(&home).as_deref(), Some("1"));
+    assert_eq!(installed_names(&home), ["demo"]);
+    assert!(target.join(MANIFEST).is_file());
+}
