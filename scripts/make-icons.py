@@ -483,7 +483,8 @@ def readme_banner_cube():
 def readme_banner(back, cube):
     """The top of the README (#1099): "Text Cubed" as a picture, never used
     as a mark. back and cube are PNG bytes, so the text needs no font. The
-    motion is slow and small, and stops for people who ask for less of it."""
+    cubes stand still (owner, 2026-12-29); only the caret blinks and a light
+    passes, and neither does for people who ask for less motion."""
     (w, h), (cx, cy, s) = BANNER, CUBE
     a = math.cos(math.pi / 6) * s
     pale, mid, dark = ("#C0761A", "#DE962E", "#F9CF86"), ("#AE6917", "#CD8425", "#F0BA62"), ("#1E1E19", "#38382F", "#5C5C50")
@@ -494,21 +495,18 @@ def readme_banner(back, cube):
 
     # (x, y, side, tones, class): far ones are out of focus.
     far = "".join(block(*b) for b in ((1130, 86, 22, dark), (1545, 52, 24, pale), (1052, 330, 18, pale), (1628, 330, 20, mid)))
-    near = "".join(f'<g class="f{n % 3}">{block(*b)}</g>' for n, b in enumerate((
+    near = "".join(block(*b) for b in (
         (1006, 160, 46, pale), (946, 505, 64, mid), (1092, 560, 34, dark),
-        (1660, 140, 60, dark), (1712, 460, 84, pale), (1590, 566, 38, mid))))
-    shadow = (f'<path class="s" d="M{cx - a:.1f} {cy + s / 2 + 26:g}L{cx} {cy + s + 24}L{cx + a:.1f} {cy + s / 2 + 26:g}'
+        (1660, 140, 60, dark), (1712, 460, 84, pale), (1590, 566, 38, mid)))
+    shadow = (f'<path d="M{cx - a:.1f} {cy + s / 2 + 26:g}L{cx} {cy + s + 24}L{cx + a:.1f} {cy + s / 2 + 26:g}'
               f'L{cx} {cy + 60}Z" fill="#4A2D05" opacity=".6" filter="url(#soft)"/>')
     caret = (f'<g transform="{iso(*CUBE)[0]} scale({s / 400:.4f})"><rect class="b" x="335" y="233" width="4" '
              f'height="22" fill="#F0B24F"/></g>')
     sweep = (f'<g clip-path="url(#hex)"><path class="l" d="M{cx - 420} 0h110l-160 {h}h-110Z" fill="{WHITE}" '
              'opacity=".28" filter="url(#haze)"/></g>')
-    style = ("<style>@keyframes f{50%{transform:translateY(-12px)}}@keyframes g{50%{transform:translateY(-7px)}}"
-             "@keyframes s{50%{opacity:.42}}@keyframes b{50%{opacity:0}}"
+    style = ("<style>@keyframes b{50%{opacity:0}}"
              "@keyframes l{0%,55%{transform:translateX(0)}85%,to{transform:translateX(1000px)}}"
-             ".f0{animation:f 9s ease-in-out infinite}.f1{animation:f 12s ease-in-out -4s infinite}"
-             ".f2{animation:f 10s ease-in-out -7s infinite}.c{animation:g 11s ease-in-out infinite}"
-             ".s{animation:s 11s ease-in-out infinite}.b{animation:b 1.2s steps(1) infinite}"
+             ".b{animation:b 1.2s steps(1) infinite}"
              ".l{animation:l 14s ease-in-out infinite}"
              "@media (prefers-reduced-motion:reduce){*{animation:none!important}}</style>")
     defs = ('<filter id="soft" x="-50%" y="-50%" width="200%" height="200%"><feGaussianBlur stdDeviation="24"/></filter>'
@@ -517,7 +515,7 @@ def readme_banner(back, cube):
             f'<clipPath id="card"><rect width="{w}" height="{h}" rx="28"/></clipPath>'
             f'<clipPath id="hex"><path d="{cube_outline()}"/></clipPath>')
     return svg(w, h, f'{style}<g clip-path="url(#card)">{image(back)}<g filter="url(#blur)">{far}</g>{shadow}{near}'
-               f'<g class="c">{image(cube)}{caret}{sweep}</g></g>', defs, title="Text³")
+               f'{image(cube)}{caret}{sweep}</g>', defs, title="Text³")
 
 
 class Renderer:
