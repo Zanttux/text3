@@ -147,11 +147,11 @@ Steps for a **Text³** release. Each step is small and can be checked off.
 
 ## Platforms
 
-| Platform | Package          | Signed |
+| Platform | Package          | Tested |
 |----------|------------------|--------|
 | macOS    | DMG, App Store   | yes    |
-| Windows  | installer, zip   | soon   |
-| Linux    | AppImage, deb    | n/a    |
+| Windows  | installer, zip   | yes    |
+| Linux    | AppImage, deb    | yes    |
 
 ## After publishing
 

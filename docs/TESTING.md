@@ -243,13 +243,17 @@ Center identity, drag and drop onto the window, printing.
 ### Microsoft Store screenshots (#408)
 
 `scripts/screenshots/shoot.py` drives macOS only; the Store images come
-from the Windows 11 VM instead, with the same sample documents. Eight
-scenes, 1920×1080 PNG, display scaling 100 %, window maximised, nothing
-edited afterwards: `1-editor`, `2-markdown` (split view with a Mermaid
-flowchart), `3-find` (find and replace, regular expression on),
-`4-csv`, `5-split` (two Rust files, light theme), `6-log` (log viewer
-filtered to the `auth` service, so every level shows in its colour), `7-compare` (`text3 --diff` of two drafts of the
-release notes) and `8-contrast` (high-contrast theme).
+from the Windows 11 VM instead, with the same sample documents. Ten
+scenes in the order of `store/msstore/<language>/captions.txt`,
+1920×1080 PNG, display scaling 100 %, window maximised, nothing edited
+afterwards: `01-editor` (light theme, a project folder in the sidebar,
+minimap, change marks against a Git commit), `02-markdown` (split view
+with a Mermaid flowchart), `03-folder` (Find in Folder), `04-csv`,
+`05-compare` (`text3 --diff` of two drafts of the release notes),
+`06-log` (log viewer filtered to the `auth` service, so every level
+shows in its colour), `07-palette`, `08-find` (find and replace, regular
+expression on), `09-split` (two Rust files, light theme) and
+`10-contrast` (high-contrast theme).
 
 1. Build: the `text3-msix-arm64` artifact of the Package run on main
    for the release (or the release asset); check its SHA-256 against the
@@ -275,7 +279,7 @@ release notes) and `8-contrast` (high-contrast theme).
 
    ```powershell
    powershell -ExecutionPolicy Bypass -File shoot-windows.ps1 -Exe ...\app\text3.exe `
-       -Root C:\Users\text3\Documents\text3-shots [-Scene 4-csv]
+       -Root C:\Users\text3\Documents\text3-shots [-Scene 04-csv]
    ```
 
    Output: `<Root>\out\<scene>.png`. The script maximises the window with
@@ -308,7 +312,26 @@ VM display follows the UTM window size (1920×909 at first), so set 1920×1080
 again with `ChangeDisplaySettings` from a scheduled task. The script finds
 the window by process id and title (`MainWindowHandle` named an auxiliary
 window that `PrintWindow` captured black); `6-log` sometimes catches the
-palette before the Open dialog: run it again with `-Scene 6-log`.
+palette before the Open dialog: run it again with `-Scene 06-log`.
+Retaken 2026-12-29 from v0.2.7, the Store package submitted on 2026-12-28
+(`text3-0.2.7-windows-aarch64.msix`, SHA-256 `14fff8f0…d828ca`, checked on
+the Mac and in the VM), now ten scenes (#1076).
+
+**Trailer (#1076).** 56 s, 1920×1080, hard cuts, a 120 px caption band
+under a 1920×960 window. The app's text is English in every language; the
+band and the end card come from `store/msstore/<language>/trailer.txt`.
+
+1. In the VM, as in step 4: `shoot-windows.ps1 … -Scene trailer`. It saves
+   one image per state in `<Root>\out\trailer` with its time in
+   `<scene>.txt`. It takes about 6 minutes.
+2. Copy the `trailer.txt` files (one folder per language) and
+   `assets/brand/text3-lockup.svg` as `lockup.png`, 900 px wide
+   (`resvg -w 900`), to a folder in the VM and run there
+   `trailer-captions.ps1 -Texts <folder> -Out <folder>`. It works over SSH.
+3. On the Mac: `python3 scripts/screenshots/trailer.py out/trailer bands DIR`
+   (needs `ffmpeg`). It writes `DIR/<language>.mp4`.
+4. Look at the images and at one whole video. The videos are not kept in
+   the repository; the thumbnail is `screenshots/02-markdown.png`.
 
 ### Extended editor-comparison harness (#783)
 

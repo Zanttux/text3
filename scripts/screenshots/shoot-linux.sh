@@ -13,7 +13,7 @@
 set -eu
 EXE=$1 ROOT=$2
 shift 2
-SCENES=${*:-"1-editor 2-markdown 3-find 4-csv 5-split 7-compare"}
+SCENES=${*:-"01-editor 02-markdown 08-find 04-csv 09-split 05-compare"}
 W=1280 H=800
 if [ -z "${T3_INNER:-}" ]; then
   mkdir -p "$ROOT/out"
@@ -41,7 +41,7 @@ mutter --x11 --sm-disable >/dev/null 2>&1 &
 sleep 3
 args=()
 # The log scene of the other systems needs a native Open dialog.
-[ "$s" = 7-compare ] && args=(--diff "$ROOT/samples/release-notes.md" "$ROOT/samples/release-notes-draft.md")
+[ "$s" = 05-compare ] && args=(--diff "$ROOT/samples/release-notes.md" "$ROOT/samples/release-notes-draft.md")
 "$EXE" "${args[@]}" >"$run/log" 2>&1 &
 pid=$!
 id=
@@ -58,10 +58,10 @@ key() { xdotool key --clearmodifiers "$@"; sleep "${WAIT:-0.4}"; }
 key Left
 key Right
 case $s in
-  2-markdown) WAIT=2 key ctrl+shift+v ;;
-  3-find) key ctrl+f; xdotool type --delay 40 "selection"; sleep 1 ;;
-  4-csv) key ctrl+shift+p; xdotool type --delay 40 "Structured View"; WAIT=1 key Return ;;
-  5-split) WAIT=0.8 key F6; WAIT=0.8 key shift+F6 ;;
+  02-markdown) WAIT=2 key ctrl+shift+v ;;
+  08-find) key ctrl+f; xdotool type --delay 40 "selection"; sleep 1 ;;
+  04-csv) key ctrl+shift+p; xdotool type --delay 40 "Structured View"; WAIT=1 key Return ;;
+  09-split) WAIT=0.8 key F6; WAIT=0.8 key shift+F6 ;;
 esac
 sleep 1
 # The frame mutter drew around the window, without its shadow.
