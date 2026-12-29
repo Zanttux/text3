@@ -282,6 +282,12 @@ impl Syntax {
         self.chunked.as_ref().map_or(0, |c| c.big_count())
     }
 
+    /// Whether every large block is where a chunk starts.
+    #[cfg(test)]
+    pub(crate) fn big_chunks_at_starts(&self) -> bool {
+        self.chunked.as_ref().is_none_or(|c| c.bigs_at_starts())
+    }
+
     /// The analyses of the chunks holding a large block.
     #[cfg(test)]
     pub(crate) fn big_syntaxes(&self) -> Vec<&Syntax> {
