@@ -1,4 +1,4 @@
-Text³ er en indbygget teksteditor til hverdagstekst, kode, konfigurationsfiler, Markdown og data. Den er skrevet i Rust og virker helt offline.
+Text³ er en native teksteditor til hverdagstekst, kode, konfigurationsfiler, Markdown og data. Den er skrevet i Rust og virker helt offline.
 
 Denne Microsoft Store-version har de samme funktioner som den gratis download. Text³ er open source under Mozilla Public License 2.0, og køber du den her, støtter du udviklingen og får opdateringer via Microsoft Store.
 
@@ -22,7 +22,7 @@ DINE FILER FORBLIVER INTAKTE
 • UTF-8, UTF-16 og ældre tegnkodninger som Windows-1252 og Shift_JIS
 
 MARKDOWN
-• Kilde, opdelt visning og eksempel med tabeller, opgavelister, farvede kodeblokke og lokale billeder
+• Kilde, opdelt visning og forhåndsvisning med tabeller, opgavelister, farvede kodeblokke og lokale billeder
 • Mermaid-rutediagrammer, sekvens-, tilstands- og klassediagrammer, tegnet indbygget
 • En disposition over overskrifterne
 • Intet i et dokument køres eller indlæses fra netværket

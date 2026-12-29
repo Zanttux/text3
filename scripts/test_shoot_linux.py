@@ -15,7 +15,7 @@ class ShootLinuxTests(unittest.TestCase):
         with tempfile.TemporaryDirectory() as temporary:
             base = Path(temporary)
             root = base / "shots"
-            scene = root / "scenes" / "1-editor"
+            scene = root / "scenes" / "01-editor"
             (scene / "config").mkdir(parents=True)
             (scene / "config" / "settings").write_text("theme=dark\n")
             (scene / "state" / "recovery").mkdir(parents=True)
@@ -48,7 +48,7 @@ class ShootLinuxTests(unittest.TestCase):
                                CAPTURE_CONFIG=str(capture), CAPTURE_SETTINGS=str(settings),
                                PATH=str(bin_dir) + os.pathsep + os.environ["PATH"])
                     result = subprocess.run(
-                        ["bash", str(SCRIPT), "/unused/editor", str(root), "1-editor"],
+                        ["bash", str(SCRIPT), "/unused/editor", str(root), "01-editor"],
                         env=env, capture_output=True, text=True, timeout=10,
                     )
                     self.assertEqual(result.returncode, 3, result.stderr)

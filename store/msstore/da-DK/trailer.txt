@@ -2,8 +2,8 @@
 Gå til hvad som helst: Ctrl+T
 Marker næste forekomst: Ctrl+D
 Ændringer siden sidste commit er markeret
-Markdown med liveeksempel
+Markdown med live forhåndsvisning
 CSV som redigerbart gitter
 Filtrér store logfiler
 Lyse, mørke og højkontrast-temaer
-Indbygget teksteditor med åben kildekode
+Native teksteditor med åben kildekode
