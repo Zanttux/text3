@@ -38,6 +38,8 @@ pub enum Mode {
     AddToToolbar,
     /// Pick a recipe to run (#956).
     Recipes,
+    /// Pick an example recipe to copy (#1028).
+    CopyExample,
 }
 
 /// One runnable entry as shown in the palette.
@@ -54,6 +56,19 @@ pub struct Palette {
     pub mode: Mode,
     query: String,
     selected: usize,
+    /// The entry highlighted when last shown, and how many entries there
+    /// were.
+    highlighted: Option<(usize, usize)>,
+    /// How many entries at the end were the same ones before the list grew
+    /// ([`Self::keep_tail`]).
+    keep_tail: Option<usize>,
+    /// Counts those changes: part of each row's id, so that a click begun
+    /// on a row does not land on the one that took its place.
+    generation: u32,
+    /// The input time of the first shown frame.
+    opened_at: Option<f64>,
+    /// The user has moved the selection or typed since opening.
+    touched: bool,
     focus: bool,
     /// Start the list at the top when the palette opens.
     scroll_reset: bool,
@@ -72,6 +87,10 @@ pub struct Palette {
 
 const MAX_ROWS: usize = 12;
 
+/// Rows that arrive this soon (seconds) after opening, before the user has
+/// done anything, do not take the highlight away from the top.
+const EARLY_ROWS: f64 = 0.3;
+
 /// The scroll offset that puts row `row` of a list in the middle of its
 /// scroll area, `view` tall, when every row takes `step` (its height and
 /// the spacing after it): the current choice when a list opens (#479,
@@ -88,6 +107,10 @@ impl Palette {
         self.scroll_reset = true;
         self.query.clear();
         self.selected = 0;
+        self.highlighted = None;
+        self.keep_tail = None;
+        self.opened_at = None;
+        self.touched = false;
         self.focus = true;
         self.command_enter = false;
         self.reveal_selected = false;
@@ -106,6 +129,17 @@ impl Palette {
     pub fn select(&mut self, row: usize) {
         self.selected = row;
         self.reveal_selected = true;
+    }
+
+    /// Rows are about to be put into the list before its last `tail`
+    /// entries (files read in the background, #1028). Entries before those
+    /// keep their index. The next shown frame keeps the highlight on its
+    /// entry; but when that comes within [`EARLY_ROWS`] of opening and the
+    /// user has not moved, typed, pressed Enter or used the pointer button,
+    /// the list starts again at its first row.
+    pub fn keep_tail(&mut self, tail: usize) {
+        self.keep_tail = Some(tail);
+        self.generation = self.generation.wrapping_add(1);
     }
 
     /// Put back text typed before (the palette reopened).
@@ -161,6 +195,38 @@ impl Palette {
                 i.modifiers.command,
             )
         });
+        let (time, pointer) = ctx.input(|i| {
+            let p = &i.pointer;
+            (i.time, p.any_down() || p.any_pressed() || p.any_released())
+        });
+        let early = time - *self.opened_at.get_or_insert(time) <= EARLY_ROWS;
+        let moved = self.keep_tail.take().zip(self.highlighted);
+        let followed = moved.is_some();
+        if let Some((tail, (was, len))) = moved {
+            if early && !self.touched && self.query.is_empty() && !enter && !pointer {
+                self.selected = 0;
+                self.scroll_reset = true;
+            } else {
+                // From the end for the tail, which moved; else from the start.
+                let now = if was + tail >= len {
+                    entries.len().checked_sub(len - was)
+                } else {
+                    Some(was)
+                };
+                if let Some(row) = ranked.iter().position(|&i| Some(i) == now) {
+                    self.selected = row;
+                    self.reveal_selected = true;
+                }
+            }
+        }
+        // Enter in the frame where the list grew was pressed at the list as
+        // it was: an arrow in the same frame would choose an unseen row.
+        let (down, up) = if followed && enter {
+            (false, false)
+        } else {
+            (down, up)
+        };
+        self.touched |= down || up;
         if down && !ranked.is_empty() {
             self.selected = (self.selected + 1) % ranked.len();
         }
@@ -189,6 +255,7 @@ impl Palette {
                             r.request_focus();
                         }
                         if r.changed() {
+                            self.touched = true;
                             self.selected = 0;
                         }
 
@@ -263,7 +330,15 @@ impl Palette {
                                             });
                                             ui.unique_id()
                                         });
-                                    let resp = framed.response.interact(egui::Sense::click());
+                                    let resp = ui.interact(
+                                        framed.response.rect,
+                                        egui::Id::unique((
+                                            "text3-palette-row",
+                                            self.generation,
+                                            row,
+                                        )),
+                                        egui::Sense::click(),
+                                    );
                                     // The option node below speaks for the row.
                                     ui.ctx().accesskit_node_builder(resp.id, |n| n.set_hidden());
                                     let rect = resp.rect;
@@ -299,6 +374,7 @@ impl Palette {
                                         && ctx.input(|i| i.pointer.delta() != egui::Vec2::ZERO)
                                     {
                                         self.selected = row;
+                                        self.touched = true;
                                     }
                                     if resp.clicked() && e.enabled {
                                         chosen = Some(e.action);
@@ -311,6 +387,7 @@ impl Palette {
                         }
                     });
             });
+        self.highlighted = ranked.get(self.selected).map(|&i| (i, entries.len()));
         if enter
             && let Some(&i) = ranked.get(self.selected)
             && entries[i].enabled

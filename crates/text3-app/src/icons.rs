@@ -1021,6 +1021,14 @@ pub fn of(action: MenuAction) -> Option<&'static [Seg]> {
             Line(&[(2.0, 12.0), (9.0, 12.0)]),
             Line(&[(11.0, 5.0), (14.0, 8.0), (11.0, 11.0)]),
         ],
+        // The recipe's lines with a plus: one more of your own.
+        A::CopyExampleRecipe => &[
+            Line(&[(2.0, 4.0), (9.0, 4.0)]),
+            Line(&[(2.0, 8.0), (7.0, 8.0)]),
+            Line(&[(2.0, 12.0), (9.0, 12.0)]),
+            Line(&[(9.0, 8.0), (15.0, 8.0)]),
+            Line(&[(12.0, 5.0), (12.0, 11.0)]),
+        ],
         A::OpenRecipesFolder => &[Closed(&[
             (1.5, 4.0),
             (6.0, 4.0),

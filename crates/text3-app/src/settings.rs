@@ -189,6 +189,9 @@ pub struct Settings {
     pub icon_pack: Option<String>,
     /// Show the character and word count in the status bar.
     pub show_counts: bool,
+    /// The built-in example recipes are listed in the palette and Run
+    /// Recipe… (#1028; on by default).
+    pub show_example_recipes: bool,
     /// The first-start offer to become the default app was answered
     /// (or `--default-apps` was run), so it is not shown again (#164).
     pub default_apps_asked: bool,
@@ -250,6 +253,7 @@ impl Default for Settings {
             color_theme: None,
             icon_pack: None,
             show_counts: true,
+            show_example_recipes: true,
             default_apps_asked: false,
             updates_asked: false,
             support_note_seen_version: None,
@@ -348,6 +352,9 @@ impl Settings {
         }
         if !self.suggest_words {
             out.push_str("suggest_words=false\n");
+        }
+        if !self.show_example_recipes {
+            out.push_str("show_example_recipes=false\n");
         }
         if let Some(f) = &self.editor_font {
             out.push_str(&format!("editor_font={f}\n"));
@@ -469,6 +476,7 @@ impl Settings {
                 "suggest_words" => s.suggest_words = v.parse().unwrap_or(true),
                 "hot_exit" => s.hot_exit = v.parse().unwrap_or(true),
                 "show_counts" => s.show_counts = v.parse().unwrap_or(true),
+                "show_example_recipes" => s.show_example_recipes = v.parse().unwrap_or(true),
                 "default_apps_asked" => s.default_apps_asked = v.parse().unwrap_or(false),
                 "updates_asked" => s.updates_asked = v.parse().unwrap_or(false),
                 "support_note_seen_version" if !v.is_empty() && v.len() <= 40 => {
@@ -708,6 +716,7 @@ mod tests {
             color_theme: Some("nord".into()),
             icon_pack: Some("outline-lite".into()),
             show_counts: false,
+            show_example_recipes: false,
             default_apps_asked: true,
             updates_asked: true,
             support_note_seen_version: Some("0.2.5".into()),
