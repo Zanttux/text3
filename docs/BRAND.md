@@ -102,7 +102,10 @@ Retired: paper #FFF7E5, meadow #D4E4B4 and the mascot's artwork palette.
 The README's bar charts draw Text³ in `ochre` and every other editor in
 grey, with ink values beside the bars; its banner
 (`assets/brand/readme-banner.svg`, `scripts/make-icons.py`) sets the
-unchanged lockup on neutral gray beside an ochre field (#1099).
+unchanged lockup on neutral gray beside an ochre field with a cube of
+code, a Markdown preview and a table (#1099). The cube is an
+illustration, never a mark or an icon. It stands still; the banner's
+only motion, a caret and a passing light, ends within 5 seconds.
 The performance scoreboard (performance page, website) ranks with ochre, not green:
 rank 1 an `ochre` disc with an `ink` numeral (7:1), rank 2 a ring in
 `ochre-text-light` (`ochre-text-dark` on dark), lower ranks a grey ring.

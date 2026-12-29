@@ -484,7 +484,8 @@ def readme_banner(back, cube):
     """The top of the README (#1099): "Text Cubed" as a picture, never used
     as a mark. back and cube are PNG bytes, so the text needs no font. The
     cubes stand still (owner, 2026-12-29); only the caret blinks and a light
-    passes, and neither does for people who ask for less motion."""
+    passes, both over within 5 s (WCAG 2.2.2), and neither for people who
+    ask for less motion."""
     (w, h), (cx, cy, s) = BANNER, CUBE
     a = math.cos(math.pi / 6) * s
     pale, mid, dark = ("#C0761A", "#DE962E", "#F9CF86"), ("#AE6917", "#CD8425", "#F0BA62"), ("#1E1E19", "#38382F", "#5C5C50")
@@ -505,9 +506,9 @@ def readme_banner(back, cube):
     sweep = (f'<g clip-path="url(#hex)"><path class="l" d="M{cx - 420} 0h110l-160 {h}h-110Z" fill="{WHITE}" '
              'opacity=".28" filter="url(#haze)"/></g>')
     style = ("<style>@keyframes b{50%{opacity:0}}"
-             "@keyframes l{0%,55%{transform:translateX(0)}85%,to{transform:translateX(1000px)}}"
-             ".b{animation:b 1.2s steps(1) infinite}"
-             ".l{animation:l 14s ease-in-out infinite}"
+             "@keyframes l{to{transform:translateX(1000px)}}"
+             ".b{animation:b 1.2s steps(1) 4}"
+             ".l{animation:l 3.6s ease-in-out 1s forwards}"
              "@media (prefers-reduced-motion:reduce){*{animation:none!important}}</style>")
     defs = ('<filter id="soft" x="-50%" y="-50%" width="200%" height="200%"><feGaussianBlur stdDeviation="24"/></filter>'
             '<filter id="haze" x="-50%" y="-50%" width="200%" height="200%"><feGaussianBlur stdDeviation="14"/></filter>'
