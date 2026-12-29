@@ -5,13 +5,18 @@
 # windows-scenes.py has written the scenes to -Root:
 #
 #   powershell -ExecutionPolicy Bypass -File shoot-windows.ps1 `
-#       -Exe C:\path\to\text3.exe -Root C:\Users\text3\shots [-Scene 3-find,6-log]
+#       -Exe C:\path\to\text3.exe -Root C:\Users\text3\shots [-Scene 08-find,06-log]
 #
 # The screen must be 1920x1080 at 100 % scaling. Each scene starts
 # text3.exe with the scene's own config and recovery folder (never the
 # user's), maximises the window with the taskbar set to auto-hide, and
 # saves the window as -Root\out\<scene>.png. The taskbar setting is
 # restored at the end.
+#
+# The scenes t1-... to t7-... are the trailer's (-Scene trailer runs them
+# all): the window is 1920x960, and every state is saved as
+# -Root\out\trailer\<scene>-<n>.png with its time in <scene>.txt, which
+# trailer.py reads on the Mac.
 
 param(
     [Parameter(Mandatory = $true)][string]$Exe,
@@ -67,6 +72,16 @@ public static class W {
       if (p == pid && IsWindowVisible(h) && GetWindowTextLength(h) > 0) { found = h; return false; } return true; }, IntPtr.Zero);
     return found;
   }
+  [DllImport("user32.dll")] static extern bool SetWindowPos(IntPtr h, IntPtr after, int x, int y, int w, int hh, uint f);
+  // Place the window so that its visible frame (without the invisible
+  // resize borders) is this rectangle.
+  public static void Place(IntPtr h, int x, int y, int cx, int cy) {
+    ShowWindow(h, 1);
+    for (int i = 0; i < 2; i++) {
+      RECT w, v; GetWindowRect(h, out w); DwmGetWindowAttribute(h, 9, out v, 16);
+      SetWindowPos(h, IntPtr.Zero, x - (v.l - w.l), y - (v.t - w.t), cx + (v.l - w.l) + (w.r - v.r), cy + (v.t - w.t) + (w.b - v.b), 0x4);
+      System.Threading.Thread.Sleep(500);
+    } }
   public static void Front(IntPtr h) { keybd_event(0x12, 0, 0, UIntPtr.Zero); keybd_event(0x12, 0, 2, UIntPtr.Zero); SetForegroundWindow(h); }
   // egui needs the pointer move, the press and the release in separate frames.
   public static void Click(int x, int y) {
@@ -134,11 +149,12 @@ function Start-Text3([string]$name, [string[]]$arguments) {
     }
     if ($script:hwnd -eq [IntPtr]::Zero) { throw "$name`: no window" }
     Start-Sleep -Seconds 5  # a restored session may still resize the window
-    for ($i = 0; $i -lt 10 -and -not [W]::IsZoomed($script:hwnd); $i++) {
+    if ($script:trailer) { [W]::Place($script:hwnd, 0, 0, 1920, 960) }
+    for ($i = 0; -not $script:trailer -and $i -lt 10 -and -not [W]::IsZoomed($script:hwnd); $i++) {
         [W]::ShowWindow($script:hwnd, 3) | Out-Null  # SW_MAXIMIZE
         Start-Sleep -Milliseconds 500
     }
-    if (-not [W]::IsZoomed($script:hwnd)) { throw "$name`: window not maximised" }
+    if (-not $script:trailer -and -not [W]::IsZoomed($script:hwnd)) { throw "$name`: window not maximised" }
     Front
     [W]::SetCursorPos(1000, 700) | Out-Null       # in the text, away from tool tips
     Start-Sleep -Seconds 1
@@ -148,24 +164,49 @@ function Start-Text3([string]$name, [string[]]$arguments) {
     Keys "{RIGHT}" 200
 }
 
+# The window's image. PrintWindow now and then returns an all-black one:
+# take it again.
+function Grab([string]$name, [int]$height) {
+    for ($i = 0; $i -lt 10; $i++) {
+        $bmp = [W]::Capture($script:hwnd)
+        if ($bmp.Width -ne 1920 -or $bmp.Height -ne $height) {
+            throw "$name`: window is $($bmp.Width)x$($bmp.Height), want 1920x$height"
+        }
+        $seen = @{}
+        foreach ($x in 100, 500, 960, 1400, 1800) { foreach ($y in 20, 300, 600, ($height - 20)) { $seen[$bmp.GetPixel($x, $y).ToArgb()] = 1 } }
+        if ($seen.Count -gt 1) { return $bmp }
+        $bmp.Dispose()
+        [W]::RedrawWindow($script:hwnd, [IntPtr]::Zero, [IntPtr]::Zero, 0x85) | Out-Null  # INVALIDATE|ERASE|UPDATENOW
+        [W]::SetCursorPos(1000 + $i, 700) | Out-Null; Start-Sleep -Seconds 1
+    }
+    throw "$name`: the window capture stays blank"
+}
+
+# Trailer: save the present state, shown for $seconds.
+function Frame([double]$seconds) {
+    $dir = Join-Path $out "trailer"
+    New-Item -ItemType Directory -Force $dir | Out-Null
+    $file = "{0}-{1:d2}.png" -f $script:beat, $script:count++
+    $bmp = Grab $file 960
+    $bmp.Save((Join-Path $dir $file), [System.Drawing.Imaging.ImageFormat]::Png)
+    $bmp.Dispose()
+    $line = [string]::Format([Globalization.CultureInfo]::InvariantCulture, "{0} {1}", $file, $seconds)
+    Add-Content -Encoding Ascii (Join-Path $dir "$($script:beat).txt") $line
+}
+
+# Trailer: type one character at a time, one image for each (8 a second).
+function TypeFrames([string]$text) {
+    foreach ($c in $text.ToCharArray()) {
+        Keys ([string]$c -replace '[+^%~(){}\[\]]', '{$0}') 150
+        Frame 0.125
+    }
+}
+
 function Shoot([string]$name) {
     if (-not [W]::IsZoomed($script:hwnd)) { [W]::ShowWindow($script:hwnd, 3) | Out-Null; Start-Sleep -Seconds 2 }
     [W]::SetCursorPos(1000, 700) | Out-Null
     Start-Sleep -Seconds 1
-    # PrintWindow now and then returns an all-black image; take it again.
-    for ($i = 0; $i -lt 10; $i++) {
-        $bmp = [W]::Capture($script:hwnd)
-        $seen = @{}
-        foreach ($x in 100, 500, 960, 1400, 1800) { foreach ($y in 20, 300, 600, 1060) { $seen[$bmp.GetPixel($x, $y).ToArgb()] = 1 } }
-        if ($seen.Count -gt 1) { break }
-        $bmp.Dispose(); $bmp = $null
-        [W]::RedrawWindow($script:hwnd, [IntPtr]::Zero, [IntPtr]::Zero, 0x85) | Out-Null  # INVALIDATE|ERASE|UPDATENOW
-        [W]::SetCursorPos(1000 + $i, 700) | Out-Null; Start-Sleep -Seconds 1
-    }
-    if (-not $bmp) { throw "$name`: the window capture stays blank" }
-    if ($bmp.Width -ne 1920 -or $bmp.Height -ne 1080) {
-        throw "$name`: window is $($bmp.Width)x$($bmp.Height), want 1920x1080"
-    }
+    $bmp = Grab $name 1080
     $file = Join-Path $out "$name.png"
     if ($env:TEXT3_SHOT_DEBUG) {
         $scr = New-Object System.Drawing.Bitmap 1920, 1080
@@ -184,41 +225,84 @@ function Stop-Text3 {
     }
 }
 
+# Open the src folder in the sidebar and go back to the text.
+function OpenSrc([int]$y) {
+    [W]::Click(27, $y); Start-Sleep -Milliseconds 500
+    Keys "{ESC}"
+    [W]::SetCursorPos(1000, 700) | Out-Null; Start-Sleep -Milliseconds 500
+}
+
+function OpenLog {
+    Keys "^+p"; Keys "Open in Log Viewer"; Keys "{ENTER}" 200
+    # Type the path only into the Open dialog (#32770), escaped for SendKeys.
+    for ($i = 0; $i -lt 50 -and [W]::FrontClass() -ne "#32770"; $i++) { Start-Sleep -Milliseconds 200 }
+    if ([W]::FrontClass() -ne "#32770") { throw "log: no Open dialog" }
+    Start-Sleep -Milliseconds 500
+    $path = (Join-Path $samples "server.log") -replace '[+^%~(){}\[\]]', '{$0}'
+    [System.Windows.Forms.SendKeys]::SendWait($path)
+    Start-Sleep -Milliseconds 500
+    if ([W]::FrontClass() -ne "#32770") { throw "log: the Open dialog lost focus" }
+    [System.Windows.Forms.SendKeys]::SendWait("{ENTER}")
+    Start-Sleep -Seconds 2
+}
+
 $scenes = [ordered]@{
-    "1-editor"   = @{}
-    "2-markdown" = @{ act = { Keys "^+v" 1500 } }
-    "3-find"     = @{ act = {
+    "01-editor"   = @{ act = { OpenSrc 134 } }
+    "02-markdown" = @{ act = { Keys "^+v" 1500 } }
+    "03-folder"   = @{ act = { Keys "^+p"; Keys "Find in Folder"; Keys "{ENTER}" 1000; Keys "Selections" 300; Keys "{ENTER}" 1500 } }
+    "04-csv"      = @{ act = { Keys "^+p"; Keys "Structured View"; Keys "{ENTER}" 1000 } }
+    "05-compare"  = @{ args = @("--diff", (Join-Path $samples "release-notes.md"),
+            (Join-Path $samples "release-notes-draft.md")) }
+    # A filter that keeps every level, so all the level colours show.
+    "06-log"      = @{ act = { OpenLog; Keys "^f"; Keys "auth" 1000 } }
+    "07-palette"  = @{ act = { Keys "^+p"; Keys "code" 800 } }
+    "08-find"     = @{ act = {
             Keys "^h"
             Keys "selection\w*"
             ClickNamed "Regular expression" 523 98
             ClickNamed "Replace with" 217 127
             Keys "range"
         } }
-    "4-csv"      = @{ act = { Keys "^+p"; Keys "Structured View"; Keys "{ENTER}" 1000 } }
     # A restored split highlights only the focused pane until the other
     # one has had focus once: visit it and come back.
-    "5-split"    = @{ act = { Keys "{F6}" 800; Keys "+{F6}" 800 } }
-    "6-log"      = @{ act = {
-            Keys "^+p"; Keys "Open in Log Viewer"; Keys "{ENTER}" 200
-            # Type the path only into the Open dialog (#32770), escaped for SendKeys.
-            for ($i = 0; $i -lt 50 -and [W]::FrontClass() -ne "#32770"; $i++) { Start-Sleep -Milliseconds 200 }
-            if ([W]::FrontClass() -ne "#32770") { throw "6-log: no Open dialog" }
-            Start-Sleep -Milliseconds 500
-            $path = (Join-Path $samples "server.log") -replace '[+^%~(){}\[\]]', '{$0}'
-            [System.Windows.Forms.SendKeys]::SendWait($path)
-            Start-Sleep -Milliseconds 500
-            if ([W]::FrontClass() -ne "#32770") { throw "6-log: the Open dialog lost focus" }
-            [System.Windows.Forms.SendKeys]::SendWait("{ENTER}")
-            Start-Sleep -Seconds 2
-            # A filter that keeps every level, so all the level colours show.
-            Keys "^f"; Keys "auth" 1000
+    "09-split"    = @{ act = { Keys "{F6}" 800; Keys "+{F6}" 800 } }
+    "10-contrast" = @{}
+    # The trailer. The last image of a scene stays until its time is full.
+    "t1-goto"     = @{ act = {
+            OpenSrc 141
+            Frame 5
+            Keys "^t" 1200; Frame 0.8
+            TypeFrames "release"; Start-Sleep -Milliseconds 500; Frame 1.5
+            Keys "{ENTER}" 1500; Frame 2
         } }
-    "7-compare"  = @{ args = @("--diff", (Join-Path $samples "release-notes.md"),
-            (Join-Path $samples "release-notes-draft.md")) }
-    "8-contrast" = @{}
+    "t2-carets"   = @{ act = {
+            OpenSrc 141
+            Frame 1.5
+            foreach ($n in 1..3) { Keys "^d" 400; Frame 1 }
+            TypeFrames "caret"; Start-Sleep -Milliseconds 800; Frame 2
+        } }
+    "t3-markdown" = @{ act = {
+            Frame 2.5  # a Markdown file opens with its preview
+            Keys "{ENTER}" 500; Frame 0.4
+            TypeFrames "- [ ] Announce the release"; Start-Sleep -Milliseconds 800; Frame 2
+        } }
+    "t4-csv"      = @{ act = {
+            Frame 1
+            Keys "^+p" 800; Frame 0.4
+            TypeFrames "Structured"; Frame 0.8
+            Keys "{ENTER}" 1200; Frame 2
+        } }
+    "t5-log"      = @{ act = {
+            OpenLog; Frame 1.5
+            Keys "^f" 600; Frame 0.5
+            TypeFrames "ERROR"; Start-Sleep -Milliseconds 1000; Frame 2
+        } }
+    "t6-light"    = @{ act = { OpenSrc 141; Frame 2.5 } }
+    "t7-contrast" = @{ act = { OpenSrc 141; Frame 2.5 } }
 }
 $Scene = @($Scene | ForEach-Object { $_ -split ',' } | Where-Object { $_ })  # -File passes "a,b" as one string
-if (-not $Scene) { $Scene = @($scenes.Keys) }
+if (-not $Scene) { $Scene = @($scenes.Keys | Where-Object { $_ -notlike "t*" }) }
+if ("$Scene" -eq "trailer") { $Scene = @($scenes.Keys | Where-Object { $_ -like "t*" }) }
 # After the first capture in a process, PrintWindow tends to return black
 # images on this VM: give each scene a process of its own, with retries.
 if ($Scene.Count -gt 1) {
@@ -251,11 +335,14 @@ try {
     foreach ($name in $Scene) {
         $s = $scenes[$name]
         if (-not $s) { throw "unknown scene $name; scenes: $($scenes.Keys -join ', ')" }
+        $script:trailer = $name -like "t*"
+        $script:beat = $name; $script:count = 0
+        if ($script:trailer) { Remove-Item (Join-Path $out "trailer\$name*") -ErrorAction SilentlyContinue }
         try {
             Start-Text3 $name $s.args
             if ($s.act) { & $s.act }
             Start-Sleep -Seconds 1
-            Shoot $name
+            if (-not $script:trailer) { Shoot $name }
         } finally { Stop-Text3 }
     }
 } finally { [W]::SetTaskbarState($taskbar); $keep.Close() }

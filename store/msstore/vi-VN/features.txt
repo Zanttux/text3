@@ -10,7 +10,7 @@ Văn bản chưa lưu vẫn còn sau sự cố và quay lại ở lần khởi �
 Lịch sử cục bộ giữ các phiên bản đã lưu trước đó trên máy tính của bạn để bạn có thể khôi phục
 UTF-8, UTF-16 và các bảng mã cũ như Windows-1252 và Shift_JIS
 Mã nguồn, chia đôi và xem trước, với bảng, danh sách công việc, khối mã có màu và hình ảnh cục bộ
-Lưu đồ, sơ đồ tuần tự, trạng thái và lớp Mermaid, được vẽ gốc
+Lưu đồ, sơ đồ tuần tự, trạng thái và lớp Mermaid, được vẽ trực tiếp trong ứng dụng
 Tô sáng cú pháp cho 39 ngôn ngữ
 Kiểm tra, định dạng và rút gọn JSON, giữ nguyên số và khóa như khi viết
 Cây JSON, XML và YAML có thể chỉnh sửa và lưới CSV có thể chỉnh sửa

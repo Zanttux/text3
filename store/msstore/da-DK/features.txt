@@ -9,7 +9,7 @@ Gemning er atomisk, og Text³ overskriver ikke en fil, som et andet program har 
 Ikke-gemt tekst overlever et nedbrud og kommer tilbage ved næste start
 Lokal historik gemmer tidligere gemte versioner på din pc, så du kan gendanne dem
 UTF-8, UTF-16 og ældre tegnkodninger som Windows-1252 og Shift_JIS
-Kilde, opdelt visning og eksempel med tabeller, opgavelister, farvede kodeblokke og lokale billeder
+Kilde, opdelt visning og forhåndsvisning med tabeller, opgavelister, farvede kodeblokke og lokale billeder
 Mermaid-rutediagrammer, sekvens-, tilstands- og klassediagrammer, tegnet indbygget
 Syntaksfremhævning for 39 sprog
 Valider, formatér og minimer JSON, så tal og nøgler bevares som skrevet
