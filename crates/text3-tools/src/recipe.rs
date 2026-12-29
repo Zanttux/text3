@@ -108,8 +108,10 @@ impl Step {
         }
     }
 
-    /// Apply this step. Pure: the same text gives the same result.
-    pub fn apply(&self, text: &str) -> Result<String, StepFailure> {
+    /// Apply this step. Pure: the same text gives the same result. Line
+    /// breaks a step puts in are `newline`, the document's; the other
+    /// steps keep or take theirs from the text or their arguments.
+    pub fn apply(&self, text: &str, newline: &str) -> Result<String, StepFailure> {
         let converts = matches!(
             self,
             Step::Base64Encode
@@ -133,8 +135,7 @@ impl Step {
                 } else {
                     " ".repeat(usize::from(*indent))
                 };
-                let nl = if text.contains("\r\n") { "\r\n" } else { "\n" };
-                json::format(text, &unit, nl)?
+                json::format(text, &unit, newline)?
             }
             Step::JsonMinify => json::minify(text)?,
             Step::SortLines { descending } => crate::sort_lines(text, *descending),
@@ -249,19 +250,27 @@ impl RunError {
     }
 }
 
-/// Run every step in order. `cancelled` is polled before each step; the
-/// input is only borrowed, so any error leaves it untouched.
-pub fn run(recipe: &Recipe, input: &str, cancelled: &dyn Fn() -> bool) -> Result<String, RunError> {
+/// Run every step in order. `newline` is the line ending of the document
+/// `input` is from ([`Step::apply`]). `cancelled` is polled before each
+/// step; the input is only borrowed, so any error leaves it untouched.
+pub fn run(
+    recipe: &Recipe,
+    input: &str,
+    newline: &str,
+    cancelled: &dyn Fn() -> bool,
+) -> Result<String, RunError> {
     let mut text = input.to_owned();
     for (i, step) in recipe.steps.iter().enumerate() {
         if cancelled() {
             return Err(RunError::Cancelled);
         }
-        text = step.apply(&text).map_err(|failure| RunError::Step {
-            step: i + 1,
-            id: step.id(),
-            failure,
-        })?;
+        text = step
+            .apply(&text, newline)
+            .map_err(|failure| RunError::Step {
+                step: i + 1,
+                id: step.id(),
+                failure,
+            })?;
         if text.len() > MAX_INTERMEDIATE_BYTES {
             return Err(RunError::TooLarge {
                 step: i + 1,
@@ -575,7 +584,7 @@ mod tests {
         .unwrap();
         assert_eq!(r.name, "Chain");
         assert_eq!(r.steps.len(), 3);
-        let out = run(&r, &input, &no_cancel).unwrap();
+        let out = run(&r, &input, "\n", &no_cancel).unwrap();
         assert_eq!(out, "}\n{\n \"b\": 1,\n \"a\": 2");
     }
 
@@ -708,7 +717,7 @@ mod tests {
         ))
         .unwrap();
         let input = String::from("not json");
-        let e = run(&r, &input, &no_cancel).unwrap_err();
+        let e = run(&r, &input, "\n", &no_cancel).unwrap_err();
         assert!(matches!(
             e,
             RunError::Step {
@@ -722,7 +731,7 @@ mod tests {
 
         let r = parse(&recipe(r#"{"id":"convert.base64_decode"}"#)).unwrap();
         assert!(matches!(
-            run(&r, "***", &no_cancel),
+            run(&r, "***", "\n", &no_cancel),
             Err(RunError::Step {
                 step: 1,
                 failure: StepFailure::Convert(_),
@@ -734,11 +743,11 @@ mod tests {
     #[test]
     fn cancellation_runs_nothing_and_empty_recipe_is_identity() {
         let r = parse(&recipe(r#"{"id":"text.upper_case"}"#)).unwrap();
-        let e = run(&r, "a", &|| true).unwrap_err();
+        let e = run(&r, "a", "\n", &|| true).unwrap_err();
         assert_eq!(e, RunError::Cancelled);
         assert_eq!(e.code(), "recipe-cancelled");
         let empty = parse(&recipe("")).unwrap();
-        assert_eq!(run(&empty, "a\r\nb", &no_cancel).unwrap(), "a\r\nb");
+        assert_eq!(run(&empty, "a\r\nb", "\n", &no_cancel).unwrap(), "a\r\nb");
     }
 
     #[test]
@@ -747,14 +756,14 @@ mod tests {
             r#"{"id":"lines.unique"},{"id":"lines.trim_trailing"},{"id":"lines.convert_newlines","args":{"to":"crlf"}},{"id":"text.lower_case"}"#,
         ))
         .unwrap();
-        assert_eq!(run(&r, "B \nB \nA", &no_cancel).unwrap(), "b\r\na");
+        assert_eq!(run(&r, "B \nB \nA", "\n", &no_cancel).unwrap(), "b\r\na");
     }
 
     #[test]
     fn remove_empty_lines_step() {
         let r = parse(&recipe(r#"{"id":"lines.remove_empty"}"#)).unwrap();
         assert_eq!(
-            run(&r, "a\n\n  \t \nb\r\nc", &no_cancel).unwrap(),
+            run(&r, "a\n\n  \t \nb\r\nc", "\n", &no_cancel).unwrap(),
             "a\nb\r\nc"
         );
     }
@@ -763,13 +772,19 @@ mod tests {
     fn reverse_lines_step() {
         let r = parse(&recipe(r#"{"id":"lines.reverse"}"#)).unwrap();
         assert_eq!(r.steps[0].id(), "lines.reverse");
-        assert_eq!(run(&r, "a\nb\nc\n", &no_cancel).unwrap(), "c\nb\na\n");
-        assert_eq!(run(&r, "a\r\nb\r\nc", &no_cancel).unwrap(), "c\r\nb\r\na");
+        assert_eq!(run(&r, "a\nb\nc\n", "\n", &no_cancel).unwrap(), "c\nb\na\n");
+        assert_eq!(
+            run(&r, "a\r\nb\r\nc", "\n", &no_cancel).unwrap(),
+            "c\r\nb\r\na"
+        );
     }
 
     #[test]
     fn timestamp_step_is_utc() {
         let r = parse(&recipe(r#"{"id":"convert.timestamp"}"#)).unwrap();
-        assert_eq!(run(&r, "0", &no_cancel).unwrap(), "1970-01-01T00:00:00Z");
+        assert_eq!(
+            run(&r, "0", "\n", &no_cancel).unwrap(),
+            "1970-01-01T00:00:00Z"
+        );
     }
 }

@@ -10,9 +10,6 @@ use text3_tools::recipe::{self, Step};
 
 use crate::recipes::{self, MAX_FILES, SUFFIX};
 
-/// Most actions remembered for one tab: well over [`recipe::MAX_STEPS`],
-/// so a run that is too long to save is still seen to be one.
-const KEPT: usize = 256;
 /// Longest file name stem, in bytes.
 const SLUG_BYTES: usize = 100;
 
@@ -49,7 +46,9 @@ struct Done {
 /// The saveable actions of one tab. A chain, not a log: each entry says
 /// which history position it started from and which it made, so typing,
 /// Undo and Redo need no hooks. Whatever else changes the text leaves the
-/// document at a position no entry made.
+/// document at a position no entry made. No limit of its own: an entry
+/// lives no longer than its undo step, and dropping older ones would pass
+/// the rest of a run off as all of it.
 #[derive(Debug, Clone, Default)]
 pub struct History(Vec<Done>);
 
@@ -66,9 +65,6 @@ impl History {
             d.after.document == after.document
                 && d.after.edit.and_then(|e| doc.is_applied(e)) == Some(true)
         });
-        if self.0.len() == KEPT {
-            self.0.remove(0);
-        }
         self.0.push(Done {
             before,
             after,
@@ -237,6 +233,21 @@ mod tests {
         let mut other = Document::from_saved_text("x");
         edit(&mut other, "a");
         assert!(h.run(&other).is_empty());
+    }
+
+    /// However long the history, a run is whole or too long, never the
+    /// end of one passed off as all of it.
+    #[test]
+    fn a_long_history_never_shortens_a_run() {
+        let mut doc = Document::from_saved_text("x");
+        let mut h = History::default();
+        for _ in 0..300 {
+            act(&mut h, &mut doc, SORT);
+        }
+        for _ in 0..240 {
+            doc.undo();
+        }
+        assert_eq!(h.run(&doc).len(), 60);
     }
 
     #[test]

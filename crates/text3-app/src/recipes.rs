@@ -364,12 +364,18 @@ pub struct Job {
 
 impl Job {
     /// Run `recipe` on each non-empty text of `inputs`; empty ones stay
-    /// empty. With `preview_lines` the worker also works out that many
+    /// empty. `newline` is the document's line ending. With `preview_lines` the worker also works out that many
     /// changed lines. Nothing is shared with the document.
-    pub fn start(recipe: Recipe, inputs: Vec<String>, preview_lines: Option<usize>) -> Job {
+    pub fn start(
+        recipe: Recipe,
+        inputs: Vec<String>,
+        newline: &'static str,
+        preview_lines: Option<usize>,
+    ) -> Job {
         Self::spawn(
             recipe,
             inputs,
+            newline,
             preview_lines,
             Arc::new(AtomicBool::new(false)),
         )
@@ -378,6 +384,7 @@ impl Job {
     fn spawn(
         recipe: Recipe,
         inputs: Vec<String>,
+        newline: &'static str,
         preview_lines: Option<usize>,
         cancel: Arc<AtomicBool>,
     ) -> Job {
@@ -395,7 +402,7 @@ impl Job {
                         if t.is_empty() {
                             Ok(String::new())
                         } else {
-                            recipe::run(&recipe, t, &stop)
+                            recipe::run(&recipe, t, newline, &stop)
                         }
                     })
                     .collect();
@@ -570,7 +577,7 @@ mod tests {
             assert!(e.example);
             let recipe = e.recipe.unwrap_or_else(|x| panic!("{slug}: {x:?}"));
             assert_eq!(
-                recipe::run(&recipe, input, &|| false).unwrap(),
+                recipe::run(&recipe, input, "\n", &|| false).unwrap(),
                 output,
                 "{slug}"
             );
@@ -656,6 +663,7 @@ mod tests {
         let job = Job::start(
             r,
             vec!["Zm9v".into(), String::new(), "YmFy".into()],
+            "\n",
             Some(10),
         );
         let d = wait(&job).unwrap();
@@ -666,7 +674,7 @@ mod tests {
     #[test]
     fn one_failing_selection_fails_the_whole_run() {
         let r = recipe::parse(B64).unwrap();
-        let job = Job::start(r, vec!["Zm9v".into(), "!!".into()], None);
+        let job = Job::start(r, vec!["Zm9v".into(), "!!".into()], "\n", None);
         assert!(matches!(
             wait(&job),
             Err(Failure::Run(RunError::Step { step: 1, .. }))
@@ -679,6 +687,7 @@ mod tests {
         let job = Job::spawn(
             r,
             vec!["Zm9v".into(); 50],
+            "\n",
             None,
             Arc::new(AtomicBool::new(true)),
         );

@@ -897,6 +897,16 @@ impl Editor {
         }
     }
 
+    /// The line ending a text tool or recipe puts in: the document's, LF
+    /// when it has none or a mix.
+    pub fn tool_newline(&self) -> &'static str {
+        match self.line_ending() {
+            LineEnding::CrLf => "\r\n",
+            LineEnding::Cr => "\r",
+            _ => "\n",
+        }
+    }
+
     /// Replace the tool range with `f(text)` as one undoable edit. Returns
     /// whether anything changed. A selection stays selected around the
     /// result; a whole-document change leaves the caret at the start.

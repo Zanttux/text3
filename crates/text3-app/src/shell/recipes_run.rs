@@ -32,7 +32,7 @@ impl Running {
     pub(super) fn for_test(s: &mut Shell, entry: &RecipeEntry) -> Running {
         let input = s.editor().recipe_input().unwrap();
         Running {
-            job: Job::start(entry.recipe.clone().unwrap(), Vec::new(), None),
+            job: Job::start(entry.recipe.clone().unwrap(), Vec::new(), "\n", None),
             tab: s.ws.active().id,
             name: entry.name.clone(),
             input,
@@ -385,7 +385,8 @@ impl Shell {
         };
         let bytes: usize = input.texts.iter().map(String::len).sum();
         let preview = recipes::needs_preview(input.whole, bytes).then_some(PREVIEW_LINES);
-        let job = Job::start(recipe, input.texts.clone(), preview);
+        let newline = self.editor().tool_newline();
+        let job = Job::start(recipe, input.texts.clone(), newline, preview);
         self.recipe_job = Some(Running {
             job,
             tab: self.ws.active().id,

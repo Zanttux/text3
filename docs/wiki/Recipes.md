@@ -24,6 +24,7 @@ the status bar says which step failed and why.
   preview panel as Replace All: the changed lines, then **Apply Recipe** or
   Cancel.
 - All steps and all cursors are one undo step.
+- Line breaks a step adds (Format JSON) are the file's own line endings.
 - Long runs happen in the background. After 300 ms a small window shows
   progress and a Cancel button (Esc also cancels). Cancelling leaves your
   text untouched.

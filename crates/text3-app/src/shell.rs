@@ -1685,11 +1685,7 @@ impl Shell {
     fn run_tool(&mut self, action: MenuAction) {
         use text3_tools::{Newline, json};
         let indent = self.settings.indent();
-        let newline = match self.editor().line_ending() {
-            LineEnding::CrLf => "\r\n",
-            LineEnding::Cr => "\r",
-            _ => "\n",
-        };
+        let newline = self.editor().tool_newline();
         let ok = |s: String| Ok::<_, json::JsonError>(s);
         let result = match action {
             MenuAction::JsonValidate => {

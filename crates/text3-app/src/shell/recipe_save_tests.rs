@@ -127,38 +127,103 @@ fn the_last_actions_are_saved_and_listed() {
     assert!(a.s.recipe_list.is_some() || !rows.is_empty(), "read again");
 }
 
+/// Run `action` on `text[select]`, save it, undo, and run the saved
+/// recipe on the same selection: the text the action and the replay made.
+fn action_and_replay(
+    text: &str,
+    select: std::ops::Range<usize>,
+    action: MenuAction,
+) -> (String, String) {
+    let mut a = App::new(text);
+    a.s.editor_mut().select(select.clone());
+    a.run(action);
+    let ran = a.text();
+    if ran == text {
+        return (ran.clone(), ran);
+    }
+    a.save_as("r");
+    a.run(MenuAction::Undo);
+    assert_eq!(a.text(), text, "{action:?}");
+    a.s.editor_mut().select(select);
+    let dir = text3_app::recipes::user_dir(a.d.path());
+    let source = text3_app::recipes::Source { label: None, dir };
+    let entry = text3_app::recipes::list(&[source]).remove(0);
+    a.s.start_recipe(&entry);
+    for _ in 0..2000 {
+        if a.s.recipe_job.is_none() {
+            break;
+        }
+        std::thread::sleep(std::time::Duration::from_millis(2));
+        a.frame(Vec::new());
+    }
+    (ran, a.text())
+}
+
+/// Format JSON breaks lines as the document does, also when the selection
+/// itself says nothing or something else.
+#[test]
+fn format_json_replays_with_the_documents_line_endings() {
+    let (mut ran, mut replayed, mut expected) = (Vec::new(), Vec::new(), Vec::new());
+    for (text, json, out) in [
+        // A one-line selection in a CRLF file.
+        ("x\r\n{\"a\":1}\r\n", "{\"a\":1}", "{\r\n\t\"a\": 1\r\n}"),
+        // A CR-only file.
+        ("x\r{\"a\":1}\r", "{\"a\":1}", "{\r\t\"a\": 1\r}"),
+        // An LF file with one CRLF inside the JSON.
+        (
+            "x\ny\nz\n{\"a\":1,\r\n\"b\":2}\n",
+            "{\"a\":1,\r\n\"b\":2}",
+            "{\n\t\"a\": 1,\n\t\"b\": 2\n}",
+        ),
+    ] {
+        let start = text.find(json).unwrap();
+        let select = start..start + json.len();
+        let (a, b) = action_and_replay(text, select, MenuAction::JsonFormat);
+        ran.push(a);
+        replayed.push(b);
+        expected.push(text.replace(json, out));
+    }
+    assert_eq!(ran, expected, "the action");
+    assert_eq!(replayed, expected, "the replay");
+}
+
 /// Every action a recipe can repeat gives the same text when the saved
-/// recipe runs on what the action ran on.
+/// recipe runs on what the action ran on, whatever the line endings.
 #[test]
 fn each_saveable_action_replays_as_it_ran() {
     use MenuAction as A;
-    let lines = "b  \r\nA\r\nb\r\n\tc";
-    for (action, text) in [
-        (A::JsonFormat, r#"{"b":1,"a":[2]}"#),
-        (A::JsonMinify, "{ \"a\" : 1 }"),
-        (A::SortLines, lines),
-        (A::SortLinesDesc, lines),
-        (A::UniqueLines, "a\r\nb\r\na"),
-        (A::TrimTrailing, lines),
-        (A::UpperCase, lines),
-        (A::LowerCase, lines),
-        (A::Base64Encode, lines),
-        (A::Base64Decode, "Zm9v"),
-        (A::UrlEncode, lines),
-        (A::UrlDecode, "a%20b"),
-        (A::TimestampUtc, "0"),
-        (A::ToLf, lines),
-        (A::ToCrLf, "a\nb"),
-        (A::IndentToSpaces, "\ta\n\t\tb"),
-        (A::IndentToTabs, "    a\n        b"),
-    ] {
-        let mut a = App::new(text);
-        a.run(action);
-        assert_ne!(a.text(), text, "{action:?}");
-        a.save_as("r");
-        let r = a.saved("r.t3recipe.json");
-        let again = recipe::run(&r, text, &|| false).unwrap();
-        assert_eq!(again, a.text(), "{action:?}");
+    let lines = "b  \nA\nb\n\tc";
+    let encoded = text3_tools::convert::base64_encode("one\ntwo");
+    for eol in ["\n", "\r\n", "\r"] {
+        for (action, text) in [
+            (A::JsonFormat, "{\"b\":1,\n\"a\":[2]}"),
+            (A::JsonMinify, "{ \"a\" : 1,\n\"b\": 2 }"),
+            (A::SortLines, lines),
+            (A::SortLinesDesc, lines),
+            (A::UniqueLines, "a\nb\na"),
+            (A::TrimTrailing, lines),
+            (A::UpperCase, lines),
+            (A::LowerCase, lines),
+            (A::Base64Encode, lines),
+            (A::Base64Decode, encoded.as_str()),
+            (A::UrlEncode, lines),
+            (A::UrlDecode, "a%20b\nc%0Ad"),
+            (A::TimestampUtc, "0"),
+            (A::ToLf, lines),
+            (A::ToCrLf, lines),
+            (A::IndentToSpaces, "\ta\n\t\tb"),
+            (A::IndentToTabs, "    a\n        b"),
+        ] {
+            // Lines around the selection give the document its ending.
+            let inner = text.replace('\n', eol);
+            let all = format!("x{eol}{inner}{eol}y");
+            let start = 1 + eol.len();
+            let select = start..start + inner.chars().count();
+            let (ran, replayed) = action_and_replay(&all, select, action);
+            let unchanged = matches!((action, eol), (A::ToLf, "\n") | (A::ToCrLf, "\r\n"));
+            assert_eq!(ran == all, unchanged, "{action:?} {eol:?}");
+            assert_eq!(replayed, ran, "{action:?} {eol:?}");
+        }
     }
 }
 
