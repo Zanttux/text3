@@ -3297,7 +3297,9 @@ mod tests {
         for (size, ppp, step) in [
             (14.0, 1.0, 1.0),
             (12.0, 2.0, 1.0),
-            (14.0, 2.0, 2.0),
+            (13.5, 2.0, 1.5),
+            (14.0, 2.0, 1.5),
+            (15.0, 2.0, 1.5),
             (16.0, 2.0, 2.0),
         ] {
             let font_id = FontId::monospace(size);
@@ -3340,7 +3342,7 @@ mod tests {
                     }
                     copies += 1;
                     let copy = &new.mesh.vertices[j + 4..j + 8];
-                    assert_eq!((copy[0].pos.x - quad[0].pos.x) * ppp, step);
+                    assert_eq!((copy[0].pos.x - quad[0].pos.x) * ppp, step, "{size}");
                     let cell = a.pos.x + a.advance_width - 1.0 / ppp;
                     for k in [1, 3] {
                         let right = copy[k].pos.x;

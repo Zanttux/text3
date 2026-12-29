@@ -77,7 +77,8 @@ Font styles (#936): the nine syntax keys may add `bold`, `italic` and
 `comment = italic`). Italic is the font's synthetic slant, underline a
 1 px line in the token colour. Bold is synthetic too (#978): each glyph
 of a bold span is drawn a second time one physical pixel to the right
-(two from 27 px text, 13.5 pt on a 2x screen), in the editor and in the
+(1.5 from 27 px text, 13.5 pt on a 2x screen, and two from 31 px), in
+the editor and in the
 Markdown preview's code blocks. Printed code blocks keep italic and
 underline but draw bold as regular. It uses the same face, so columns
 cannot move, and it works with every editor font and fallback glyph with

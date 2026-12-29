@@ -1027,6 +1027,18 @@ impl<'a> ComputerMut<BoldKey<'a>, BoldRow> for Emboldener {
 
 type BoldRows = FrameCache<BoldRow, Emboldener>;
 
+/// How far right the copy goes for text `px` physical pixels tall: 1 px,
+/// 1.5 from 27 (13.5 pt on a 2x screen), 2 from 31 and more for large
+/// text. One pixel is too light at 28 and two close the inner spaces of
+/// `m` and `w` there.
+fn bold_step(px: f32) -> f32 {
+    if (27.0..31.0).contains(&px) {
+        1.5
+    } else {
+        (px / 18.0).round().max(1.0)
+    }
+}
+
 /// `galley` with its bold spans drawn bold: synthetic bold (#978). It
 /// works with any font, needs no bold face and leaves every glyph, so
 /// every column, where it was. Rows are made once and reused while egui
@@ -1036,10 +1048,9 @@ pub fn emboldened(ctx: &egui::Context, galley: Arc<Galley>) -> Arc<Galley> {
     if !sections.iter().any(|s| is_bold(s.format.color)) {
         return galley;
     }
-    // One physical pixel, two from 27 px text (13.5 pt on a 2x screen) up.
     let ppp = galley.pixels_per_point;
     let size = sections.first().map_or(0.0, |s| s.format.font_id.size);
-    let step = (size * ppp / 18.0).round().max(1.0);
+    let step = bold_step(size * ppp);
     let rows: Vec<Option<Arc<Row>>> = ctx.memory_mut(|m| {
         let cache = m.caches.cache::<BoldRows>();
         galley
