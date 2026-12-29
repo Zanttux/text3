@@ -881,6 +881,11 @@ fn big(home: &Home, version: &str) -> PathBuf {
 
 /// What is installed is one of the two sources, whole.
 fn whole(home: &Home, sources: [&Path; 2]) {
+    // Observe between commits. During a commit, the live folder is briefly
+    // called `<id>.text3-kept` while the checked copy takes its place.
+    let staging = home.config().join(STAGING);
+    let observation = work_folder(&staging).unwrap();
+    let lock = Lock::take(&staging).unwrap();
     let live = home.config().join("extensions/demo");
     let installed = hash_folder(&live);
     assert!(
@@ -888,6 +893,8 @@ fn whole(home: &Home, sources: [&Path; 2]) {
         "{:?}",
         from_folder(&live).map(|f| f.len())
     );
+    drop(lock);
+    discard(&home.config(), &observation);
 }
 
 /// Install `dir` into `config`: whether it was reported as installed.

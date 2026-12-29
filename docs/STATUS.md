@@ -58,6 +58,10 @@ verification and the public launch.
   available to the account); the loop falls back to Claude.
 
 ## Done
+- PR #1098 CI repair: the two-process extension install test checks the
+  live package between commits, avoiding the documented temporary rename
+  to `.text3-kept`. `scripts/check.sh` and `cargo test -p text3-app --locked`
+  passed locally on macOS; CI has not rerun because this commit is local.
 - #971 review follow-up: Vim refuses destructive keys on an external selection
   ending inside a grapheme; Escape clears it. Headless editor regressions cover
   both directions. The ASCII motion fast path brings counted horizontal and
