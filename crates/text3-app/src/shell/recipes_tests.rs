@@ -541,6 +541,45 @@ fn a_click_as_the_list_lands_runs_nothing_else() {
     assert!(text == "a  \nb" || text == "a\nb", "{text:?}");
 }
 
+/// Nothing was highlighted (an empty list): Enter as the list lands runs
+/// nothing, because nothing it could run was on screen.
+#[test]
+fn enter_on_an_empty_list_as_it_lands_runs_nothing() {
+    let mut h = Loading::new(MenuAction::RunRecipe);
+    h.s.settings.show_example_recipes = false;
+    h.s.recipe_list = Some(Vec::new());
+    let shown = h.settle();
+    assert_eq!(selected_option(&shown), None);
+    h.land();
+    h.frame(vec![press(egui::Key::Enter)]);
+    assert_eq!(h.text(), "a  \nb");
+    assert!(h.s.palette.open);
+    // The field still takes the keys.
+    h.frame(vec![egui::Event::Text("tidy".into())]);
+    assert_eq!(h.s.palette.query(), "tidy");
+    h.frame(vec![press(egui::Key::Enter)]);
+    assert_eq!(h.text(), "A  \nb");
+}
+
+/// Typed just before the list lands: the highlight does not follow the
+/// top entry of the ranking made before the keystroke.
+#[test]
+fn typing_just_before_the_landing_highlights_the_new_top_entry() {
+    let mut h = Loading::new(MenuAction::CommandPalette);
+    h.settle();
+    h.frame(vec![egui::Event::Text("e".into())]);
+    h.land();
+    let shown = h.settle();
+    assert!(h.s.recipe_listing.is_none(), "landed");
+    let labels = shown
+        .nodes
+        .iter()
+        .filter(|(_, n)| n.role() == egui::accesskit::Role::ListBoxOption)
+        .map(|(_, n)| (n.bounds().unwrap().y0, n.label().unwrap().to_owned()));
+    let top = labels.min_by(|a, b| a.0.total_cmp(&b.0)).unwrap().1;
+    assert_eq!(selected_option(&shown), Some(top));
+}
+
 /// Copy Example Recipe… does not change under the highlight while the
 /// folder is read.
 #[test]
