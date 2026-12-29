@@ -10,15 +10,16 @@
 //! Scope (the keys of the approved design only): Normal, Insert and
 //! Visual (character and line) modes; motions `h j k l w b e 0 $ gg G`
 //! with counts; operators `d c y` with motions and doubled (`dd cc yy`);
-//! `x p P i a I A o O`; `u` and Ctrl+R (as [`Action::Undo`] and
+//! `x X p P i a I A o O`; `u` and Ctrl+R (as [`Action::Undo`] and
 //! [`Action::Redo`]); `.` repeats the last change; Esc resets any pending
-//! state. Positions are `char` indices, columns count `char`s. Lines end at
+//! state. Positions are `char` indices at grapheme boundaries; vertical
+//! columns count grapheme clusters. Lines end at
 //! `\n`, and a `\r` before it belongs to the terminator, so CRLF documents
 //! work with the same motions. A final terminator ends the last line, it
 //! does not start another.
 //!
-//! Visual mode reports its selection as the anchor and the head char; the
-//! head char is part of the selection (as in Vim). Insert mode is handled
+//! Visual mode reports its selection as the anchor and the head cluster; the
+//! head cluster is part of the selection (as in Vim). Insert mode is handled
 //! here as well (characters, Enter, Backspace), so that `.` and counted
 //! inserts can repeat what was typed; the host should route keys here
 //! while the machine is in Insert, and bypass it during IME composition.
@@ -35,8 +36,8 @@
 
 use ropey::Rope;
 
-use crate::Change;
 use crate::words::is_word_char;
+use crate::{Change, grapheme};
 
 /// The modes the machine can be in.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -250,6 +251,51 @@ fn at(r: &Rope, i: usize) -> Option<char> {
     r.get_char(i)
 }
 
+fn next(r: &Rope, i: usize) -> usize {
+    // Two adjacent ASCII chars have a boundary between them except CRLF.
+    // This keeps ordinary long lines out of the Unicode segmenter.
+    if let (Some(a), Some(b)) = (at(r, i), at(r, i + 1))
+        && a.is_ascii()
+        && b.is_ascii()
+        && !(a == '\r' && b == '\n')
+    {
+        return i + 1;
+    }
+    grapheme::next_boundary(r, i)
+}
+
+fn prev(r: &Rope, i: usize) -> usize {
+    if i > 0
+        && at(r, i - 1).is_some_and(|c| c.is_ascii())
+        && at(r, i).is_none_or(|c| c.is_ascii())
+        // A non-ASCII prepend character can join the preceding ASCII char.
+        && (i < 2 || at(r, i - 2).is_some_and(|c| c.is_ascii()))
+        && !(i >= 2 && at(r, i - 1) == Some('\n') && at(r, i - 2) == Some('\r'))
+    {
+        return i - 1;
+    }
+    grapheme::prev_boundary(r, i)
+}
+
+fn step(r: &Rope, mut i: usize, count: usize, limit: usize, forward: bool) -> usize {
+    let span = if forward { i..limit } else { limit..i };
+    if count >= 64 && span.start < span.end && r.slice(span).chunks().all(str::is_ascii) {
+        return if forward {
+            i.saturating_add(count).min(limit)
+        } else {
+            i.saturating_sub(count).max(limit)
+        };
+    }
+    for _ in 0..count {
+        let j = if forward { next(r, i) } else { prev(r, i) };
+        if j == i || (forward && j > limit) || (!forward && j < limit) {
+            break;
+        }
+        i = j;
+    }
+    i
+}
+
 fn line_start(r: &Rope, p: usize) -> usize {
     let mut i = p.min(len(r));
     while i > 0 && at(r, i - 1) != Some('\n') {
@@ -295,32 +341,25 @@ fn norm(r: &Rope, p: usize) -> usize {
     }
     let l = bounds(r, p);
     if l.end > l.start {
-        p.min(l.end - 1).max(l.start)
+        let p = p.min(l.end - 1).max(l.start);
+        if grapheme::is_boundary(r, p) {
+            p
+        } else {
+            prev(r, p)
+        }
     } else {
         l.start
     }
 }
 
-/// The last char of the non-empty range `from..to`; for a CRLF its `\r`,
-/// so that a caret put there is not between the two.
-pub fn last_char(r: &Rope, from: usize, to: usize) -> usize {
-    let i = to - 1;
-    if i > from && at(r, i) == Some('\n') && at(r, i - 1) == Some('\r') {
-        i - 1
-    } else {
-        i
-    }
+/// Start of the last grapheme in a non-empty range.
+pub fn last_char(r: &Rope, _from: usize, to: usize) -> usize {
+    prev(r, to)
 }
 
-/// One past the char at `i`, both chars of a CRLF: a selection that ends
-/// on the line break takes the whole of it.
+/// One past the grapheme at `i`, including both chars of a CRLF.
 pub fn char_end(r: &Rope, i: usize) -> usize {
-    let n = len(r);
-    if at(r, i) == Some('\r') && at(r, i + 1) == Some('\n') {
-        i + 2
-    } else {
-        (i + 1).min(n)
-    }
+    next(r, i)
 }
 
 /// Where `u` and Ctrl+R leave the caret (#1047): at the start of what they
@@ -375,11 +414,15 @@ pub fn caret_after_history(r: &Rope, edits: &[(std::ops::Range<usize>, usize)]) 
 fn first_nonblank(r: &Rope, l: Line) -> usize {
     let mut i = l.start;
     while i < l.end && matches!(at(r, i), Some(' ' | '\t')) {
-        i += 1;
+        i = next(r, i);
     }
     if i >= l.end {
         // A blank line: the last char, as Normal mode keeps the caret on one.
-        return if l.end > l.start { l.end - 1 } else { l.start };
+        return if l.end > l.start {
+            prev(r, l.end)
+        } else {
+            l.start
+        };
     }
     i
 }
@@ -428,18 +471,18 @@ fn word_fwd(r: &Rope, p: usize) -> usize {
     let k = cls(r.char(i));
     if k != 0 {
         while i < n && cls(r.char(i)) == k {
-            i += 1;
+            i = next(r, i);
         }
     }
     while i < n {
         let c = r.char(i);
-        if c == '\n' {
-            i += 1;
+        if c == '\n' || (c == '\r' && at(r, i + 1) == Some('\n')) {
+            i = next(r, i);
             if i < n && empty_line_at(r, i) {
                 break;
             }
         } else if cls(c) == 0 {
-            i += 1;
+            i = next(r, i);
         } else {
             break;
         }
@@ -452,16 +495,16 @@ fn word_end(r: &Rope, p: usize) -> usize {
     if n == 0 {
         return 0;
     }
-    let mut i = p + 1;
+    let mut i = next(r, p);
     while i < n && cls(r.char(i)) == 0 {
-        i += 1;
+        i = next(r, i);
     }
     if i >= n {
-        return n - 1;
+        return prev(r, n);
     }
     let k = cls(r.char(i));
-    while i + 1 < n && cls(r.char(i + 1)) == k {
-        i += 1;
+    while next(r, i) < n && cls(r.char(next(r, i))) == k {
+        i = next(r, i);
     }
     i
 }
@@ -470,7 +513,7 @@ fn word_back(r: &Rope, p: usize) -> usize {
     if p == 0 {
         return 0;
     }
-    let mut i = p - 1;
+    let mut i = prev(r, p);
     loop {
         let c = r.char(i);
         if cls(c) != 0 {
@@ -479,11 +522,11 @@ fn word_back(r: &Rope, p: usize) -> usize {
         if empty_line_at(r, i) || i == 0 {
             return i;
         }
-        i -= 1;
+        i = prev(r, i);
     }
     let k = cls(r.char(i));
-    while i > 0 && cls(r.char(i - 1)) == k {
-        i -= 1;
+    while i > 0 && cls(r.char(prev(r, i))) == k {
+        i = prev(r, i);
     }
     i
 }
@@ -595,7 +638,14 @@ impl Vim {
         }
         let mut ctx = Ctx {
             rope: rope.clone(),
-            caret: caret.min(len(rope)),
+            caret: {
+                let p = caret.min(len(rope));
+                if self.mode.0 != Mode::Insert && !grapheme::is_boundary(rope, p) {
+                    prev(rope, p)
+                } else {
+                    p
+                }
+            },
             nl: newline,
             actions: Vec::new(),
             undone: false,
@@ -771,7 +821,7 @@ impl Vim {
                 self.ins_text.clear();
                 let ls = line_start(&ctx.rope, ctx.caret);
                 if ctx.caret > ls {
-                    ctx.caret -= 1;
+                    ctx.caret = prev(&ctx.rope, ctx.caret);
                 }
                 ctx.caret = norm(&ctx.rope, ctx.caret);
             }
@@ -832,7 +882,7 @@ impl Vim {
             'x' => {
                 let n = self.count.take().unwrap_or(1);
                 let l = bounds(&ctx.rope, ctx.caret);
-                let to = ctx.caret.saturating_add(n).min(l.end);
+                let to = step(&ctx.rope, ctx.caret, n, l.end, true);
                 self.want_col = None;
                 self.do_op(
                     ctx,
@@ -840,6 +890,21 @@ impl Vim {
                     Span {
                         from: ctx.caret,
                         to,
+                        linewise: false,
+                    },
+                );
+            }
+            'X' => {
+                let n = self.count.take().unwrap_or(1);
+                let l = bounds(&ctx.rope, ctx.caret);
+                let from = step(&ctx.rope, ctx.caret, n, l.start, false);
+                self.want_col = None;
+                self.do_op(
+                    ctx,
+                    Op::Delete,
+                    Span {
+                        from,
+                        to: ctx.caret,
                         linewise: false,
                     },
                 );
@@ -956,12 +1021,12 @@ impl Vim {
             'a' => {
                 // The host's caret may already be past the last char (End,
                 // a click there): never step over the line break.
-                self.start_insert(ctx, (ctx.caret + 1).min(l.end), n);
+                self.start_insert(ctx, next(&ctx.rope, ctx.caret).min(l.end), n);
             }
             'I' => {
                 let mut i = l.start;
                 while i < l.end && matches!(at(&ctx.rope, i), Some(' ' | '\t')) {
-                    i += 1;
+                    i = next(&ctx.rope, i);
                 }
                 self.start_insert(ctx, i, n);
             }
@@ -1076,8 +1141,8 @@ impl Vim {
         let n = len(r);
         let mut i = ctx.caret;
         let k = cls(r.char(i));
-        while i + 1 < n && cls(r.char(i + 1)) == k {
-            i += 1;
+        while next(r, i) < n && cls(r.char(next(r, i))) == k {
+            i = next(r, i);
         }
         for _ in 1..count {
             let j = word_end(r, i);
@@ -1100,17 +1165,21 @@ impl Vim {
         let l = bounds(r, caret);
         match c {
             'h' => Some(Mv {
-                to: caret.saturating_sub(count).max(l.start),
+                to: step(r, caret, count, l.start, false),
                 kind: Kind::Excl,
             }),
             'l' => {
                 let limit = if for_op {
                     l.end
                 } else {
-                    l.end.saturating_sub(1).max(l.start)
+                    if l.end > l.start {
+                        prev(r, l.end)
+                    } else {
+                        l.start
+                    }
                 };
                 Some(Mv {
-                    to: caret.saturating_add(count).min(limit).max(caret.min(limit)),
+                    to: step(r, caret.min(limit), count, limit, true),
                     kind: Kind::Excl,
                 })
             }
@@ -1128,7 +1197,7 @@ impl Vim {
                 }
                 if t.end > t.start {
                     Some(Mv {
-                        to: t.end - 1,
+                        to: prev(r, t.end),
                         kind: Kind::Incl,
                     })
                 } else {
@@ -1139,7 +1208,18 @@ impl Vim {
                 }
             }
             'j' | 'k' => {
-                let col = self.want_col.unwrap_or(caret - l.start);
+                let col = self.want_col.unwrap_or_else(|| {
+                    if r.slice(l.start..caret).chunks().all(str::is_ascii) {
+                        return caret - l.start;
+                    }
+                    let mut i = l.start;
+                    let mut col = 0;
+                    while i < caret {
+                        i = next(r, i);
+                        col += 1;
+                    }
+                    col
+                });
                 let mut t = l;
                 let mut moved = 0;
                 for _ in 0..count {
@@ -1160,12 +1240,7 @@ impl Vim {
                     return None;
                 }
                 self.want_col = Some(col);
-                let width = t.end - t.start;
-                let to = if width == 0 {
-                    t.start
-                } else {
-                    t.start + col.min(width - 1)
-                };
+                let to = step(r, t.start, col, prev(r, t.end).max(t.start), true);
                 Some(Mv {
                     to,
                     kind: Kind::Line,
@@ -1283,9 +1358,19 @@ impl Vim {
                 Op::Yank => {
                     let here = bounds(&r, ctx.caret);
                     if first.start < here.start {
-                        let col = ctx.caret - here.start;
-                        let w = first.end - first.start;
-                        ctx.caret = first.start + col.min(w.saturating_sub(1));
+                        let mut col = 0;
+                        let mut i = here.start;
+                        while i < ctx.caret {
+                            i = next(&r, i);
+                            col += 1;
+                        }
+                        ctx.caret = step(
+                            &r,
+                            first.start,
+                            col,
+                            prev(&r, first.end).max(first.start),
+                            true,
+                        );
                     }
                 }
                 Op::Change => {
@@ -1379,7 +1464,7 @@ impl Vim {
         } else {
             let pos = if after {
                 // The caret may already be past the last char.
-                (ctx.caret + 1).min(l.end)
+                next(&ctx.rope, ctx.caret).min(l.end)
             } else {
                 ctx.caret
             };
@@ -1661,6 +1746,9 @@ mod tests {
     #[test]
     fn table_crlf() {
         let cases: &[(&str, &str, &str)] = &[
+            ("‸e\u{301}\r\n🇫🇮z", "x", "‸\r\n🇫🇮z"),
+            ("‸e\u{301}\r\n🇫🇮z", "vd", "‸\r\n🇫🇮z"),
+            ("‸e\u{301}\r\n🇫🇮z", "j", "e\u{301}\r\n‸🇫🇮z"),
             ("‸ab\r\ncd\r\n", "$", "a‸b\r\ncd\r\n"),
             ("‸ab\r\ncd\r\n", "j", "ab\r\n‸cd\r\n"),
             ("a‸b\r\ncd\r\nef", "jj", "ab\r\ncd\r\ne‸f"),
@@ -1729,6 +1817,82 @@ mod tests {
         );
         h.press(Key::esc());
         assert_eq!(h.vim.mode(), Mode::Normal);
+    }
+
+    #[test]
+    fn grapheme_motions_and_deletes() {
+        // These sequences are authored here from UAX #29 examples of cluster
+        // classes: combining mark, regional indicators and ZWJ emoji.
+        let cases = [
+            ("‸e\u{301}🇫🇮👨‍👩‍👧z", "l", "e\u{301}‸🇫🇮👨‍👩‍👧z"),
+            ("‸e\u{301}🇫🇮👨‍👩‍👧z", "3l", "e\u{301}🇫🇮👨‍👩‍👧‸z"),
+            ("e\u{301}🇫🇮👨‍👩‍👧‸z", "h", "e\u{301}🇫🇮‸👨‍👩‍👧z"),
+            ("‸e\u{301}🇫🇮👨‍👩‍👧z", "x", "‸🇫🇮👨‍👩‍👧z"),
+            ("‸e\u{301}🇫🇮👨‍👩‍👧z", "2x", "‸👨‍👩‍👧z"),
+            ("e\u{301}‸🇫🇮👨‍👩‍👧z", "X", "‸🇫🇮👨‍👩‍👧z"),
+            ("e\u{301}🇫🇮‸👨‍👩‍👧z", "2X", "‸👨‍👩‍👧z"),
+            ("‸e\u{301}🇫🇮👨‍👩‍👧z", "X", "‸e\u{301}🇫🇮👨‍👩‍👧z"),
+            ("‸e\u{301}🇫🇮👨‍👩‍👧z", "dl", "‸🇫🇮👨‍👩‍👧z"),
+            ("‸e\u{301}🇫🇮👨‍👩‍👧z", "de", "‸z"),
+            ("‸e\u{301}x 🇫🇮 👨‍👩‍👧z", "e", "e\u{301}‸x 🇫🇮 👨‍👩‍👧z"),
+            ("‸e\u{301}x 🇫🇮 👨‍👩‍👧z", "w", "e\u{301}x ‸🇫🇮 👨‍👩‍👧z"),
+            ("e\u{301}x 🇫🇮 ‸👨‍👩‍👧z", "b", "e\u{301}x ‸🇫🇮 👨‍👩‍👧z"),
+            ("‸e\u{301}🇫🇮👨‍👩‍👧", "$", "e\u{301}🇫🇮‸👨‍👩‍👧"),
+            ("‸e\u{301}🇫🇮👨‍👩‍👧", "vld", "‸👨‍👩‍👧"),
+            ("e\u{301}🇫🇮‸👨‍👩‍👧z", "vhd", "e\u{301}‸z"),
+            ("‸e\u{301}x", "aQ<Esc>", "e\u{301}‸Qx"),
+            ("‸e\u{301}x", "xP", "‸e\u{301}x"),
+            ("‸e\u{301}x", "ylp", "e\u{301}‸e\u{301}x"),
+            ("‸e\u{301}x\n🇫🇮z", "lj", "e\u{301}x\n🇫🇮‸z"),
+            ("e\u{301}x\n🇫🇮‸z", "yk", "e\u{301}‸x\n🇫🇮z"),
+            ("‸x\n \u{301}a", "G", "x\n \u{301}‸a"),
+            ("‸x\n \u{301}a", "2gg", "x\n \u{301}‸a"),
+            (" \u{301}a‸", "IQ<Esc>", " \u{301}‸Qa"),
+        ];
+        for (spec, keys, want) in cases {
+            assert_eq!(run(spec, keys), want, "{spec:?} + {keys:?}");
+        }
+    }
+
+    #[test]
+    fn ascii_motion_shortcut_keeps_mixed_cluster_boundaries() {
+        let rope = Rope::from_str("ab\r\ne\u{301}🇫🇮👨‍👩‍👧z\u{600}ab");
+        let mut i = 0;
+        while i < rope.len_chars() {
+            let j = grapheme::next_boundary(&rope, i);
+            assert_eq!(next(&rope, i), j, "next from {i}");
+            assert_eq!(prev(&rope, j), i, "prev from {j}");
+            i = j;
+        }
+        let ascii = Rope::from_str(&"a".repeat(4096));
+        assert_eq!(step(&ascii, 1024, 1000, 4095, true), 2024);
+        assert_eq!(step(&ascii, 3072, 1000, 0, false), 2072);
+    }
+
+    #[test]
+    fn visual_head_reports_cluster_starts() {
+        let mut h = H::new("‸e\u{301}🇫🇮👨‍👩‍👧", "\n");
+        h.keys("v");
+        assert_eq!(
+            h.press(Key::ch('l')).actions.last(),
+            Some(&Action::SetSelection { anchor: 0, head: 2 })
+        );
+        h.keys("l");
+        assert_eq!(
+            h.press(Key::ch('o')).actions.last(),
+            Some(&Action::SetSelection { anchor: 4, head: 0 })
+        );
+    }
+
+    #[test]
+    fn external_caret_inside_cluster_is_snapped_before_motion() {
+        let mut vim = Vim::new();
+        let rope = Rope::from_str("e\u{301}🇫🇮x");
+        let feed = vim.feed(Key::ch('l'), &rope, 1, "\n");
+        assert_eq!(
+            feed.actions.last(),
+            Some(&Action::SetSelection { anchor: 2, head: 2 })
+        );
     }
 
     #[test]
