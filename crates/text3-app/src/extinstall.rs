@@ -2,21 +2,25 @@
 //! ADR 0007). Everything in the source is untrusted.
 //!
 //! The source is checked whole and read into memory, only the files the
-//! loader uses are written to `extensions-staging/` beside `extensions/`,
-//! and that copy is what gets validated, hashed and, by a rename, moved
-//! into `extensions/<id>/`. A package being replaced is kept as
-//! `extensions/<id>.old` until the new one is in place; the loader reads
-//! it when `<id>` is missing ([`folder_of`]), so a crash at any point
-//! leaves the old or the new package working. Nothing runs, nothing is
-//! fetched and nothing outside these folders is written.
+//! loader uses are written to a work folder of their own under
+//! `extensions-staging/` beside `extensions/`, and that copy is what gets
+//! validated, hashed and, by a rename, moved into `extensions/<id>/`. A
+//! package being replaced is kept as `extensions/<id>.text3-kept` ([`KEPT`],
+//! never a package id) until the new one is in place; the loader reads it
+//! when `<id>` is missing ([`folder_of`]), so a crash at any point leaves
+//! the old or the new package working. Nothing runs, nothing is fetched
+//! and nothing outside these folders is written.
+//!
+//! The names of the files installed must be ASCII, and two names that
+//! differ only in ASCII case are one. A file system that folds more than
+//! that is caught by creating each file exclusively. A package copied into
+//! `extensions/` by hand is not held to this.
 
 use std::collections::{BTreeMap, HashMap};
 use std::fs;
 use std::io::{self, Read, Write};
 use std::path::{Path, PathBuf};
-
-use caseless::Caseless;
-use unicode_normalization::UnicodeNormalization;
+use std::time::Duration;
 
 use crate::recipes;
 use crate::zipread::{self, MAX_ENTRIES, MAX_TOTAL, Refused};
@@ -26,8 +30,15 @@ pub const FOLDER: &str = "extensions";
 /// Where a package is prepared: beside [`FOLDER`], on the same file
 /// system.
 pub const STAGING: &str = "extensions-staging";
-/// The suffix of a package that is being replaced.
-pub const OLD: &str = ".old";
+/// The suffix of the package that is being replaced. The dot makes it no
+/// package id, and it is not a name anyone gives a copy of their own.
+pub const KEPT: &str = ".text3-kept";
+/// A work folder this old was left by an install that no longer runs.
+const STALE: Duration = Duration::from_secs(24 * 60 * 60);
+/// The file that one install holds while it moves folders, and how old it
+/// is when its holder has died (the moves take milliseconds).
+const LOCK: &str = "commit.lock";
+const STALE_LOCK: Duration = Duration::from_secs(60);
 pub const MANIFEST: &str = "package.toml";
 pub const MAX_PACKAGES: usize = 32;
 const MAX_ID: usize = 32;
@@ -61,7 +72,10 @@ pub fn valid_id(id: &str) -> bool {
 pub fn is_device_name(stem: &str) -> bool {
     let base = stem.split('.').next().unwrap_or_default();
     let base = base.trim_end_matches([' ', '.']).to_ascii_uppercase();
-    if matches!(base.as_str(), "CON" | "PRN" | "AUX" | "NUL") {
+    if matches!(
+        base.as_str(),
+        "CON" | "PRN" | "AUX" | "NUL" | "CONIN$" | "CONOUT$"
+    ) {
         return true;
     }
     let digit = |rest: &str| {
@@ -136,15 +150,16 @@ fn is_package_file(path: &str) -> bool {
 }
 
 /// A relative path that means the same, and only itself, everywhere: no
-/// `..`, no absolute path or drive, no backslash, control character,
-/// trailing dot or space, or device name; at most [`MAX_PATH`] bytes.
+/// `..`, no absolute path or drive, no backslash, control character or
+/// other character Windows refuses in a name, no trailing dot or space,
+/// no device name; at most [`MAX_PATH`] bytes.
 fn check_path(path: &str) -> Result<(), Refused> {
     let long = path.len() > MAX_PATH;
     let bad = long
         || path.split('/').any(|part| {
             part.is_empty()
                 || part.ends_with(['.', ' '])
-                || part.contains(|c: char| c == '\\' || c == ':' || c.is_control())
+                || part.contains(|c: char| c.is_control() || "\\:<>\"|?*".contains(c))
                 || is_device_name(part)
         });
     if bad {
@@ -155,7 +170,7 @@ fn check_path(path: &str) -> Result<(), Refused> {
 }
 
 /// The names seen, to refuse two that are one file on a system that
-/// ignores case or Unicode normalisation.
+/// ignores case (ASCII only: see the module's notes).
 #[derive(Default)]
 struct Names {
     /// Folded path to the path as written, whether it is a directory and
@@ -167,7 +182,7 @@ impl Names {
     fn add(&mut self, path: &str, dir: bool) -> Result<(), Refused> {
         let parents = path.match_indices('/').map(|(at, _)| &path[..at]);
         for (name, is_dir, own) in parents.map(|p| (p, true, false)).chain([(path, dir, true)]) {
-            let folded: String = name.nfd().default_case_fold().nfd().collect();
+            let folded = name.to_ascii_lowercase();
             let seen = self
                 .seen
                 .entry(folded)
@@ -295,10 +310,18 @@ fn read_archive(path: &Path) -> Result<Vec<u8>, Refused> {
     Ok(data)
 }
 
+/// `demo (1)`, as a browser names a second download, is `demo`.
+fn without_copy_number(stem: &str) -> &str {
+    stem.strip_suffix(')')
+        .and_then(|s| s.rsplit_once('('))
+        .filter(|(_, n)| !n.is_empty() && n.bytes().all(|b| b.is_ascii_digit()))
+        .map_or(stem, |(name, _)| name.strip_suffix(' ').unwrap_or(name))
+}
+
 /// The package in a `.zip` file and its id: `package.toml` at the root
 /// (the id is the file's name) or in one top folder (the folder's name).
-/// `None` when there is no such place.
-fn from_archive(path: &Path) -> Result<Option<(String, Files)>, Refused> {
+/// `None` when there is no such place. The flag says the id is the file's.
+fn from_archive(path: &Path) -> Result<Option<(String, bool, Files)>, Refused> {
     let data = read_archive(path)?;
     let mut names = Names::default();
     let entries = zipread::read(&data, |name, dir| {
@@ -312,7 +335,7 @@ fn from_archive(path: &Path) -> Result<Option<(String, Files)>, Refused> {
         // What macOS's Archive Utility adds beside the folder.
         .filter(|top| !top.contains('/') && *top != "__MACOSX")
         .collect();
-    let (id, prefix) = if entries.iter().any(|e| !e.dir && e.path == MANIFEST) {
+    let (id, from_file, prefix) = if entries.iter().any(|e| !e.dir && e.path == MANIFEST) {
         let name = name_of(path);
         let stem = match name
             .len()
@@ -322,9 +345,9 @@ fn from_archive(path: &Path) -> Result<Option<(String, Files)>, Refused> {
             Some((stem, ext)) if ext.eq_ignore_ascii_case(".zip") => stem.to_owned(),
             _ => name,
         };
-        (stem, String::new())
+        (without_copy_number(&stem).to_owned(), true, String::new())
     } else if let [top] = tops[..] {
-        (top.to_owned(), format!("{top}/"))
+        (top.to_owned(), false, format!("{top}/"))
     } else {
         return Ok(None);
     };
@@ -336,7 +359,7 @@ fn from_archive(path: &Path) -> Result<Option<(String, Files)>, Refused> {
             is_package_file(&relative).then_some((relative, e.data))
         })
         .collect();
-    Ok(Some((id, files)))
+    Ok(Some((id, from_file, files)))
 }
 
 /// SHA-256 over the files in path order: each path, a zero byte, the
@@ -359,10 +382,10 @@ pub fn hash_folder(dir: &Path) -> Option<Hash> {
     from_folder(dir).ok().map(|files| hash(&files))
 }
 
-/// Where the package `id` of the extensions folder is: `<id>`, or
-/// `<id>.old` when a replacement stopped half way.
+/// Where the package `id` of the extensions folder is: `<id>`, or the
+/// [`KEPT`] one when a replacement stopped half way.
 pub fn folder_of(extensions: &Path, id: &str) -> Option<PathBuf> {
-    [id.to_owned(), format!("{id}{OLD}")]
+    [id.to_owned(), format!("{id}{KEPT}")]
         .into_iter()
         .map(|name| extensions.join(name))
         .find(|p| fs::symlink_metadata(p).is_ok())
@@ -378,7 +401,7 @@ fn installed_ids(extensions: &Path) -> std::collections::BTreeSet<String> {
         .filter(|e| e.file_type().is_ok_and(|t| t.is_dir()))
         .filter_map(|e| {
             let name = e.file_name().into_string().ok()?;
-            let id = name.strip_suffix(OLD).unwrap_or(&name);
+            let id = name.strip_suffix(KEPT).unwrap_or(&name);
             valid_id(id).then(|| id.to_owned())
         })
         .collect()
@@ -397,7 +420,10 @@ pub enum Error<E> {
     Refused(Refused),
     /// No `package.toml` at the root or in one top folder of the archive.
     NoManifest,
+    /// The folder's name is no package id.
     BadId,
+    /// The `.zip` file's name is no package id.
+    BadFileName,
     /// [`MAX_PACKAGES`] are installed.
     TooManyPackages,
     /// The files could not be written.
@@ -455,6 +481,85 @@ fn remove_any(path: &Path) -> io::Result<()> {
     }
 }
 
+/// Whether `path` was last changed more than `age` ago. A time that cannot
+/// be read, or one in the future, is not old.
+fn older_than(path: &Path, age: Duration) -> bool {
+    fs::symlink_metadata(path)
+        .and_then(|m| m.modified())
+        .is_ok_and(|t| t.elapsed().is_ok_and(|e| e > age))
+}
+
+/// Remove what installs that no longer run left in `staging`. Another
+/// install may be using the newer folders. What cannot be removed stays.
+fn remove_stale(staging: &Path) {
+    let Ok(meta) = fs::symlink_metadata(staging) else {
+        return;
+    };
+    if !meta.is_dir() {
+        // A file or a link where the folder belongs; not what it points to.
+        let _ = remove_any(staging);
+        return;
+    }
+    for entry in fs::read_dir(staging).into_iter().flatten().flatten() {
+        if older_than(&entry.path(), STALE) {
+            let _ = remove_any(&entry.path());
+        }
+    }
+}
+
+/// A new folder of this install's own in `staging`: a name nobody can
+/// guess, created only if it is not there.
+fn work_folder(staging: &Path) -> io::Result<PathBuf> {
+    let mut random = [0; 16];
+    aws_lc_rs::rand::fill(&mut random).map_err(|_| io::Error::other("no random numbers"))?;
+    let name: String = random.iter().map(|b| format!("{b:02x}")).collect();
+    let work = staging.join(name);
+    let mut tries = 0;
+    loop {
+        fs::create_dir_all(staging)?;
+        match fs::create_dir(&work) {
+            // Another install removed the empty staging folder in between.
+            Err(e) if e.kind() == io::ErrorKind::NotFound && tries < 8 => tries += 1,
+            result => return result.map(|()| work),
+        }
+    }
+}
+
+/// Held while folders are moved, so that two installs do not move at once.
+struct Lock(PathBuf);
+
+impl Lock {
+    fn take(staging: &Path) -> io::Result<Self> {
+        let path = staging.join(LOCK);
+        for _ in 0..250 {
+            match fs::OpenOptions::new()
+                .write(true)
+                .create_new(true)
+                .open(&path)
+            {
+                Ok(_) => return Ok(Lock(path)),
+                // Windows says "access denied" while the last one is removed.
+                Err(e)
+                    if e.kind() == io::ErrorKind::AlreadyExists
+                        || (cfg!(windows) && e.kind() == io::ErrorKind::PermissionDenied) => {}
+                Err(e) => return Err(e),
+            }
+            if older_than(&path, STALE_LOCK) {
+                let _ = fs::remove_file(&path);
+            } else {
+                std::thread::sleep(Duration::from_millis(20));
+            }
+        }
+        Err(io::Error::other("another install does not finish"))
+    }
+}
+
+impl Drop for Lock {
+    fn drop(&mut self) {
+        let _ = fs::remove_file(&self.0);
+    }
+}
+
 /// Flush a folder's entries, where the system can.
 fn sync_dir(dir: &Path) -> io::Result<()> {
     if cfg!(unix) {
@@ -485,8 +590,9 @@ fn write_files(root: &Path, files: &Files) -> io::Result<()> {
     sync_dir(root)
 }
 
-/// Check `source` and copy its package to the staging folder of `config`
-/// (the settings folder), removing what an earlier install left there.
+/// Check `source` and copy its package to a work folder of its own under
+/// the staging folder of `config` (the settings folder), removing what
+/// installs long gone left there.
 /// `check` gets the folder that holds only `<id>/` and the id, and judges
 /// the copy. Nothing under `extensions/` changes.
 pub fn prepare<M, E>(
@@ -494,28 +600,34 @@ pub fn prepare<M, E>(
     source: &Source,
     check: impl FnOnce(&Path, &str) -> Result<M, E>,
 ) -> Result<Prepared<M>, Error<E>> {
-    let (id, files) = match source {
-        Source::Folder(dir) => (name_of(dir), from_folder(dir).map_err(Error::Refused)?),
+    let (id, from_file, files) = match source {
+        Source::Folder(dir) => (
+            name_of(dir),
+            false,
+            from_folder(dir).map_err(Error::Refused)?,
+        ),
         Source::Archive(file) => from_archive(file)
             .map_err(Error::Refused)?
             .ok_or(Error::NoManifest)?,
     };
     if !valid_id(&id) || is_device_name(&id) {
-        return Err(Error::BadId);
+        return Err(if from_file {
+            Error::BadFileName
+        } else {
+            Error::BadId
+        });
+    }
+    if let Some(path) = files.keys().find(|path| !path.is_ascii()) {
+        return Err(Error::Refused(Refused::Entry(path.clone())));
     }
     let extensions = config.join(FOLDER);
     // The loader does not follow it, and nothing is written through it.
-    if fs::symlink_metadata(&extensions).is_ok_and(|m| m.file_type().is_symlink()) {
+    if is_link(&extensions) {
         return Err(Error::Refused(Refused::Link(FOLDER.to_owned())));
     }
     let staging = config.join(STAGING);
-    let nanos = std::time::SystemTime::now()
-        .duration_since(std::time::UNIX_EPOCH)
-        .map_or(0, |d| d.as_nanos());
-    let work = staging.join(format!("{}-{nanos}", std::process::id()));
-    remove_any(&staging)
-        .and_then(|()| fs::create_dir_all(&work))
-        .map_err(|_| Error::Write)?;
+    remove_stale(&staging);
+    let work = work_folder(&staging).map_err(|_| Error::Write)?;
     let checked = check_copy(&extensions, &work, &id, &files, check);
     match checked {
         Ok((meta, hash, installed)) => Ok(Prepared {
@@ -533,6 +645,10 @@ pub fn prepare<M, E>(
     }
 }
 
+fn is_link(path: &Path) -> bool {
+    fs::symlink_metadata(path).is_ok_and(|m| m.file_type().is_symlink())
+}
+
 fn check_copy<M, E>(
     extensions: &Path,
     work: &Path,
@@ -543,7 +659,11 @@ fn check_copy<M, E>(
     let copy = work.join(id);
     write_files(&copy, files).map_err(|_| Error::Write)?;
     let meta = check(work, id).map_err(Error::Invalid)?;
-    let hash = hash_folder(&copy).ok_or(Error::Write)?;
+    // The whole of what was read, or nothing.
+    let hash = hash(files);
+    if hash_folder(&copy) != Some(hash) {
+        return Err(Error::Write);
+    }
     let installed = match folder_of(extensions, id) {
         None if installed_ids(extensions).len() >= MAX_PACKAGES => {
             return Err(Error::TooManyPackages);
@@ -564,8 +684,8 @@ fn check_copy<M, E>(
 }
 
 /// Move the checked copy into `extensions/<id>/`, replacing what is there.
-/// The copy must still be the one that was hashed. On an error the old
-/// package stays.
+/// The copy must still be the one that was hashed, and what it replaces
+/// the one that was there then. On an error the old package stays.
 pub fn commit<M>(prepared: Prepared<M>) -> io::Result<()> {
     commit_with(prepared, |from, to| fs::rename(from, to))
 }
@@ -574,33 +694,52 @@ fn commit_with<M>(
     prepared: Prepared<M>,
     mut rename: impl FnMut(&Path, &Path) -> io::Result<()>,
 ) -> io::Result<()> {
+    let extensions = prepared.config.join(FOLDER);
+    if is_link(&extensions) {
+        return Err(io::Error::other("the extensions folder is a link"));
+    }
+    fs::create_dir_all(&extensions)?;
+    let _lock = Lock::take(&prepared.config.join(STAGING))?;
+    let live = extensions.join(&prepared.id);
+    let kept = extensions.join(format!("{}{KEPT}", prepared.id));
+    let there = |p: &Path| fs::symlink_metadata(p).is_ok();
+    // Left by an earlier replacement: the package itself when it stopped
+    // half way, else a leftover.
+    if let Ok(found) = fs::symlink_metadata(&kept) {
+        if !there(&live) && !found.is_file() {
+            rename(&kept, &live)?;
+        } else {
+            rename(&kept, &prepared.work.join("stale"))?;
+        }
+    }
+    // What the dialog said about the installed package still holds.
+    let installed = there(&live).then(|| hash_folder(&live));
+    let shown = match &prepared.installed {
+        Installed::Nothing => None,
+        Installed::Same => Some(Some(prepared.hash)),
+        Installed::Other { hash, .. } => Some(*hash),
+    };
+    if installed != shown {
+        return Err(io::Error::other("the installed package changed"));
+    }
     let copy = prepared.work.join(&prepared.id);
     if hash_folder(&copy) != Some(prepared.hash) {
         return Err(io::Error::other("the copy changed"));
     }
-    let extensions = prepared.config.join(FOLDER);
-    fs::create_dir_all(&extensions)?;
-    let live = extensions.join(&prepared.id);
-    let old = extensions.join(format!("{}{OLD}", prepared.id));
-    let there = |p: &Path| fs::symlink_metadata(p).is_ok();
     if there(&live) {
-        // One left by an earlier replacement; `live` is the one in use.
-        if there(&old) {
-            rename(&old, &prepared.work.join("stale"))?;
-        }
-        rename(&live, &old)?;
+        rename(&live, &kept)?;
     }
     if let Err(e) = rename(&copy, &live) {
-        // If this fails too, the loader still reads `<id>.old`.
-        if there(&old) && !there(&live) {
-            let _ = rename(&old, &live);
+        // If this fails too, the loader still reads the kept one.
+        if there(&kept) && !there(&live) {
+            let _ = rename(&kept, &live);
         }
         return Err(e);
     }
     // The new package is in place whatever happens from here.
     let _ = sync_dir(&extensions);
-    if there(&old) {
-        let _ = rename(&old, &prepared.work.join("removed"));
+    if there(&kept) {
+        let _ = rename(&kept, &prepared.work.join("removed"));
     }
     Ok(())
 }

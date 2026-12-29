@@ -20,7 +20,7 @@ use std::path::{Path, PathBuf};
 use std::sync::Arc;
 use std::time::SystemTime;
 
-use text3_app::extinstall::{self, MANIFEST, OLD, open_plain};
+use text3_app::extinstall::{self, KEPT, MANIFEST, open_plain};
 pub use text3_app::extinstall::{FOLDER, MAX_PACKAGES, valid_id};
 use text3_app::languages::{self, FileError};
 use text3_app::recipes;
@@ -234,9 +234,9 @@ pub fn scan(dir: &Path) -> Scan {
     }
     for path in entries {
         let mut id = name_of(&path);
-        // A replacement that stopped half way (#943): `<id>.old` is the
+        // A replacement that stopped half way (#943): the kept copy is the
         // package until `<id>` is there.
-        if let Some(stem) = id.strip_suffix(OLD).filter(|s| valid_id(s)) {
+        if let Some(stem) = id.strip_suffix(KEPT).filter(|s| valid_id(s)) {
             if extinstall::folder_of(dir, stem).as_deref() != Some(&*path) {
                 continue;
             }
@@ -785,9 +785,15 @@ mod tests {
 
     /// #943: a replacement that stopped half way.
     #[test]
-    fn an_old_copy_loads_only_while_the_package_is_missing() {
+    fn a_kept_copy_loads_only_while_the_package_is_missing() {
         let t = tempfile::tempdir().unwrap();
-        let d = pkg(t.path(), "demo.old");
+        // The user's own copy is not a package.
+        pkg(t.path(), "mine.old");
+        let l = load(t.path());
+        assert!(l.packages.is_empty());
+        assert_eq!(l.errors[0].reason, Reason::BadId);
+        fs::remove_dir_all(t.path().join("mine.old")).unwrap();
+        let d = pkg(t.path(), &format!("demo{KEPT}"));
         put(&d, "themes", "night.theme", "name = Night\ndark = true");
         let l = load(t.path());
         assert!(l.errors.is_empty(), "{:?}", l.errors);
