@@ -2,6 +2,9 @@
 //! tokens (assets/brand/tokens.json) and follow the system light/dark
 //! preference; bundled and user themes (see [`themes`]) replace them.
 
+use eframe::egui::Galley;
+use eframe::egui::cache::{ComputerMut, FrameCache};
+use eframe::egui::epaint::text::{Glyph, Row};
 use eframe::egui::{self, Color32, Theme};
 use std::sync::Arc;
 
@@ -113,7 +116,25 @@ impl SyntaxStyles {
         attribute: 0,
     };
 
-    /// Whether any syntax colour is bold, so drawing needs a second pass.
+    /// The same styles without bold, for paper.
+    pub fn without_bold(mut self) -> Self {
+        for bits in [
+            &mut self.keyword,
+            &mut self.string,
+            &mut self.escape,
+            &mut self.comment,
+            &mut self.number,
+            &mut self.function,
+            &mut self.type_,
+            &mut self.tag,
+            &mut self.attribute,
+        ] {
+            *bits &= !font::BOLD;
+        }
+        self
+    }
+
+    /// Whether any syntax colour is bold, so drawing needs [`emboldened`].
     pub fn has_bold(&self) -> bool {
         [
             self.keyword,
@@ -875,14 +896,20 @@ pub fn syntax_font(p: &Palette, style: text3_language::Style) -> u8 {
     }
 }
 
-/// `expand_bg` of a bold span's format, read by [`bold_galley`]. Syntax
-/// spans have no background, so egui draws nothing differently for it.
-pub const BOLD_MARK: f32 = 0.0;
+/// Alpha of a bold span's text colour. Theme colours are opaque, so it
+/// marks bold without a visible difference, and egui writes it on the
+/// vertices of exactly the glyphs of that span, however the text was
+/// shaped (right-to-left runs make extra glyphs).
+const BOLD_ALPHA: u8 = 254;
+
+/// Whether `color` is a bold span's ([`token_format`]).
+pub fn is_bold(color: Color32) -> bool {
+    color.a() == BOLD_ALPHA
+}
 
 /// The text format of a syntax span in colour `color` with font style
 /// bits `bits`: italic is egui's slant, underline a 1 px line in the token
-/// colour, and bold only a mark ([`BOLD_MARK`]) for the second pass of
-/// [`paint_bold`]. With no bits this is the plain format, byte for byte
+/// colour, and bold only a mark ([`is_bold`]) for [`emboldened`]. With no bits this is the plain format, byte for byte
 /// what it was before (#936).
 pub fn token_format(font: &egui::FontId, color: Color32, bits: u8) -> egui::text::TextFormat {
     let mut f = egui::text::TextFormat::simple(font.clone(), color);
@@ -892,84 +919,155 @@ pub fn token_format(font: &egui::FontId, color: Color32, bits: u8) -> egui::text
             f.underline = egui::Stroke::new(1.0, color);
         }
         if bits & self::font::BOLD != 0 {
-            f.expand_bg = BOLD_MARK;
+            let [r, g, b, _] = color.to_array();
+            f.color = Color32::from_rgba_premultiplied(r, g, b, BOLD_ALPHA);
         }
     }
     f
 }
 
-/// The bold glyphs of a laid-out `galley` alone, to draw over it; `None`
-/// without any. Their quads are copied from the galley's own mesh, so
-/// nothing is shaped or rasterized again and each one sits exactly on the
-/// original. Colour emoji are left out: drawn twice they would smear.
-pub fn bold_galley(galley: &egui::Galley) -> Option<egui::Galley> {
-    let sections = &galley.job.sections;
-    if !sections.iter().any(|s| s.format.expand_bg == BOLD_MARK) {
+/// `row` with each bold glyph drawn twice, the copy `step` physical
+/// pixels to the right; `None` when it has none.
+///
+/// A copy follows its original in the mesh, so whatever recolours a range
+/// of glyphs (a label's selection) recolours both. The copy is cut one
+/// pixel before the next glyph and the cell's end, so wide letters keep
+/// the gap between them. Colour emoji are left alone: drawn twice they would smear.
+fn embolden_row(row: &Row, step: f32, ppp: f32) -> Option<Row> {
+    let old = &row.visuals.mesh;
+    let quad = |glyph: &Glyph| {
+        let first = glyph.first_vertex as usize;
+        let quad = old.vertices.get(first..first + 4)?;
+        (!glyph.is_color && !glyph.uv_rect.is_nothing() && is_bold(quad[0].color))
+            .then_some((first, quad))
+    };
+    let bold = row.glyphs.iter().filter(|g| quad(g).is_some()).count();
+    if bold == 0 {
         return None;
     }
-    // egui makes one glyph per character, so the glyphs walk the text.
-    let mut chars = galley.job.text.char_indices();
-    let mut section = 0;
-    let mut out = galley.clone();
-    (out.num_vertices, out.num_indices) = (0, 0);
-    for placed in &mut out.rows {
-        let mut mesh = egui::Mesh::with_texture(placed.row.visuals.mesh.texture_id);
-        for glyph in &placed.row.glyphs {
-            let Some((byte, _)) = chars.next() else {
-                break;
-            };
-            while sections
-                .get(section)
-                .is_some_and(|s| s.byte_range.end.0 <= byte)
-            {
-                section += 1;
-            }
-            let bold = sections
-                .get(section)
-                .is_some_and(|s| s.format.expand_bg == BOLD_MARK);
-            if !bold || glyph.is_color || glyph.uv_rect.is_nothing() {
-                continue;
-            }
-            let first = glyph.first_vertex as usize;
-            if let Some(quad) = placed.row.visuals.mesh.vertices.get(first..first + 4) {
-                let at = mesh.vertices.len() as u32;
-                mesh.add_triangle(at, at + 1, at + 2);
-                mesh.add_triangle(at + 2, at + 1, at + 3);
-                mesh.vertices.extend_from_slice(quad);
-            }
+    let mut out = row.clone();
+    let mut vertices = Vec::with_capacity(old.vertices.len() + 4 * bold);
+    // Where in the old vertices each copy went in: after its original.
+    let mut ends = Vec::with_capacity(bold);
+    let mut done = 0;
+    for (i, glyph) in out.glyphs.iter_mut().enumerate() {
+        let found = quad(glyph);
+        glyph.first_vertex += 4 * ends.len() as u32;
+        let Some((first, quad)) = found else {
+            continue;
+        };
+        vertices.extend_from_slice(&old.vertices[done..first + 4]);
+        done = first + 4;
+        ends.push(done);
+        let dx = step / ppp;
+        // The pixel before the next glyph, or before the cell's end, is
+        // left blank by the copy.
+        let cell = (glyph.advance_width > 0.0).then_some(glyph.pos.x + glyph.advance_width);
+        let next = row.glyphs[i + 1..]
+            .iter()
+            .find(|g| !g.uv_rect.is_nothing())
+            .and_then(|g| old.vertices.get(g.first_vertex as usize))
+            .map(|v| v.pos.x)
+            .filter(|&x| x > quad[0].pos.x);
+        let limit = cell.into_iter().chain(next).fold(f32::INFINITY, f32::min) - 1.0 / ppp;
+        // Left top, right top, left bottom, right bottom.
+        for &pair in quad.as_chunks::<2>().0 {
+            let (mut left, mut right) = (pair[0], pair[1]);
+            let texels = (right.uv.x - left.uv.x) / (right.pos.x - left.pos.x);
+            left.pos.x += dx;
+            let shifted = right.pos.x + dx;
+            let x = shifted.min(limit).max(left.pos.x);
+            right.uv.x -= (shifted - x) * texels;
+            right.pos.x = x;
+            vertices.extend([left, right]);
         }
-        if placed.ends_with_newline {
-            chars.next();
-        }
-        out.num_vertices += mesh.vertices.len();
-        out.num_indices += mesh.indices.len();
-        let row = Arc::make_mut(&mut placed.row);
-        row.glyphs.clear();
-        row.visuals.glyph_vertex_range = 0..mesh.vertices.len();
-        row.visuals.mesh = mesh;
     }
+    vertices.extend_from_slice(&old.vertices[done..]);
+    // An old vertex index, past the copies before it.
+    let moved = |i: usize| i + 4 * ends.partition_point(|&end| end <= i);
+    let mut indices: Vec<u32> = old
+        .indices
+        .iter()
+        .map(|&i| moved(i as usize) as u32)
+        .collect();
+    for (k, end) in ends.iter().enumerate() {
+        let at = (end + 4 * k) as u32;
+        indices.extend([at, at + 1, at + 2, at + 2, at + 1, at + 3]);
+    }
+    let range = &row.visuals.glyph_vertex_range;
+    out.visuals.glyph_vertex_range = moved(range.start)..moved(range.end);
+    out.visuals.mesh.vertices = vertices;
+    out.visuals.mesh.indices = indices;
+    out.visuals.mesh_bounds = out.visuals.mesh.calc_bounds();
     Some(out)
 }
 
-/// Draws the bold glyphs of `galley`, already painted at `pos`, once more
-/// shifted right: synthetic bold (#978). It works with any font, needs no
-/// bold face and leaves every advance, so every column, as it was. Call
-/// only when the theme has bold styles ([`SyntaxStyles::has_bold`]).
-pub fn paint_bold(painter: &egui::Painter, pos: egui::Pos2, galley: &egui::Galley) {
-    let Some(over) = bold_galley(galley) else {
-        return;
-    };
-    // One physical pixel, two from about 30 px text up; whole pixels, as
-    // egui snaps a galley's position to them.
+/// A laid-out row, the step and the pixels per point it is emboldened for.
+#[derive(Clone, Copy)]
+struct BoldKey<'a>(&'a Arc<Row>, f32, f32);
+
+impl std::hash::Hash for BoldKey<'_> {
+    fn hash<H: std::hash::Hasher>(&self, state: &mut H) {
+        (Arc::as_ptr(self.0), self.1.to_bits(), self.2.to_bits()).hash(state);
+    }
+}
+
+/// The source row, held so that its address stays its own while cached,
+/// and the row emboldened.
+type BoldRow = (Arc<Row>, Option<Arc<Row>>);
+
+#[derive(Default)]
+struct Emboldener;
+
+impl<'a> ComputerMut<BoldKey<'a>, BoldRow> for Emboldener {
+    fn compute(&mut self, BoldKey(row, step, ppp): BoldKey<'a>) -> BoldRow {
+        (row.clone(), embolden_row(row, step, ppp).map(Arc::new))
+    }
+}
+
+type BoldRows = FrameCache<BoldRow, Emboldener>;
+
+/// `galley` with its bold spans drawn bold: synthetic bold (#978). It
+/// works with any font, needs no bold face and leaves every glyph, so
+/// every column, where it was. Rows are made once and reused while egui
+/// keeps theirs; a galley without bold comes back as it is.
+pub fn emboldened(ctx: &egui::Context, galley: Arc<Galley>) -> Arc<Galley> {
     let sections = &galley.job.sections;
+    if !sections.iter().any(|s| is_bold(s.format.color)) {
+        return galley;
+    }
+    // One physical pixel, two from 27 px text (13.5 pt on a 2x screen) up.
+    let ppp = galley.pixels_per_point;
     let size = sections.first().map_or(0.0, |s| s.format.font_id.size);
-    let ppp = painter.ctx().pixels_per_point();
-    let dx = (size * ppp / 20.0).round().max(1.0) / ppp;
-    painter.galley(
-        pos + egui::vec2(dx, 0.0),
-        Arc::new(over),
-        Color32::TRANSPARENT,
+    let step = (size * ppp / 18.0).round().max(1.0);
+    let rows: Vec<Option<Arc<Row>>> = ctx.memory_mut(|m| {
+        let cache = m.caches.cache::<BoldRows>();
+        galley
+            .rows
+            .iter()
+            .map(|placed| {
+                let (source, bold) = cache.get(BoldKey(&placed.row, step, ppp));
+                // Another row only on a hash collision: draw it plain.
+                bold.clone().filter(|_| Arc::ptr_eq(source, &placed.row))
+            })
+            .collect()
+    });
+    if rows.iter().all(Option::is_none) {
+        return galley;
+    }
+    let mut out = (*galley).clone();
+    for (placed, bold) in out.rows.iter_mut().zip(rows) {
+        if let Some(bold) = bold {
+            placed.row = bold;
+        }
+    }
+    let meshes = || out.rows.iter().map(|r| &r.row.visuals.mesh);
+    (out.num_vertices, out.num_indices) = (
+        meshes().map(|m| m.vertices.len()).sum(),
+        meshes().map(|m| m.indices.len()).sum(),
     );
+    out.mesh_bounds.max.x += step / ppp;
+    Arc::new(out)
 }
 
 #[cfg(test)]

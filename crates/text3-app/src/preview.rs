@@ -2103,7 +2103,12 @@ fn code_frame_lang(ui: &mut egui::Ui, code: &str, lang: &str, st: &Style<'_>) {
     }
     let spans = spans_for(ui.ctx(), l, code, st.print.is_none());
     let spans = spans.as_deref().map_or(&[][..], Vec::as_slice);
-    let job = highlighted_job(code, spans, FontId::monospace(code_size(st)), st.p);
+    let mut p = *st.p;
+    if st.print.is_some() {
+        // Bold is not drawn on paper; italic and underline are.
+        p.ui.styles = p.ui.styles.without_bold();
+    }
+    let job = highlighted_job(code, spans, FontId::monospace(code_size(st)), &p);
     code_box(ui, code.len(), |ui| code_label(ui, job.into(), st), st);
 }
 
@@ -2111,18 +2116,19 @@ fn code_frame_lang(ui: &mut egui::Ui, code: &str, lang: &str, st: &Style<'_>) {
 /// to the page (#670).
 fn code_label(ui: &mut egui::Ui, text: egui::WidgetText, st: &Style<'_>) {
     if st.print.is_none() {
-        // Bold tokens are drawn again over the label (#978); unwrapped and
-        // left-aligned, its text starts at the label's corner.
-        let bold = match &text {
-            egui::WidgetText::LayoutJob(job) if st.p.ui.styles.has_bold() => Some(job.clone()),
-            _ => None,
+        // Bold tokens are drawn into the galley the label shows and
+        // selects (#978). Off screen it is only laid out.
+        let text = match text {
+            egui::WidgetText::LayoutJob(job) if st.p.ui.styles.has_bold() => {
+                let mut galley = ui.painter().layout_job(Arc::unwrap_or_clone(job));
+                if ui.is_rect_visible(egui::Rect::from_min_size(ui.cursor().min, galley.size())) {
+                    galley = crate::theme::emboldened(ui.ctx(), galley);
+                }
+                galley.into()
+            }
+            text => text,
         };
-        let label = egui::Label::new(text).wrap_mode(code_wrap(st));
-        let response = ui.add(label);
-        if let Some(job) = bold {
-            let galley = ui.painter().layout_job((*job).clone());
-            crate::theme::paint_bold(ui.painter(), response.rect.min, &galley);
-        }
+        ui.add(egui::Label::new(text).wrap_mode(code_wrap(st)));
         return;
     }
     let label = egui::Label::new(text).wrap_mode(code_wrap(st));
@@ -5103,13 +5109,15 @@ pub(crate) mod tests {
             .collect()
     }
 
-    /// A bold token in a code block is drawn a second time just right of
-    /// the label's own text (#978).
-    #[test]
-    fn bold_code_block_tokens_are_drawn_over_the_label() {
+    /// One frame of a code block with a bold keyword, in `clip`.
+    fn bold_code_frame(
+        ctx: &egui::Context,
+        events: Vec<egui::Event>,
+        visible: bool,
+    ) -> egui::FullOutput {
         let mut p = crate::theme::LIGHT;
         p.ui.styles.keyword = crate::theme::font::BOLD;
-        let code = "let a = 1;";
+        let code = "let a = 1;\nlet b = 2;";
         let st = super::Style {
             p: &p,
             size: 14.0,
@@ -5119,19 +5127,104 @@ pub(crate) mod tests {
             generation: 0,
             print: None,
         };
-        let ctx = egui::Context::default();
-        let spans = [text3_language::Span {
-            range: 0..3,
+        let spans = [0..3, 11..14].map(|range| text3_language::Span {
+            range,
             style: text3_language::Style::Keyword,
-        }];
-        let mut out = ctx.run_ui(Default::default(), |ui| {
-            let job = super::highlighted_job(code, &spans, egui::FontId::monospace(12.0), &p);
+        });
+        let input = egui::RawInput {
+            screen_rect: Some(egui::Rect::from_min_size(
+                egui::Pos2::ZERO,
+                egui::vec2(400.0, 300.0),
+            )),
+            events,
+            ..Default::default()
+        };
+        let mut out = ctx.run_ui(input, |ui| {
+            if !visible {
+                ui.set_clip_rect(egui::Rect::from_min_size(
+                    egui::pos2(0.0, 200.0),
+                    egui::vec2(400.0, 100.0),
+                ));
+            }
+            let job = super::highlighted_job(code, &spans, egui::FontId::monospace(14.0), &p);
             super::code_label(ui, job.into(), &st);
         });
         out.textures_delta.clear();
-        let at: Vec<egui::Pos2> = text_shapes(&out).iter().map(|t| t.0).collect();
-        assert_eq!(at.len(), 2, "{at:?}");
-        assert_eq!(at[1] - at[0], egui::vec2(1.0, 0.0));
+        out
+    }
+
+    fn text_galleys(out: &egui::FullOutput) -> Vec<std::sync::Arc<egui::Galley>> {
+        out.shapes
+            .iter()
+            .filter_map(|s| match &s.shape {
+                egui::Shape::Text(t) => Some(t.galley.clone()),
+                _ => None,
+            })
+            .collect()
+    }
+
+    /// Colours of every glyph vertex drawn.
+    fn glyph_colours(out: &egui::FullOutput) -> Vec<egui::Color32> {
+        text_galleys(out)
+            .iter()
+            .flat_map(|g| g.rows.clone())
+            .flat_map(|r| {
+                r.row.visuals.mesh.vertices[r.row.visuals.glyph_vertex_range.clone()].to_vec()
+            })
+            .map(|v| v.color)
+            .collect()
+    }
+
+    /// Selected bold text is one colour: the second pass follows the
+    /// selection (#1093 review).
+    #[test]
+    fn selected_bold_code_is_one_colour() {
+        let ctx = egui::Context::default();
+        let button = |pos, pressed| egui::Event::PointerButton {
+            pos,
+            button: egui::PointerButton::Primary,
+            pressed,
+            modifiers: Default::default(),
+        };
+        let (from, to) = (egui::pos2(0.5, 2.0), egui::pos2(390.0, 290.0));
+        bold_code_frame(&ctx, vec![], true);
+        bold_code_frame(
+            &ctx,
+            vec![egui::Event::PointerMoved(from), button(from, true)],
+            true,
+        );
+        bold_code_frame(&ctx, vec![egui::Event::PointerMoved(to)], true);
+        bold_code_frame(&ctx, vec![button(to, false)], true);
+        let out = bold_code_frame(&ctx, vec![], true);
+        let colours = glyph_colours(&out);
+        assert!(!colours.is_empty());
+        let selected = ctx.global_style().visuals.selection.stroke.color;
+        assert!(
+            colours.iter().all(|c| *c == selected),
+            "{colours:?} are not all {selected:?}"
+        );
+    }
+
+    /// Off screen nothing is added, and an unchanged block reuses the rows
+    /// made for the frame before (#1093 review).
+    #[test]
+    fn bold_work_is_cached_and_skipped_off_screen() {
+        let ctx = egui::Context::default();
+        let count = |out: &egui::FullOutput| glyph_colours(out).len();
+        assert_eq!(count(&bold_code_frame(&ctx, vec![], false)), 0);
+        // "leta=1;letb=2;" plus the two bold "let".
+        let first = bold_code_frame(&ctx, vec![], true);
+        assert_eq!(count(&first), 20 * 4);
+        let second = bold_code_frame(&ctx, vec![], true);
+        let rows = |out: &egui::FullOutput| -> Vec<std::sync::Arc<egui::epaint::text::Row>> {
+            text_galleys(out)
+                .iter()
+                .flat_map(|g| g.rows.iter().map(|r| r.row.clone()))
+                .collect()
+        };
+        let (a, b) = (rows(&first), rows(&second));
+        assert_eq!(a.len(), b.len());
+        assert!(a.iter().zip(&b).all(|(a, b)| std::sync::Arc::ptr_eq(a, b)));
     }
 
     /// Task boxes drawn, top to bottom (a nested item's box is drawn
