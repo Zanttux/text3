@@ -11,12 +11,13 @@ tagged.
 | Gate | State (2026-12-29) | Issue |
 |---|---|---|
 | Both store versions approved and published | Microsoft Store: 0.2.7 is certified and published. Mac App Store: 0.2.6 waits for review since 2026-12-22; the 0.2.7 build is uploaded | #831 |
-| Launch plan decided by the owner | Texts drafted; launch when the stores are live | #366 |
 
 ## Wanted, does not hold up the beta
 - A native speaker's review of the largest languages (#382, After beta).
 
 ## Already met
+- Launch plan approved by the owner on 2026-12-07 (#366); the owner posts when
+  the stores are live.
 - Typing on macOS with input methods and VoiceOver, and the print alert's
   local network text (#653, #541). The dictation key works as in TextEdit;
   dictating itself was not tried.
