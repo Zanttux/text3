@@ -520,6 +520,12 @@ enum Action {
 /// same address as the store listing in docs/APP_STORE.md.
 const PRIVACY_POLICY_URL: &str = "https://github.com/Zanttux/text3/blob/main/PRIVACY.md";
 
+/// Help › Text³ Help: the user guide's front page (#1100).
+const GUIDE_URL: &str = "https://github.com/Zanttux/text3/wiki";
+
+/// Help › Report a Problem: the issue forms.
+const REPORT_URL: &str = "https://github.com/Zanttux/text3/issues/new/choose";
+
 /// A newer build the update check found (#295).
 #[derive(Debug, Clone, PartialEq, Eq)]
 enum FoundUpdate {
@@ -1635,7 +1641,10 @@ impl Shell {
             | A::ClearHistory
             | A::FocusNextRegion
             | A::FocusPrevRegion
-            | A::About => true,
+            | A::About
+            | A::Help
+            | A::KeyboardShortcuts
+            | A::ReportProblem => true,
             A::Find | A::GoToLine | A::CopyPath | A::Reveal | A::LogFollow => log,
             A::CompareIgnoreWhitespace => !log,
             _ => false,
@@ -2959,6 +2968,9 @@ mod page_key_tests;
 
 #[cfg(test)]
 mod dialog_tests;
+
+#[cfg(test)]
+mod help_tests;
 
 /// The file name of `path`, for titles.
 fn file_label(path: &Path) -> String {

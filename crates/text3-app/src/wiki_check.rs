@@ -284,8 +284,9 @@ fn wiki_shortcut_tables_match_the_keymap() {
             .1;
         assert!(contains(items, a), "{} is not in the {menu} menu", cells[0]);
         let real = a.shortcut(&keymap).map(|s| written(&s));
+        // "—": the command has no key on this platform (F1 on macOS).
         assert_eq!(
-            Some(cell.as_str()),
+            Some(cell.as_str()).filter(|c| *c != "—"),
             real.as_deref(),
             "default shortcut of {}",
             cells[0]
