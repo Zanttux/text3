@@ -331,6 +331,30 @@ def social_preview(lock):
                'Light, fast, native text editor</text>', title="Text³")
 
 
+def readme_banner(lock):
+    """The top of the README (#1099): the lockup unchanged on neutral gray,
+    beside an ochre field with an abstract page of text: the lines and
+    caret of an editor, not a second mark."""
+    lw, lh = view_box(lock)
+    w, h, split, word = 1760, 480, 1130, 700
+    rows = [(0, 250, 0), (44, 330, 1), (44, 190, 0), (88, 300, 0), (88, 210, 1), (44, 270, 0), (0, 160, 0)]
+    page = []
+    for i, (indent, length, light) in enumerate(rows):
+        x, y = split + 120 + indent, 72 + i * 50
+        page.append(f'<rect x="{split + 56}" y="{y}" width="26" height="16" rx="8" fill="{INK}" opacity=".35"/>'
+                    f'<rect x="{x}" y="{y}" width="{length}" height="16" rx="8" '
+                    f'fill="{WHITE if light else INK}"/>')
+    caret = f'<rect x="{split + 120 + 160 + 14}" y="{72 + 6 * 50 - 11}" width="6" height="38" fill="{INK}"/>'
+    return svg(w, h, f'<g clip-path="url(#card)"><rect width="{w}" height="{h}" fill="#F4F4F4"/>'
+               f'<path d="M{split + 40} 0H{w}V{h}H{split - 40}Z" fill="{PLATE[1]}"/>'
+               + "".join(page) + caret + "</g>"
+               + nested(lock, 84, 84, word, word * lh / lw)
+               + '<g font-family="Arial, sans-serif" font-size="34" fill="#333333">'
+               '<text x="96" y="352">Native, open-source text editor</text>'
+               '<text x="96" y="398">for everyday text, code and Markdown</text></g>',
+               f'<clipPath id="card"><rect width="{w}" height="{h}" rx="24"/></clipPath>', title="Text³")
+
+
 class Renderer:
     def __init__(self, tmp):
         self.tmp, self.bin = tmp, resvg_bin()
@@ -618,6 +642,7 @@ def main():
         render(m["text3-lockup-dark.svg"], os.path.join(BRAND, "about-lockup-dark.png"), 640)
         render(social_preview(lock),
                os.path.join(BRAND, "social-preview.png"), 1280)
+        render(readme_banner(lock), os.path.join(BRAND, "readme-banner.png"), 1760)
 
         # Website icons.
         write(os.path.join(WEB, "favicon.svg"), icon("tile", "32"))

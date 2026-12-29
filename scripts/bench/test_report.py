@@ -4,6 +4,7 @@
 python3 -m unittest discover -s scripts/bench -p 'test_*.py'."""
 
 import json
+import re
 import shutil
 import subprocess
 import sys
@@ -384,6 +385,41 @@ class Compose(unittest.TestCase):
             for wl, src in sources.items():
                 part = json.loads((report.RESULTS / src).read_text(encoding="utf-8"))
                 self.assertEqual(part["workloads"][wl], json.loads(text)["workloads"][wl])
+
+
+class ReadmeCharts(unittest.TestCase):
+    """#1099: the README's bars show every editor and also the losses."""
+
+    def setUp(self):
+        self.editors = report.latest_editors()
+
+    def test_every_measured_editor_is_drawn(self):
+        for plat, e in self.editors.items():
+            svg = (report.CHARTS / f"readme-{plat}.svg").read_text(encoding="utf-8")
+            rows = report.readme_values(e, plat)
+            self.assertEqual([r[0] for r in rows], list(report.README_ROWS), plat)
+            for x in e["editors"]:
+                if not report.is_variant(x["app"]):
+                    name = {"Visual Studio Code": "VS Code"}.get(x["app"], x["app"])
+                    self.assertEqual(svg.count(f">{name}</text>"), len(rows), (plat, name))
+
+    def test_bars_start_at_zero_and_are_linear(self):
+        e = {"date": "2026-01-01", "editors": [{"app": a} for a in ("Text³", "Other", "Third")],
+             "workloads": {"start": {"Text³": {"summary": {"window_ms_median": 200, "rss_mib_median": 1}},
+                                     "Other": {"summary": {"window_ms_median": 100, "rss_mib_median": 1}},
+                                     "Third": {"summary": {}}}}}
+        with tempfile.TemporaryDirectory() as tmp:
+            report.readme_chart(e, "linux", "x", Path(tmp) / "c.svg")
+            svg = (Path(tmp) / "c.svg").read_text(encoding="utf-8")
+        ours = float(re.search(r'class="t"[^>]*width="([\d.]+)"', svg)[1])
+        other = float(re.search(r'class="o"[^>]*width="([\d.]+)"', svg)[1])
+        self.assertAlmostEqual(ours, 2 * other, delta=0.1)
+        self.assertIn(">failed</text>", svg)
+
+    def test_readme_text_matches_the_charts(self):
+        page = (report.REPO / "README.md").read_text(encoding="utf-8")
+        for plat, e in self.editors.items():
+            self.assertIn(f"![{report.readme_alt(e, plat)}](docs/performance/readme-{plat}.svg)", page)
 
 
 if __name__ == "__main__":

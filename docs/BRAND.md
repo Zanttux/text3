@@ -99,7 +99,11 @@ Tokens (`assets/brand/tokens.json`):
 
 Retired: paper #FFF7E5, meadow #D4E4B4 and the mascot's artwork palette.
 
-The performance scoreboard (README, website) ranks with ochre, not green:
+The README's bar charts draw Text³ in `ochre` and every other editor in
+grey, with ink values beside the bars; its banner
+(`assets/brand/readme-banner.png`, `scripts/make-icons.py`) sets the
+unchanged lockup on neutral gray beside an ochre field (#1099).
+The performance scoreboard (performance page, website) ranks with ochre, not green:
 rank 1 an `ochre` disc with an `ink` numeral (7:1), rank 2 a ring in
 `ochre-text-light` (`ochre-text-dark` on dark), lower ranks a grey ring.
 

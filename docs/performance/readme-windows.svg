@@ -1,0 +1,94 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="880" height="444" viewBox="0 0 880 444" role="img" font-family="-apple-system,Segoe UI,sans-serif" font-size="14">
+<title>Windows. Start-up: Text³ 293 ms, 2nd of 5. Open a 100 MB file: Text³ 309 ms, 1st of 5. Memory, small file: Text³ 92 MiB, 3rd of 5. Typing latency: Text³ 15.4 ms, 3rd of 5.</title>
+<style>.c{fill:#FFFFFF;stroke:#D4D4D4}.h{fill:#F4F4F4}.l{stroke:#D4D4D4}.k{fill:#EDEDED}.o{fill:#A3A3A3}text{fill:#333333}.m{fill:#666666}@media (prefers-color-scheme:dark){.c{fill:#1A1A1A;stroke:#404040}.h{fill:#262626}.l{stroke:#404040}.k{fill:#2B2B2B}.o{fill:#757575}text{fill:#E6E6E6}.m{fill:#A8A8A8}}.t{fill:#E5A13B}</style>
+<rect class="c" x=".5" y=".5" width="879" height="443" rx="10"/>
+<path class="h" d="M1 62V10.5A9.5 9.5 0 0 1 10.5 1H869.5A9.5 9.5 0 0 1 879 10.5V62Z"/>
+<line class="l" x1="1" y1="62" x2="879" y2="62"/>
+<text x="28" y="28" font-size="18" font-weight="700">Windows</text>
+<text x="28" y="49" class="m" font-size="13">5 editors · AMD Radeon(TM) 660M · Text³ 0.2.7 · 2026-12-28</text>
+<text x="852" y="28" text-anchor="end" class="m" font-size="13">Shorter is better</text>
+<text x="28" y="100" font-size="15" font-weight="600">Start-up</text>
+<text x="28" y="127">Sublime Text</text>
+<rect class="k" x="170" y="114" width="178" height="16" rx="3"/>
+<rect class="o" x="170" y="114" width="22.7" height="16" rx="3"/>
+<text x="418" y="127" text-anchor="end">207 ms</text>
+<text x="28" y="152" font-weight="700">Text³</text>
+<rect class="k" x="170" y="139" width="178" height="16" rx="3"/>
+<rect class="t" x="170" y="139" width="32.1" height="16" rx="3"/>
+<text x="418" y="152" text-anchor="end" font-weight="700">293 ms</text>
+<text x="28" y="177">Notepad++</text>
+<rect class="k" x="170" y="164" width="178" height="16" rx="3"/>
+<rect class="o" x="170" y="164" width="39.0" height="16" rx="3"/>
+<text x="418" y="177" text-anchor="end">356 ms</text>
+<text x="28" y="202">Notepad</text>
+<rect class="k" x="170" y="189" width="178" height="16" rx="3"/>
+<rect class="o" x="170" y="189" width="43.0" height="16" rx="3"/>
+<text x="418" y="202" text-anchor="end">392 ms</text>
+<text x="28" y="227">VS Code</text>
+<rect class="k" x="170" y="214" width="178" height="16" rx="3"/>
+<rect class="o" x="170" y="214" width="178.0" height="16" rx="3"/>
+<text x="418" y="227" text-anchor="end">1.6 s</text>
+<text x="462" y="100" font-size="15" font-weight="600">Open a 100 MB file</text>
+<text x="462" y="127" font-weight="700">Text³</text>
+<rect class="k" x="604" y="114" width="178" height="16" rx="3"/>
+<rect class="t" x="604" y="114" width="2.8" height="16" rx="3"/>
+<text x="852" y="127" text-anchor="end" font-weight="700">309 ms</text>
+<text x="462" y="152">Notepad++</text>
+<rect class="k" x="604" y="139" width="178" height="16" rx="3"/>
+<rect class="o" x="604" y="139" width="5.5" height="16" rx="3"/>
+<text x="852" y="152" text-anchor="end">623 ms</text>
+<text x="462" y="177">Sublime Text</text>
+<rect class="k" x="604" y="164" width="178" height="16" rx="3"/>
+<rect class="o" x="604" y="164" width="34.1" height="16" rx="3"/>
+<text x="852" y="177" text-anchor="end">3.8 s</text>
+<text x="462" y="202">VS Code</text>
+<rect class="k" x="604" y="189" width="178" height="16" rx="3"/>
+<rect class="o" x="604" y="189" width="34.5" height="16" rx="3"/>
+<text x="852" y="202" text-anchor="end">3.9 s</text>
+<text x="462" y="227">Notepad</text>
+<rect class="k" x="604" y="214" width="178" height="16" rx="3"/>
+<rect class="o" x="604" y="214" width="178.0" height="16" rx="3"/>
+<text x="852" y="227" text-anchor="end">20.0 s</text>
+<text x="28" y="277" font-size="15" font-weight="600">Memory, small file</text>
+<text x="28" y="304">Notepad++</text>
+<rect class="k" x="170" y="291" width="178" height="16" rx="3"/>
+<rect class="o" x="170" y="291" width="7.6" height="16" rx="3"/>
+<text x="418" y="304" text-anchor="end">60 MiB</text>
+<text x="28" y="329">Sublime Text</text>
+<rect class="k" x="170" y="316" width="178" height="16" rx="3"/>
+<rect class="o" x="170" y="316" width="11.1" height="16" rx="3"/>
+<text x="418" y="329" text-anchor="end">88 MiB</text>
+<text x="28" y="354" font-weight="700">Text³</text>
+<rect class="k" x="170" y="341" width="178" height="16" rx="3"/>
+<rect class="t" x="170" y="341" width="11.6" height="16" rx="3"/>
+<text x="418" y="354" text-anchor="end" font-weight="700">92 MiB</text>
+<text x="28" y="379">Notepad</text>
+<rect class="k" x="170" y="366" width="178" height="16" rx="3"/>
+<rect class="o" x="170" y="366" width="19.9" height="16" rx="3"/>
+<text x="418" y="379" text-anchor="end">157 MiB</text>
+<text x="28" y="404">VS Code</text>
+<rect class="k" x="170" y="391" width="178" height="16" rx="3"/>
+<rect class="o" x="170" y="391" width="178.0" height="16" rx="3"/>
+<text x="418" y="404" text-anchor="end">1,410 MiB</text>
+<text x="462" y="277" font-size="15" font-weight="600">Typing latency</text>
+<text x="462" y="304">Sublime Text</text>
+<rect class="k" x="604" y="291" width="178" height="16" rx="3"/>
+<rect class="o" x="604" y="291" width="53.2" height="16" rx="3"/>
+<text x="852" y="304" text-anchor="end">14.7 ms</text>
+<text x="462" y="329">Notepad++</text>
+<rect class="k" x="604" y="316" width="178" height="16" rx="3"/>
+<rect class="o" x="604" y="316" width="54.3" height="16" rx="3"/>
+<text x="852" y="329" text-anchor="end">15.0 ms</text>
+<text x="462" y="354" font-weight="700">Text³</text>
+<rect class="k" x="604" y="341" width="178" height="16" rx="3"/>
+<rect class="t" x="604" y="341" width="55.7" height="16" rx="3"/>
+<text x="852" y="354" text-anchor="end" font-weight="700">15.4 ms</text>
+<text x="462" y="379">VS Code</text>
+<rect class="k" x="604" y="366" width="178" height="16" rx="3"/>
+<rect class="o" x="604" y="366" width="116.5" height="16" rx="3"/>
+<text x="852" y="379" text-anchor="end">32.2 ms</text>
+<text x="462" y="404">Notepad</text>
+<rect class="k" x="604" y="391" width="178" height="16" rx="3"/>
+<rect class="o" x="604" y="391" width="178.0" height="16" rx="3"/>
+<text x="852" y="404" text-anchor="end">49.2 ms</text>
+</svg>
