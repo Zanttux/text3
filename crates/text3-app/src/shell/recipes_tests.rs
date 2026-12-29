@@ -341,20 +341,188 @@ fn a_user_recipe_of_the_same_name_comes_before_the_marked_example() {
     );
 }
 
-/// The examples are there before the folder is read, and the row chosen
-/// from that list is the one that runs.
+/// The loading state held by the test: the examples are listed and the
+/// folder's list arrives when the test sends it (Upper, then the examples).
+struct Loading {
+    d: tempfile::TempDir,
+    s: Shell,
+    ctx: egui::Context,
+    frame: eframe::Frame,
+    tx: std::sync::mpsc::Sender<Vec<text3_app::recipes::Entry>>,
+    time: f64,
+}
+
+impl Loading {
+    /// `action` opens a list while the folder is still being read.
+    fn new(action: MenuAction) -> Self {
+        let d = tempfile::tempdir().unwrap();
+        std::fs::create_dir(d.path().join("recipes")).unwrap();
+        std::fs::write(
+            d.path().join("recipes/upper.t3recipe.json"),
+            r#"{"version":1,"name":"Tidy upper","steps":[{"id":"text.upper_case"}]}"#,
+        )
+        .unwrap();
+        let mut s = shell(d.path());
+        s.editor_mut().replace_range(0..0, "a  \nb");
+        s.editor_mut().select(0..3);
+        let ctx = egui::Context::default();
+        ctx.enable_accesskit();
+        crate::theme::install(&ctx);
+        s.dispatch(action, &ctx);
+        let (tx, listing) = text3_app::recipes::Listing::channel();
+        s.recipe_list = Some(s.example_entries());
+        s.recipe_listing = Some(listing);
+        Self {
+            d,
+            s,
+            ctx,
+            frame: eframe::Frame::_new_kittest(),
+            tx,
+            time: 0.0,
+        }
+    }
+
+    /// The folder has been read; the next frame picks it up.
+    fn land(&self) {
+        let dir = text3_app::recipes::user_dir(self.d.path());
+        let source = text3_app::recipes::Source { label: None, dir };
+        self.tx.send(text3_app::recipes::list(&[source])).unwrap();
+    }
+
+    fn frame(&mut self, events: Vec<egui::Event>) -> egui::accesskit::TreeUpdate {
+        self.time += 0.05;
+        let input = egui::RawInput {
+            screen_rect: Some(egui::Rect::from_min_size(
+                egui::Pos2::ZERO,
+                egui::vec2(900.0, 700.0),
+            )),
+            time: Some(self.time),
+            events,
+            ..Default::default()
+        };
+        let (s, frame) = (&mut self.s, &mut self.frame);
+        let mut out = self.ctx.run_ui(input, |ui| eframe::App::ui(s, ui, frame));
+        out.textures_delta.clear();
+        out.platform_output.accesskit_update.unwrap()
+    }
+
+    fn settle(&mut self) -> egui::accesskit::TreeUpdate {
+        self.frame(Vec::new());
+        self.frame(Vec::new())
+    }
+
+    /// The text once whatever was started has finished.
+    fn text(&mut self) -> String {
+        finish(&mut self.s);
+        self.s.editor().document().text()
+    }
+}
+
+fn press(key: egui::Key) -> egui::Event {
+    egui::Event::Key {
+        key,
+        physical_key: None,
+        pressed: true,
+        repeat: false,
+        modifiers: egui::Modifiers::NONE,
+    }
+}
+
+fn selected_option(update: &egui::accesskit::TreeUpdate) -> Option<String> {
+    update
+        .nodes
+        .iter()
+        .find(|(_, n)| {
+            n.role() == egui::accesskit::Role::ListBoxOption && n.is_selected() == Some(true)
+        })
+        .and_then(|(_, n)| n.label().map(str::to_owned))
+}
+
+/// The examples are there before the folder is read, and run from there.
 #[test]
 fn examples_do_not_wait_for_the_folder() {
-    let (_d, mut s) = with_recipe();
-    s.editor_mut().replace_range(0..0, "a  \nb");
-    s.editor_mut().select(0..3);
-    let rows = s.recipe_palette_entries();
-    if s.recipe_listing.is_some() {
-        assert_eq!(rows.len(), 5);
-        s.run_listed_recipe(0);
-        finish(&mut s);
-        assert_eq!(s.editor().document().text(), "a\nb");
+    let mut h = Loading::new(MenuAction::RunRecipe);
+    let shown = h.settle();
+    assert_eq!(
+        selected_option(&shown).as_deref(),
+        Some("Tidy lines (example)")
+    );
+    h.frame(vec![press(egui::Key::Enter)]);
+    assert!(h.s.recipe_listing.is_some() || h.s.recipe_list.is_none());
+    assert_eq!(h.text(), "a\nb");
+}
+
+/// The list lands in the frame that handles Enter: the highlighted entry
+/// runs, not the one that took its row.
+#[test]
+fn enter_as_the_list_lands_runs_the_highlighted_entry() {
+    for action in [MenuAction::RunRecipe, MenuAction::CommandPalette] {
+        let mut h = Loading::new(action);
+        if action == MenuAction::CommandPalette {
+            h.s.palette.set_query("recipe tidy");
+        }
+        let shown = h.settle();
+        let row = selected_option(&shown).unwrap();
+        assert!(row.ends_with("Tidy lines (example)"), "{row}");
+        h.land();
+        h.frame(vec![press(egui::Key::Enter)]);
+        assert_eq!(h.text(), "a\nb", "{action:?}");
     }
+}
+
+/// The highlight follows its entry down, also when it was moved there.
+#[test]
+fn the_highlight_stays_on_its_entry_when_the_list_lands() {
+    let mut h = Loading::new(MenuAction::RunRecipe);
+    h.settle();
+    h.frame(vec![press(egui::Key::ArrowDown)]);
+    h.land();
+    let shown = h.settle();
+    assert!(h.s.recipe_listing.is_none(), "landed");
+    assert_eq!(
+        selected_option(&shown).as_deref(),
+        Some("Unique sorted lines (example)")
+    );
+}
+
+/// A click that straddles the landing never runs the row that moved under
+/// the pointer.
+#[test]
+fn a_click_as_the_list_lands_runs_nothing_else() {
+    let mut h = Loading::new(MenuAction::RunRecipe);
+    let shown = h.settle();
+    let at = shown
+        .nodes
+        .iter()
+        .find(|(_, n)| n.label() == Some("Tidy lines (example)"))
+        .and_then(|(_, n)| n.bounds())
+        .map(|b| egui::pos2((b.x0 + b.x1) as f32 / 2.0, (b.y0 + b.y1) as f32 / 2.0))
+        .unwrap();
+    let button = |pressed| egui::Event::PointerButton {
+        pos: at,
+        button: egui::PointerButton::Primary,
+        pressed,
+        modifiers: egui::Modifiers::NONE,
+    };
+    h.frame(vec![egui::Event::PointerMoved(at)]);
+    h.frame(vec![button(true)]);
+    h.land();
+    h.frame(vec![button(false)]);
+    let text = h.text();
+    assert!(text == "a  \nb" || text == "a\nb", "{text:?}");
+}
+
+/// Copy Example Recipe… does not change under the highlight while the
+/// folder is read.
+#[test]
+fn the_copy_picker_copies_the_highlighted_example() {
+    let mut h = Loading::new(MenuAction::CopyExampleRecipe);
+    h.settle();
+    h.frame(vec![press(egui::Key::ArrowDown)]);
+    h.land();
+    h.frame(vec![press(egui::Key::Enter)]);
+    let copy = h.d.path().join("recipes/unique-sorted-lines.t3recipe.json");
+    assert!(copy.is_file());
 }
 
 #[test]
@@ -491,6 +659,8 @@ fn example_names_are_valid_in_every_language() {
             let chars = name.chars().count();
             assert!(chars > 0 && chars <= 100, "{tag}: {name}");
             assert!(x.entry(&name).recipe.is_ok(), "{tag}: {name}");
+            // Shown whole in the palette and both pickers.
+            assert_eq!(text3_app::recipes::elide(&name), name, "{tag}");
         }
         seen += 1;
     }

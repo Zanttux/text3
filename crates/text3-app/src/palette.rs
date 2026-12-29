@@ -56,6 +56,15 @@ pub struct Palette {
     pub mode: Mode,
     query: String,
     selected: usize,
+    /// The entry highlighted when last shown, and how many entries there
+    /// were.
+    highlighted: Option<(usize, usize)>,
+    /// How many entries at the end were the same ones before the list grew
+    /// ([`Self::keep_tail`]).
+    keep_tail: Option<usize>,
+    /// Counts those changes: part of each row's id, so that a click begun
+    /// on a row does not land on the one that took its place.
+    generation: u32,
     focus: bool,
     /// Start the list at the top when the palette opens.
     scroll_reset: bool,
@@ -90,6 +99,8 @@ impl Palette {
         self.scroll_reset = true;
         self.query.clear();
         self.selected = 0;
+        self.highlighted = None;
+        self.keep_tail = None;
         self.focus = true;
         self.command_enter = false;
         self.reveal_selected = false;
@@ -108,6 +119,15 @@ impl Palette {
     pub fn select(&mut self, row: usize) {
         self.selected = row;
         self.reveal_selected = true;
+    }
+
+    /// Rows are about to be put into the list before its last `tail`
+    /// entries (files read in the background, #1028): the next shown frame
+    /// keeps the highlight on its entry. Entries before those keep their
+    /// index.
+    pub fn keep_tail(&mut self, tail: usize) {
+        self.keep_tail = Some(tail);
+        self.generation = self.generation.wrapping_add(1);
     }
 
     /// Put back text typed before (the palette reopened).
@@ -151,6 +171,20 @@ impl Palette {
             return None;
         }
         let p = theme::palette(ctx);
+        let moved = self.keep_tail.take().zip(self.highlighted);
+        let followed = moved.is_some();
+        if let Some((tail, (was, len))) = moved {
+            // From the end for the tail, which moved; else from the start.
+            let now = if was + tail >= len {
+                entries.len().checked_sub(len - was)
+            } else {
+                Some(was)
+            };
+            if let Some(row) = ranked.iter().position(|&i| Some(i) == now) {
+                self.selected = row;
+                self.reveal_selected = true;
+            }
+        }
         if self.selected >= ranked.len() {
             self.selected = ranked.len().saturating_sub(1);
         }
@@ -163,6 +197,13 @@ impl Palette {
                 i.modifiers.command,
             )
         });
+        // Enter in the frame where the list grew was pressed at the list as
+        // it was: an arrow in the same frame would choose an unseen row.
+        let (down, up) = if followed && enter {
+            (false, false)
+        } else {
+            (down, up)
+        };
         if down && !ranked.is_empty() {
             self.selected = (self.selected + 1) % ranked.len();
         }
@@ -265,7 +306,15 @@ impl Palette {
                                             });
                                             ui.unique_id()
                                         });
-                                    let resp = framed.response.interact(egui::Sense::click());
+                                    let resp = ui.interact(
+                                        framed.response.rect,
+                                        egui::Id::unique((
+                                            "text3-palette-row",
+                                            self.generation,
+                                            row,
+                                        )),
+                                        egui::Sense::click(),
+                                    );
                                     // The option node below speaks for the row.
                                     ui.ctx().accesskit_node_builder(resp.id, |n| n.set_hidden());
                                     let rect = resp.rect;
@@ -313,6 +362,7 @@ impl Palette {
                         }
                     });
             });
+        self.highlighted = ranked.get(self.selected).map(|&i| (i, entries.len()));
         if enter
             && let Some(&i) = ranked.get(self.selected)
             && entries[i].enabled

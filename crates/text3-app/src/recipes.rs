@@ -6,7 +6,7 @@
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
 use std::sync::atomic::{AtomicBool, Ordering};
-use std::sync::mpsc::{Receiver, TryRecvError, channel};
+use std::sync::mpsc::{Receiver, Sender, TryRecvError, channel};
 use std::time::{Duration, Instant};
 
 use text3_tools::recipe::{self, Recipe, RecipeError, RunError};
@@ -455,7 +455,7 @@ pub struct Listing {
 impl Listing {
     /// Start reading `sources`; the UI thread never touches the folder.
     pub fn start(sources: Vec<Source>) -> Listing {
-        let (tx, rx) = channel();
+        let (tx, listing) = Listing::channel();
         let spawned = std::thread::Builder::new()
             .name("text3-recipes".into())
             .spawn({
@@ -467,7 +467,14 @@ impl Listing {
         if spawned.is_err() {
             let _ = tx.send(Vec::new());
         }
-        Listing { rx }
+        listing
+    }
+
+    /// A listing that is ready when its sender sends it: [`Self::start`]'s
+    /// own half, and how a test holds the loading state.
+    pub fn channel() -> (Sender<Vec<Entry>>, Listing) {
+        let (tx, rx) = channel();
+        (tx, Listing { rx })
     }
 
     /// The list once it is read (an empty one if the reader died).

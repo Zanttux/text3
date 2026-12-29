@@ -59,7 +59,7 @@ impl Shell {
     }
 
     /// The built-in examples (#1028), unless they are turned off.
-    fn example_entries(&self) -> Vec<RecipeEntry> {
+    pub(super) fn example_entries(&self) -> Vec<RecipeEntry> {
         if !self.settings.show_example_recipes {
             return Vec::new();
         }
@@ -102,7 +102,9 @@ impl Shell {
                 }
                 recipes::sort(&mut list);
                 // After the user's and the packages' own.
-                list.extend(self.example_entries());
+                let examples = self.example_entries();
+                self.palette.keep_tail(examples.len());
+                list.extend(examples);
                 self.recipe_listing = None;
                 self.recipe_list = Some(list);
                 self.ctx.request_repaint();
