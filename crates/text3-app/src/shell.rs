@@ -237,11 +237,11 @@ enum EncodingPick {
     },
 }
 
-/// A tab's file, its `.editorconfig` indentation and the indentation
+/// A tab's file, what `.editorconfig` configures for it and the indentation
 /// guessed from its text (#563).
 type TabIndent = (
     Option<std::path::PathBuf>,
-    text3_app::editorconfig::Indent,
+    text3_app::editorconfig::Config,
     Option<text3_core::indent::IndentGuess>,
 );
 
@@ -1062,7 +1062,7 @@ impl Shell {
             };
             let config = path
                 .as_deref()
-                .map(text3_app::editorconfig::indent_for)
+                .map(text3_app::editorconfig::config_for)
                 .unwrap_or_default();
             self.tab_indent.insert(id, (path, config, guess));
         }
@@ -1083,7 +1083,7 @@ impl Shell {
         let (config, guess) = self
             .tab_indent
             .get(&id)
-            .map_or((Default::default(), None), |(_, c, g)| (*c, *g));
+            .map_or((Default::default(), None), |(_, c, g)| (c.indent, *g));
         let o = self.indent_override.get(&id).copied().unwrap_or_default();
         let indent = text3_app::editorconfig::Indent {
             tabs: o.tabs.or(config.tabs),
@@ -1097,6 +1097,21 @@ impl Shell {
                 .unwrap_or(usize::from(self.settings.tab_width))
                 .clamp(1, 16),
         )
+    }
+
+    /// Where the column guide of a tab is: the length `.editorconfig` sets
+    /// for its file (none for `off`), else the settings' column. That file
+    /// never turns the guide on.
+    fn guide_of(&self, id: TabId) -> Option<usize> {
+        use text3_app::editorconfig::MaxLine;
+        if !self.settings.column_guide {
+            return None;
+        }
+        match self.tab_indent.get(&id).and_then(|(_, c, _)| c.max_line) {
+            Some(MaxLine::Off) => None,
+            Some(MaxLine::Columns(n)) => Some(n),
+            Some(MaxLine::Unset) | None => Some(usize::from(self.settings.guide_column)),
+        }
     }
 
     /// Columns a tab character takes: the status-bar choice, else
@@ -1145,7 +1160,7 @@ impl Shell {
     }
 
     fn tab_width_of(&self, id: TabId) -> usize {
-        let config = self.tab_indent.get(&id).map(|(_, c, _)| c.size);
+        let config = self.tab_indent.get(&id).map(|(_, c, _)| c.indent.size);
         self.indent_override
             .get(&id)
             .and_then(|o| o.size)
@@ -2102,6 +2117,7 @@ impl Shell {
         } else {
             None
         };
+        let guide = self.guide_of(id);
         let vim = self.settings.vim_keys.then(|| crate::view::VimLabels {
             normal: self.t("vim-announce-normal", &[]),
             insert: self.t("vim-announce-insert", &[]),
@@ -2141,6 +2157,8 @@ impl Shell {
             spelling,
             spell_menu,
             minimap: self.settings.minimap && self.focus_mode.is_none(),
+            invisibles: self.settings.invisibles,
+            guide,
             words,
             vim,
         };

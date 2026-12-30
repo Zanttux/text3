@@ -20,6 +20,8 @@ impl Shell {
             MenuAction::WordWrap => self.settings.word_wrap,
             MenuAction::CheckSpelling => self.spell_enabled(id),
             MenuAction::Minimap => self.settings.minimap,
+            MenuAction::InvisibleCharacters => self.settings.invisibles,
+            MenuAction::ColumnGuide => self.settings.column_guide,
             MenuAction::VimMode => self.settings.vim_keys,
             MenuAction::Toolbar => self.settings.toolbar_visible,
             MenuAction::Outline => self.outline_open,
@@ -1045,6 +1047,22 @@ impl Shell {
             }
             MenuAction::Minimap => {
                 self.settings.minimap = !self.settings.minimap;
+                self.save_settings();
+                return;
+            }
+            MenuAction::InvisibleCharacters => {
+                self.settings.invisibles = !self.settings.invisibles;
+                self.save_settings();
+                let id = if self.settings.invisibles {
+                    "status-invisibles-on"
+                } else {
+                    "status-invisibles-off"
+                };
+                self.status = Some((self.t(id, &[]), false));
+                return;
+            }
+            MenuAction::ColumnGuide => {
+                self.settings.column_guide = !self.settings.column_guide;
                 self.save_settings();
                 return;
             }

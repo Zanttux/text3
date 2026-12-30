@@ -20,6 +20,7 @@ mod folderpanel;
 mod iconpack;
 mod icons;
 mod imagecache;
+mod invisibles;
 mod itemlist;
 mod logview;
 mod mdparse;
