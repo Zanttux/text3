@@ -434,7 +434,7 @@ pub trait Engine {
 }
 
 /// Where Linux keeps Hunspell dictionaries; under `/run/host` the
-/// system's, seen from inside Flatpak (#782).
+/// system's, seen from inside a Flatpak with `host-os` access (#782).
 pub const HUNSPELL_DIRS: &[&str] = &[
     "/usr/share/hunspell",
     "/usr/share/myspell",

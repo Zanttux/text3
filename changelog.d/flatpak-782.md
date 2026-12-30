@@ -1,9 +1,9 @@
 ### Fixed
 - In a Flatpak, Move to Trash puts the item in the user's own trash, where the
-  file manager shows it, and the system's fonts and spelling dictionaries are
-  found (#782).
+  file manager shows it, not in the app's private folder; the system's fonts
+  are found there too (#782).
 
 ## Status
-- #782: `scripts/make-flatpak.py` writes the Flathub manifest; the Package
-  workflow builds, installs and starts it on pull requests that change
-  packaging. Not submitted to Flathub: that is the owner's step at launch.
+- #782: no Flathub package for now. Flathub accepts no manifest made with AI
+  help and only stable releases (docs/RELEASE.md). The fixes were tested as
+  functions, not inside a Flatpak.
