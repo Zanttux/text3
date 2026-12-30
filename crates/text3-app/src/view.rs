@@ -41,6 +41,8 @@ pub struct ViewOptions {
     pub invisibles: bool,
     /// The column a thin line is drawn after.
     pub guide: Option<usize>,
+    /// The other places of a selected word are outlined.
+    pub mark_word: bool,
     /// Misspelled words (absolute char ranges, ascending), underlined.
     pub spelling: Vec<std::ops::Range<usize>>,
     /// The misspelled word at the caret with its suggestions, for the
@@ -2242,6 +2244,14 @@ impl EditorView {
                 .then(|| text3_core::selection::matching_bracket(rope, primary_head, 20_000))
                 .flatten();
             let mut caret_rect = None;
+            // The selected word's other places (#1135); Find shows its own.
+            let same_words = match editor.selected_word() {
+                Some(word) if opts.mark_word && highlights.is_empty() && first < last => {
+                    let lines = rows.at(first).line..=rows.at(last - 1).line;
+                    same_words(rope, word, lines)
+                }
+                _ => Vec::new(),
+            };
             // A theme's own gutter background (#934); none unless set.
             if let (true, Some(c)) = (opts.gutter, palette.ui.gutter) {
                 painter.rect_filled(
@@ -2393,6 +2403,25 @@ impl EditorView {
                         at,
                         2.0,
                         egui::Stroke::new(width, c),
+                        egui::StrokeKind::Inside,
+                    );
+                }
+
+                // An outline only, where matches of Find are filled.
+                let first_same = same_words.partition_point(|w| w.end <= start);
+                for w in same_words[first_same..]
+                    .iter()
+                    .take_while(|w| w.start < seg_end)
+                {
+                    let at = Rect::from_min_max(
+                        pos2(x_of(w.start.max(start)), y),
+                        pos2(x_of(w.end.min(seg_end)), y + row_h),
+                    );
+                    let width = if palette.high_contrast { 2.0 } else { 1.0 };
+                    painter.rect_stroke(
+                        at,
+                        2.0,
+                        Stroke::new(width, palette.muted),
                         egui::StrokeKind::Inside,
                     );
                 }
@@ -3199,6 +3228,34 @@ fn spans_lines(editor: &Editor) -> bool {
         .any(|s| rope.char_to_line(s.range().start) != rope.char_to_line(s.range().end))
 }
 
+/// The other places in `lines` of the word at `word`, whole words with the
+/// same letters. Lines longer than [`LONG_LINE`] are left out.
+fn same_words(
+    rope: &ropey::Rope,
+    word: std::ops::Range<usize>,
+    lines: std::ops::RangeInclusive<usize>,
+) -> Vec<std::ops::Range<usize>> {
+    let letters: String = rope.slice(word.clone()).into();
+    let mut found = Vec::new();
+    for line in lines {
+        let text = rope.line(line);
+        if text.len_chars() > LONG_LINE {
+            continue;
+        }
+        let text: String = text.into();
+        let (mut at, mut byte) = (rope.line_to_char(line), 0);
+        for (b, _) in text.match_indices(&letters) {
+            at += text[byte..b].chars().count();
+            byte = b;
+            let place = at..at + word.len();
+            if place != word && text3_core::selection::run_at_char(rope, at) == place {
+                found.push(place);
+            }
+        }
+    }
+    found
+}
+
 fn line_job(
     text: String,
     start: usize,
@@ -3676,6 +3733,7 @@ mod tests {
                 minimap: false,
                 invisibles: false,
                 guide: None,
+                mark_word: false,
                 words: Default::default(),
                 vim: None,
             };
@@ -3747,6 +3805,7 @@ mod tests {
                 minimap: false,
                 invisibles: false,
                 guide: None,
+                mark_word: false,
                 words: Default::default(),
                 vim: None,
             };
@@ -3786,6 +3845,42 @@ mod tests {
                 .filter(|r| r.stroke.color == outline && r.stroke.width == 1.0);
             assert_eq!(other.count(), 1, "the other match");
         }
+    }
+
+    /// How many outlines without a fill are drawn when `select` is.
+    fn word_outlines(p: &mut Probe, select: std::ops::Range<usize>) -> usize {
+        p.editor.select(select);
+        let out = p.settle();
+        let muted = crate::theme::palette(&p.ctx).muted;
+        let outlines = out.shapes.iter().filter(|c| match &c.shape {
+            egui::Shape::Rect(r) => r.stroke.color == muted && r.fill == egui::Color32::TRANSPARENT,
+            _ => false,
+        });
+        outlines.count()
+    }
+
+    #[test]
+    fn other_places_of_a_selected_word_are_outlined() {
+        let text = "net = net_sum; Net + net\n(net) neté net\u{301}\r\nnet";
+        let mut p = Probe::new(text, false, SCREEN);
+        assert_eq!(word_outlines(&mut p, 0..3), 0, "off");
+        p.opts.mark_word = true;
+        // Whole words with the same letters, without the selected one.
+        assert_eq!(word_outlines(&mut p, 0..3), 3);
+        assert_eq!(word_outlines(&mut p, 21..24), 3);
+        // Nothing, a part of a word, more than a word, no word.
+        for select in [0..0, 0..2, 6..9, 0..4, 3..4, 0..9, 14..15] {
+            assert_eq!(word_outlines(&mut p, select.clone()), 0, "{select:?}");
+        }
+    }
+
+    #[test]
+    fn a_word_over_two_rows_is_outlined_in_both() {
+        let word = "w".repeat(70);
+        let mut p = Probe::new(&format!("{word}\n{word}\n"), true, vec2(400.0, 400.0));
+        p.opts.mark_word = true;
+        let rows = word_outlines(&mut p, 0..70);
+        assert!(rows >= 2, "{rows}");
     }
 
     #[test]
@@ -3929,6 +4024,7 @@ mod tests {
                 minimap: false,
                 invisibles: false,
                 guide: None,
+                mark_word: false,
                 words: Default::default(),
                 vim: None,
             };
@@ -4177,6 +4273,7 @@ mod tests {
                     minimap: false,
                     invisibles: false,
                     guide: None,
+                    mark_word: false,
                     words: Default::default(),
                     vim: None,
                 },

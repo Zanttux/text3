@@ -121,6 +121,23 @@ fn invisible_characters_are_off_and_told_when_shown() {
     }
 }
 
+/// Settings › Editor › "Mark other places of the selected word" (#1135).
+#[test]
+fn mark_selected_word_check_box_is_on() {
+    let ctx = egui::Context::default();
+    ctx.enable_accesskit();
+    let mut shell = shell();
+    shell.settings_open = true;
+    shell.settings_tab = SettingsTab::Editor;
+    frame(&ctx, &mut shell, None);
+    let update = frame(&ctx, &mut shell, None);
+    let label = shell.t("settings-mark-word", &[]);
+    let mut nodes = update.nodes.iter().map(|(_, n)| n);
+    let node = nodes.find(|n| n.label() == Some(label.as_str())).unwrap();
+    assert_eq!(node.role(), egui::accesskit::Role::CheckBox);
+    assert_eq!(node.toggled(), Some(egui::accesskit::Toggled::True));
+}
+
 /// The column guide (#1136): off, its column named and disabled until it
 /// is on, and `max_line_length` moves or hides it but never turns it on.
 #[test]

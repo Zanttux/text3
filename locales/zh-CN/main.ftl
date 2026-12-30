@@ -442,6 +442,7 @@ settings-column-guide = 显示列参考线
 settings-guide-column = 参考线所在列
 settings-suggest-words = 输入代码时建议单词
 settings-suggest-words-detail = 输入三个字母后，显示已打开标签页中匹配的单词和语言的关键字。在 Markdown 和纯文本中，请使用“编辑”菜单中的“补全单词”。
+settings-mark-word = 标记所选单词的其他位置
 edit-go-to-line = 转到行…
 edit-go-to-heading = 转到标题…
 goto-line-hint = 行 或 行:列

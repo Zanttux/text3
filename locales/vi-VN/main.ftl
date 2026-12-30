@@ -442,6 +442,7 @@ settings-column-guide = Hiện đường kẻ cột
 settings-guide-column = Cột của đường kẻ
 settings-suggest-words = Gợi ý từ khi gõ mã
 settings-suggest-words-detail = Sau ba chữ cái, hiện các từ khớp trong các thẻ đang mở và từ khóa của ngôn ngữ. Trong Markdown và văn bản thuần, hãy dùng Hoàn thành từ trong menu Sửa.
+settings-mark-word = Đánh dấu các vị trí khác của từ đã chọn
 edit-go-to-line = Đi tới dòng…
 edit-go-to-heading = Đi tới tiêu đề…
 goto-line-hint = Dòng hoặc dòng:cột

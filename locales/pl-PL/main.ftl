@@ -482,6 +482,7 @@ settings-column-guide = Pokaż linię kolumny
 settings-guide-column = Kolumna linii
 settings-suggest-words = Podpowiadaj słowa podczas pisania kodu
 settings-suggest-words-detail = Po trzech literach pokazuje pasujące słowa z otwartych kart i słowa kluczowe języka. W Markdownie i zwykłym tekście użyj polecenia Uzupełnij słowo w menu Edycja.
+settings-mark-word = Oznaczaj inne wystąpienia zaznaczonego słowa
 edit-go-to-line = Przejdź do wiersza…
 edit-go-to-heading = Przejdź do nagłówka…
 goto-line-hint = Wiersz lub wiersz:kolumna

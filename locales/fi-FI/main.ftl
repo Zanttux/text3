@@ -456,6 +456,7 @@ settings-column-guide = Näytä sarakeviiva
 settings-guide-column = Viivan sarake
 settings-suggest-words = Ehdota sanoja koodia kirjoitettaessa
 settings-suggest-words-detail = Näyttää kolmen kirjaimen jälkeen sopivat sanat avoimista välilehdistä ja kielen avainsanat. Markdownissa ja pelkässä tekstissä käytä Muokkaa-valikon Täydennä sana -komentoa.
+settings-mark-word = Merkitse valitun sanan muut esiintymät
 edit-go-to-line = Siirry riville…
 edit-go-to-heading = Siirry otsikkoon…
 goto-line-hint = Rivi tai rivi:sarake

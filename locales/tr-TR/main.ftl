@@ -456,6 +456,7 @@ settings-column-guide = Sütun kılavuzunu göster
 settings-guide-column = Kılavuz sütunu
 settings-suggest-words = Kod yazarken sözcük öner
 settings-suggest-words-detail = Üç harften sonra açık sekmelerinizdeki eşleşen sözcükleri ve dilin anahtar sözcüklerini gösterir. Markdown ve düz metinde Düzen menüsündeki Sözcüğü Tamamla komutunu kullanın.
+settings-mark-word = Seçili sözcüğün diğer yerlerini işaretle
 edit-go-to-line = Satıra Git…
 edit-go-to-heading = Başlığa Git…
 goto-line-hint = Satır veya satır:sütun

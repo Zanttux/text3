@@ -442,6 +442,7 @@ settings-column-guide = Tampilkan garis kolom
 settings-guide-column = Kolom garis
 settings-suggest-words = Sarankan kata saat mengetik kode
 settings-suggest-words-detail = Menampilkan kata yang cocok dari tab yang terbuka dan kata kunci bahasa setelah tiga huruf. Di Markdown dan teks biasa, gunakan Lengkapi Kata di menu Edit.
+settings-mark-word = Tandai kemunculan lain dari kata yang dipilih
 edit-go-to-line = Ke Baris…
 edit-go-to-heading = Ke Judul…
 goto-line-hint = Baris atau baris:kolom

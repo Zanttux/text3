@@ -469,6 +469,7 @@ settings-column-guide = Afficher un repère de colonne
 settings-guide-column = Colonne du repère
 settings-suggest-words = Suggérer des mots pendant la saisie de code
 settings-suggest-words-detail = Affiche, après trois lettres, les mots correspondants de vos onglets ouverts et les mots-clés du langage. En Markdown et en texte brut, utilisez Compléter le mot dans le menu Édition.
+settings-mark-word = Marquer les autres occurrences du mot sélectionné
 edit-go-to-line = Aller à la ligne…
 edit-go-to-heading = Aller au titre…
 goto-line-hint = Ligne ou ligne:colonne

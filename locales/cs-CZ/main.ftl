@@ -482,6 +482,7 @@ settings-column-guide = Zobrazit vodítko sloupce
 settings-guide-column = Sloupec vodítka
 settings-suggest-words = Navrhovat slova při psaní kódu
 settings-suggest-words-detail = Po třech písmenech zobrazí odpovídající slova z otevřených karet a klíčová slova jazyka. V Markdownu a prostém textu použijte Dokončit slovo v nabídce Úpravy.
+settings-mark-word = Označit další výskyty vybraného slova
 edit-go-to-line = Přejít na řádek…
 edit-go-to-heading = Přejít na nadpis…
 goto-line-hint = Řádek nebo řádek:sloupec

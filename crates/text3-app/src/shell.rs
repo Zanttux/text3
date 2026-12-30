@@ -2143,6 +2143,7 @@ impl Shell {
             minimap: self.settings.minimap && self.focus_mode.is_none(),
             invisibles: self.settings.invisibles,
             guide,
+            mark_word: self.settings.mark_word,
             words,
             vim,
         };

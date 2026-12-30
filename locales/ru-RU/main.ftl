@@ -482,6 +482,7 @@ settings-column-guide = Показывать линию столбца
 settings-guide-column = Столбец линии
 settings-suggest-words = Предлагать слова при вводе кода
 settings-suggest-words-detail = После трёх букв показывает подходящие слова из открытых вкладок и ключевые слова языка. В Markdown и обычном тексте используйте «Дополнить слово» в меню «Правка».
+settings-mark-word = Отмечать другие вхождения выделенного слова
 edit-go-to-line = Перейти к строке…
 edit-go-to-heading = Перейти к заголовку…
 goto-line-hint = Строка или строка:столбец

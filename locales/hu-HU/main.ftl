@@ -456,6 +456,7 @@ settings-column-guide = Oszlopvonal megjelenítése
 settings-guide-column = A vonal oszlopa
 settings-suggest-words = Szavak javaslása kódírás közben
 settings-suggest-words-detail = Három betű után megjeleníti a nyitott lapok egyező szavait és a nyelv kulcsszavait. Markdownban és egyszerű szövegben használd a Szerkesztés menü Szó kiegészítése parancsát.
+settings-mark-word = A kijelölt szó többi előfordulásának megjelölése
 edit-go-to-line = Ugrás sorra…
 edit-go-to-heading = Ugrás címsorra…
 goto-line-hint = Sor vagy sor:oszlop
