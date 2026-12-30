@@ -222,7 +222,13 @@ mod tests {
             let t = std::time::Instant::now();
             for i in 0..1000 {
                 let from = 40 + i * 50;
-                std::hint::black_box(Guides::new(&rope, (from..from + 60).collect(), 4, 4, from + 9));
+                std::hint::black_box(Guides::new(
+                    &rope,
+                    (from..from + 60).collect(),
+                    4,
+                    4,
+                    from + 9,
+                ));
             }
             println!("{name}: {:?} a frame of 60 lines", t.elapsed() / 1000);
         }

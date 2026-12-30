@@ -58,12 +58,14 @@ impl Shell {
         let was_recording = recording.is_some();
         let mut focus_search = false;
         let focus_tab = std::mem::take(&mut self.settings_focus);
+        let focus_next = &mut self.settings_focus;
         let toolbar_page = &mut self.toolbar_page;
         let mut add_to_toolbar = false;
         let close_l = l("window-close");
-        const SECTIONS: [(SettingsTab, &str); 6] = [
+        const SECTIONS: [(SettingsTab, &str); 7] = [
             (SettingsTab::General, "settings-tab-general"),
             (SettingsTab::Editor, "settings-tab-editor"),
+            (SettingsTab::View, "menu-view"),
             (SettingsTab::Appearance, "settings-tab-appearance"),
             (SettingsTab::Toolbar, "settings-tab-toolbar"),
             (SettingsTab::Shortcuts, "settings-shortcuts"),
@@ -90,7 +92,7 @@ impl Shell {
                     // Section list: a tab list. Only the selected tab is a
                     // Tab stop; arrow keys move between the tabs, Tab goes on
                     // into the section.
-                    ui.vertical(|ui| {
+                    let mut list = |ui: &mut egui::Ui| {
                         // Left-aligned items, 8 px in from the selection
                         // fill, as wide as the longest translated name
                         // (#361); a longer one wraps. In a narrow main
@@ -142,6 +144,7 @@ impl Shell {
                             }
                             if selected && focus_tab {
                                 ui.memory_mut(|m| m.request_focus(r.id));
+                                r.scroll_to_me(None);
                             }
                             if r.clicked() {
                                 if t == SettingsTab::Shortcuts && *tab != t {
@@ -183,7 +186,22 @@ impl Shell {
                             if let Some(j) = to {
                                 *tab = SECTIONS[j].0;
                                 ui.memory_mut(|m| m.request_focus(ids[j]));
+                                // Into view, once it is laid out as chosen.
+                                *focus_next = true;
                             }
+                        }
+                    };
+                    // The smallest main window has no height for all of
+                    // them: the list scrolls there.
+                    let height = ui.ctx().content_rect().height();
+                    ui.vertical(|ui| {
+                        if height < 320.0 {
+                            egui::ScrollArea::vertical()
+                                .id_salt("settings-sections")
+                                .max_height(height - 80.0)
+                                .show(ui, list);
+                        } else {
+                            list(ui);
                         }
                     });
                     ui.separator();
@@ -387,53 +405,6 @@ impl Shell {
                                             );
                                             ui.end_row();
                                             ui.label("");
-                                            setting_check(
-                                                ui,
-                                                &mut s.minimap,
-                                                l("settings-minimap"),
-                                            );
-                                            ui.end_row();
-                                            ui.label("");
-                                            setting_check(
-                                                ui,
-                                                &mut s.invisibles,
-                                                l("settings-invisibles"),
-                                            );
-                                            ui.end_row();
-                                            ui.label("");
-                                            let r = setting_check(
-                                                ui,
-                                                &mut s.indent_guides,
-                                                l("settings-indent-guides"),
-                                            );
-                                            ui.end_row();
-                                            let detail = l("settings-indent-guides-detail");
-                                            setting_detail(ui, &r, &detail);
-                                            ui.label("");
-                                            setting_check(
-                                                ui,
-                                                &mut s.column_guide,
-                                                l("settings-column-guide"),
-                                            );
-                                            ui.end_row();
-                                            let name = ui.label(l("settings-guide-column"));
-                                            let r = ui
-                                                .add_enabled(
-                                                    s.column_guide,
-                                                    egui::DragValue::new(&mut s.guide_column)
-                                                        .range(1..=500),
-                                                )
-                                                .labelled_by(name.id);
-                                            reveal(&r);
-                                            ui.end_row();
-                                            ui.label("");
-                                            setting_check(
-                                                ui,
-                                                &mut s.change_marks,
-                                                l("settings-change-marks"),
-                                            );
-                                            ui.end_row();
-                                            ui.label("");
                                             let r = setting_check(
                                                 ui,
                                                 &mut s.suggest_words,
@@ -451,20 +422,6 @@ impl Shell {
                                             ui.end_row();
                                             let detail = l("settings-close-pairs-detail");
                                             setting_detail(ui, &r, &detail);
-                                            ui.label("");
-                                            setting_check(
-                                                ui,
-                                                &mut s.mark_word,
-                                                l("settings-mark-word"),
-                                            );
-                                            ui.end_row();
-                                            ui.label("");
-                                            setting_check(
-                                                ui,
-                                                &mut s.show_counts,
-                                                l("settings-show-counts"),
-                                            );
-                                            ui.end_row();
                                             ui.label("");
                                             setting_check(
                                                 ui,
@@ -517,6 +474,76 @@ impl Shell {
                                                 n.set_label(name)
                                             });
                                             reveal(&r);
+                                            ui.end_row();
+                                        });
+                                });
+                            }
+                            SettingsTab::View => {
+                                settings_page(ui, "settings-view", |ui| {
+                                    egui::Grid::new("settings-view")
+                                        .num_columns(2)
+                                        .spacing([16.0, 10.0])
+                                        .show(ui, |ui| {
+                                            ui.label("");
+                                            setting_check(
+                                                ui,
+                                                &mut s.minimap,
+                                                l("settings-minimap"),
+                                            );
+                                            ui.end_row();
+                                            ui.label("");
+                                            setting_check(
+                                                ui,
+                                                &mut s.invisibles,
+                                                l("settings-invisibles"),
+                                            );
+                                            ui.end_row();
+                                            ui.label("");
+                                            let r = setting_check(
+                                                ui,
+                                                &mut s.indent_guides,
+                                                l("settings-indent-guides"),
+                                            );
+                                            ui.end_row();
+                                            let detail = l("settings-indent-guides-detail");
+                                            setting_detail(ui, &r, &detail);
+                                            ui.label("");
+                                            setting_check(
+                                                ui,
+                                                &mut s.column_guide,
+                                                l("settings-column-guide"),
+                                            );
+                                            ui.end_row();
+                                            let name = ui.label(l("settings-guide-column"));
+                                            let r = ui
+                                                .add_enabled(
+                                                    s.column_guide,
+                                                    egui::DragValue::new(&mut s.guide_column)
+                                                        .range(1..=500),
+                                                )
+                                                .labelled_by(name.id);
+                                            reveal(&r);
+                                            ui.end_row();
+                                            ui.label("");
+                                            setting_check(
+                                                ui,
+                                                &mut s.change_marks,
+                                                l("settings-change-marks"),
+                                            );
+                                            ui.end_row();
+                                            ui.label("");
+                                            setting_check(
+                                                ui,
+                                                &mut s.mark_word,
+                                                l("settings-mark-word"),
+                                            );
+                                            ui.end_row();
+                                            ui.label("");
+                                            setting_check(
+                                                ui,
+                                                &mut s.show_counts,
+                                                l("settings-show-counts"),
+                                            );
                                             ui.end_row();
                                         });
                                 });

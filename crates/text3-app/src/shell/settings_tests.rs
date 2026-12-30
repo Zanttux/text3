@@ -100,7 +100,7 @@ fn invisible_characters_are_off_and_told_when_shown() {
     ctx.enable_accesskit();
     let mut shell = shell();
     shell.settings_open = true;
-    shell.settings_tab = SettingsTab::Editor;
+    shell.settings_tab = SettingsTab::View;
     for on in [false, true] {
         assert_eq!(shell.settings.invisibles, on);
         frame(&ctx, &mut shell, None);
@@ -129,7 +129,7 @@ fn indent_guides_setting_menu_and_files() {
     ctx.enable_accesskit();
     let mut shell = shell();
     shell.settings_open = true;
-    shell.settings_tab = SettingsTab::Editor;
+    shell.settings_tab = SettingsTab::View;
     for on in [true, false] {
         assert_eq!(shell.settings.indent_guides, on);
         frame(&ctx, &mut shell, None);
@@ -171,14 +171,14 @@ fn indent_guides_setting_menu_and_files() {
     assert_eq!(shell.indent_guide_step(id, "\t", 4), None, "untitled");
 }
 
-/// Settings › Editor › "Mark other places of the selected word" (#1135).
+/// Settings › View › "Mark other places of the selected word" (#1135).
 #[test]
 fn mark_selected_word_check_box_is_on() {
     let ctx = egui::Context::default();
     ctx.enable_accesskit();
     let mut shell = shell();
     shell.settings_open = true;
-    shell.settings_tab = SettingsTab::Editor;
+    shell.settings_tab = SettingsTab::View;
     frame(&ctx, &mut shell, None);
     let update = frame(&ctx, &mut shell, None);
     let label = shell.t("settings-mark-word", &[]);
@@ -196,7 +196,7 @@ fn column_guide_setting_and_editorconfig() {
     ctx.enable_accesskit();
     let mut shell = shell();
     shell.settings_open = true;
-    shell.settings_tab = SettingsTab::Editor;
+    shell.settings_tab = SettingsTab::View;
     for on in [false, true] {
         assert_eq!(shell.settings.column_guide, on);
         frame(&ctx, &mut shell, None);
@@ -242,7 +242,7 @@ fn column_guide_setting_and_editorconfig() {
 }
 
 /// Settings › Editor › "Suggest words while typing in code" (#465):
-/// a check box after Show minimap, on by default, its detail as its
+/// a check box after Wrap long lines, on by default, its detail as its
 /// description.
 #[test]
 fn suggest_words_check_box_is_on_and_described() {
@@ -260,7 +260,7 @@ fn suggest_words_check_box_is_on_and_described() {
             .find(|(_, n)| n.label() == Some(label))
             .map(|(_, n)| n.clone())
     };
-    let minimap = find(&shell.t("settings-minimap", &[])).expect("Show minimap");
+    let wrap = find(&shell.t("settings-word-wrap", &[])).expect("Wrap long lines");
     // So is "Close brackets and quotes automatically" (#1132).
     for key in ["settings-suggest-words", "settings-close-pairs"] {
         let node = find(&shell.t(key, &[])).expect("the check box");
@@ -268,12 +268,12 @@ fn suggest_words_check_box_is_on_and_described() {
         assert_eq!(node.toggled(), Some(egui::accesskit::Toggled::True));
         let detail = shell.t(&format!("{key}-detail"), &[]);
         assert_eq!(node.description(), Some(detail.as_str()));
-        let (b, m) = (node.bounds().unwrap(), minimap.bounds().unwrap());
-        assert!(b.y0 > m.y0, "after Show minimap");
+        let (b, m) = (node.bounds().unwrap(), wrap.bounds().unwrap());
+        assert!(b.y0 > m.y0, "after Wrap long lines");
     }
 }
 
-/// Settings › Editor › "Mark changed lines in the gutter" (#466): a
+/// Settings › View › "Mark changed lines in the gutter" (#466): a
 /// check box after Show minimap, on by default.
 #[test]
 fn change_marks_check_box_is_on_after_minimap() {
@@ -281,7 +281,7 @@ fn change_marks_check_box_is_on_after_minimap() {
     ctx.enable_accesskit();
     let mut shell = shell();
     shell.settings_open = true;
-    shell.settings_tab = SettingsTab::Editor;
+    shell.settings_tab = SettingsTab::View;
     frame(&ctx, &mut shell, None);
     let update = frame(&ctx, &mut shell, None);
     let find = |label: &str| {
@@ -336,6 +336,7 @@ fn wrapped_details_push_the_next_row_down() {
         (SettingsTab::General, "settings-check-updates-detail"),
         (SettingsTab::Editor, "settings-suggest-words-detail"),
         (SettingsTab::Editor, "settings-close-pairs-detail"),
+        (SettingsTab::View, "settings-indent-guides-detail"),
         (SettingsTab::Appearance, "settings-theme-system-detail"),
         (SettingsTab::Appearance, "settings-tab-scroll-arrows-detail"),
     ];
@@ -577,7 +578,7 @@ fn section_list_is_left_aligned_and_fits_its_names() {
                 (label, b)
             })
             .collect();
-        assert_eq!(tabs.len(), 6, "{locale}: six sections");
+        assert_eq!(tabs.len(), 7, "{locale}: seven sections");
         for (label, b) in &tabs {
             assert!(
                 (b.x0 - tabs[0].1.x0).abs() < 0.5,
@@ -894,6 +895,7 @@ fn long_translations_do_not_widen_settings() {
         SettingsTab::Shortcuts,
         SettingsTab::General,
         SettingsTab::Editor,
+        SettingsTab::View,
         SettingsTab::Appearance,
         SettingsTab::Toolbar,
         SettingsTab::Extensions,
@@ -975,7 +977,7 @@ fn long_translations_do_not_widen_settings() {
 
     // English needs no scrolling: the first layout pass of a page does
     // not wrap at a narrow column and leave it tall.
-    for tab in [SettingsTab::General, SettingsTab::Editor] {
+    for tab in [SettingsTab::General, SettingsTab::Editor, SettingsTab::View] {
         let (update, _) = render("en-US", tab);
         let window = update
             .nodes
@@ -1230,6 +1232,7 @@ fn settings_fits_a_narrow_main_window() {
             for tab in [
                 SettingsTab::General,
                 SettingsTab::Editor,
+                SettingsTab::View,
                 SettingsTab::Appearance,
                 SettingsTab::Toolbar,
                 SettingsTab::Shortcuts,
@@ -1294,6 +1297,55 @@ fn settings_fits_a_narrow_main_window() {
         }
     }
     assert!(wrong.is_empty(), "outside: {wrong:#?}");
+}
+
+/// In the smallest main window the section list scrolls (#1157), and the
+/// arrow keys bring the last section into view.
+#[test]
+fn the_last_section_is_reached_in_the_smallest_window() {
+    let size = egui::Vec2::from(text3_app::screenfit::MIN_INNER);
+    let ctx = egui::Context::default();
+    ctx.enable_accesskit();
+    let mut shell = localized_shell("el-GR");
+    shell.settings_open = true;
+    shell.settings_focus = true;
+    let show = |shell: &mut Shell, keys: &[egui::Key]| {
+        let key = |&key| egui::Event::Key {
+            key,
+            physical_key: None,
+            pressed: true,
+            repeat: false,
+            modifiers: egui::Modifiers::NONE,
+        };
+        let input = egui::RawInput {
+            screen_rect: Some(egui::Rect::from_min_size(egui::Pos2::ZERO, size)),
+            events: keys.iter().map(key).collect(),
+            ..Default::default()
+        };
+        let mut out = ctx.run_ui(input, |ui| {
+            let ctx = ui.ctx().clone();
+            shell.settings_window(&ctx);
+        });
+        out.textures_delta.clear();
+        out.platform_output.accesskit_update.unwrap()
+    };
+    for _ in 0..4 {
+        show(&mut shell, &[]);
+    }
+    show(&mut shell, &[egui::Key::End]);
+    assert_eq!(shell.settings_tab, SettingsTab::Extensions);
+    for _ in 0..30 {
+        show(&mut shell, &[]);
+    }
+    let update = show(&mut shell, &[]);
+    let last = update
+        .nodes
+        .iter()
+        .filter(|(_, n)| n.role() == egui::accesskit::Role::Tab)
+        .find(|(_, n)| n.is_selected() == Some(true))
+        .and_then(|(_, n)| n.bounds())
+        .unwrap();
+    assert!(last.y0 >= 0.0 && last.y1 <= f64::from(size.y), "{last:?}");
 }
 
 /// Dragged narrower in a wide main window, Settings stops at its

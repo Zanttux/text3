@@ -55,6 +55,8 @@ fn release_free_memory_later() {
 enum SettingsTab {
     General,
     Editor,
+    /// What is drawn in and around the text.
+    View,
     Appearance,
     /// The toolbar's items (#548).
     Toolbar,
