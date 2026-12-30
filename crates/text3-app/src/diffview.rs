@@ -1,8 +1,9 @@
 //! Side-by-side comparison of two tabs.
 
 use std::ops::Range;
+use std::sync::Arc;
 
-use eframe::egui::{self, Align2, FontId, Rect, Sense, Stroke, pos2, vec2};
+use eframe::egui::{self, Align2, FontId, Rect, Sense, Stroke, mutex::Mutex, pos2, vec2};
 use text3_tools::diff::{Diff, Row, intraline, split_lines};
 
 use crate::theme::Palette;
@@ -35,6 +36,11 @@ pub fn show(
     labels: &Labels,
 ) -> Option<ApplyDir> {
     let font = FontId::monospace(font_size);
+    let tabbed = ui.data_mut(|d| {
+        let id = egui::Id::unique("text3-compare-tabs");
+        d.get_temp_mut_or_default::<Arc<Mutex<crate::tabstops::Moved>>>(id)
+            .clone()
+    });
     let row_h = ui.fonts_mut(|f| f.row_height(&font)) + 2.0;
     let char_w = ui.fonts_mut(|f| f.glyph_width(&font, '0'));
     let (ll, rl) = (split_lines(left), split_lines(right));
@@ -131,11 +137,9 @@ pub fn show(
                             egui::text::TextFormat::simple(font.clone(), p.text),
                         );
                         let space_w = ui.fonts_mut(|f| f.glyph_width(&font, ' '));
-                        let mut galley = ui.fonts_mut(|f| f.layout_job(job));
-                        if raw.contains('\t') {
-                            let stops = crate::tabstops::Stops { tab, col: 0 };
-                            galley = crate::tabstops::at_stops(&galley, stops, space_w);
-                        }
+                        let galley = ui.fonts_mut(|f| f.layout_job(job));
+                        let stops = crate::tabstops::Stops { tab, col: 0 };
+                        let galley = tabbed.lock().row(ui.ctx(), galley, stops, space_w);
                         let origin = pos2(r.min.x + gutter, r.center().y - galley.size().y / 2.0);
                         for span in spans {
                             let x0 = galley

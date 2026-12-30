@@ -1170,12 +1170,14 @@ impl Shell {
         (line, col)
     }
 
+    /// How many columns a tab character takes in tab `id`.
     fn tab_width_of(&self, id: TabId) -> usize {
-        let config = self.tab_indent.get(&id).map(|(_, c, _)| c.indent.size);
+        let config = self.tab_indent.get(&id).map(|(_, c, _)| c);
+        let config = config.and_then(|c| c.tab_width.or(c.indent.size));
         self.indent_override
             .get(&id)
             .and_then(|o| o.size)
-            .or(config.flatten())
+            .or(config)
             .unwrap_or(usize::from(self.settings.tab_width))
             .clamp(1, 16)
     }

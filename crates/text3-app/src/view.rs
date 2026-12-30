@@ -9,7 +9,10 @@ use std::{cell::RefCell, rc::Rc, sync::Arc};
 use text3_app::syntax::CharSpan;
 use text3_app::{Command, Editor};
 use text3_core::selection::{LineAt, LineSpan, LineWalker, line_content_end};
-use text3_core::{Document, columns::LongLines};
+use text3_core::{
+    Document,
+    columns::{Line, LongLines},
+};
 
 use crate::guides::Guides;
 use crate::invisibles::{Marks, joins, line_end as end_name, mark_of};
@@ -1569,10 +1572,9 @@ impl EditorView {
                 let mut x = 0.0;
                 let mut initial_col = 0;
                 if clipped {
-                    let line = at.text.slice(..to - start);
                     let mut long = long_lines.borrow_mut();
-                    let index = long.index(doc, seg.line, tab);
-                    let (c0, col) = index.prefix_at(line, view_col0);
+                    let text = at.text.slice(..to - start);
+                    let (c0, col) = long.prefix_at(doc, Line { start, text }, tab, view_col0);
                     from = start + c0;
                     initial_col = col;
                     to = (from + view_cols).min(content_end);
@@ -2432,7 +2434,9 @@ impl EditorView {
                 }
                 self.max_width = self.max_width.max(if clipped {
                     let mut long = long_lines.borrow_mut();
-                    long.index(editor.document(), line, tab).width() as f32 * char_w
+                    let start = line_start;
+                    let text = at.text.slice(..content_end - start);
+                    long.width(editor.document(), Line { start, text }, tab) as f32 * char_w
                 } else {
                     galley.size().x
                 });
@@ -2856,10 +2860,10 @@ impl EditorView {
                     text_x + l.x + l.galley.pos_from_cursor(CCursor::new(c)).min.x
                 } else {
                     // Outside a clipped window: by its column.
-                    let text = rope.slice(rope.line_to_char(line)..line_content_end(rope, line));
                     let mut long = long_lines.borrow_mut();
-                    let index = long.index(editor.document(), line, tab);
-                    text_x + index.column_of(text, col) as f32 * char_w
+                    text_x
+                        + long.column_of(editor.document(), Line::of(rope, line), tab, col) as f32
+                            * char_w
                 };
                 Rect::from_min_size(pos2(x, origin.y + row as f32 * row_h), vec2(2.0, row_h))
             });
@@ -2885,6 +2889,15 @@ impl EditorView {
                 ui.ctx().request_discard("page scroll");
             } else if moved_by_keyboard || reveal {
                 ui.scroll_to_rect(caret_rect.expand2(Vec2::new(char_w * 4.0, row_h)), None);
+                // The caret is past the widest line seen: there is room to
+                // scroll to it only in the next pass, which egui runs at
+                // once.
+                let along = caret_rect.min.x - text_x;
+                if wrap_cols.is_none() && along > self.max_width {
+                    self.max_width = along;
+                    self.reveal_requested = true;
+                    ui.ctx().request_discard("wider than seen");
+                }
             }
             // The suggestion list under the caret's row (#465).
             self.words_rect = None;
@@ -2944,10 +2957,13 @@ impl EditorView {
                     layout(ui, line, editor)
                 } else {
                     let text = rope.slice(start..end).to_string();
-                    let line_text = rope.slice(line_start..line_end);
                     let mut long = long_lines.borrow_mut();
-                    let index = long.index(editor.document(), line, tab);
-                    let col = index.column_of(line_text, start - line_start);
+                    let col = long.column_of(
+                        editor.document(),
+                        Line::of(rope, line),
+                        tab,
+                        start - line_start,
+                    );
                     lay_out(ui, line_job(text, start, syntax, &font, palette), col)
                 };
                 let col = sel.head.clamp(start, end) - start;
@@ -3526,12 +3542,19 @@ mod tests {
     /// where it is drawn, not to its count of characters.
     #[test]
     fn a_caret_far_along_a_line_with_tabs_comes_into_view() {
-        let mut p = Probe::new(&"ab\t".repeat(LONG_LINE), false, SCREEN);
-        p.opts.tab_width = 8;
-        p.frame(Vec::new());
-        p.key(Key::End, egui::Modifiers::NONE);
-        let (x, right) = (p.caret_x(), p.size.x);
-        assert!(x > 0.0 && x < right, "the caret at {x} of {right}");
+        for count in [LONG_LINE, 20 * LONG_LINE] {
+            let mut p = Probe::new(&"ab\t".repeat(count), false, SCREEN);
+            p.opts.tab_width = 8;
+            p.frame(Vec::new());
+            p.key(Key::End, egui::Modifiers::NONE);
+            let (x, right) = (p.caret_x(), p.size.x);
+            assert!(x > 0.0 && x < right, "{count}: the caret at {x} of {right}");
+            // Back, and there again.
+            p.key(Key::Home, egui::Modifiers::NONE);
+            assert!(p.caret_x() < right / 2.0);
+            p.key(Key::End, egui::Modifiers::NONE);
+            assert!((p.caret_x() - x).abs() < 1.0);
+        }
     }
 
     #[test]

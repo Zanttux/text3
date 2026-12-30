@@ -433,6 +433,21 @@ fn tab_indented_frame_times() {
             .map(|_| h.frame(vec![Event::Text("x".into())]).ui)
             .collect(),
     );
+    let settings = Settings {
+        tab_width: 8,
+        word_wrap: false,
+        ..Settings::default()
+    };
+    let line = "value\t= item + count;\t".repeat((1 << 20) / 21) + "\n";
+    let mut h = Harness::with_file("lines.log", &line.repeat(200), settings);
+    report(
+        "200 lines of 1 MB with tabs, Page Down ui",
+        (0..5).map(|_| h.key(Key::PageDown).ui).collect(),
+    );
+    report(
+        "200 lines of 1 MB with tabs, pointer move ui",
+        (0..100).map(|i| h.pointer_move(i).ui).collect(),
+    );
 }
 
 /// One very long line, unwrapped: every frame draws only the columns in

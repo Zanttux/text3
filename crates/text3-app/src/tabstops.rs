@@ -22,7 +22,7 @@ pub struct Moved {
     pass: u64,
     /// By the address of egui's own row, which is kept with it so that the
     /// address stays its own.
-    rows: HashMap<(*const Galley, Stops), Entry>,
+    rows: HashMap<(usize, Stops), Entry>,
 }
 
 #[derive(Debug)]
@@ -52,7 +52,7 @@ impl Moved {
         }
         let entry = self
             .rows
-            .entry((Arc::as_ptr(&galley), stops))
+            .entry((Arc::as_ptr(&galley) as usize, stops))
             .or_insert_with(|| Entry {
                 pass,
                 moved: at_stops(&galley, stops, space),
@@ -83,7 +83,8 @@ pub fn at_stops(galley: &Galley, stops: Stops, space: f32) -> Arc<Galley> {
 fn move_row(row: &mut Row, text: &str, stops: Stops, space: f32, ppp: f32) {
     let tab = stops.tab.max(1);
     let round = |x: f32| (x * ppp).round() / ppp;
-    // Where each piece after a tab was, and how far it goes.
+    // From where the ink goes how far: from inside each tab, as lines are
+    // drawn a little wider than the glyphs they belong to.
     let mut moves: Vec<(f32, f32)> = Vec::new();
     let (mut col, mut shift) = (stops.col, 0.0);
     let mut pieces = text.split('\t');
@@ -100,7 +101,7 @@ fn move_row(row: &mut Row, text: &str, stops: Stops, space: f32, ppp: f32) {
             let stop = (col - stops.col) as f32 * space;
             glyph.advance_width = (stop - glyph.pos.x).max(space / 4.0);
             shift = glyph.max_x() - end;
-            moves.push((end, shift));
+            moves.push(((old + end) / 2.0, shift));
             col = columns_after(pieces.next().unwrap_or_default(), col, tab);
         } else if !glyph.uv_rect.is_nothing() && shift != 0.0 {
             // As egui places it: at a whole pixel.
@@ -116,7 +117,7 @@ fn move_row(row: &mut Row, text: &str, stops: Stops, space: f32, ppp: f32) {
     let glyphs = row.visuals.glyph_vertex_range.clone();
     for (i, v) in mesh.vertices.iter_mut().enumerate() {
         if !glyphs.contains(&i) {
-            let at = moves.partition_point(|(from, _)| *from <= v.pos.x + 0.01);
+            let at = moves.partition_point(|(from, _)| *from <= v.pos.x);
             v.pos.x += at.checked_sub(1).map_or(0.0, |i| moves[i].1);
         }
     }
@@ -213,6 +214,42 @@ mod tests {
             assert!((right - 7.0 * space).abs() < 1.5, "the underline: {line:?}");
             assert!((g.mesh_bounds.right() - like.mesh_bounds.right()).abs() < 1.5);
         });
+    }
+
+    /// An underline starts and ends with its letters, at every scale.
+    #[test]
+    fn an_underline_after_a_tab_moves_with_its_letters() {
+        for scale in [1.0, 1.25, 1.5, 2.0, 3.0] {
+            for size in [9.0, 13.0, 16.0, 21.5] {
+                let ctx = Context::default();
+                ctx.set_pixels_per_point(scale);
+                let check = |ui: &egui::Ui| {
+                    let font = FontId::monospace(size);
+                    let space = ui.fonts_mut(|x| x.glyph_width(&font, ' '));
+                    let plain = TextFormat::simple(font, egui::Color32::WHITE);
+                    let mut line = plain.clone();
+                    line.underline = Stroke::new(1.0, egui::Color32::WHITE);
+                    let mut job = egui::text::LayoutJob::default();
+                    job.append("a\t", 0.0, plain.clone());
+                    job.append("link", 0.0, line);
+                    job.append("\tb", 0.0, plain);
+                    let g = ui.fonts_mut(|x| x.layout_job(job));
+                    let g = at_stops(&g, Stops { tab: 8, col: 0 }, space);
+                    let v = &g.rows[0].visuals;
+                    let ink = &v.mesh.vertices[v.glyph_vertex_range.end..];
+                    assert!(!ink.is_empty());
+                    let xs = || ink.iter().map(|v| v.pos.x);
+                    let (from, to) = (xs().fold(f32::MAX, f32::min), xs().fold(0.0, f32::max));
+                    let near = |a: f32, b: f32| (a - b).abs() < 2.5 / scale + 0.01;
+                    assert!(near(from, x(&g, 2)), "{scale} {size}: {from}, {}", x(&g, 2));
+                    assert!(near(to, x(&g, 6)), "{scale} {size}: {to}, {}", x(&g, 6));
+                };
+                for _ in 0..2 {
+                    let mut out = ctx.run_ui(RawInput::default(), |ui| check(ui));
+                    out.textures_delta.clear();
+                }
+            }
+        }
     }
 
     #[test]
