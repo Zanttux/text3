@@ -1136,6 +1136,30 @@ mod tests {
         assert_eq!(near.ratio_text(), "2.9", "never rounded up to 3.0");
     }
 
+    /// Every theme of the website's gallery (#1015) loads in the app as it
+    /// is, is readable, and has a name of its own in the theme list.
+    #[test]
+    fn gallery_themes_load() {
+        let dir = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../themes");
+        let mut names: Vec<String> = BUNDLED.iter().map(|t| t.1.to_lowercase()).collect();
+        names.extend(["system", "light", "dark", "high contrast"].map(str::to_owned));
+        let mut count = 0;
+        for entry in std::fs::read_dir(dir).unwrap() {
+            let path = entry.unwrap().path();
+            if path.extension().is_none_or(|x| x != "theme") {
+                continue;
+            }
+            let (name, p) = parse(&std::fs::read_to_string(&path).unwrap())
+                .unwrap_or_else(|e| panic!("{path:?}: {e:?}"));
+            assert_eq!(low_contrast(&p), None, "{path:?}");
+            let name = name.to_lowercase();
+            assert!(!names.contains(&name), "{path:?}: the name is taken");
+            names.push(name);
+            count += 1;
+        }
+        assert!(count >= 3);
+    }
+
     /// The warning is readable in the theme it warns about.
     #[test]
     fn the_contrast_warning_itself_is_readable() {
