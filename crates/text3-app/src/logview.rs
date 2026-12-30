@@ -13,6 +13,7 @@ use std::time::{Duration, Instant};
 
 use text3_core::search::{Matcher, Query};
 use text3_io::logfile::{self, CHUNK, LineIndex};
+use text3_io::open_loadable;
 
 /// Bytes of a line shown (and searched); longer lines are cut.
 const MAX_LINE: usize = 16 * 1024;
@@ -87,7 +88,7 @@ fn spawn_index(
         .name("text3-log-index".into())
         .spawn(move || {
             let run = || -> std::io::Result<()> {
-                let mut f = File::open(&path)?;
+                let mut f = open_loadable(&path)?;
                 f.seek(SeekFrom::Start(from))?;
                 let mut buf = vec![0; CHUNK];
                 let mut end = from;
@@ -162,7 +163,7 @@ fn spawn_filter(
         .name("text3-log-filter".into())
         .spawn(move || {
             let run = || -> std::io::Result<()> {
-                let mut f = File::open(&path)?;
+                let mut f = open_loadable(&path)?;
                 f.seek(SeekFrom::Start(from))?;
                 let mut done_bytes = from;
                 let finished = logfile::filter_lines(
@@ -206,7 +207,7 @@ fn spawn_filter(
 
 impl LogView {
     pub fn open(path: &Path, ctx: &egui::Context) -> std::io::Result<Self> {
-        let mut file = File::open(path)?;
+        let mut file = open_loadable(path)?;
         let meta = file.metadata()?;
         if !meta.is_file() {
             return Err(std::io::Error::other("not a file"));
@@ -289,7 +290,7 @@ impl LogView {
         self.cancel_all();
         self.epoch += 1;
         self.index = LineIndex::default();
-        if let Ok(f) = File::open(&self.path) {
+        if let Ok(f) = open_loadable(&self.path) {
             self.file = f;
         }
         if let Some(f) = &mut self.filter {
@@ -470,5 +471,45 @@ impl LogView {
             }
         }
         out
+    }
+}
+
+#[cfg(all(test, unix))]
+mod special_file_tests {
+    use super::*;
+    use std::sync::mpsc;
+
+    #[test]
+    fn open_refuses_fifo_promptly_and_opens_regular_file() {
+        let dir = tempfile::tempdir().unwrap();
+        let fifo = dir.path().join("pipe");
+        assert!(
+            std::process::Command::new("/usr/bin/mkfifo")
+                .arg(&fifo)
+                .status()
+                .unwrap()
+                .success()
+        );
+        let (tx, rx) = mpsc::channel();
+        std::thread::spawn(move || {
+            let result = LogView::open(&fifo, &egui::Context::default())
+                .err()
+                .map(|e| e.kind());
+            let _ = tx.send(result);
+        });
+        assert_eq!(
+            rx.recv_timeout(Duration::from_secs(5))
+                .expect("LogView::open waited on a FIFO"),
+            Some(std::io::ErrorKind::InvalidInput)
+        );
+
+        let regular = dir.path().join("app.log");
+        std::fs::write(&regular, b"first\nsecond\n").unwrap();
+        let mut view = LogView::open(&regular, &egui::Context::default()).unwrap();
+        assert_eq!(view.len, 13);
+        view.file.rewind().unwrap();
+        let mut bytes = Vec::new();
+        view.file.read_to_end(&mut bytes).unwrap();
+        assert_eq!(bytes, b"first\nsecond\n");
     }
 }

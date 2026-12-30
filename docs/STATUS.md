@@ -58,6 +58,13 @@ verification and the public launch.
   available to the account); the loop falls back to Claude.
 
 ## Done
+- #1083: Reopen with Encoding and Open in Log Viewer now use the shared
+  nonblocking, handle-checked open. FIFO timeout regressions cover both
+  entry points; regular files still open. No UI string or dependency added.
+  Focused tests and the 110 bench-script tests passed; independent G6/G8
+  review found no issues. `scripts/check.sh` passed except cargo-deny, which
+  reports RUSTSEC-2026-0740 in unchanged locked zbus 5.19.1. The workspace
+  suite stopped at the known sandbox-only `write_atomic 4755` mode assertion.
 - #1085 review fix: personal dictionary additions now append under a file lock
   or create exclusively, preserving existing bytes, hard links and symlinks;
   read-only, unreadable and invalid text is refused. Regressions cover external
