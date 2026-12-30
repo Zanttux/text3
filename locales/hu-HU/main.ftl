@@ -184,7 +184,7 @@ tools-unique-lines = Ismétlődő sorok eltávolítása
 tools-trim-trailing = Sorvégi szóközök eltávolítása
 tools-upper-case = Nagybetűs
 tools-lower-case = Kisbetűs
-tools-title-case = Nagy Kezdőbetűk
+tools-title-case = Nagy kezdőbetűk
 # The next five are written in the style they name, in every language.
 tools-camel-case = camelCase
 tools-pascal-case = PascalCase

@@ -188,7 +188,7 @@ tools-unique-lines = Elimină liniile duplicate
 tools-trim-trailing = Elimină spațiile de la final
 tools-upper-case = Majuscule
 tools-lower-case = Minuscule
-tools-title-case = Inițiale Majuscule
+tools-title-case = Inițiale majuscule
 # The next five are written in the style they name, in every language.
 tools-camel-case = camelCase
 tools-pascal-case = PascalCase

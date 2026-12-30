@@ -184,7 +184,7 @@ tools-unique-lines = Κατάργηση διπλότυπων γραμμών
 tools-trim-trailing = Περικοπή κενών στο τέλος γραμμής
 tools-upper-case = Κεφαλαία
 tools-lower-case = Πεζά
-tools-title-case = Κεφαλαίο Αρχικό Γράμμα
+tools-title-case = Κεφαλαίο αρχικό γράμμα
 # The next five are written in the style they name, in every language.
 tools-camel-case = camelCase
 tools-pascal-case = PascalCase

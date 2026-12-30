@@ -184,7 +184,7 @@ tools-unique-lines = Poista toistuvat rivit
 tools-trim-trailing = Poista rivien lopun välilyönnit
 tools-upper-case = Isot kirjaimet
 tools-lower-case = Pienet kirjaimet
-tools-title-case = Isot Alkukirjaimet
+tools-title-case = Isot alkukirjaimet
 # The next five are written in the style they name, in every language.
 tools-camel-case = camelCase
 tools-pascal-case = PascalCase

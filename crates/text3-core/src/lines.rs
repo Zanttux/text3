@@ -253,50 +253,89 @@ fn touched_lines(rope: &Rope, sels: &Selections) -> Vec<(usize, String)> {
         .collect()
 }
 
-/// Join the touched lines into one, or a single touched line with the next
-/// (#1133). The spaces and tabs at each seam become one space, or nothing
-/// where a side is empty. Lines the selections touch together become one
-/// line; the text around stays.
+/// Join the lines each selection touches into one, or a single touched
+/// line with the next (#1133). Selections whose lines overlap make one line
+/// together. The spaces and tabs at each seam become one space, or nothing
+/// where a side is empty. The break that ends the text stays.
 pub fn join_lines(rope: &Rope, sels: &Selections) -> (Transaction, Selections) {
-    let last = last_line(rope);
+    // The empty line after a last break is no line to join.
+    let end = last_line(rope);
+    let last = if rope.line_to_char(end) == rope.len_chars() {
+        end.saturating_sub(1)
+    } else {
+        end
+    };
     let mut joins: Vec<(usize, usize)> = Vec::new();
-    for (a, b) in blocks(rope, sels) {
-        let b = if a == b { (b + 1).min(last) } else { b };
-        match joins.last_mut() {
-            Some(prev) if a <= prev.1 => prev.1 = prev.1.max(b),
-            _ => joins.push((a, b)),
+    for s in sels.iter() {
+        for (a, b) in blocks(rope, &Selections::single(*s)) {
+            let b = if a == b { b + 1 } else { b }.min(last);
+            match joins.last_mut() {
+                Some(prev) if a <= prev.1 => prev.1 = prev.1.max(b),
+                _ => joins.push((a, b)),
+            }
         }
     }
     let blank = |c: &char| matches!(c, ' ' | '\t');
-    let mut edits = Vec::new();
+    // Where a line's text starts and ends, without the blanks around it.
+    let content = |line: usize| {
+        let (start, end) = (rope.line_to_char(line), line_content_end(rope, line));
+        let lead = rope.slice(start..end).chars().take_while(blank).count();
+        let mut tail = 0;
+        let mut chars = rope.chars_at(end);
+        while tail < end - start - lead && chars.prev().is_some_and(|c| blank(&c)) {
+            tail += 1;
+        }
+        (start + lead, end - tail)
+    };
+    // One change for each joined line: Undo puts a caret at every change.
+    let mut changes = Vec::new();
+    // What the seams take out, for the selections: (range, chars put in,
+    // chars the text before has lost).
+    let mut seams: Vec<(Range<usize>, usize, usize)> = Vec::new();
+    let mut lost = 0;
     for (a, b) in joins.into_iter().filter(|(a, b)| a < b) {
-        // Where the text so far ends, and whether there is any.
-        let content = |line: usize| {
-            let (start, end) = (rope.line_to_char(line), line_content_end(rope, line));
-            let text = rope.slice(start..end);
-            let lead = text.chars().take_while(blank).count();
-            let mut tail = 0;
-            let mut chars = rope.chars_at(end);
-            while tail < end - start - lead && chars.prev().is_some_and(|c| blank(&c)) {
-                tail += 1;
-            }
-            (start + lead, end - tail)
-        };
         let first = content(a);
         let mut any = first.0 < first.1;
-        let mut end = if any { first.1 } else { rope.line_to_char(a) };
+        let from = if any { first.1 } else { rope.line_to_char(a) };
+        let (mut end, mut text) = (from, String::new());
         for line in a + 1..=b {
             let (start, stop) = content(line);
-            if start < stop {
-                let gap = if any { " " } else { "" };
-                edits.push((end..start, gap.to_owned()));
-                (any, end) = (true, stop);
-            } else if line == b {
-                edits.push((end..line_content_end(rope, line), String::new()));
+            let filled = start < stop;
+            if !filled && line < b {
+                continue;
             }
+            let (to, gap) = match filled {
+                true => (start, usize::from(any)),
+                false => (line_content_end(rope, line), 0),
+            };
+            seams.push((end..to, gap, lost));
+            lost += to - end - gap;
+            text.push_str(&" "[..gap]);
+            if filled {
+                text.extend(rope.slice(start..stop).chunks());
+                any = true;
+            }
+            end = if filled { stop } else { to };
         }
+        changes.push(Change::replace(from..end, text));
     }
-    line_edits(sels, edits)
+    let map = |p: usize| {
+        let after = seams.partition_point(|(r, ..)| r.start < p);
+        match after.checked_sub(1).map(|i| &seams[i]) {
+            None => p,
+            Some((r, _, lost)) if p < r.end => r.start - lost,
+            Some((r, gap, lost)) => p + gap - r.len() - lost,
+        }
+    };
+    let next = sels
+        .iter()
+        .map(|s| Selection::new(map(s.anchor), map(s.head)))
+        .collect();
+    let mut tx = Transaction::new();
+    for c in changes.into_iter().rev() {
+        tx.push(c);
+    }
+    (tx, Selections::new(next, 0, usize::MAX))
 }
 
 /// Insert `indent` at the start of every non-blank touched line.
@@ -396,6 +435,24 @@ mod tests {
         (rope.to_string(), next.primary())
     }
 
+    /// Undo of a join of many lines is one change: it took minutes with one
+    /// for each line, and left a caret at every one.
+    #[test]
+    fn a_join_of_many_lines_is_undone_at_once() {
+        let text = "word\n".repeat(200_000);
+        let mut doc = crate::Document::from_saved_text(&text);
+        let all = Selections::single(Selection::new(0, text.len()));
+        let (tx, next) = join_lines(doc.rope(), &all);
+        assert_eq!(next.primary().range(), 0..text.len());
+        assert_eq!(tx.changes().len(), 1);
+        doc.apply(&tx).unwrap();
+        assert_eq!(doc.len_chars(), text.len());
+        let start = std::time::Instant::now();
+        assert!(doc.undo());
+        assert!(start.elapsed() < std::time::Duration::from_secs(5));
+        assert_eq!(doc.text(), text);
+    }
+
     #[test]
     fn lines_join_with_one_space_at_each_seam() {
         let join = |text: &str, ranges: &[(usize, usize)]| {
@@ -423,7 +480,22 @@ mod tests {
         assert_eq!(text("a\n  \nb", &[(0, 0)]), "a\nb");
         // Several carets: each its own pair, one edit.
         assert_eq!(text("a\nb\nc\nd\ne", &[(0, 0), (4, 4)]), "a b\nc d\ne");
-        assert_eq!(text("a\nb\nc\nd", &[(0, 0), (2, 2)]), "a b\nc\nd");
+        // Carets on lines next to each other: their pairs overlap.
+        assert_eq!(text("a\nb\nc\nd", &[(0, 0), (2, 2)]), "a b c\nd");
+        assert_eq!(text("a\nb\nc\nd", &[(0, 0), (2, 2), (4, 4)]), "a b c d");
+        // Selections move with their text; in a seam, to its start.
+        let (t, at) = join("a \n  bc\nd\ne", &[(2, 2), (5, 6), (11, 11)]);
+        assert_eq!(
+            (t.as_str(), at),
+            ("a bc d\ne", vec![(1, 1), (2, 3), (8, 8)])
+        );
+        // The break at the end of the text stays.
+        for t in ["a\nb\n", "a\r\nb \r\n"] {
+            let last = t.find('b').unwrap();
+            assert_eq!(text(t, &[(last, last)]), t);
+            assert_eq!(text(t, &[(last, t.len())]), t);
+        }
+        assert_eq!(text("a\nb\n", &[(0, 4)]), "a b\n");
         // Nothing to join.
         for (t, at) in [("", 0), ("a", 0), ("a\nb ", 2)] {
             assert_eq!(text(t, &[(at, at)]), t);

@@ -184,7 +184,7 @@ tools-unique-lines = Rimuovi righe duplicate
 tools-trim-trailing = Rimuovi spazi a fine riga
 tools-upper-case = Maiuscole
 tools-lower-case = Minuscole
-tools-title-case = Iniziali Maiuscole
+tools-title-case = Iniziali maiuscole
 # The next five are written in the style they name, in every language.
 tools-camel-case = camelCase
 tools-pascal-case = PascalCase

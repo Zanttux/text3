@@ -180,7 +180,7 @@ tools-unique-lines = Xóa dòng trùng lặp
 tools-trim-trailing = Cắt khoảng trắng cuối dòng
 tools-upper-case = Chữ hoa
 tools-lower-case = Chữ thường
-tools-title-case = Viết Hoa Đầu Từ
+tools-title-case = Viết hoa đầu từ
 # The next five are written in the style they name, in every language.
 tools-camel-case = camelCase
 tools-pascal-case = PascalCase

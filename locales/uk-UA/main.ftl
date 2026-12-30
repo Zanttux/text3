@@ -192,7 +192,7 @@ tools-unique-lines = Видалити повторювані рядки
 tools-trim-trailing = Видалити пробіли в кінці рядків
 tools-upper-case = Верхній регістр
 tools-lower-case = Нижній регістр
-tools-title-case = Кожне Слово з Великої
+tools-title-case = Кожне слово з великої
 # The next five are written in the style they name, in every language.
 tools-camel-case = camelCase
 tools-pascal-case = PascalCase

@@ -184,7 +184,7 @@ tools-unique-lines = Fjern dupliserte linjer
 tools-trim-trailing = Fjern etterfølgende mellomrom
 tools-upper-case = Store bokstaver
 tools-lower-case = Små bokstaver
-tools-title-case = Stor Forbokstav
+tools-title-case = Stor forbokstav
 # The next five are written in the style they name, in every language.
 tools-camel-case = camelCase
 tools-pascal-case = PascalCase

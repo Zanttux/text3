@@ -192,7 +192,7 @@ tools-unique-lines = Удалить повторяющиеся строки
 tools-trim-trailing = Удалить пробелы в конце строк
 tools-upper-case = Верхний регистр
 tools-lower-case = Нижний регистр
-tools-title-case = Каждое Слово с Заглавной
+tools-title-case = Каждое слово с заглавной
 # The next five are written in the style they name, in every language.
 tools-camel-case = camelCase
 tools-pascal-case = PascalCase

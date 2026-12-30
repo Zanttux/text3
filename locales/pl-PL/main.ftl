@@ -192,7 +192,7 @@ tools-unique-lines = Usuń zduplikowane wiersze
 tools-trim-trailing = Usuń końcowe białe znaki
 tools-upper-case = Wielkie litery
 tools-lower-case = Małe litery
-tools-title-case = Wielkie Pierwsze Litery
+tools-title-case = Wielkie pierwsze litery
 # The next five are written in the style they name, in every language.
 tools-camel-case = camelCase
 tools-pascal-case = PascalCase
