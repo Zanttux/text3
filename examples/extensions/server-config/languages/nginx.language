@@ -4,7 +4,8 @@
 name = Nginx
 extensions = nginx
 filenames = nginx.conf
-# Not inside a value, as in https://x.example/#/a
+# Not inside a value, as in https://x.example/#/a. A comment with no space
+# before it, as in "listen 80;# note", is not coloured.
 line_comment = #
 line_comment_at = space
 string = " " backslash

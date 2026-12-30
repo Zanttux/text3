@@ -2,7 +2,8 @@
 name = Dotenv
 extensions = env
 filenames = .env .env.local .env.example .env.sample .env.template .env.dist .env.defaults .env.dev .env.development .env.development.local .env.test .env.test.local .env.staging .env.prod .env.production .env.production.local
-# Not inside a value, as in PASSWORD=abc#123
+# As the shell reads it: PASSWORD=abc#123 has no comment. Some libraries cut
+# the value at any #, so put such a value in quotes.
 line_comment = #
 line_comment_at = space
 # Keys and certificates can span lines
