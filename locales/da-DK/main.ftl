@@ -142,6 +142,8 @@ settings-theme-dark = Mørkt
 settings-restore-session = Genåbn filer fra sidste session
 settings-hot-exit = Husk ikke-gemte ændringer ved afslutning
 settings-hot-exit-detail = Afslut uden at blive spurgt om hver ikke-gemt fane. Ikke-gemte faner og faner uden navn kommer tilbage med deres tekst ved næste start, også når genåbning af filer fra sidste session er slået fra. Lukning af en enkelt fane spørger stadig.
+settings-auto-save = Gem filer automatisk
+settings-auto-save-detail = Gemmer en fil, der allerede har et navn, når du forlader dens fane eller vinduet, og efter en kort pause i skrivningen. En fil, der er ændret på disken, erstattes aldrig.
 settings-language = Sprog
 settings-language-system = Følg systemet
 settings-language-note = Sprogændringer træder i kraft, når Text³ genstartes.
@@ -506,6 +508,13 @@ compare-clipboard-empty = Udklipsholderen indeholder ingen tekst at sammenligne.
 error-save-disk-full = { $name } blev ikke gemt: disken er fuld. Filen på disken er uændret, og din tekst er her stadig. Frigør noget plads, eller brug Gem som for at gemme den et andet sted.
 error-save-permission = { $name } blev ikke gemt: du har ikke tilladelse til at skrive den der. Filen på disken er uændret. Brug Gem som for at gemme den et andet sted.
 error-save-read-only-volume = { $name } blev ikke gemt: disken er skrivebeskyttet. Filen på disken er uændret. Brug Gem som for at gemme den et andet sted.
+auto-save-refused = Ikke gemt automatisk: { $reason }
+auto-save-changed = ændret på disken
+auto-save-read-only = skrivebeskyttet
+auto-save-disk-full = disken er fuld
+auto-save-permission = ingen skrivetilladelse
+auto-save-missing = findes ikke længere på disken
+auto-save-encoding = et tegn findes ikke i { $encoding }
 replace-preview-title = { $count ->
     [one] Erstat 1 forekomst?
    *[other] Erstat { $count } forekomster?

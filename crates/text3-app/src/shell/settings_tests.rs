@@ -972,10 +972,13 @@ fn long_translations_do_not_widen_settings() {
             .and_then(|(_, n)| n.bounds())
             .unwrap_or_else(|| panic!("{key} is shown"))
     };
-    let detail = bounds("settings-hot-exit-detail");
-    let next = bounds("settings-local-history");
-    let gap = next.y0 - detail.y1;
-    assert!((gap - 10.0).abs() < 1.0, "{gap} px under the detail");
+    for (detail, next) in [
+        ("settings-hot-exit-detail", "settings-auto-save"),
+        ("settings-auto-save-detail", "settings-local-history"),
+    ] {
+        let gap = bounds(next).y0 - bounds(detail).y1;
+        assert!((gap - 10.0).abs() < 1.0, "{gap} px under {detail}");
+    }
 
     // The language note describes the Language list.
     let (update, shell) = render("el-GR", SettingsTab::General);

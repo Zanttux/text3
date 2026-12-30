@@ -174,3 +174,7 @@ computer stops unexpectedly, the text comes back on the next start.
 When you quit, unsaved and untitled tabs are kept for the next start
 instead of Text³ asking about each one. You can turn this off with
 **Settings › General › Remember unsaved changes on exit**.
+
+To have files saved without asking, turn on
+**Settings › General › Save files automatically**. See
+[[Settings]] for when that happens and what is never replaced.

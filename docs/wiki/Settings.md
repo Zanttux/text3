@@ -13,6 +13,7 @@ right away; only a new interface language waits until Text³ restarts.
 | Language | Match system | The language of menus and windows. Takes effect after restarting Text³. See [[Languages]]. |
 | Reopen files from the last session | On | When you start Text³ without naming a file, the files that were open last time open again. |
 | Remember unsaved changes on exit | On | Quitting does not ask about each unsaved tab. Unsaved and untitled tabs come back with their text at the next start, even when reopening the last session's files is off. Closing a single tab still asks. |
+| Save files automatically | Off | Saves a file that already has a name when you leave its tab or the window, when you close the tab or quit, and two seconds after you stop typing. See [Saving automatically](#saving-automatically). |
 | Keep local history of saved files | On | Keeps up to 50 versions of each file for 30 days, on this computer only. Files over 10 MB are skipped. See **File › Local History › Local History…**. |
 | Check for updates | Off | Off, Stable releases or Nightly builds. When on, Text³ asks github.com once a day whether a newer build exists on that channel. Nothing else is sent, and Text³ never downloads or installs anything itself. |
 | Default apps | | **Choose file types…** lets you make Text³ the app that opens text, Markdown, code, data and web files when you double-click them. |
@@ -20,11 +21,30 @@ right away; only a new interface language waits until Text³ restarts.
 The paths for these settings are **Settings › General › Language**,
 **Settings › General › Reopen files from the last session**,
 **Settings › General › Remember unsaved changes on exit**,
+**Settings › General › Save files automatically**,
 **Settings › General › Keep local history of saved files** and
 **Settings › General › Check for updates**.
 
 Builds from an app store have no update check and no Default apps row:
 the store updates the app, and the system manages default apps.
+
+### Saving automatically
+
+- Untitled tabs are not saved: they have no file yet.
+- A file that another program changed or removed is never replaced or made
+  again. Its tab shows **!** instead of the dot, and the status bar says why
+  it was not saved. Click that text to save as usual: Text³ asks before it
+  replaces a file that changed.
+- A read-only file, a full disk or a missing permission shows the same way,
+  and is tried again after your next change.
+- A file over 10 MB is saved only when you leave it.
+- Nothing is saved while a dialog or a window such as Settings is open.
+- Local history keeps the text from before the first automatic save, and
+  after that at most one automatic version of a file in ten minutes. A text
+  that stayed in the file longer than that is kept as well. A save you
+  make yourself is always kept.
+- When the system shuts down, or ends Text³ itself (such as **Quit** in the
+  macOS Dock), unsaved changes are kept for the next start instead.
 
 ## Editor
 

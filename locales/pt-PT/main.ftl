@@ -146,6 +146,8 @@ settings-theme-dark = Escuro
 settings-restore-session = Reabrir ficheiros da última sessão
 settings-hot-exit = Lembrar alterações não guardadas ao sair
 settings-hot-exit-detail = Sair sem perguntar por cada separador não guardado. Os separadores não guardados e sem título voltam com o texto no próximo arranque, mesmo com a reabertura dos ficheiros da última sessão desativada. Fechar um único separador continua a perguntar.
+settings-auto-save = Guardar ficheiros automaticamente
+settings-auto-save-detail = Guarda um ficheiro que já tem nome quando sai do respetivo separador ou da janela e após uma breve pausa na escrita. Um ficheiro alterado no disco nunca é substituído.
 settings-language = Idioma
 settings-language-system = Igual ao sistema
 settings-language-note = As alterações de idioma aplicam-se após reiniciar o Text³.
@@ -521,6 +523,13 @@ compare-clipboard-empty = A área de transferência não contém texto para comp
 error-save-disk-full = { $name } não foi guardado: o disco está cheio. O ficheiro no disco não foi alterado e o texto continua aqui. Liberte espaço ou utilize Guardar como para o guardar noutro local.
 error-save-permission = { $name } não foi guardado: não tem permissão para escrever nesse local. O ficheiro no disco não foi alterado. Utilize Guardar como para o guardar noutro local.
 error-save-read-only-volume = { $name } não foi guardado: o disco é só de leitura. O ficheiro no disco não foi alterado. Utilize Guardar como para o guardar noutro local.
+auto-save-refused = Não guardado automaticamente: { $reason }
+auto-save-changed = alterado no disco
+auto-save-read-only = só de leitura
+auto-save-disk-full = disco cheio
+auto-save-permission = sem permissão de escrita
+auto-save-missing = já não está no disco
+auto-save-encoding = um carácter não existe em { $encoding }
 replace-preview-title = { $count ->
     [one] Substituir 1 correspondência?
     [many] Substituir { $count } correspondências?

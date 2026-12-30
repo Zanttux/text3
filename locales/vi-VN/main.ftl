@@ -138,6 +138,8 @@ settings-theme-dark = Tối
 settings-restore-session = Mở lại các tệp từ phiên trước
 settings-hot-exit = Ghi nhớ thay đổi chưa lưu khi thoát
 settings-hot-exit-detail = Thoát mà không bị hỏi về từng thẻ chưa lưu. Các thẻ chưa lưu và thẻ chưa đặt tên sẽ trở lại cùng văn bản ở lần khởi động sau, kể cả khi tùy chọn mở lại tệp từ phiên trước đang tắt. Đóng một thẻ riêng lẻ vẫn sẽ hỏi.
+settings-auto-save = Tự động lưu tệp
+settings-auto-save-detail = Lưu tệp đã có tên khi bạn rời thẻ của tệp hoặc cửa sổ và sau một khoảng dừng gõ ngắn. Tệp đã thay đổi trên ổ đĩa không bao giờ bị thay thế.
 settings-language = Ngôn ngữ
 settings-language-system = Theo hệ thống
 settings-language-note = Thay đổi ngôn ngữ có hiệu lực sau khi khởi động lại Text³.
@@ -490,6 +492,13 @@ compare-clipboard-empty = Bảng nhớ tạm không có văn bản để so sán
 error-save-disk-full = Chưa lưu { $name }: ổ đĩa đã đầy. Tệp trên ổ đĩa không thay đổi và văn bản của bạn vẫn còn ở đây. Hãy giải phóng dung lượng hoặc dùng Lưu thành để lưu vào nơi khác.
 error-save-permission = Chưa lưu { $name }: bạn không có quyền ghi vào vị trí đó. Tệp trên ổ đĩa không thay đổi. Hãy dùng Lưu thành để lưu vào nơi khác.
 error-save-read-only-volume = Chưa lưu { $name }: ổ đĩa ở chế độ chỉ đọc. Tệp trên ổ đĩa không thay đổi. Hãy dùng Lưu thành để lưu vào nơi khác.
+auto-save-refused = Chưa tự động lưu: { $reason }
+auto-save-changed = đã thay đổi trên ổ đĩa
+auto-save-read-only = chỉ đọc
+auto-save-disk-full = ổ đĩa đầy
+auto-save-permission = không có quyền ghi
+auto-save-missing = không còn trên ổ đĩa
+auto-save-encoding = có ký tự không thuộc { $encoding }
 replace-preview-title = { $count ->
    *[other] Thay thế { $count } kết quả khớp?
     }

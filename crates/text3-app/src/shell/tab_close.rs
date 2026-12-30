@@ -13,7 +13,7 @@ impl Shell {
         let Some(i) = self.ws.position(id) else {
             return;
         };
-        if self.ws.tabs()[i].editor.document().is_dirty() {
+        if self.ws.tabs()[i].editor.document().is_dirty() && !self.auto_save_tab(i) {
             self.ws.activate(i);
             self.dialog = Some(Dialog::Unsaved(Then::CloseTab(id)));
         } else {
@@ -36,7 +36,11 @@ impl Shell {
             .collect();
         let mut kept = 0i64;
         for (id, dirty) in ids {
-            if dirty {
+            let saved = |s: &mut Self| {
+                let i = s.ws.position(id);
+                i.is_some_and(|i| s.auto_save_tab(i))
+            };
+            if dirty && !saved(self) {
                 kept += 1;
             } else {
                 self.proceed(Then::CloseTab(id), ctx);

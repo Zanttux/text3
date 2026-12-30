@@ -95,6 +95,7 @@ use fonts::*;
 use pickers::*;
 use recipes_run::PaletteCmd;
 use window_place::WindowPlace;
+mod auto_save;
 mod bench;
 mod changes;
 mod chrome;
@@ -811,6 +812,8 @@ pub struct Shell {
     /// Display state of split panes in slots 1 and up, per tab (slot 0
     /// uses `views`, like the single area).
     pane_views: HashMap<(usize, TabId), EditorView>,
+    /// Save files automatically (#1138).
+    auto_save: auto_save::AutoSave,
     /// Log viewer tabs (#187), by their tab.
     logs: HashMap<TabId, crate::logview::LogView>,
     /// For work started outside a frame (e.g. opening a file).
@@ -1409,6 +1412,7 @@ impl Shell {
             split: None,
             window: WindowPlace::default(),
             pane_views: HashMap::new(),
+            auto_save: auto_save::AutoSave::default(),
             logs: HashMap::new(),
             ctx: egui::Context::default(),
             pane_ax: None,
@@ -2665,6 +2669,7 @@ impl eframe::App for Shell {
         self.about_window(&ctx);
         self.support_window(&ctx);
         self.encoding_window(&ctx);
+        self.poll_auto_save(&ctx);
         self.note_floating_home(&ctx, menu_was_open);
         // After a command run from the palette: keyboard focus goes back
         // to where it was unless the command moved it somewhere (a dialog,
@@ -3053,6 +3058,9 @@ mod tests {
         }
     }
 }
+
+#[cfg(test)]
+mod auto_save_tests;
 
 #[cfg(test)]
 mod tab_strip_tests;

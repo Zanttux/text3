@@ -142,6 +142,8 @@ settings-theme-dark = Donker
 settings-restore-session = Bestanden van de vorige sessie opnieuw openen
 settings-hot-exit = Niet-opgeslagen wijzigingen onthouden bij afsluiten
 settings-hot-exit-detail = Afsluiten zonder vragen per niet-opgeslagen tabblad. Niet-opgeslagen en naamloze tabbladen komen bij de volgende start terug met hun tekst, ook als het opnieuw openen van bestanden van de vorige sessie uit staat. Bij het sluiten van één tabblad wordt nog steeds gevraagd.
+settings-auto-save = Bestanden automatisch bewaren
+settings-auto-save-detail = Bewaart een bestand dat al een naam heeft wanneer je het tabblad of het venster verlaat en na een korte typpauze. Een bestand dat op schijf is gewijzigd, wordt nooit vervangen.
 settings-language = Taal
 settings-language-system = Volg systeem
 settings-language-note = Taalwijzigingen worden toegepast nadat Text³ opnieuw is gestart.
@@ -506,6 +508,13 @@ compare-clipboard-empty = Het klembord bevat geen tekst om te vergelijken.
 error-save-disk-full = { $name } is niet bewaard: de schijf is vol. Het bestand op schijf is ongewijzigd en je tekst staat er nog. Maak ruimte vrij of gebruik Bewaar als om het ergens anders op te slaan.
 error-save-permission = { $name } is niet bewaard: je hebt geen toestemming om daar te schrijven. Het bestand op schijf is ongewijzigd. Gebruik Bewaar als om het ergens anders op te slaan.
 error-save-read-only-volume = { $name } is niet bewaard: de schijf is alleen-lezen. Het bestand op schijf is ongewijzigd. Gebruik Bewaar als om het ergens anders op te slaan.
+auto-save-refused = Niet automatisch bewaard: { $reason }
+auto-save-changed = gewijzigd op schijf
+auto-save-read-only = alleen-lezen
+auto-save-disk-full = schijf vol
+auto-save-permission = geen schrijfrechten
+auto-save-missing = niet meer op schijf
+auto-save-encoding = een teken komt niet voor in { $encoding }
 replace-preview-title = { $count ->
     [one] 1 overeenkomst vervangen?
    *[other] { $count } overeenkomsten vervangen?

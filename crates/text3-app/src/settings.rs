@@ -191,6 +191,8 @@ pub struct Settings {
     /// Find in Folder searches, and Go to Anything lists, ignored files and
     /// build folders too (#1137).
     pub search_ignored: bool,
+    /// Save named files on leaving them and after a pause (#1138).
+    pub auto_save: bool,
     /// Other places of a selected word are outlined (#1135).
     pub mark_word: bool,
     /// Editor font family; `None` uses the built-in monospace font.
@@ -269,6 +271,7 @@ impl Default for Settings {
             suggest_words: true,
             close_pairs: true,
             search_ignored: false,
+            auto_save: false,
             mark_word: true,
             editor_font: None,
             color_theme: None,
@@ -403,6 +406,9 @@ impl Settings {
         }
         if self.search_ignored {
             out.push_str("search_ignored=true\n");
+        }
+        if self.auto_save {
+            out.push_str("auto_save=true\n");
         }
         if !self.close_pairs {
             out.push_str("close_pairs=false\n");
@@ -545,6 +551,7 @@ impl Settings {
                 "invisible_characters" => s.invisibles = v.parse().unwrap_or(false),
                 "key_mode" => s.vim_keys = v == "vim",
                 "change_marks" => s.change_marks = v.parse().unwrap_or(true),
+                "auto_save" => s.auto_save = v.parse().unwrap_or(false),
                 "search_ignored" => s.search_ignored = v.parse().unwrap_or(false),
                 "close_pairs" => s.close_pairs = v.parse().unwrap_or(true),
                 "suggest_words" => s.suggest_words = v.parse().unwrap_or(true),
@@ -827,6 +834,7 @@ mod tests {
             suggest_words: false,
             close_pairs: false,
             search_ignored: true,
+            auto_save: true,
             mark_word: false,
             editor_font: Some("JetBrains Mono".into()),
             color_theme: Some("nord".into()),

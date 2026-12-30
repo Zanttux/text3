@@ -197,13 +197,13 @@ impl Shell {
 
     /// A file was saved at `path`: if it is the chosen user theme's file,
     /// read it again (in the background) and say if it is not used.
-    pub(super) fn theme_file_saved(&mut self, path: &std::path::Path) {
+    pub(super) fn theme_file_saved(&mut self, path: &std::path::Path, report: bool) {
         let id = self.settings.color_theme.as_deref();
         if !themes::is_chosen_file(self.settings_dir.as_deref(), id, path) {
             return;
         }
         self.themes.stamp = self.own_stamp();
-        self.themes.report = true;
+        self.themes.report |= report;
         self.read_themes();
     }
 
@@ -643,7 +643,7 @@ mod tests {
         assert_eq!(drawn(&ctx, &s), old);
 
         std::fs::write(&file, "name = Ocean\ncanvas = blue\n").unwrap();
-        s.theme_file_saved(&file);
+        s.theme_file_saved(&file, true);
         run_until_read(&ctx, &mut s);
         run(&ctx, &mut s);
         assert_eq!(drawn(&ctx, &s), old, "the look stays");
@@ -652,7 +652,7 @@ mod tests {
         assert!(s.themes.errors.iter().any(|e| e.file() == "ocean.theme"));
 
         std::fs::write(&file, "name = Ocean\ncanvas = #334455\n").unwrap();
-        s.theme_file_saved(&file);
+        s.theme_file_saved(&file, true);
         run_until_read(&ctx, &mut s);
         run(&ctx, &mut s);
         assert_eq!(
@@ -669,8 +669,8 @@ mod tests {
         let ctx = egui::Context::default();
         let mut s = shell_in(d.path(), Some("user:ocean"));
         run(&ctx, &mut s);
-        s.theme_file_saved(&d.path().join("themes/sand.theme"));
-        s.theme_file_saved(&d.path().join("notes.txt"));
+        s.theme_file_saved(&d.path().join("themes/sand.theme"), true);
+        s.theme_file_saved(&d.path().join("notes.txt"), true);
         assert!(!s.themes.is_loading());
     }
 
@@ -704,7 +704,7 @@ mod tests {
             assert!(is_error && msg.contains(want), "{msg}");
         }
         std::fs::write(&file, "name = Ocean\ncanvas = #334455\n").unwrap();
-        s.theme_file_saved(&file);
+        s.theme_file_saved(&file, true);
         run_until_read(&ctx, &mut s);
         run(&ctx, &mut s);
         assert_eq!(
@@ -725,7 +725,7 @@ mod tests {
         s.read_themes(); // in flight, not for an edit
         assert!(s.themes.is_loading());
         std::fs::write(&file, "name = Ocean\ncanvas = blue\n").unwrap();
-        s.theme_file_saved(&file);
+        s.theme_file_saved(&file, true);
         run_until_read(&ctx, &mut s);
         for _ in 0..500 {
             if s.status.is_some() && !s.themes.is_loading() {

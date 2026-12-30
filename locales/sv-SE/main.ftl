@@ -142,6 +142,8 @@ settings-theme-dark = Mörkt
 settings-restore-session = Öppna filer från förra sessionen igen
 settings-hot-exit = Kom ihåg osparade ändringar vid avslut
 settings-hot-exit-detail = Avsluta utan att få frågor om varje osparad flik. Osparade flikar och flikar utan namn kommer tillbaka med sin text vid nästa start, även när öppning av filer från förra sessionen är avstängd. Att stänga en enskild flik frågar fortfarande.
+settings-auto-save = Spara filer automatiskt
+settings-auto-save-detail = Sparar en fil som redan har ett namn när du lämnar dess flik eller fönstret och efter en kort paus i skrivandet. En fil som har ändrats på disken ersätts aldrig.
 settings-language = Språk
 settings-language-system = Följ systemet
 settings-language-note = Språkändringar börjar gälla när Text³ startas om.
@@ -506,6 +508,13 @@ compare-clipboard-empty = Urklipp innehåller ingen text att jämföra.
 error-save-disk-full = { $name } sparades inte: disken är full. Filen på disken är oförändrad och din text finns kvar här. Frigör utrymme eller använd Spara som för att spara den någon annanstans.
 error-save-permission = { $name } sparades inte: du har inte behörighet att skriva där. Filen på disken är oförändrad. Använd Spara som för att spara den någon annanstans.
 error-save-read-only-volume = { $name } sparades inte: disken är skrivskyddad. Filen på disken är oförändrad. Använd Spara som för att spara den någon annanstans.
+auto-save-refused = Inte sparad automatiskt: { $reason }
+auto-save-changed = ändrad på disken
+auto-save-read-only = skrivskyddad
+auto-save-disk-full = disken är full
+auto-save-permission = ingen skrivbehörighet
+auto-save-missing = finns inte längre på disken
+auto-save-encoding = ett tecken finns inte i { $encoding }
 replace-preview-title = { $count ->
     [one] Ersätta 1 träff?
    *[other] Ersätta { $count } träffar?

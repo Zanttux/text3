@@ -142,6 +142,8 @@ settings-theme-dark = Tumma
 settings-restore-session = Avaa edellisen istunnon tiedostot
 settings-hot-exit = Muista tallentamattomat muutokset suljettaessa
 settings-hot-exit-detail = Sulkeminen ei kysy jokaisesta tallentamattomasta välilehdestä. Tallentamattomat ja nimettömät välilehdet palaavat tekstineen seuraavalla käynnistyskerralla, vaikka edellisen istunnon tiedostojen avaaminen olisi pois päältä. Yksittäisen välilehden sulkeminen kysyy edelleen.
+settings-auto-save = Tallenna tiedostot automaattisesti
+settings-auto-save-detail = Tallentaa tiedoston, jolla on jo nimi, kun poistut sen välilehdeltä tai ikkunasta, ja kirjoittamisen lyhyen tauon jälkeen. Levyllä muuttunutta tiedostoa ei koskaan korvata.
 settings-language = Kieli
 settings-language-system = Järjestelmän mukaan
 settings-language-note = Kielen vaihto tulee voimaan, kun Text³ käynnistetään uudelleen.
@@ -506,6 +508,13 @@ compare-clipboard-empty = Leikepöydällä ei ole tekstiä vertailtavaksi.
 error-save-disk-full = Tiedostoa { $name } ei tallennettu: levy on täynnä. Levyllä oleva tiedosto ei muuttunut, ja tekstisi on yhä tallessa. Vapauta tilaa tai tallenna muualle valitsemalla Tallenna nimellä.
 error-save-permission = Tiedostoa { $name } ei tallennettu: sinulla ei ole oikeutta kirjoittaa siihen sijaintiin. Levyllä oleva tiedosto ei muuttunut. Tallenna muualle valitsemalla Tallenna nimellä.
 error-save-read-only-volume = Tiedostoa { $name } ei tallennettu: levy on vain luku -tilassa. Levyllä oleva tiedosto ei muuttunut. Tallenna muualle valitsemalla Tallenna nimellä.
+auto-save-refused = Ei tallennettu automaattisesti: { $reason }
+auto-save-changed = muuttunut levyllä
+auto-save-read-only = vain luku
+auto-save-disk-full = levy on täynnä
+auto-save-permission = ei kirjoitusoikeutta
+auto-save-missing = ei enää levyllä
+auto-save-encoding = merkki puuttuu koodauksesta { $encoding }
 replace-preview-title = { $count ->
     [one] Korvataanko 1 osuma?
    *[other] Korvataanko { $count } osumaa?

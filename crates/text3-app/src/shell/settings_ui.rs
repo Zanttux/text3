@@ -274,6 +274,15 @@ impl Shell {
                                             ui.label("");
                                             let r = setting_check(
                                                 ui,
+                                                &mut s.auto_save,
+                                                l("settings-auto-save"),
+                                            );
+                                            ui.end_row();
+                                            let detail = l("settings-auto-save-detail");
+                                            setting_detail(ui, &r, &detail);
+                                            ui.label("");
+                                            let r = setting_check(
+                                                ui,
                                                 &mut s.local_history,
                                                 l("settings-local-history"),
                                             );

@@ -142,6 +142,8 @@ settings-theme-dark = Scuro
 settings-restore-session = Riapri i file dell’ultima sessione
 settings-hot-exit = Ricorda le modifiche non salvate all’uscita
 settings-hot-exit-detail = Esci senza che venga chiesto nulla per ogni scheda non salvata. Le schede non salvate e senza titolo tornano con il loro testo al prossimo avvio, anche se la riapertura dei file dell’ultima sessione è disattivata. La chiusura di una singola scheda chiede comunque.
+settings-auto-save = Salva i file automaticamente
+settings-auto-save-detail = Salva un file che ha già un nome quando lasci il suo pannello o la finestra e dopo una breve pausa nella digitazione. Un file modificato sul disco non viene mai sostituito.
 settings-language = Lingua
 settings-language-system = Come il sistema
 settings-language-note = Le modifiche alla lingua hanno effetto dopo il riavvio di Text³.
@@ -506,6 +508,13 @@ compare-clipboard-empty = Gli appunti non contengono testo da confrontare.
 error-save-disk-full = { $name } non è stato salvato: il disco è pieno. Il file sul disco non è cambiato e il tuo testo è ancora qui. Libera spazio oppure usa Salva con nome per salvarlo altrove.
 error-save-permission = { $name } non è stato salvato: non hai l’autorizzazione per scrivere in quella posizione. Il file sul disco non è cambiato. Usa Salva con nome per salvarlo altrove.
 error-save-read-only-volume = { $name } non è stato salvato: il disco è di sola lettura. Il file sul disco non è cambiato. Usa Salva con nome per salvarlo altrove.
+auto-save-refused = Non salvato automaticamente: { $reason }
+auto-save-changed = modificato sul disco
+auto-save-read-only = sola lettura
+auto-save-disk-full = disco pieno
+auto-save-permission = nessun permesso di scrittura
+auto-save-missing = non è più sul disco
+auto-save-encoding = un carattere non esiste in { $encoding }
 replace-preview-title = { $count ->
     [one] Sostituire 1 corrispondenza?
    *[other] Sostituire { $count } corrispondenze?

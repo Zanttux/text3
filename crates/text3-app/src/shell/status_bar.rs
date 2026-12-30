@@ -335,6 +335,7 @@ impl Shell {
             )
         });
         let counts = count_view.as_ref().map(|v| self.count_label(v));
+        let refused = self.auto_save_refused(id);
         let notice = self.update_notice_text();
         let indent = if indent_tabs {
             self.t("status-indent-tabs", &[])
@@ -396,6 +397,7 @@ impl Shell {
         let counts = counts.map(|(label, spoken)| (text(&label), spoken));
         let message = self.status.clone();
         let message_w = message.as_ref().map_or(0.0, |(m, _)| width(&text(m)));
+        let refused_w = refused.as_ref().map_or(0.0, |n| width(&text(n)));
         let notice_w = notice.as_ref().map_or(0.0, |n| width(&text(n)));
         let [indent_g, enc_g, le_g, lang_g] = [&indent, &encoding, &le, &lang].map(|t| text(t));
         let fit = bw::fit_status(
@@ -408,6 +410,7 @@ impl Shell {
                 counts: counts.as_ref().map_or(0.0, |_| counts_w),
                 selections: selections.as_ref().map_or(0.0, |(g, _)| width(g)),
                 notice: notice_w,
+                refused: refused_w,
                 indent: width(&indent_g),
                 encoding: width(&enc_g),
                 line_ending: width(&le_g),
@@ -487,6 +490,17 @@ impl Shell {
                 count_stop = stop(&r);
             }
             stops.push(count_stop);
+            // Not saved automatically (#1138): click for an ordinary save,
+            // which asks what is needed.
+            let refused_stop = refused.and_then(|why| {
+                let kind = Segment::Button;
+                let r = bw::status_elastic(ui, "refused", &why, p.text, kind, fit.refused);
+                if r.clicked() {
+                    action = Some(MenuAction::Save);
+                }
+                fit.refused.and(stop(&r))
+            });
+            stops.push(refused_stop);
             if let Some((msg, is_error)) = &message {
                 let color = if *is_error { p.error } else { p.muted };
                 bw::status_elastic(ui, "message", msg, color, Segment::Static, fit.message);

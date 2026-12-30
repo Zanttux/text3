@@ -102,7 +102,7 @@ Also liked and present: macro recording (Text³ has it: Tools › Macros), encod
 | 3 | Opens and converts Word, OpenDocument, RTF and HTML [S26][S27] | No, by design |
 | 4 | Find and replace with patterns (tabs, returns, wildcards) [S27] | Yes — regular expressions |
 | 5 | Spelling and grammar as you type, autocorrect, word completion [S26][S30] | Partly — spell check (macOS spell checker) and word completion (#465); no grammar or autocorrect |
-| 6 | Autosave and Versions [S29] | Partly — hot exit keeps unsaved text, Local History keeps saved versions; no automatic save to the file |
+| 6 | Autosave and Versions [S29] | Yes — hot exit keeps unsaved text, Local History keeps saved versions, and Save files automatically (off by default, #1138) writes the file on leaving it and after a pause |
 | 7 | HTML editing and preview [S26] | Partly — HTML highlighting; preview for Markdown only |
 | 8 | Printing with headers and footers [S26] | Yes — macOS, Windows and Linux (GTK 3): File › Print… (Cmd/Ctrl+P) with header, footer, line numbers and syntax colours in the system print dialog (#535, #536, #538), and File › Export as PDF… with the same options (#537, #538) |
 

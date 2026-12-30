@@ -3077,6 +3077,11 @@ impl EditorView {
         false
     }
 
+    /// An input method is composing text that is not in the document yet.
+    pub fn composing(&self) -> bool {
+        !self.preedit.is_empty()
+    }
+
     /// Handle one input event. Returns `Some(scroll)` if it changed state,
     /// where `scroll` asks to bring the caret into view.
     fn handle_event(

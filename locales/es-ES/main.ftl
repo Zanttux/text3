@@ -142,6 +142,8 @@ settings-theme-dark = Oscuro
 settings-restore-session = Volver a abrir los archivos de la última sesión
 settings-hot-exit = Recordar los cambios sin guardar al salir
 settings-hot-exit-detail = Al salir, no se pregunta por cada pestaña sin guardar. Las pestañas sin guardar o sin título reaparecen con su texto la próxima vez que abras Text³, aunque esté desactivada la opción de volver a abrir los archivos de la última sesión. Al cerrar una sola pestaña, sí se pregunta.
+settings-auto-save = Guardar archivos automáticamente
+settings-auto-save-detail = Guarda un archivo que ya tiene nombre al salir de su pestaña o de la ventana y tras una breve pausa al escribir. Un archivo que ha cambiado en el disco nunca se reemplaza.
 settings-language = Idioma
 settings-language-system = Según el sistema
 settings-language-note = Los cambios de idioma se aplican al reiniciar Text³.
@@ -506,6 +508,13 @@ compare-clipboard-empty = El portapapeles no contiene texto para comparar.
 error-save-disk-full = No se ha guardado { $name }: el disco está lleno. El archivo del disco no ha cambiado y tu texto sigue aquí. Libera espacio o usa Guardar como para guardarlo en otro lugar.
 error-save-permission = No se ha guardado { $name }: no tienes permiso para escribir en esa ubicación. El archivo del disco no ha cambiado. Usa Guardar como para guardarlo en otro lugar.
 error-save-read-only-volume = No se ha guardado { $name }: el disco es de solo lectura. El archivo del disco no ha cambiado. Usa Guardar como para guardarlo en otro lugar.
+auto-save-refused = No se ha guardado automáticamente: { $reason }
+auto-save-changed = ha cambiado en el disco
+auto-save-read-only = solo lectura
+auto-save-disk-full = disco lleno
+auto-save-permission = sin permiso de escritura
+auto-save-missing = ya no está en el disco
+auto-save-encoding = un carácter no existe en { $encoding }
 replace-preview-title = { $count ->
     [one] ¿Reemplazar 1 coincidencia?
    *[other] ¿Reemplazar { $count } coincidencias?

@@ -150,6 +150,8 @@ settings-theme-dark = Ciemny
 settings-restore-session = Otwieraj ponownie pliki z poprzedniej sesji
 settings-hot-exit = Zapamiętuj niezapisane zmiany przy zamykaniu
 settings-hot-exit-detail = Zamykanie bez pytania o każdą niezapisaną kartę. Niezapisane karty i karty bez nazwy wracają z tekstem przy następnym uruchomieniu, nawet gdy ponowne otwieranie plików z poprzedniej sesji jest wyłączone. Zamknięcie pojedynczej karty nadal wymaga potwierdzenia.
+settings-auto-save = Zapisuj pliki automatycznie
+settings-auto-save-detail = Zapisuje plik, który ma już nazwę, gdy opuszczasz jego kartę lub okno oraz po krótkiej przerwie w pisaniu. Plik zmieniony na dysku nigdy nie jest zastępowany.
 settings-language = Język
 settings-language-system = Zgodnie z systemem
 settings-language-note = Zmiana języka zostanie zastosowana po ponownym uruchomieniu Text³.
@@ -536,6 +538,13 @@ compare-clipboard-empty = Schowek nie zawiera tekstu do porównania.
 error-save-disk-full = Nie zapisano pliku { $name }: dysk jest pełny. Plik na dysku nie został zmieniony, a tekst nadal jest dostępny. Zwolnij miejsce lub użyj polecenia Zapisz jako, aby zapisać plik w innym miejscu.
 error-save-permission = Nie zapisano pliku { $name }: brak uprawnień do zapisu w tej lokalizacji. Plik na dysku nie został zmieniony. Użyj polecenia Zapisz jako, aby zapisać plik w innym miejscu.
 error-save-read-only-volume = Nie zapisano pliku { $name }: dysk jest tylko do odczytu. Plik na dysku nie został zmieniony. Użyj polecenia Zapisz jako, aby zapisać plik w innym miejscu.
+auto-save-refused = Nie zapisano automatycznie: { $reason }
+auto-save-changed = zmieniony na dysku
+auto-save-read-only = tylko do odczytu
+auto-save-disk-full = dysk pełny
+auto-save-permission = brak uprawnień do zapisu
+auto-save-missing = nie ma go już na dysku
+auto-save-encoding = znak nie występuje w { $encoding }
 replace-preview-title = { $count ->
     [one] Zamienić 1 dopasowanie?
     [few] Zamienić { $count } dopasowania?

@@ -138,6 +138,8 @@ settings-theme-dark = 다크
 settings-restore-session = 지난 세션의 파일 다시 열기
 settings-hot-exit = 종료할 때 저장되지 않은 변경 사항 기억
 settings-hot-exit-detail = 저장되지 않은 탭마다 묻지 않고 종료합니다. 저장되지 않은 탭과 제목 없는 탭은 지난 세션의 파일 다시 열기가 꺼져 있어도 다음 시작 시 텍스트와 함께 돌아옵니다. 탭 하나를 닫을 때는 계속 묻습니다.
+settings-auto-save = 파일 자동 저장
+settings-auto-save-detail = 이미 이름이 있는 파일을 탭이나 창을 벗어날 때와 입력을 잠시 멈춘 후에 저장합니다. 디스크에서 변경된 파일은 절대 바꾸지 않습니다.
 settings-language = 언어
 settings-language-system = 시스템 설정 따르기
 settings-language-note = 언어 변경은 Text³ 앱을 다시 시작한 후 적용됩니다.
@@ -490,6 +492,13 @@ compare-clipboard-empty = 클립보드에 비교할 텍스트가 없습니다.
 error-save-disk-full = { $name }을(를) 저장하지 못했습니다: 디스크가 가득 찼습니다. 디스크의 파일은 변경되지 않았으며 텍스트는 그대로 남아 있습니다. 공간을 확보하거나 다른 이름으로 저장을 사용해 다른 위치에 저장하세요.
 error-save-permission = { $name }을(를) 저장하지 못했습니다: 해당 위치에 쓸 권한이 없습니다. 디스크의 파일은 변경되지 않았습니다. 다른 이름으로 저장을 사용해 다른 위치에 저장하세요.
 error-save-read-only-volume = { $name }을(를) 저장하지 못했습니다: 디스크가 읽기 전용입니다. 디스크의 파일은 변경되지 않았습니다. 다른 이름으로 저장을 사용해 다른 위치에 저장하세요.
+auto-save-refused = 자동 저장되지 않음: { $reason }
+auto-save-changed = 디스크에서 변경됨
+auto-save-read-only = 읽기 전용
+auto-save-disk-full = 디스크 공간 부족
+auto-save-permission = 쓰기 권한 없음
+auto-save-missing = 디스크에 더 이상 없음
+auto-save-encoding = { $encoding }에 없는 문자가 있음
 replace-preview-title = { $count ->
    *[other] 일치 항목 { $count }개를 바꿀까요?
     }

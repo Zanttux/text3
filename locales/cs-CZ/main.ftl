@@ -150,6 +150,8 @@ settings-theme-dark = Tmavý
 settings-restore-session = Znovu otevřít soubory z minulé relace
 settings-hot-exit = Pamatovat si neuložené změny při ukončení
 settings-hot-exit-detail = Při ukončení se aplikace nebude ptát na každou neuloženou kartu. Neuložené karty i karty bez názvu se při dalším spuštění vrátí i s textem, i když je znovuotevírání souborů z minulé relace vypnuté. Při zavření jednotlivé karty se aplikace stále zeptá.
+settings-auto-save = Ukládat soubory automaticky
+settings-auto-save-detail = Uloží soubor, který už má název, když opustíte jeho kartu nebo okno a po krátké pauze v psaní. Soubor změněný na disku se nikdy nenahradí.
 settings-language = Jazyk
 settings-language-system = Podle systému
 settings-language-note = Změna jazyka se projeví po restartu aplikace Text³.
@@ -536,6 +538,13 @@ compare-clipboard-empty = Schránka neobsahuje žádný text k porovnání.
 error-save-disk-full = Soubor { $name } nebyl uložen: disk je plný. Soubor na disku se nezměnil a váš text je stále zde. Uvolněte místo nebo jej pomocí Uložit jako uložte jinam.
 error-save-permission = Soubor { $name } nebyl uložen: nemáte oprávnění do tohoto umístění zapisovat. Soubor na disku se nezměnil. Pomocí Uložit jako jej uložte jinam.
 error-save-read-only-volume = Soubor { $name } nebyl uložen: disk je pouze pro čtení. Soubor na disku se nezměnil. Pomocí Uložit jako jej uložte jinam.
+auto-save-refused = Automaticky neuloženo: { $reason }
+auto-save-changed = změněn na disku
+auto-save-read-only = jen pro čtení
+auto-save-disk-full = plný disk
+auto-save-permission = chybí oprávnění k zápisu
+auto-save-missing = už není na disku
+auto-save-encoding = { $encoding } neobsahuje některý znak
 replace-preview-title = { $count ->
     [one] Nahradit 1 shodu?
     [few] Nahradit { $count } shody?

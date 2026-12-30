@@ -142,6 +142,8 @@ settings-theme-dark = Sötét
 settings-restore-session = Az előző munkamenet fájljainak újranyitása
 settings-hot-exit = Nem mentett módosítások megőrzése kilépéskor
 settings-hot-exit-detail = Kilépés anélkül, hogy minden nem mentett lapra rákérdezne. A nem mentett és a névtelen lapok a következő indításkor a szövegükkel együtt visszatérnek, akkor is, ha az előző munkamenet fájljainak újranyitása ki van kapcsolva. Egyetlen lap bezárásakor továbbra is rákérdez.
+settings-auto-save = Fájlok automatikus mentése
+settings-auto-save-detail = Menti a már elnevezett fájlt, amikor elhagyja a lapját vagy az ablakot, valamint a gépelés rövid szünete után. A lemezen megváltozott fájlt soha nem cseréli le.
 settings-language = Nyelv
 settings-language-system = Rendszerbeállítás szerint
 settings-language-note = A nyelv módosítása a Text³ újraindítása után lép életbe.
@@ -506,6 +508,13 @@ compare-clipboard-empty = A vágólapon nincs összehasonlítható szöveg.
 error-save-disk-full = A(z) { $name } nem lett mentve: a lemez megtelt. A lemezen lévő fájl nem változott, és a szöveg továbbra is itt van. Szabadítson fel helyet, vagy a Mentés másként paranccsal mentse máshová.
 error-save-permission = A(z) { $name } nem lett mentve: nincs engedélye arra, hogy ide írjon. A lemezen lévő fájl nem változott. A Mentés másként paranccsal mentse máshová.
 error-save-read-only-volume = A(z) { $name } nem lett mentve: a lemez csak olvasható. A lemezen lévő fájl nem változott. A Mentés másként paranccsal mentse máshová.
+auto-save-refused = Nem lett automatikusan mentve: { $reason }
+auto-save-changed = megváltozott a lemezen
+auto-save-read-only = csak olvasható
+auto-save-disk-full = a lemez megtelt
+auto-save-permission = nincs írási jogosultság
+auto-save-missing = már nincs a lemezen
+auto-save-encoding = egy karakter nem szerepel ebben: { $encoding }
 replace-preview-title = { $count ->
     [one] Lecserél 1 találatot?
    *[other] Lecserél { $count } találatot?
