@@ -125,7 +125,9 @@ impl Shell {
             Err(TryRecvError::Disconnected) => None,
         };
         self.ext.loading = None;
-        if let Some(loaded) = result {
+        // Asked again meanwhile, as when a package was turned off: what
+        // this read found is out of date.
+        if let Some(loaded) = result.filter(|_| !self.ext.again) {
             self.apply_extensions(loaded);
         }
         if std::mem::take(&mut self.ext.again) {

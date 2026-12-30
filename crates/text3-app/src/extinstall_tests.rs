@@ -1156,3 +1156,25 @@ fn remove_refuses_links() {
     assert!(remove(&config, "demo", trash).is_err());
     assert!(out.exists());
 }
+
+/// Only the kept copy is there; and a trash that fails on the second move
+/// leaves the package itself.
+#[test]
+fn remove_with_a_kept_copy_alone_and_a_trash_that_fails_half_way() {
+    let t = tempfile::tempdir().unwrap();
+    let ext = t.path().join(FOLDER);
+    fs::create_dir_all(ext.join("demo.text3-kept")).unwrap();
+    remove(t.path(), "demo", |p| fs::remove_dir(p)).unwrap();
+    assert!(!ext.join("demo.text3-kept").exists());
+    for id in ["demo", "demo.text3-kept"] {
+        fs::create_dir_all(ext.join(id)).unwrap();
+    }
+    let half = remove(t.path(), "demo", |p| {
+        if p.ends_with("demo") {
+            return Err(io::Error::other("full"));
+        }
+        fs::remove_dir(p)
+    });
+    assert!(matches!(half, Err(RemoveError::Trash(_))));
+    assert!(ext.join("demo").exists());
+}

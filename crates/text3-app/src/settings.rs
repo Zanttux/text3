@@ -285,7 +285,7 @@ fn notice_done(shown: bool, prints: bool) -> bool {
 }
 
 /// What Settings › Extensions turned off (#945): all packages, or some by
-/// their id. Nothing of a package that is off is read but its manifest.
+/// their id. Nothing in a package that is off is used but its manifest.
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
 pub struct ExtensionsOff {
     pub all: bool,

@@ -45,11 +45,12 @@ To remove a package, use Settings › Extensions or delete its folder.
 
 ## Turn off or remove
 
-**Settings › Extensions** (also **Tools › Extensions › Manage
-Extensions…**) lists the packages with version, author, what each adds and
-the SHA-256. Clear a package's check box to turn it off, or **Use
-extensions** to turn all of them off. The files stay; Text³ then reads only
-the `package.toml`. If the theme you use is in a package that is off, the
+**Settings › Extensions**, or **Tools › Extensions › Manage Extensions…**,
+lists the packages with version, author, what each adds and the SHA-256.
+Clear a package's check box to turn it off, or **Use extensions** to turn
+all of them off. The files stay, and nothing in them is used; they are read
+only for the SHA-256 on this page. Installing does not turn **Use
+extensions** back on. If the theme you use is in a package that is off, the
 built-in theme is shown until the package is on again.
 
 **Remove…** asks first and moves the folder to the trash. A folder that is

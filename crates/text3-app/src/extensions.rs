@@ -123,8 +123,9 @@ pub struct Package {
     pub recipes: Vec<recipes::Entry>,
     /// Its files by kind: languages, themes, recipes.
     pub counts: [usize; 3],
-    /// Over the files, when [`Options::hash`] asked for it.
-    pub hash: Option<extinstall::Hash>,
+    /// Over the files, when [`Options::hash`] asked for it: `None` inside
+    /// when an install would not take the folder as it is.
+    pub hash: Option<Option<extinstall::Hash>>,
 }
 
 /// A folder that is no package Text³ can use (#945).
@@ -139,7 +140,7 @@ pub struct Broken {
 /// How to read the packages.
 #[derive(Debug, Clone, Default)]
 pub struct Options {
-    /// Packages turned off: only the manifest is read.
+    /// Packages turned off: only the manifest is used.
     pub off: ExtensionsOff,
     /// Hash each package, for the settings page.
     pub hash: bool,
@@ -501,7 +502,7 @@ pub fn read(scan: Scan, options: &Options) -> Loaded {
             .manifest
             .parent()
             .filter(|_| options.hash)
-            .and_then(extinstall::hash_folder);
+            .map(extinstall::hash_folder);
         let mut found = Vec::new();
         if !options.off.has(&pkg.id) {
             for f in pkg.files {

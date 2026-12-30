@@ -588,22 +588,37 @@ impl Lock {
 /// thread, like the sidebar's Move to Trash.
 const REMOVE_WAIT: Duration = Duration::from_millis(200);
 
+/// Why [`remove`] did not remove, or not all of it.
+#[derive(Debug)]
+pub enum RemoveError {
+    /// Not a package folder, or a link.
+    NotPackage,
+    /// Another Text³ is installing, or the folder cannot be written.
+    Locked,
+    /// The system's trash (or the disk) says no.
+    Trash(io::Error),
+}
+
 /// Move the package `id` to the trash (#945), with what a replacement that
 /// stopped half way kept: that goes first, or it would be the package
 /// again. Links are refused, never followed.
-pub fn remove(config: &Path, id: &str, trash: impl Fn(&Path) -> io::Result<()>) -> io::Result<()> {
+pub fn remove(
+    config: &Path,
+    id: &str,
+    trash: impl Fn(&Path) -> io::Result<()>,
+) -> Result<(), RemoveError> {
     let extensions = config.join(FOLDER);
     let live = extensions.join(id);
     if !valid_id(id) || is_link(&extensions) || is_link(&live) {
-        return Err(io::Error::other("not a package folder"));
+        return Err(RemoveError::NotPackage);
     }
-    let _lock = Lock::take_within(config, REMOVE_WAIT)?;
+    let _lock = Lock::take_within(config, REMOVE_WAIT).map_err(|_| RemoveError::Locked)?;
     for path in [extensions.join(format!("{id}{KEPT}")), live] {
         match fs::symlink_metadata(&path) {
-            Ok(m) if m.is_dir() => trash(&path)?,
+            Ok(m) if m.is_dir() => trash(&path).map_err(RemoveError::Trash)?,
             Ok(_) => {}
             Err(e) if e.kind() == io::ErrorKind::NotFound => {}
-            Err(e) => return Err(e),
+            Err(e) => return Err(RemoveError::Trash(e)),
         }
     }
     Ok(())

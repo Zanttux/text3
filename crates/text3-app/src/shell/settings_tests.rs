@@ -373,7 +373,7 @@ fn localized_shell(locale: &str) -> Shell {
         },
         recipes: Vec::new(),
         counts: [12, 34, 56],
-        hash: Some([0xab; 32]),
+        hash: Some(Some([0xab; 32])),
     }];
     shell.ext.broken = vec![crate::extensions::Broken {
         package: "a-folder-with-a-name-of-32-chars".into(),

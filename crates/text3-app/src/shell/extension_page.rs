@@ -1,7 +1,7 @@
 //! Settings › Extensions (#945, ADR 0007): the installed packages, on or
 //! off, and Remove. The folder is read and hashed on the background thread
 //! of `extension_packages` when the page opens. A package that is off
-//! keeps its files; nothing but its manifest is read.
+//! keeps its files; nothing in it is used but its manifest.
 
 use text3_app::settings::ExtensionsOff;
 
@@ -228,12 +228,13 @@ impl Shell {
                 name.clone()
             };
             let version = package_text(&p.manifest.version);
-            let mut lines =
-                vec![self.t("extension-install-version", &[("version", version.into())])];
+            let mut first = self.t("extension-install-version", &[("version", version.into())]);
             let author = package_text(&p.manifest.author);
             if !author.is_empty() {
-                lines.push(self.t("extension-install-author", &[("author", author.into())]));
+                first.push_str(" · ");
+                first.push_str(&self.t("extension-install-author", &[("author", author.into())]));
             }
+            let mut lines = vec![first];
             let [languages, themes, recipes] = p.counts.map(|n| (n as i64).into());
             lines.push(self.t(
                 "extension-install-contents",
@@ -245,7 +246,10 @@ impl Shell {
             ));
             if let Some(hash) = &p.hash {
                 let label = self.t("extension-install-hash", &[]);
-                lines.push(format!("{label} {}", grouped(hash)));
+                lines.push(match hash {
+                    Some(hash) => format!("{label} {}", grouped(hash)),
+                    None => format!("{label}: {}", self.t("extension-error-read", &[])),
+                });
             }
             rows.push(Row {
                 id: p.id.clone(),
@@ -307,12 +311,14 @@ impl Shell {
         let bin = self.bin_name();
         match text3_app::extinstall::remove(&config, id, self.trash) {
             Ok(()) => {
+                // Rows with something that takes the keyboard.
+                let broken = self.ext.broken.iter().take(MAX_BROKEN);
                 let ids: Vec<&String> = self
                     .ext
                     .packages
                     .iter()
                     .map(|p| &p.id)
-                    .chain(self.ext.broken.iter().map(|b| &b.package))
+                    .chain(broken.filter(|b| b.removable).map(|b| &b.package))
                     .collect();
                 // The row after it, else the one before, else Install.
                 let at = ids.iter().position(|i| *i == id);
@@ -330,12 +336,18 @@ impl Shell {
                 self.status = Some((line, false));
             }
             Err(e) => {
+                use text3_app::extinstall::RemoveError as E;
+                let reason = match e {
+                    E::NotPackage => self.t("extension-error-changed", &[]),
+                    E::Locked => self.t("extension-error-write", &[]),
+                    E::Trash(e) => e.to_string(),
+                };
                 let line = self.t(
                     "sidebar-err-trash",
                     &[
                         ("name", name.to_owned().into()),
                         ("bin", bin.into()),
-                        ("reason", e.to_string().into()),
+                        ("reason", reason.into()),
                     ],
                 );
                 self.dialog = Some(Dialog::Error(line));

@@ -219,7 +219,7 @@ fn the_page_lists_a_package_with_what_it_adds_and_its_hash() {
     assert_eq!(
         row.description().unwrap(),
         format!(
-            "Version 2.5\nAuthor: Me\nLanguages: 1, themes: 1, recipes: 1\nSHA-256 {}",
+            "Version 2.5 · Author: Me\nLanguages: 1, themes: 1, recipes: 1\nSHA-256 {}",
             grouped(&hash)
         )
     );
@@ -391,4 +391,117 @@ fn a_new_install_of_a_package_once_turned_off_is_on() {
     }
     h.settle();
     assert_eq!(h.languages(), ["Lang-demo"]);
+}
+
+/// A read that started before a switch changed is not used.
+#[test]
+fn a_read_from_before_the_switch_is_dropped() {
+    let mut h = Harness::new(&[("aa", "First")]);
+    h.s.settings.extensions_off.all = true;
+    h.s.extensions_changed();
+    h.settle();
+    assert!(h.languages().is_empty());
+    h.s.settings.extensions_off.all = false;
+    h.s.read_extensions(true);
+    h.s.settings.extensions_off.all = true;
+    h.s.extensions_changed();
+    let end = std::time::Instant::now() + std::time::Duration::from_secs(10);
+    while h.s.ext.is_loading() {
+        assert!(std::time::Instant::now() < end, "no result");
+        h.s.poll_extensions();
+        assert!(h.s.ext.languages.is_empty(), "an old read was used");
+    }
+}
+
+#[test]
+fn after_remove_the_keyboard_skips_a_row_without_controls() {
+    let mut h = Harness::new(&[("aa", "First"), ("bb", "Second")]);
+    std::fs::create_dir(h.config().join("extensions/Not An Id")).unwrap();
+    h.open();
+    h.click(Role::Button, "Remove “Second”…");
+    let update = h.click(Role::Button, "Move to Trash");
+    assert!(shows(&update, "Not An Id"));
+    assert_eq!(focused(&update), "First");
+}
+
+#[test]
+fn an_install_running_elsewhere_is_explained() {
+    let mut h = Harness::new(&[("aa", "First")]);
+    h.open();
+    let lock = std::fs::File::create(h.config().join("extensions.lock")).unwrap();
+    lock.lock().unwrap();
+    h.s.remove_extension("aa", "First");
+    let Some(Dialog::Error(line)) = &h.s.dialog else {
+        panic!("no dialog");
+    };
+    assert!(
+        line.contains(&h.s.t("extension-error-write", &[])),
+        "{line}"
+    );
+    assert!(h.config().join("extensions/aa").exists());
+}
+
+#[test]
+fn a_package_that_cannot_be_hashed_says_so() {
+    let mut h = Harness::new(&[("aa", "First")]);
+    // Loaded, but more than an install would take.
+    for k in 0..300 {
+        std::fs::write(h.config().join(format!("extensions/aa/{k}.txt")), "").unwrap();
+    }
+    let update = h.open();
+    let (_, row) = find(&update, Role::CheckBox, "First");
+    let about = row.description().unwrap();
+    assert!(
+        about.ends_with("SHA-256: the files could not be read"),
+        "{about}"
+    );
+}
+
+/// Headless pictures of the page for the G1 review. Not a check; run alone,
+/// as the theme is global: `TEXT3_SHOTS=<dir> cargo test -p text3-app --bin
+/// text3 extension_page_pictures -- --ignored`.
+#[test]
+#[ignore = "writes pictures for review"]
+fn extension_page_pictures() {
+    let Some(dir) = std::env::var_os("TEXT3_SHOTS") else {
+        return;
+    };
+    let dir = PathBuf::from(dir);
+    std::fs::create_dir_all(&dir).unwrap();
+    let themes = [("light", &theme::LIGHT), ("dark", &theme::DARK)];
+    for (name, palette) in themes {
+        for (locale, size) in [
+            ("en-US", egui::vec2(900.0, 640.0)),
+            ("el-GR", egui::vec2(360.0, 240.0)),
+        ] {
+            let mut h = Harness::new(&[("aa", "Night colours"), ("bb", "Ruby and friends")]);
+            std::fs::create_dir(h.config().join("extensions/broken")).unwrap();
+            h.s.settings.extensions_off.ids.insert("bb".into());
+            h.s.l10n = Localizer::new(&[locale]).unwrap();
+            h.open();
+            let ctx = egui::Context::default();
+            theme::install(&ctx);
+            theme::set_override(&ctx, Some(palette));
+            ctx.set_pixels_per_point(2.0);
+            let mut textures = test_render::Textures::default();
+            let mut last = None;
+            for i in 0..8 {
+                let input = egui::RawInput {
+                    screen_rect: Some(egui::Rect::from_min_size(egui::Pos2::ZERO, size)),
+                    time: Some(f64::from(i) * 0.05),
+                    ..Default::default()
+                };
+                let s = &mut h.s;
+                let mut out = ctx.run_ui(input, |ui| {
+                    let ctx = ui.ctx().clone();
+                    s.settings_window(&ctx);
+                });
+                textures.apply(&mut out.textures_delta);
+                last = Some(out);
+            }
+            let path = dir.join(format!("extensions-{name}-{locale}.png"));
+            test_render::save(&ctx, last.unwrap(), size, palette.canvas, &textures, &path);
+            theme::set_override(&ctx, None);
+        }
+    }
 }
