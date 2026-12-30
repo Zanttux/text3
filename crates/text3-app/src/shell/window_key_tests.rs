@@ -126,10 +126,10 @@ impl App {
         self.settle();
     }
 
-    /// With Undo alone in the toolbar; where its button is.
-    fn toolbar_undo(&mut self) -> egui::Pos2 {
+    /// With `action` alone in the toolbar; where its button is.
+    fn toolbar_only(&mut self, action: MenuAction) -> egui::Pos2 {
         self.s.settings.toolbar_visible = true;
-        self.s.settings.toolbar_items = Some(vec![MenuAction::Undo.command_id().into()]);
+        self.s.settings.toolbar_items = Some(vec![action.command_id().into()]);
         self.settle();
         let rects = &self.s.focus.last.rects;
         let row = rects
@@ -143,7 +143,7 @@ impl App {
 #[test]
 fn the_toolbar_is_for_the_document() {
     let mut a = App::new();
-    let undo = a.toolbar_undo();
+    let undo = a.toolbar_only(MenuAction::Undo);
     a.run(MenuAction::Settings);
     a.tap(egui::pos2(450.0, 350.0));
     a.tap(undo);
@@ -164,13 +164,98 @@ fn a_click_outside_a_window_counts_with_a_drop_down_open() {
     assert_eq!(a.s.floating_now.or(a.s.floating_last), None);
 }
 
-/// Text selected in About is copied, not the document's.
+/// Text marked in About is copied, not the document's; dragging over it
+/// is no click, which leaves the focus in the document.
 #[test]
-fn copy_from_the_menu_is_the_windows() {
+fn copy_from_the_menu_copies_what_is_marked_in_a_window() {
+    for clicked in [false, true] {
+        let mut a = App::new();
+        a.run(MenuAction::About);
+        if clicked {
+            a.click(egui::pos2(450.0, 350.0));
+        }
+        // Along the line with the version.
+        let line = a.label(env!("CARGO_PKG_VERSION"));
+        let from = line.left_center() + egui::vec2(1.0, 0.0);
+        let to = line.right_center() - egui::vec2(1.0, 0.0);
+        let button = |pos, pressed| egui::Event::PointerButton {
+            pos,
+            button: egui::PointerButton::Primary,
+            pressed,
+            modifiers: egui::Modifiers::NONE,
+        };
+        a.events(vec![egui::Event::PointerMoved(from)]);
+        a.events(vec![button(from, true)]);
+        for t in [0.3, 0.6, 1.0] {
+            a.events(vec![egui::Event::PointerMoved(from.lerp(to, t))]);
+        }
+        a.events(vec![button(to, false)]);
+        a.settle();
+        let copied = a.copied(MenuAction::Copy);
+        assert!(
+            copied.contains(env!("CARGO_PKG_VERSION")),
+            "{clicked}: {copied:?}"
+        );
+    }
+}
+
+/// Every command of the toolbar, not only the editing ones.
+#[test]
+fn close_tab_in_the_toolbar_closes_the_tab() {
     let mut a = App::new();
-    a.run(MenuAction::About);
-    a.click(egui::pos2(450.0, 350.0));
-    let ctx = a.ctx.clone();
-    a.s.dispatch(MenuAction::Copy, &ctx);
-    assert!(ctx.input(|i| i.events.contains(&egui::Event::Copy)));
+    a.run(MenuAction::New);
+    assert_eq!(a.s.ws.tabs().len(), 2);
+    let close = a.toolbar_only(MenuAction::CloseTab);
+    a.run(MenuAction::Settings);
+    a.tap(egui::pos2(450.0, 350.0));
+    a.tap(close);
+    assert_eq!((a.s.ws.tabs().len(), a.s.open_floating().len()), (1, 1));
+}
+
+impl App {
+    /// Where the label with `text` in it is.
+    fn label(&mut self, text: &str) -> egui::Rect {
+        self.ctx.enable_accesskit();
+        let mut out = self.pass(|_, _| ());
+        let tree = out.platform_output.accesskit_update.take().unwrap();
+        let label = tree.nodes.iter().map(|(_, n)| n).find(|n| {
+            n.role() == egui::accesskit::Role::Label && n.value().is_some_and(|v| v.contains(text))
+        });
+        let b = label.unwrap().bounds().unwrap();
+        egui::Rect::from_min_max(
+            egui::pos2(b.x0 as f32, b.y0 as f32),
+            egui::pos2(b.x1 as f32, b.y1 as f32),
+        )
+    }
+
+    /// A frame without input, `before` run at its start.
+    fn pass(&mut self, before: impl Fn(&mut Shell, &egui::Context)) -> egui::FullOutput {
+        let (s, frame) = (&mut self.s, &mut self.frame);
+        let input = egui::RawInput {
+            screen_rect: Some(egui::Rect::from_min_size(
+                egui::Pos2::ZERO,
+                egui::vec2(900.0, 700.0),
+            )),
+            ..Default::default()
+        };
+        let mut out = self.ctx.run_ui(input, |ui| {
+            let ctx = ui.ctx().clone();
+            before(s, &ctx);
+            eframe::App::ui(s, ui, frame);
+        });
+        out.textures_delta.clear();
+        out
+    }
+
+    /// What `action`, chosen in the native menu, puts on the clipboard.
+    fn copied(&mut self, action: MenuAction) -> String {
+        let out = self.pass(|s, ctx| s.dispatch(action, ctx));
+        let commands = out.platform_output.commands.iter();
+        let texts = commands.filter_map(|c| match c {
+            egui::OutputCommand::CopyText(t) => Some(t.clone()),
+            _ => None,
+        });
+        // The last one is what stays there.
+        texts.fold(String::new(), |_, t| t)
+    }
 }
