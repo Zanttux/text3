@@ -1137,6 +1137,9 @@ def generate(out, charts_dir):
     size = REPO / "docs" / "performance" / "binary-size.md"
     if size.is_file():
         md += size.read_text(encoding="utf-8").rstrip("\n").split("\n") + [""]
+    undo = CHARTS / "undo-large.md"
+    if undo.is_file():
+        md += undo.read_text(encoding="utf-8").rstrip("\n").split("\n") + [""]
     md += [
         "## Over time",
         "",

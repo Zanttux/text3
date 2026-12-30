@@ -1,0 +1,27 @@
+# author: Text³ project
+# licence: CC0-1.0
+# source: made for Text³, not based on another theme
+name = Ledger Dark
+dark = true
+
+canvas = #1c2422
+surface = #252f2c
+text = #dfe7e1
+muted = #97a69e
+accent = #74bdb9
+border = #3a4743
+control = #7b8c84
+error = #f29a94
+warning = #e3c07c
+keyword = #8abbe8 bold
+string = #a5cf90
+escape = #e6ab7a
+comment = #90a098 italic
+number = #e2a0cc
+function = #b9acf0
+type = #7fd0c8
+tag = #f0a59a
+attribute = #d8c27e
+selection = #2f4a48
+match = #524722
+current-line = #232d2a

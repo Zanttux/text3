@@ -590,10 +590,15 @@ compare-file-failed = Tidak dapat membandingkan dengan { $name }: { $reason }
 cli-help =
     Penggunaan:
       text3 [BERKAS…]             buka berkas
+      text3 BERKAS:12:5           buka berkas pada baris dan kolom
+      text3 --wait BERKAS         tunggu hingga berkas ditutup
+      text3 -                     buka keluaran program lain
       text3 --diff KIRI KANAN     bandingkan dua berkas berdampingan
       text3 --version             tampilkan versi
       text3 --help                tampilkan bantuan ini
     Gunakan -- sebelum nama berkas yang diawali tanda hubung.
+input-too-large = Masukan lebih besar dari { $size } MB dan tidak dibuka.
+input-unreadable = Masukan tidak dapat dibaca sebagai teks UTF-8 atau UTF-16.
 cli-unknown-option = Opsi tidak dikenal { $option }.
 cli-diff-needs-two = --diff memerlukan dua berkas: text3 --diff KIRI KANAN
 window-move-tab-left = Pindahkan Tab ke Kiri

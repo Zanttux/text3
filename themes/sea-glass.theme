@@ -1,0 +1,27 @@
+# author: Text³ project
+# licence: CC0-1.0
+# source: made for Text³, not based on another theme
+name = Sea Glass
+dark = false
+
+canvas = #f2f8f8
+surface = #e1eeee
+text = #16292e
+muted = #4a6167
+accent = #0b6b78
+border = #c3d8d9
+control = #62797d
+error = #a62b33
+warning = #7a5000
+keyword = #5b47a8
+string = #246b4f
+escape = #8a4b22
+comment = #566b70
+number = #9a3b72
+function = #1d5f8f
+type = #0a6a75
+tag = #a1372f
+attribute = #5e5a10
+selection = #c2e3e6
+match = #f1dfae
+current-line = #e8f2f2
