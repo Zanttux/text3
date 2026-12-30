@@ -111,6 +111,8 @@ pub enum MenuAction {
     OpenExtensionsFolder,
     InstallExtensionFolder,
     InstallExtensionFile,
+    /// Settings › Extensions (#945).
+    ManageExtensions,
     AddCursorAbove,
     AddCursorBelow,
     WordWrap,
@@ -197,7 +199,7 @@ pub enum MenuAction {
 }
 
 impl MenuAction {
-    pub const ALL: [MenuAction; 161] = [
+    pub const ALL: [MenuAction; 162] = [
         Self::New,
         Self::Open,
         Self::Save,
@@ -282,6 +284,7 @@ impl MenuAction {
         Self::OpenExtensionsFolder,
         Self::InstallExtensionFolder,
         Self::InstallExtensionFile,
+        Self::ManageExtensions,
         Self::AddCursorAbove,
         Self::AddCursorBelow,
         Self::WordWrap,
@@ -448,6 +451,7 @@ impl MenuAction {
             Self::OpenExtensionsFolder => "tools.open-extensions-folder",
             Self::InstallExtensionFolder => "tools.install-extension-folder",
             Self::InstallExtensionFile => "tools.install-extension-file",
+            Self::ManageExtensions => "tools.manage-extensions",
             Self::AddCursorAbove => "edit.add-cursor-above",
             Self::AddCursorBelow => "edit.add-cursor-below",
             Self::WordWrap => "view.word-wrap",
@@ -631,6 +635,7 @@ impl MenuAction {
             Self::OpenExtensionsFolder => "extensions-open-folder",
             Self::InstallExtensionFolder => "extensions-install-folder",
             Self::InstallExtensionFile => "extensions-install-file",
+            Self::ManageExtensions => "extensions-manage",
             Self::AddCursorAbove => "edit-add-cursor-above",
             Self::AddCursorBelow => "edit-add-cursor-below",
             Self::WordWrap => "view-word-wrap",
@@ -891,6 +896,7 @@ impl MenuAction {
             | Self::OpenExtensionsFolder
             | Self::InstallExtensionFolder
             | Self::InstallExtensionFile
+            | Self::ManageExtensions
             | Self::WordWrap
             | Self::Minimap
             | Self::VimMode
@@ -1162,6 +1168,7 @@ const RECIPE_ITEMS: &[Item] = &[
     A(MenuAction::OpenRecipesFolder),
 ];
 const EXTENSION_ITEMS: &[Item] = &[
+    A(MenuAction::ManageExtensions),
     A(MenuAction::InstallExtensionFolder),
     A(MenuAction::InstallExtensionFile),
     A(MenuAction::OpenExtensionsFolder),
@@ -1904,6 +1911,7 @@ mod native {
             | MenuAction::OpenExtensionsFolder
             | MenuAction::InstallExtensionFolder
             | MenuAction::InstallExtensionFile
+            | MenuAction::ManageExtensions
             | MenuAction::WordWrap
             | MenuAction::Minimap
             | MenuAction::VimMode

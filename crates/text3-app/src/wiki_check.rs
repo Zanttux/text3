@@ -361,6 +361,7 @@ fn wiki_menu_and_settings_paths_exist() {
         "settings-tab-appearance",
         "settings-tab-toolbar",
         "settings-shortcuts",
+        "menu-extensions",
     ]
     .map(t);
     // A setting's label: a `settings-…` message the Settings code uses.

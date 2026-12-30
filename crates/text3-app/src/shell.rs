@@ -59,6 +59,8 @@ enum SettingsTab {
     /// The toolbar's items (#548).
     Toolbar,
     Shortcuts,
+    /// The installed extension packages (#945).
+    Extensions,
 }
 
 /// The toolbar's shown items and the setting they were worked out from.
@@ -103,6 +105,7 @@ mod dispatch;
 pub(crate) mod end_session;
 mod extension_install;
 mod extension_packages;
+mod extension_page;
 mod file_ops;
 mod floating_windows;
 mod fonts_glue;
@@ -563,6 +566,13 @@ enum Dialog {
     ConfirmTrash(std::path::PathBuf, usize),
     /// Confirm installing the extension package in `Shell::install`.
     ConfirmExtension,
+    /// Confirm moving an extension package to the trash (#945): its name as
+    /// shown and the items in its folder.
+    RemoveExtension {
+        id: String,
+        name: String,
+        count: usize,
+    },
 }
 
 /// The tab scroll arrows (#550) as last laid out: they come before the
@@ -1648,6 +1658,7 @@ impl Shell {
             | A::OpenExtensionsFolder
             | A::InstallExtensionFolder
             | A::InstallExtensionFile
+            | A::ManageExtensions
             | A::ClearHistory
             | A::FocusNextRegion
             | A::FocusPrevRegion
