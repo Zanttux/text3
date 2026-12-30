@@ -1544,14 +1544,16 @@ pub fn draw_items(
     }
 }
 
-/// Draw the in-window menu bar. Returns the chosen action, if any.
+/// Draw the in-window menu bar. Returns the chosen action, if any, and
+/// whether a menu is open.
 pub fn in_window(
     ui: &mut egui::Ui,
     label: Label<'_>,
     state: &dyn Fn(MenuAction) -> ItemState,
     keymap: &Keymap,
-) -> Option<MenuAction> {
+) -> (Option<MenuAction>, bool) {
     let mut chosen = None;
+    let mut shown = false;
     let menus = top_level();
     let titles: Vec<String> = menus.iter().map(|(t, _)| label(t)).collect();
     // Alt+letter chords bound to a command (custom or preset) stay theirs.
@@ -1570,13 +1572,15 @@ pub fn in_window(
             });
             // Menus show focus by their highlight, not a ring (#438).
             crate::theme::focus_ring_at(ui.ctx(), r.response.id, crate::theme::RingAt::None);
+            let popup = egui::Popup::default_response_id(&r.response);
             if open == Some(i) {
-                egui::Popup::open_id(ui.ctx(), egui::Popup::default_response_id(&r.response));
+                egui::Popup::open_id(ui.ctx(), popup);
                 ui.ctx().request_repaint();
             }
+            shown |= egui::Popup::is_id_open(ui.ctx(), popup);
         }
     });
-    chosen
+    (chosen, shown)
 }
 
 /// Each menu's access key (Windows/Linux Alt+letter): the first letter of

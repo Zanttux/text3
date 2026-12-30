@@ -282,6 +282,7 @@ impl Shell {
             && self.palette.mode == Mode::GoToLine
         {
             log.jump = Some(line);
+            self.focus_active();
         } else if let Some((line, col)) = target {
             if self.palette.mode == Mode::GoToLine {
                 // The column as the status bar counts it (#624).
@@ -291,9 +292,9 @@ impl Shell {
             }
             let id = self.ws.active().id;
             self.active_view(id).reveal();
-        }
-        if !self.palette.open {
             self.focus_active();
+        } else if !self.palette.open {
+            self.leave_overlay();
         }
     }
 }

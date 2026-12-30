@@ -11,6 +11,61 @@ impl Shell {
         }
     }
 
+    /// Remember what in a floating window has the keyboard (#1116). While
+    /// the palette, a menu or a dialog has it, and until it is back, what
+    /// had it before stays.
+    pub(super) fn note_floating_home(&mut self, ctx: &egui::Context, menu_was_open: bool) {
+        let focused = ctx.memory(|m| m.focused());
+        if self.menu_open || menu_was_open {
+            self.home_due |= !self.menu_open && self.floating_home.is_some();
+            self.menu_focus = focused.or(self.menu_focus);
+        } else if !self.home_due
+            && !self.palette.open
+            && self.dialog.is_none()
+            && let Some(focused) = focused
+        {
+            self.floating_home = self.floating_now.map(|kind| (kind, focused));
+        }
+    }
+
+    /// The palette or a dialog closed: the keyboard goes back to the
+    /// floating window it was in, else to the document.
+    pub(super) fn leave_overlay(&mut self) {
+        let open = self.open_floating();
+        if self.floating_home.is_some_and(|(k, _)| open.contains(&k)) {
+            self.home_due = true;
+            self.ctx.request_repaint();
+        } else {
+            self.floating_home = None;
+            self.focus_active();
+        }
+    }
+
+    /// Give the keyboard back to the floating window it was in, unless a
+    /// command took it elsewhere. egui takes no focus below a modal until a
+    /// frame without it has passed; until then the keyboard is nowhere
+    /// (#1105).
+    pub(super) fn return_home(&mut self, ctx: &egui::Context) {
+        if !self.home_due || self.palette.open || self.dialog.is_some() || self.menu_open {
+            return;
+        }
+        if ctx.memory(|m| m.top_modal_layer().is_some()) {
+            ctx.request_repaint();
+            return;
+        }
+        self.home_due = false;
+        let left = [self.palette.field, self.menu_focus.take()];
+        let free = ctx
+            .memory(|m| m.focused())
+            .is_none_or(|f| left.contains(&Some(f)));
+        if let Some((kind, id)) = self.floating_home
+            && free
+            && self.open_floating().contains(&kind)
+        {
+            ctx.memory_mut(|m| m.request_focus(id));
+        }
+    }
+
     /// The floating windows open now.
     pub(super) fn open_floating(&self) -> Vec<Floating> {
         [
