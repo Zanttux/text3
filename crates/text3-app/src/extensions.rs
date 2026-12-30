@@ -890,6 +890,27 @@ mod tests {
                 );
             }
         }
+        let styles = |file: &str, text: &str, word: &str| {
+            let syntax = analyze(file, text);
+            let spans = syntax.spans().iter();
+            spans
+                .filter(|s| text[s.range.clone()].contains(word))
+                .map(|s| s.style)
+                .collect::<Vec<_>>()
+        };
+        let name = "server_name a.example;\n";
+        assert_eq!(styles("nginx.conf", name, "server_name"), [Style::Function]);
+        let path = "include /etc/nginx/mime.types;\nroot /srv/user/http;\n";
+        for word in ["types", "user", "http"] {
+            assert_eq!(styles("nginx.conf", path, word), [], "{word} in a path");
+        }
+        let key = "KEY=\"-----BEGIN\nexport\n-----END\"\nexport A=1\n";
+        assert_eq!(styles(".env", key, "BEGIN\nexport"), [Style::String]);
+        assert_eq!(
+            styles(".env", key, "export"),
+            [Style::String, Style::Keyword]
+        );
+        assert_eq!(of(".env.prod"), Some("Dotenv"));
         let folds = analyze("nginx.conf", nginx).folds().to_vec();
         assert!(folds.len() == 1 && folds[0] == (0..5), "{folds:?}");
     }

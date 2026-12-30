@@ -1,9 +1,12 @@
 # Environment files: .env and its usual variants, and names like prod.env.
 name = Dotenv
 extensions = env
-filenames = .env .env.local .env.example .env.sample .env.template .env.dist .env.defaults .env.development .env.development.local .env.test .env.test.local .env.staging .env.production .env.production.local
+filenames = .env .env.local .env.example .env.sample .env.template .env.dist .env.defaults .env.dev .env.development .env.development.local .env.test .env.test.local .env.staging .env.prod .env.production .env.production.local
+# A # starts a comment wherever it is outside quotes, also inside a value:
+# put such a value in quotes.
 line_comment = #
-string = " " backslash
-string = ' '
+# Keys and certificates can span lines
+string = " " backslash multiline
+string = ' ' multiline
 keywords = export
 constants = true false

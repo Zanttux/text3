@@ -1,8 +1,11 @@
 # Apache HTTP Server configuration: .htaccess, httpd.conf, apache2.conf.
+# Choose Apache by hand for other files (Tools > Choose Syntax Language).
 name = Apache
 filenames = .htaccess httpd.conf apache2.conf
 # Directive names may be written in any case.
 case_sensitive = false
+# A # starts a comment wherever it is outside quotes, also inside a value:
+# put such a value in quotes.
 line_comment = #
 string = " " backslash
 string = ' ' backslash
