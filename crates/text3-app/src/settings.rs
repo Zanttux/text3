@@ -214,6 +214,8 @@ pub struct Settings {
     /// Spell check language as the engine names it ("en_US", "fi");
     /// `None` matches the interface language.
     pub spelling_language: Option<String>,
+    /// Extension packages the user turned off (#945).
+    pub extensions_off: ExtensionsOff,
     /// The toolbar row above the tabs is shown (#548; off by default).
     pub toolbar_visible: bool,
     /// The toolbar's items ([`crate::toolbar`]); `None` is the default
@@ -262,6 +264,7 @@ impl Default for Settings {
             sidebar_open: false,
             tab_scroll_arrows: false,
             spelling_language: None,
+            extensions_off: ExtensionsOff::default(),
             toolbar_visible: false,
             toolbar_items: None,
             toolbar_appearance: Default::default(),
@@ -279,6 +282,23 @@ impl Default for Settings {
 /// notice is due for the next switch to Print (G1 on #468, finding 1).
 fn notice_done(shown: bool, prints: bool) -> bool {
     shown && prints
+}
+
+/// What Settings › Extensions turned off (#945): all packages, or some by
+/// their id. Nothing in a package that is off is used but its manifest.
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
+pub struct ExtensionsOff {
+    pub all: bool,
+    pub ids: std::collections::BTreeSet<String>,
+}
+
+impl ExtensionsOff {
+    /// Ids read from the settings file at most.
+    const MAX: usize = 64;
+
+    pub fn has(&self, id: &str) -> bool {
+        self.all || self.ids.contains(id)
+    }
 }
 
 impl Settings {
@@ -380,6 +400,13 @@ impl Settings {
         }
         if let Some(l) = &self.spelling_language {
             out.push_str(&format!("spelling_language={l}\n"));
+        }
+        if self.extensions_off.all {
+            out.push_str("extensions=false\n");
+        }
+        if !self.extensions_off.ids.is_empty() {
+            let ids: Vec<&str> = self.extensions_off.ids.iter().map(String::as_str).collect();
+            out.push_str(&format!("extensions_off={}\n", ids.join(",")));
         }
         if self.toolbar_visible {
             out.push_str("toolbar_visible=true\n");
@@ -503,6 +530,15 @@ impl Settings {
                 "goto_moved_notice" => s.goto_moved_notice = !v.is_empty(),
                 "spelling_language" if !v.is_empty() && v.len() <= 35 => {
                     s.spelling_language = Some(v.to_owned())
+                }
+                "extensions" => s.extensions_off.all = v == "false",
+                "extensions_off" => {
+                    s.extensions_off.ids = v
+                        .split(',')
+                        .filter(|id| crate::extinstall::valid_id(id))
+                        .take(ExtensionsOff::MAX)
+                        .map(str::to_owned)
+                        .collect();
                 }
                 "toolbar_visible" => s.toolbar_visible = v.parse().unwrap_or(false),
                 "toolbar_display" => {
@@ -754,6 +790,10 @@ mod tests {
             sidebar_open: true,
             tab_scroll_arrows: true,
             spelling_language: Some("en_GB".into()),
+            extensions_off: ExtensionsOff {
+                all: true,
+                ids: ["my-pack".to_owned(), "other".to_owned()].into(),
+            },
             toolbar_visible: true,
             toolbar_items: Some(vec!["file.save".into(), "|".into(), "future.cmd".into()]),
             toolbar_appearance: Default::default(),

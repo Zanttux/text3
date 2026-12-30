@@ -40,7 +40,7 @@ USB and already-added printers working.
 - **Settings** (`settings`), your themes, extension packages (data only,
   in the `extensions` folder: copied there by you, or installed from a
   folder or `.zip` file you choose; installing runs nothing and uses no
-  network), spell check words, macros
+  network; turn off or remove them in Settings › Extensions), spell check words, macros
   and recent files.
 - **Crash recovery**: unsaved text, checkpointed so it survives a crash
   or a quit with hot exit. A copy is deleted when the document is saved
