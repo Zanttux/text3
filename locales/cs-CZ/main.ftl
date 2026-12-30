@@ -516,6 +516,7 @@ settings-minimap = Zobrazit minimapu
 settings-invisibles = Zobrazit neviditelné znaky
 settings-indent-guides = Zobrazit vodítka odsazení
 settings-indent-guides-detail = V kódu, konfiguračních a datových souborech.
+settings-color-swatches = Zobrazit vzorky barev
 settings-column-guide = Zobrazit vodítko sloupce
 settings-guide-column = Sloupec vodítka
 settings-suggest-words = Navrhovat slova při psaní kódu

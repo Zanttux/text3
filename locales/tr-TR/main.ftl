@@ -490,6 +490,7 @@ settings-minimap = Mini haritayı göster
 settings-invisibles = Görünmez karakterleri göster
 settings-indent-guides = Girinti kılavuzlarını göster
 settings-indent-guides-detail = Kod, yapılandırma ve veri dosyalarında.
+settings-color-swatches = Renk örneklerini göster
 settings-column-guide = Sütun kılavuzunu göster
 settings-guide-column = Kılavuz sütunu
 settings-suggest-words = Kod yazarken sözcük öner

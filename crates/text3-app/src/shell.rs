@@ -2146,6 +2146,7 @@ impl Shell {
         let guide = self.guide_of(id);
         let pairs = self.pair_rules(id);
         let indent_guides = self.indent_guide_step(id, &indent, tab_width);
+        let swatches = self.swatch_language(id);
         let vim = self.settings.vim_keys.then(|| crate::view::VimLabels {
             normal: self.t("vim-announce-normal", &[]),
             insert: self.t("vim-announce-insert", &[]),
@@ -2188,6 +2189,7 @@ impl Shell {
             invisibles: self.settings.invisibles,
             guide,
             indent_guides,
+            swatches,
             mark_word: self.settings.mark_word,
             words,
             pairs,

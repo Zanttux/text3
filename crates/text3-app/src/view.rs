@@ -15,6 +15,9 @@ use crate::invisibles::{Marks, joins, line_end as end_name, mark_of};
 use crate::theme;
 use crate::wordlist::{ListKey, WordList};
 
+/// How far beside a row a colour value and what it stands in are read.
+const BESIDE: usize = 200;
+
 /// Per-frame options from user settings.
 #[derive(Debug, Clone)]
 pub struct ViewOptions {
@@ -45,6 +48,8 @@ pub struct ViewOptions {
     /// Indent guides, a level this many columns wide; `None` for off and in
     /// files without a language for them.
     pub indent_guides: Option<usize>,
+    /// Colour values get a bar of their colour, found as in this language.
+    pub swatches: Option<text3_language::Lang>,
     /// The other places of a selected word are outlined.
     pub mark_word: bool,
     /// Misspelled words (absolute char ranges, ascending), underlined.
@@ -2498,6 +2503,39 @@ impl EditorView {
                     );
                 }
 
+                // A colour's bar (#1158), behind the letters that reach
+                // down to it.
+                if let Some(lang) = opts.swatches {
+                    let from = start.saturating_sub(BESIDE).max(line_start);
+                    let to = (seg_end + BESIDE).min(content_end);
+                    let text: Vec<char> = rope.slice(from..to).chars().collect();
+                    let style = |i: usize| {
+                        let at = (from + i) as u32;
+                        let k = syntax.partition_point(|s| s.range.end <= at);
+                        let span = syntax.get(k).filter(|s| s.range.contains(&at));
+                        span.map(|s| s.style)
+                    };
+                    for (value, [r, g, b, a]) in crate::swatches::find(&text, lang, style) {
+                        let (a0, a1) = (from + value.start, from + value.end);
+                        let (a0, a1) = (a0.max(start), a1.min(seg_end));
+                        if a0 >= a1 {
+                            continue;
+                        }
+                        let height = if palette.high_contrast { 6.0 } else { 5.0 };
+                        let color = egui::Color32::from_rgba_unmultiplied(r, g, b, a);
+                        painter.rect(
+                            Rect::from_min_max(
+                                pos2(x_of(a0), y + row_h - height),
+                                pos2(x_of(a1), y + row_h),
+                            ),
+                            0.0,
+                            crate::theme::over(color, palette.canvas),
+                            Stroke::new(1.0, palette.control),
+                            egui::StrokeKind::Inside,
+                        );
+                    }
+                }
+
                 let caret_line = caret_lines.contains(&line);
                 // Bookmark: a small accent dot in the margin left of the
                 // number, first row of the line only.
@@ -3817,6 +3855,7 @@ mod tests {
                 invisibles: false,
                 guide: None,
                 indent_guides: None,
+                swatches: None,
                 mark_word: false,
                 words: Default::default(),
                 pairs: None,
@@ -3891,6 +3930,7 @@ mod tests {
                 invisibles: false,
                 guide: None,
                 indent_guides: None,
+                swatches: None,
                 mark_word: false,
                 words: Default::default(),
                 pairs: None,
@@ -4210,6 +4250,60 @@ mod tests {
         }
     }
 
+    /// The colour bars drawn: their fill and place, and whether all came
+    /// before the text and after the selection.
+    fn swatches(p: &mut Probe) -> (Vec<(egui::Color32, Rect)>, bool) {
+        let out = p.settle();
+        let palette = crate::theme::palette(&p.ctx);
+        let (mut bars, mut text, mut early) = (Vec::new(), false, true);
+        for c in &out.shapes {
+            match &c.shape {
+                egui::Shape::Rect(r)
+                    if r.stroke.color == palette.control && r.rect.height() < 8.0 =>
+                {
+                    bars.push((r.fill, r.rect));
+                    early &= !text;
+                }
+                egui::Shape::Text(t) if t.galley.text().contains("rgb") => text = true,
+                egui::Shape::Rect(r) if r.fill == palette.text_selection() => {
+                    early &= bars.is_empty()
+                }
+                _ => {}
+            }
+        }
+        (bars, early)
+    }
+
+    #[test]
+    fn a_colour_gets_a_bar_under_its_value() {
+        let mut p = Probe::new("a: rgb(1,2,3);\n", false, SCREEN);
+        p.editor.execute(Command::SelectAll);
+        assert!(swatches(&mut p).0.is_empty());
+        let before = p.view.max_width;
+        p.opts.swatches = Some(text3_language::Lang::Css);
+        let (bars, in_order) = swatches(&mut p);
+        assert!(in_order);
+        assert_eq!(bars.len(), 1);
+        assert_eq!(bars[0].0, egui::Color32::from_rgb(1, 2, 3));
+        assert_eq!(p.view.max_width, before);
+        p.place(0, 3);
+        let left = p.caret_x();
+        p.place(0, 13);
+        let right = p.caret_x();
+        let bar = bars[0].1;
+        assert!((bar.left() - left).abs() < 1.0 && (bar.right() - right).abs() < 1.0);
+        // One that shows through is mixed with the background.
+        let mut p = Probe::new("a: rgb(255 0 0 / 0%);\n", false, SCREEN);
+        p.opts.swatches = Some(text3_language::Lang::Css);
+        let canvas = crate::theme::palette(&p.ctx).canvas;
+        assert_eq!(swatches(&mut p).0[0].0, canvas);
+        // A part on each row of a wrapped value.
+        let text = "a: rgb(100, 120, 130);\n";
+        let mut p = Probe::new(text, true, vec2(180.0, 400.0));
+        p.opts.swatches = Some(text3_language::Lang::Css);
+        assert!(swatches(&mut p).0.len() > 1);
+    }
+
     /// What the marks of invisible characters drew: dots, line segments,
     /// rings, squares, triangles, and the small texts.
     fn invisible_marks(text: &str, on: bool) -> ([usize; 5], Vec<String>) {
@@ -4318,6 +4412,7 @@ mod tests {
                 invisibles: false,
                 guide: None,
                 indent_guides: None,
+                swatches: None,
                 mark_word: false,
                 words: Default::default(),
                 pairs: None,
@@ -4570,6 +4665,7 @@ mod tests {
                     invisibles: false,
                     guide: None,
                     indent_guides: None,
+                    swatches: None,
                     mark_word: false,
                     words: Default::default(),
                     pairs: None,

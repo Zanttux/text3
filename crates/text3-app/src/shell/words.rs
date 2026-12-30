@@ -160,6 +160,17 @@ impl Shell {
         })
     }
 
+    /// The language colours are found by in tab `id` (#1158): the setting is
+    /// on and it is a file where they are likely.
+    pub(super) fn swatch_language(&self, id: TabId) -> Option<Lang> {
+        if !self.settings.color_swatches {
+            return None;
+        }
+        let t = &self.ws.tabs()[self.ws.position(id)?];
+        let lang = self.code_language(id, &t.editor, t.viewer)?.builtin()?;
+        crate::swatches::in_language(lang).then_some(lang)
+    }
+
     /// How many columns a level of the indent guides takes in tab `id`
     /// (#1157): the setting is on and it is a file as for the suggestions.
     pub(super) fn indent_guide_step(&self, id: TabId, indent: &str, tab: usize) -> Option<usize> {

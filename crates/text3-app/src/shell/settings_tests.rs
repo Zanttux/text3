@@ -192,6 +192,40 @@ fn indent_guides_setting_menu_and_files() {
     assert_eq!(shell.indent_guide_step(id, "\t", 4), None, "untitled");
 }
 
+/// Settings › View › "Show color swatches" (#1158): on, for files where
+/// colours are likely.
+#[test]
+fn color_swatches_setting_and_files() {
+    let ctx = egui::Context::default();
+    ctx.enable_accesskit();
+    let mut shell = shell();
+    shell.settings_open = true;
+    shell.settings_tab = SettingsTab::View;
+    frame(&ctx, &mut shell, None);
+    let update = frame(&ctx, &mut shell, None);
+    let mut nodes = update.nodes.iter().map(|(_, n)| n);
+    let node = nodes
+        .find(|n| n.label() == Some("Show color swatches"))
+        .unwrap();
+    assert_eq!(node.toggled(), Some(egui::accesskit::Toggled::True));
+    let d = tempfile::tempdir().unwrap();
+    for (name, on) in [
+        ("a.css", true),
+        ("a.svg", true),
+        ("a.py", false),
+        ("a.md", false),
+    ] {
+        let path = d.path().join(name);
+        std::fs::write(&path, "x").unwrap();
+        shell.open(&path);
+        let id = shell.ws.active().id;
+        assert_eq!(shell.swatch_language(id).is_some(), on, "{name}");
+        shell.settings.color_swatches = false;
+        assert_eq!(shell.swatch_language(id), None);
+        shell.settings.color_swatches = true;
+    }
+}
+
 /// Settings › View › "Mark other places of the selected word" (#1135).
 #[test]
 fn mark_selected_word_check_box_is_on() {

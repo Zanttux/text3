@@ -32,6 +32,7 @@ mod preview;
 mod shell;
 mod sidebar;
 mod structured;
+mod swatches;
 mod theme;
 mod theme_import;
 mod themes;

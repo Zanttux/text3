@@ -523,6 +523,13 @@ impl Shell {
                                             ui.label("");
                                             setting_check(
                                                 ui,
+                                                &mut s.color_swatches,
+                                                l("settings-color-swatches"),
+                                            );
+                                            ui.end_row();
+                                            ui.label("");
+                                            setting_check(
+                                                ui,
                                                 &mut s.change_marks,
                                                 l("settings-change-marks"),
                                             );

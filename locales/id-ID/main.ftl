@@ -476,6 +476,7 @@ settings-minimap = Tampilkan peta mini
 settings-invisibles = Tampilkan karakter tak terlihat
 settings-indent-guides = Tampilkan garis indentasi
 settings-indent-guides-detail = Di file kode, konfigurasi, dan data.
+settings-color-swatches = Tampilkan contoh warna
 settings-column-guide = Tampilkan garis kolom
 settings-guide-column = Kolom garis
 settings-suggest-words = Sarankan kata saat mengetik kode

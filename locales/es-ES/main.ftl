@@ -490,6 +490,7 @@ settings-minimap = Mostrar minimapa
 settings-invisibles = Mostrar caracteres invisibles
 settings-indent-guides = Mostrar guías de sangría
 settings-indent-guides-detail = En archivos de código, configuración y datos.
+settings-color-swatches = Mostrar muestras de color
 settings-column-guide = Mostrar una guía de columna
 settings-guide-column = Columna de la guía
 settings-suggest-words = Sugerir palabras al escribir código

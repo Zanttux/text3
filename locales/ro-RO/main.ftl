@@ -503,6 +503,7 @@ settings-minimap = Afișează miniharta
 settings-invisibles = Afișează caracterele invizibile
 settings-indent-guides = Afișează ghidajele de indentare
 settings-indent-guides-detail = În fișiere de cod, configurare și date.
+settings-color-swatches = Afișează mostrele de culoare
 settings-column-guide = Afișează un ghid de coloană
 settings-guide-column = Coloana ghidului
 settings-suggest-words = Sugerează cuvinte în timp ce scrii cod

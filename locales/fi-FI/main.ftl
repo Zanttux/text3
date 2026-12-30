@@ -490,6 +490,7 @@ settings-minimap = Näytä pienoiskartta
 settings-invisibles = Näytä näkymättömät merkit
 settings-indent-guides = Näytä sisennysviivat
 settings-indent-guides-detail = Koodi-, asetus- ja datatiedostoissa.
+settings-color-swatches = Näytä värinäytteet
 settings-column-guide = Näytä sarakeviiva
 settings-guide-column = Viivan sarake
 settings-suggest-words = Ehdota sanoja koodia kirjoitettaessa

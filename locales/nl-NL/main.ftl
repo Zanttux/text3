@@ -490,6 +490,7 @@ settings-minimap = Minikaart tonen
 settings-invisibles = Onzichtbare tekens tonen
 settings-indent-guides = Inspringlijnen tonen
 settings-indent-guides-detail = In code-, configuratie- en gegevensbestanden.
+settings-color-swatches = Kleurstalen tonen
 settings-column-guide = Een kolomlijn tonen
 settings-guide-column = Kolom van de lijn
 settings-suggest-words = Woorden voorstellen tijdens het typen van code
