@@ -232,6 +232,26 @@ impl Shell {
         if self.quit_wait.is_some() && !quit_wait::allowed_while_quitting(action) {
             return;
         }
+        // Copy with text marked in a floating window (a label in About): that
+        // text. Dragging over it leaves the focus in the document.
+        if action == MenuAction::Copy
+            && !self.open_floating().is_empty()
+            && ctx
+                .plugin::<egui::text_selection::LabelSelectionState>()
+                .lock()
+                .has_selection()
+        {
+            ctx.input_mut(|i| i.events.push(egui::Event::Copy));
+            return;
+        }
+        // A floating window was clicked last and nothing has the focus: an
+        // editing command's key is not the document's (#1127).
+        if self.floating_now.or(self.floating_last).is_some()
+            && ctx.memory(|m| m.focused().is_none())
+            && action.edits_text()
+        {
+            return;
+        }
         // Save with the keyboard in the recipe editor: its recipe (#1030).
         if action == MenuAction::Save
             && self.floating_now.or(self.floating_last) == Some(Floating::RecipeEditor)

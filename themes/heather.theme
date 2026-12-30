@@ -1,0 +1,27 @@
+# author: Text³ project
+# licence: CC0-1.0
+# source: made for Text³, not based on another theme
+name = Heather
+dark = false
+
+canvas = #faf7fc
+surface = #ede6f3
+text = #2b2333
+muted = #6b6075
+accent = #7a4a9e
+border = #d6cbdf
+control = #83758f
+error = #b3261e
+warning = #7d5800
+keyword = #7a3aa0
+string = #356b3a
+escape = #96480f
+comment = #70657a
+number = #a8305f
+function = #2f5fa5
+type = #146b70
+tag = #ad3a3a
+attribute = #735c00
+selection = #e2d2ef
+match = #f5e19c
+current-line = #f3eef7

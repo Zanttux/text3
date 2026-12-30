@@ -221,7 +221,7 @@ def main():
     with open(out, "rb") as f:
         for chunk in iter(lambda: f.read(1 << 20), b""):
             h.update(chunk)
-    with open(out + ".sha256", "w", encoding="utf-8") as f:
+    with open(out + ".sha256", "w", encoding="utf-8", newline="\n") as f:
         f.write(f"{h.hexdigest()}  {os.path.basename(out)}\n")
     print(out)
 

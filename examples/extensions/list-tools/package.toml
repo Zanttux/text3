@@ -1,0 +1,7 @@
+# An example extension package for Text³: data only, no code.
+# licence: CC0-1.0
+format = 1
+name = List tools
+version = 1.0
+description = Recipes that clean, sort and rename lists, and one that makes JSON in a URL readable
+author = Text³ project

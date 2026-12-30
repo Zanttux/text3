@@ -652,10 +652,15 @@ compare-file-failed = Kunne ikke sammenligne med { $name }: { $reason }
 cli-help =
     Bruk:
       text3 [FIL…]                   åpne filer
+      text3 FIL:12:5                 åpne en fil på en linje og kolonne
+      text3 --wait FIL               vent til filene er lukket
+      text3 -                        åpne det et annet program skriver ut
       text3 --diff VENSTRE HØYRE     sammenlign to filer side om side
       text3 --version                vis versjonen
       text3 --help                   vis denne hjelpen
     Bruk -- foran filnavn som begynner med bindestrek.
+input-too-large = Inndataene er større enn { $size } MB og ble ikke åpnet.
+input-unreadable = Inndataene kunne ikke leses som UTF-8- eller UTF-16-tekst.
 cli-unknown-option = Ukjent valg { $option }.
 cli-diff-needs-two = --diff trenger to filer: text3 --diff VENSTRE HØYRE
 window-move-tab-left = Flytt fane til venstre

@@ -2,3 +2,8 @@
 screenshots/
 text3-lockup.svg
 social-preview.png
+# Written by build.py from themes/ (#1015), so a new theme is one file.
+themes.html
+# And from examples/extensions/ (#1146).
+extensions.html
+extensions/

@@ -672,10 +672,15 @@ compare-file-failed = Não foi possível comparar com { $name }: { $reason }
 cli-help =
     Uso:
       text3 [ARQUIVO…]                  abrir arquivos
+      text3 ARQUIVO:12:5                abrir um arquivo em uma linha e coluna
+      text3 --wait ARQUIVO              esperar até que os arquivos sejam fechados
+      text3 -                           abrir a saída de outro programa
       text3 --diff ESQUERDA DIREITA     comparar dois arquivos lado a lado
       text3 --version                   mostrar a versão
       text3 --help                      mostrar esta ajuda
     Use -- antes de nomes de arquivo que começam com hífen.
+input-too-large = A entrada tem mais de { $size } MB e não foi aberta.
+input-unreadable = Não foi possível ler a entrada como texto UTF-8 ou UTF-16.
 cli-unknown-option = Opção desconhecida { $option }.
 cli-diff-needs-two = --diff precisa de dois arquivos: text3 --diff ESQUERDA DIREITA
 window-move-tab-left = Mover aba para a esquerda

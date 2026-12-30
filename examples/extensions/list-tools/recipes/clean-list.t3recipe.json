@@ -1,0 +1,9 @@
+{
+  "version": 1,
+  "name": "Clean list",
+  "steps": [
+    { "id": "lines.trim_trailing" },
+    { "id": "lines.remove_empty" },
+    { "id": "lines.unique" }
+  ]
+}

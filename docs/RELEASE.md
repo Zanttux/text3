@@ -126,6 +126,21 @@ CLI: `text3 [FILE…]`, `text3 --diff LEFT RIGHT`, `--version`, `--help`,
 (`--` ends options). Proposed: `--new`; `--tail` later. No shell interpolation of paths. Importing Notepad++
 settings requires consent and never modifies the originals.
 
+## Flathub (#782): not now
+Checked on 2026-12-30 (docs.flathub.org, "Requirements"). Two rules stand in
+the way:
+
+- A Flathub manifest must not contain AI-generated or AI-assisted content,
+  and disclosing it does not help. AI tools must not open the submission or
+  write its texts either. Claude and Codex therefore write no manifest here.
+- New applications must be stable releases; Text³ is a pre-alpha.
+
+After a stable release a person could write and submit the manifest by hand,
+and would have to disclose how the application itself is made; the reviewers
+decide. What a packager needs to know: build with `--features store` (no
+update check); GTK 3 for printing; file access `host`, and `host-os:ro` for
+the system's spelling dictionaries. Move to Trash uses the user's own trash.
+
 ## winget (#377)
 
 `packaging/windows/winget/` holds the manifest for `Zanttux.Text3`. It is
