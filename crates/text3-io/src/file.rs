@@ -350,7 +350,12 @@ const BOM_LEN: usize = 3;
 /// it uses `O_NONBLOCK`), and the type is checked on the open handle, so
 /// there is no check-then-open race. Directories pass, so they still fail
 /// in the read with the error they always gave.
-fn open_loadable(path: &Path) -> io::Result<fs::File> {
+///
+/// # Errors
+///
+/// An I/O error when opening or inspecting the handle, or `InvalidInput`
+/// when it is a special file.
+pub fn open_loadable(path: &Path) -> io::Result<fs::File> {
     let file = open_nonblocking(path)?;
     let kind = file.metadata()?.file_type();
     if kind.is_file() || kind.is_dir() {
