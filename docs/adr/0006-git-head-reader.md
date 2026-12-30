@@ -76,7 +76,7 @@ and measured as a dependency, its source not read).
   object can give wrong marks, never a write.
 - It runs only on the change-marks thread (`text3_app::gitmarks`),
   started on the second frame or later when a shown tab has a file and
-  Settings › Editor › "Mark changed lines in the gutter" is on (default
+  Settings › View › "Mark changed lines in the gutter" is on (default
   on), and on demand for Compare with Committed Version and Next/Previous
   Change. Outside a work tree it does a few `stat` calls up to the root
   once per file and stops.

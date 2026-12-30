@@ -17,6 +17,7 @@ mod find;
 mod floating;
 mod focus;
 mod folderpanel;
+mod guides;
 mod iconpack;
 mod icons;
 mod imagecache;

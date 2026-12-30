@@ -4,7 +4,7 @@ When a file is in a Git work tree, a thin bar at the left edge of the
 gutter marks the lines you changed since the last commit: a solid bar for
 added lines, a striped one for changed lines and a small triangle where
 lines were deleted. Hover a bar for a short description. Turn the marks
-off in Settings › Editor under **Mark changed lines in the gutter**.
+off in Settings › View under **Mark changed lines in the gutter**.
 
 Text³ reads the committed version itself and never starts the `git`
 program for the marks, so opening a downloaded project runs nothing from

@@ -368,6 +368,15 @@ pub fn of(action: MenuAction) -> Option<&'static [Seg]> {
         A::FolderSidebar => FOLDER_SIDEBAR,
         A::Outline => OUTLINE,
         A::Minimap => MINIMAP,
+        // Lines of text, one block deeper than the other, and the lines
+        // that show how deep.
+        A::IndentGuides => &[
+            Line(&[(2.0, 3.0), (10.0, 3.0)]),
+            Line(&[(3.5, 5.5), (3.5, 14.0)]),
+            Line(&[(6.5, 7.0), (13.0, 7.0)]),
+            Line(&[(8.0, 9.5), (8.0, 14.0)]),
+            Line(&[(11.0, 11.5), (14.0, 11.5)]),
+        ],
         // Lines of text and the line they should not pass.
         A::ColumnGuide => &[
             Line(&[(2.0, 4.0), (9.0, 4.0)]),

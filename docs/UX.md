@@ -85,7 +85,9 @@ against these before it is built.
    screen-reader users get the same from Edit › Go To › Next/Previous
    Change (a status-bar message such as "Change 3 of 7, lines 12 to 15,
    changed") and Tools › Compare › Compare with Committed Version.
-   Silent outside a Git work tree; one check box in Settings › Editor.
+   Silent outside a Git work tree; one check box in Settings › View.
+   That page holds what is drawn in or around the text (#1157); Editor
+   holds what typing does.
 3. **Where things go.** Every command is in a menu and therefore in the
    palette. Settings hold persistent preferences only. Toggles show a
    checkmark, exclusive modes are radio items. At most about 15 items per

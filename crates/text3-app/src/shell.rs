@@ -55,6 +55,8 @@ fn release_free_memory_later() {
 enum SettingsTab {
     General,
     Editor,
+    /// What is drawn in and around the text.
+    View,
     Appearance,
     /// The toolbar's items (#548).
     Toolbar,
@@ -2143,6 +2145,7 @@ impl Shell {
         };
         let guide = self.guide_of(id);
         let pairs = self.pair_rules(id);
+        let indent_guides = self.indent_guide_step(id, &indent, tab_width);
         let vim = self.settings.vim_keys.then(|| crate::view::VimLabels {
             normal: self.t("vim-announce-normal", &[]),
             insert: self.t("vim-announce-insert", &[]),
@@ -2184,6 +2187,7 @@ impl Shell {
             minimap: self.settings.minimap && self.focus_mode.is_none(),
             invisibles: self.settings.invisibles,
             guide,
+            indent_guides,
             mark_word: self.settings.mark_word,
             words,
             pairs,

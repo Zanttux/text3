@@ -3,7 +3,7 @@
 Open Settings with **File › Settings…** on Windows and Linux, or
 **Text³ › Settings…** on macOS. The shortcut is Ctrl+, (Cmd+, on macOS).
 
-Settings has six sections. Changes take effect at once and are saved
+Settings has seven sections. Changes take effect at once and are saved
 right away; only a new interface language waits until Text³ restarts.
 
 ## General
@@ -53,27 +53,15 @@ the store updates the app, and the system manages default apps.
 | Tab width | 4 | Columns per indentation level, from 1 to 16. |
 | Insert spaces when pressing Tab | Off | The Tab key inserts spaces instead of a tab character. |
 | Wrap long lines | On | Long lines wrap to the window width. The same as **View › Word Wrap**. |
-| Show minimap | Off | A small overview of the document at the right edge of each editor pane. The same as **View › Show › Minimap**. |
-| Show invisible characters | Off | Marks spaces, tabs, line ends and characters without a width in the text. See [[Getting started|Getting-started]]. The same as **View › Show › Invisible Characters**. |
-| Show a column guide | Off | A thin line in the text after a column, to see which lines are long. It does not wrap or change them. The same as **View › Show › Column Guide**. |
-| Guide column | 80 | Where the guide is, from 1 to 500. |
 | Suggest words while typing in code | On | After three letters in a code, configuration or data file, a short list suggests words from your open tabs and the language’s keywords: Tab accepts, Esc closes. In Markdown and plain text, use **Edit › Complete Word**. |
 | Close brackets and quotes automatically | On | In code, configuration and data files, typing `(`, `[`, `{` or a quote also puts in the closing one after the caret; type the closing one yourself and the caret goes past it, and Backspace between the two removes both. Not in comments and strings, before a word, for pasted text, or before the file is highlighted. With text selected, typing a bracket or quote goes around it and the text stays selected. Off: they are typed as they are. |
-| Mark other places of the selected word | On | Select a whole word, for example with a double-click: the same word is outlined where it is in view. Capital and small letters differ. Hidden while Find shows its matches; not with several cursors or on very long lines. |
-| Show the character and word count in the status bar | On | Click the count for character, word, line and byte counts. |
 | Spelling language | Automatic (your languages) | The languages spell check uses: by default the interface language, the system's languages and the regional format, at most three. See [[Spell check]]. |
 
 The paths are **Settings › Editor › Tab width**,
 **Settings › Editor › Insert spaces when pressing Tab**,
 **Settings › Editor › Wrap long lines**,
-**Settings › Editor › Show minimap**,
-**Settings › Editor › Show invisible characters**,
-**Settings › Editor › Show a column guide**,
-**Settings › Editor › Guide column**,
 **Settings › Editor › Suggest words while typing in code**,
-**Settings › Editor › Close brackets and quotes automatically**,
-**Settings › Editor › Mark other places of the selected word**,
-**Settings › Editor › Show the character and word count in the status bar**
+**Settings › Editor › Close brackets and quotes automatically**
 and **Settings › Editor › Spelling language**.
 
 Tab width and spaces are the defaults for new and unconfigured files. A
@@ -83,8 +71,34 @@ like most of its indented lines do. If a folder has an `.editorconfig`
 file, its `indent_style`, `indent_size` and `tab_width` apply to the
 files in it before that. A single file can use other indentation from
 **Tools › Indentation** or the status bar, which comes first.
-Its `max_line_length` moves the column guide for those files, or hides it
-when it is `off`; the guide itself is turned on only here or in the menu.
+
+## View
+
+What is shown in and around the text.
+
+| Setting | Default | What it does |
+|---|---|---|
+| Show minimap | Off | A small overview of the document at the right edge of each editor pane. The same as **View › Show › Minimap**. |
+| Show invisible characters | Off | Marks spaces, tabs, line ends and characters without a width in the text. See [[Getting started|Getting-started]]. The same as **View › Show › Invisible Characters**. |
+| Show indent guides | On | Thin lines at the start of indented lines show how deep each block is; the block the caret is in has a stronger line. The further rows of a wrapped line have none. In code, configuration and data files, not in Markdown and plain text. The same as **View › Show › Indent Guides**. |
+| Show a column guide | Off | A thin line in the text after a column, to see which lines are long. It does not wrap or change them. The same as **View › Show › Column Guide**. |
+| Guide column | 80 | Where the guide is, from 1 to 500. |
+| Mark changed lines in the gutter | On | Marks the lines changed since the last commit, in files of a Git work tree. See [[Change marks]]. |
+| Mark other places of the selected word | On | Select a whole word, for example with a double-click: the same word is outlined where it is in view. Capital and small letters differ. Hidden while Find shows its matches; not with several cursors or on very long lines. |
+| Show the character and word count in the status bar | On | Click the count for character, word, line and byte counts. |
+
+The paths are **Settings › View › Show minimap**,
+**Settings › View › Show invisible characters**,
+**Settings › View › Show indent guides**,
+**Settings › View › Show a column guide**,
+**Settings › View › Guide column**,
+**Settings › View › Mark changed lines in the gutter**,
+**Settings › View › Mark other places of the selected word**
+and **Settings › View › Show the character and word count in the status bar**.
+
+In an `.editorconfig` file, `max_line_length` moves the column guide for its
+files, or hides it when it is `off`; the guide itself is turned on only here
+or in the menu.
 
 ## Appearance
 

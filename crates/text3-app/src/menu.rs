@@ -132,6 +132,7 @@ pub enum MenuAction {
     PrevSpellingError,
     Minimap,
     InvisibleCharacters,
+    IndentGuides,
     ColumnGuide,
     /// Toggle the Vim key mode (#959).
     VimMode,
@@ -214,7 +215,7 @@ pub enum MenuAction {
 }
 
 impl MenuAction {
-    pub const ALL: [MenuAction; 177] = [
+    pub const ALL: [MenuAction; 178] = [
         Self::New,
         Self::Open,
         Self::Save,
@@ -319,6 +320,7 @@ impl MenuAction {
         Self::PrevSpellingError,
         Self::Minimap,
         Self::InvisibleCharacters,
+        Self::IndentGuides,
         Self::ColumnGuide,
         Self::VimMode,
         Self::Outline,
@@ -501,6 +503,7 @@ impl MenuAction {
             Self::PrevSpellingError => "edit.prev-spelling-error",
             Self::Minimap => "view.minimap",
             Self::InvisibleCharacters => "view.invisible-characters",
+            Self::IndentGuides => "view.indent-guides",
             Self::ColumnGuide => "view.column-guide",
             Self::VimMode => "tools.vim-mode",
             Self::Outline => "view.outline",
@@ -700,6 +703,7 @@ impl MenuAction {
             Self::PrevSpellingError => "edit-prev-spelling-error",
             Self::Minimap => "view-minimap",
             Self::InvisibleCharacters => "view-invisible-characters",
+            Self::IndentGuides => "view-indent-guides",
             Self::ColumnGuide => "view-column-guide",
             Self::VimMode => "view-vim-mode",
             Self::Outline => "view-outline",
@@ -971,6 +975,7 @@ impl MenuAction {
             | Self::WordWrap
             | Self::Minimap
             | Self::InvisibleCharacters
+            | Self::IndentGuides
             | Self::ColumnGuide
             | Self::VimMode
             | Self::About
@@ -1309,6 +1314,7 @@ const SHOW_ITEMS: &[Item] = &[
     A(MenuAction::Minimap),
     Sep,
     A(MenuAction::InvisibleCharacters),
+    A(MenuAction::IndentGuides),
     A(MenuAction::ColumnGuide),
 ];
 const ZOOM_ITEMS: &[Item] = &[
@@ -1451,6 +1457,7 @@ impl MenuAction {
             | Self::Toolbar
             | Self::Minimap
             | Self::InvisibleCharacters
+            | Self::IndentGuides
             | Self::ColumnGuide
             | Self::VimMode
             | Self::Outline
@@ -2025,6 +2032,7 @@ mod native {
             | MenuAction::WordWrap
             | MenuAction::Minimap
             | MenuAction::InvisibleCharacters
+            | MenuAction::IndentGuides
             | MenuAction::ColumnGuide
             | MenuAction::VimMode
             | MenuAction::About
