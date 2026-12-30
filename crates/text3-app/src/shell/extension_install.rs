@@ -23,7 +23,8 @@ pub(super) enum Install {
     Committing(Receiver<Result<(), CommitError>>, String),
 }
 
-/// The confirmation's text. `hash` marks a line of hex digits.
+/// The confirmation's text (also for importing settings). `hash` marks a line of hex digits.
+#[derive(Clone)]
 pub(super) struct Confirmation {
     pub title: String,
     pub lines: Vec<(String, bool)>,

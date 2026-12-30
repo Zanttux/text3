@@ -84,7 +84,7 @@ impl Shell {
     /// Read the folder on a background thread; unless `always`, only if
     /// its stamp differs from the last read's. One read at a time: a
     /// forced read asked for meanwhile follows the current one.
-    fn read_user_languages(&mut self, always: bool) {
+    pub(super) fn read_user_languages(&mut self, always: bool) {
         let Some(dir) = self.languages_dir() else {
             return;
         };
@@ -224,7 +224,7 @@ impl Shell {
     /// A file was saved at `path`: if it is a `.language` file in the
     /// languages folder, read the folder again (in the background) and say
     /// in the status bar whether that language loaded once it is read.
-    pub(super) fn user_language_saved(&mut self, path: &Path) {
+    pub(super) fn user_language_saved(&mut self, path: &Path, report: bool) {
         let Some(dir) = self.languages_dir() else {
             return;
         };
@@ -235,7 +235,9 @@ impl Shell {
             .file_name()
             .map(|n| n.to_string_lossy().into_owned())
             .unwrap_or_default();
-        self.user_langs.report = Some(file);
+        if report {
+            self.user_langs.report = Some(file);
+        }
         self.read_user_languages(true);
     }
 
@@ -639,7 +641,7 @@ mod tests {
         let mut s = shell(cfg.path());
         s.start_user_languages(&egui::Context::default());
         std::fs::write(&def, PASCAL).unwrap();
-        s.user_language_saved(&def);
+        s.user_language_saved(&def, true);
         assert!(s.user_langs.again || s.user_langs.loading.is_some());
         settle(&mut s);
         assert_eq!(s.user_langs.list[0].name(), "Pascal");

@@ -10,6 +10,7 @@ use text3_app::syntax::CharSpan;
 use text3_app::{Command, Editor};
 use text3_core::selection::{LineAt, LineSpan, LineWalker, line_content_end};
 
+use crate::guides::Guides;
 use crate::invisibles::{Marks, joins, line_end as end_name, mark_of};
 use crate::theme;
 use crate::wordlist::{ListKey, WordList};
@@ -41,6 +42,12 @@ pub struct ViewOptions {
     pub invisibles: bool,
     /// The column a thin line is drawn after.
     pub guide: Option<usize>,
+    /// Indent guides, a level this many columns wide; `None` for off and in
+    /// files without a language for them.
+    pub indent_guides: Option<usize>,
+    /// Colour values get a bar of their colour; `None` for off and in files
+    /// where they are not likely.
+    pub swatches: Option<Swatches>,
     /// The other places of a selected word are outlined.
     pub mark_word: bool,
     /// Misspelled words (absolute char ranges, ascending), underlined.
@@ -57,6 +64,14 @@ pub struct ViewOptions {
     /// The Vim key mode (#959) with its mode names; `None` is Standard
     /// and costs nothing in the typing path.
     pub vim: Option<VimLabels>,
+}
+
+/// How colour values are found (#1158).
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct Swatches {
+    pub lang: text3_language::Lang,
+    /// The revision the highlighting was made for; `None` without it.
+    pub spans_at: Option<text3_core::Revision>,
 }
 
 /// The mode names read out when the Vim mode changes (#959).
@@ -2009,7 +2024,7 @@ impl EditorView {
                                 }
                                 let r = editor.vim_key(layer, key);
                                 if let Some(close) = close {
-                                    editor.vim_close(layer, close);
+                                    editor.vim_close(layer, &close);
                                 }
                                 self.vim_too_large |= r.too_large;
                                 self.vim_request = r.request.or(self.vim_request);
@@ -2431,6 +2446,11 @@ impl EditorView {
                 }
             };
             guide_line(ui.clip_rect().y_range());
+            // Indent guides (#1157), each row's behind its selection too.
+            let levels = opts.indent_guides.map(|step| {
+                let lines = row_lines(&rows, first..last);
+                Guides::new(rope, lines, tab, step, rope.char_to_line(primary_head))
+            });
             self.long_parts.clear();
             // The rows' lines, read top to bottom (#311).
             let mut lines = LineWalker::new(rope);
@@ -2505,6 +2525,24 @@ impl EditorView {
                         c,
                     );
                     guide_line(egui::Rangef::new(y, y + row_h));
+                }
+                // A wrapped line's further rows start at the edge.
+                if let (Some(levels), 0) = (&levels, seg.start) {
+                    for (cells, own) in levels.of(line) {
+                        let x = text_x + cells * char_w;
+                        if !seen.contains(x) {
+                            continue;
+                        }
+                        // `border` and `control` are one colour there.
+                        let width = if own && palette.high_contrast {
+                            2.0
+                        } else {
+                            1.0
+                        };
+                        let color = if own { palette.control } else { palette.border };
+                        let y = egui::Rangef::new(y, y + row_h);
+                        painter.vline(x, y, Stroke::new(width, color));
+                    }
                 }
                 // Find matches: fills under the selection, cues over it.
                 let first_hit = highlights.partition_point(|h| h.end <= start);
@@ -2592,6 +2630,39 @@ impl EditorView {
                         Stroke::new(width, palette.muted),
                         egui::StrokeKind::Inside,
                     );
+                }
+
+                // A colour's bar (#1158), behind the letters that reach
+                // down to it.
+                if let Some(swatches) = opts.swatches {
+                    use crate::swatches::BESIDE;
+                    let from = start.saturating_sub(BESIDE).max(line_start);
+                    let to = (seg_end + BESIDE).min(content_end);
+                    let text: Vec<char> = rope.slice(from..to).chars().collect();
+                    let style = |i: usize| {
+                        let doc = editor.document();
+                        text3_app::pairs::style_at(doc, swatches.spans_at?, syntax, from + i)
+                    };
+                    for (value, [r, g, b, a]) in crate::swatches::find(&text, swatches.lang, style)
+                    {
+                        let (a0, a1) = (from + value.start, from + value.end);
+                        let (a0, a1) = (a0.max(start), a1.min(seg_end));
+                        if a0 >= a1 {
+                            continue;
+                        }
+                        let height = if palette.high_contrast { 6.0 } else { 5.0 };
+                        let color = egui::Color32::from_rgba_unmultiplied(r, g, b, a);
+                        painter.rect(
+                            Rect::from_min_max(
+                                pos2(x_of(a0), y + row_h - height),
+                                pos2(x_of(a1), y + row_h),
+                            ),
+                            0.0,
+                            crate::theme::over(color, palette.canvas),
+                            Stroke::new(1.0, palette.control),
+                            egui::StrokeKind::Inside,
+                        );
+                    }
                 }
 
                 let caret_line = caret_lines.contains(&line);
@@ -3211,6 +3282,11 @@ impl EditorView {
             self.column_mode = None;
         }
         false
+    }
+
+    /// An input method is composing text that is not in the document yet.
+    pub fn composing(&self) -> bool {
+        !self.preedit.is_empty()
     }
 
     /// Handle one input event. Returns `Some(scroll)` if it changed state,
@@ -4067,6 +4143,8 @@ mod tests {
                 minimap: false,
                 invisibles: false,
                 guide: None,
+                indent_guides: None,
+                swatches: None,
                 mark_word: false,
                 words: Default::default(),
                 pairs: None,
@@ -4140,6 +4218,8 @@ mod tests {
                 minimap: false,
                 invisibles: false,
                 guide: None,
+                indent_guides: None,
+                swatches: None,
                 mark_word: false,
                 words: Default::default(),
                 pairs: None,
@@ -4352,6 +4432,221 @@ mod tests {
         }
     }
 
+    /// The indent guides drawn: how far right of the text's left edge in
+    /// cells, on which row, and whether as the caret's block; and whether
+    /// any was drawn over text or a selection.
+    fn indent_guides(p: &mut Probe) -> (Vec<(f32, usize, bool)>, bool) {
+        let out = p.settle();
+        let palette = crate::theme::palette(&p.ctx);
+        let texts = |c: &egui::epaint::ClippedShape| match &c.shape {
+            egui::Shape::Text(t) if t.galley.text() == "edge" => Some(t.pos),
+            _ => None,
+        };
+        let edge = out.shapes.iter().find_map(texts).unwrap();
+        let (row_h, char_w) = p.ctx.fonts_mut(|f| {
+            let font = egui::FontId::monospace(16.0);
+            (f.row_height(&font), f.glyph_width(&font, ' '))
+        });
+        let mut found = Vec::new();
+        let (mut covered, mut over) = (false, false);
+        let selection = palette.text_selection();
+        for c in &out.shapes {
+            match &c.shape {
+                egui::Shape::LineSegment { points, stroke } if points[0].x == points[1].x => {
+                    let own = if palette.high_contrast {
+                        stroke.width == 2.0
+                    } else {
+                        stroke.color == palette.control
+                    };
+                    assert!(own || stroke.color == palette.border);
+                    let row = ((points[0].y - edge.y) / row_h).round() as usize;
+                    found.push(((points[0].x - edge.x) / char_w, row, own));
+                    over |= covered;
+                }
+                egui::Shape::Rect(r) if r.fill == selection => covered = true,
+                _ => {}
+            }
+        }
+        (found, over)
+    }
+
+    #[test]
+    fn indent_guides_stand_under_the_text_that_opens_the_block() {
+        let near = |found: &[(f32, usize, bool)], want: &[(f32, usize, bool)]| {
+            assert_eq!(found.len(), want.len(), "{found:?}");
+            for (f, w) in found.iter().zip(want) {
+                assert!(
+                    (f.0 - w.0).abs() < 0.1 && f.1 == w.1 && f.2 == w.2,
+                    "{found:?}"
+                );
+            }
+        };
+        for contrast in [false, true] {
+            let mut p = Probe::new("edge\n    b\n\n\t\tc\n", false, SCREEN);
+            if contrast {
+                crate::theme::set_override(&p.ctx, Some(&crate::theme::HIGH_CONTRAST));
+            }
+            near(&indent_guides(&mut p).0, &[]);
+            p.opts.indent_guides = Some(4);
+            let own = [(0.0, 1, true), (0.0, 2, true), (4.0, 2, false)];
+            let last = [(0.0, 3, true), (4.0, 3, false)];
+            near(&indent_guides(&mut p).0, &[&own[..], &last[..]].concat());
+        }
+    }
+
+    #[test]
+    fn indent_guides_are_behind_a_selection_and_not_on_wrapped_rows() {
+        let text = format!("edge\n    {}\n", "word ".repeat(60));
+        let mut p = Probe::new(&text, true, SCREEN);
+        p.opts.indent_guides = Some(4);
+        let out = p.settle();
+        let words = |c: &&egui::epaint::ClippedShape| matches!(&c.shape, egui::Shape::Text(t) if t.galley.text().contains("word"));
+        assert!(out.shapes.iter().filter(words).count() > 2, "it wraps");
+        let (found, _) = indent_guides(&mut p);
+        assert_eq!(found.iter().map(|g| g.1).collect::<Vec<_>>(), [1]);
+        let mut p = Probe::new("edge\n    b\n", false, SCREEN);
+        p.opts.indent_guides = Some(4);
+        p.place(1, 0);
+        p.editor.execute(Command::PlaceCaret {
+            at: 10,
+            extend: true,
+        });
+        let (found, over) = indent_guides(&mut p);
+        assert_eq!((found.len(), over), (1, false));
+    }
+
+    #[test]
+    fn indent_guides_stand_where_the_caret_would() {
+        for (tab, step) in [(4, 4), (8, 8), (2, 2)] {
+            let mut p = Probe::new("edge\n\t\t\tb\n", false, SCREEN);
+            p.opts.tab_width = tab;
+            p.opts.indent_guides = Some(step);
+            let char_w = {
+                p.place(0, 0);
+                let left = p.caret_x();
+                p.place(0, 4);
+                (p.caret_x() - left) / 4.0
+            };
+            p.place(0, 0);
+            let left = p.caret_x();
+            let found = indent_guides(&mut p).0;
+            assert_eq!(found.len(), 3);
+            for (level, guide) in found.iter().enumerate() {
+                p.place(1, level);
+                let at = (p.caret_x() - left) / char_w;
+                assert!((guide.0 - at).abs() < 0.1, "tab {tab}, level {level}");
+            }
+        }
+    }
+
+    /// The colour bars drawn: their fill and place, and whether all came
+    /// before the text and after the selection.
+    fn swatches(p: &mut Probe) -> (Vec<(egui::Color32, Rect)>, bool) {
+        let out = p.settle();
+        let palette = crate::theme::palette(&p.ctx);
+        let (mut bars, mut text, mut early) = (Vec::new(), false, true);
+        for c in &out.shapes {
+            match &c.shape {
+                egui::Shape::Rect(r)
+                    if r.stroke.color == palette.control && r.rect.height() < 8.0 =>
+                {
+                    bars.push((r.fill, r.rect));
+                    early &= !text;
+                }
+                egui::Shape::Text(t) if t.galley.text().contains("rgb") => text = true,
+                egui::Shape::Rect(r) if r.fill == palette.text_selection() => {
+                    early &= bars.is_empty()
+                }
+                _ => {}
+            }
+        }
+        (bars, early)
+    }
+
+    #[test]
+    fn a_colour_gets_a_bar_under_its_value() {
+        let css = Swatches {
+            lang: text3_language::Lang::Css,
+            spans_at: None,
+        };
+        let mut p = Probe::new("a: rgb(1,2,3);\n", false, SCREEN);
+        p.editor.execute(Command::SelectAll);
+        assert!(swatches(&mut p).0.is_empty());
+        let before = p.view.max_width;
+        p.opts.swatches = Some(css);
+        let (bars, in_order) = swatches(&mut p);
+        assert!(in_order);
+        assert_eq!(bars.len(), 1);
+        assert_eq!(bars[0].0, egui::Color32::from_rgb(1, 2, 3));
+        assert_eq!(p.view.max_width, before);
+        p.place(0, 3);
+        let left = p.caret_x();
+        p.place(0, 13);
+        let right = p.caret_x();
+        let bar = bars[0].1;
+        assert!((bar.left() - left).abs() < 1.0 && (bar.right() - right).abs() < 1.0);
+        // One that shows through is mixed with the background.
+        let mut p = Probe::new("a: rgb(255 0 0 / 0%);\n", false, SCREEN);
+        p.opts.swatches = Some(css);
+        let canvas = crate::theme::palette(&p.ctx).canvas;
+        assert_eq!(swatches(&mut p).0[0].0, canvas);
+        // A part on each row of a wrapped value.
+        let text = "a: rgb(100, 120, 130);\n";
+        let mut p = Probe::new(text, true, vec2(180.0, 400.0));
+        p.opts.swatches = Some(css);
+        assert!(swatches(&mut p).0.len() > 1);
+    }
+
+    #[test]
+    fn a_bar_stays_while_the_highlighting_is_behind() {
+        let text = "x\nlet a = \"#abc\"; // \"#def\"\n";
+        let mut p = Probe::new(text, false, SCREEN);
+        let spans = text3_language::Highlighter::new()
+            .highlight(text3_language::Lang::JavaScript, text.as_bytes(), None)
+            .unwrap();
+        p.syntax = text3_app::syntax::to_char_spans(text, &spans);
+        p.opts.swatches = Some(Swatches {
+            lang: text3_language::Lang::JavaScript,
+            spans_at: Some(p.editor.document().revision()),
+        });
+        let first = swatches_filled(&mut p);
+        assert_eq!(first, [egui::Color32::from_rgb(0xaa, 0xbb, 0xcc)]);
+        p.place(0, 1);
+        p.editor.execute(Command::Insert("\n\n    ".into()));
+        assert_eq!(swatches_filled(&mut p), first);
+    }
+
+    fn swatches_filled(p: &mut Probe) -> Vec<egui::Color32> {
+        let out = p.settle();
+        let control = crate::theme::palette(&p.ctx).control;
+        let bar = |c: &egui::epaint::ClippedShape| match &c.shape {
+            egui::Shape::Rect(r) if r.stroke.color == control && r.rect.height() < 8.0 => {
+                Some(r.fill)
+            }
+            _ => None,
+        };
+        out.shapes.iter().filter_map(bar).collect()
+    }
+
+    #[test]
+    #[ignore = "a measurement"]
+    fn cost_of_swatches_in_a_frame() {
+        let row = "  border: 1px solid #1a2b3c; background: rgb(1, 2, 3);\n";
+        for (name, on) in [("off", false), ("on", true), ("off", false), ("on", true)] {
+            let mut p = Probe::new(&row.repeat(5_000), false, vec2(1200.0, 1000.0));
+            p.opts.swatches = on.then_some(Swatches {
+                lang: text3_language::Lang::Css,
+                spans_at: None,
+            });
+            p.settle();
+            let t = std::time::Instant::now();
+            for _ in 0..200 {
+                p.frame(Vec::new());
+            }
+            println!("{name}: {:?} a frame", t.elapsed() / 200);
+        }
+    }
+
     /// What the marks of invisible characters drew: dots, line segments,
     /// rings, squares, triangles, and the small texts.
     fn invisible_marks(text: &str, on: bool) -> ([usize; 5], Vec<String>) {
@@ -4459,6 +4754,8 @@ mod tests {
                 minimap: false,
                 invisibles: false,
                 guide: None,
+                indent_guides: None,
+                swatches: None,
                 mark_word: false,
                 words: Default::default(),
                 pairs: None,
@@ -4666,6 +4963,7 @@ mod tests {
         size: Vec2,
         time: f64,
         matches: Vec<std::ops::Range<usize>>,
+        syntax: Vec<CharSpan>,
     }
 
     impl Probe {
@@ -4710,6 +5008,8 @@ mod tests {
                     minimap: false,
                     invisibles: false,
                     guide: None,
+                    indent_guides: None,
+                    swatches: None,
                     mark_word: false,
                     words: Default::default(),
                     pairs: None,
@@ -4718,6 +5018,7 @@ mod tests {
                 size,
                 time: 0.0,
                 matches: Vec::new(),
+                syntax: Vec::new(),
             };
             p.frame(Vec::new());
             p
@@ -4739,8 +5040,9 @@ mod tests {
             };
             let (view, editor, opts) = (&mut self.view, &mut self.editor, &self.opts);
             let matches = &self.matches;
+            let syntax = &self.syntax;
             let mut out = self.ctx.run_ui(input, |ui| {
-                view.show(ui, editor, "Editor", matches, &[], opts);
+                view.show(ui, editor, "Editor", matches, syntax, opts);
             });
             out.textures_delta.clear();
             out
@@ -5923,6 +6225,35 @@ mod tests {
         assert_eq!(p.editor.document().text(), "f(a)");
         type_str(&mut p, "u");
         assert_eq!(p.editor.document().text(), "");
+    }
+
+    #[test]
+    fn typed_tags_close_but_pasted_ones_do_not_and_vim_repeats_them() {
+        let html = |mut p: Probe| {
+            p.opts.pairs = Some(text3_app::pairs::PairRules {
+                language: text3_language::Lang::Html.into(),
+                spans_at: Some(p.editor.document().revision()),
+            });
+            p
+        };
+        let mut p = html(Probe::new("", false, SCREEN));
+        type_str(&mut p, "<b>x");
+        assert_eq!(at_caret(&p), "<b>x|</b>");
+        let mut p = html(Probe::new("<b", false, SCREEN));
+        p.place(0, 2);
+        p.frame(vec![Event::Paste(">".into())]);
+        assert_eq!(at_caret(&p), "<b>|");
+        // Vim: `.` repeats what was typed, as with brackets, and the tag
+        // is part of the one undo step.
+        let mut p = html(vim_probe("\n\n"));
+        p.place(0, 0);
+        type_str(&mut p, "i<b>x");
+        assert_eq!(at_caret(&p), "<b>x|</b>\n\n");
+        p.frame(vec![key_event(Key::Escape, NONE)]);
+        type_str(&mut p, "j0.");
+        assert_eq!(p.editor.document().text(), "<b>x</b>\n<b>x\n");
+        type_str(&mut p, "uu");
+        assert_eq!(p.editor.document().text(), "\n\n");
     }
 
     #[test]

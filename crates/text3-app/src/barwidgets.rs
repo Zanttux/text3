@@ -452,6 +452,8 @@ pub struct StatusWidths {
     pub counts: f32,
     pub selections: f32,
     pub notice: f32,
+    /// Why the file was not saved automatically (#1138).
+    pub refused: f32,
     pub indent: f32,
     pub encoding: f32,
     pub line_ending: f32,
@@ -466,6 +468,7 @@ pub struct StatusFit {
     pub recording_label: bool,
     pub message: Shown,
     pub notice: Shown,
+    pub refused: Shown,
     pub counts: bool,
     pub selections: bool,
     pub indent: bool,
@@ -499,7 +502,7 @@ fn shown_width(shown: Shown, width: f32) -> f32 {
 /// What fits in `avail` px of status bar. Things give way in this order:
 /// the message elides, then hides below [`STATUS_ELIDE_MIN`]; the
 /// counts, the selections and the indentation hide; the update notice
-/// elides, then hides; macro recording collapses to its "●"; and last
+/// elides, then hides, and then why a file was not saved; macro recording collapses to its "●"; and last
 /// the language, line endings and encoding elide down to
 /// [`STATUS_ELIDE_MIN`]. The message, elided, takes any room the others
 /// leave. Only Ln/Col can still overflow, in a window narrower than the
@@ -509,6 +512,7 @@ pub fn fit_status(avail: f32, w: StatusWidths) -> StatusFit {
         recording_label: true,
         message: None,
         notice: None,
+        refused: None,
         counts: true,
         selections: true,
         indent: true,
@@ -517,7 +521,7 @@ pub fn fit_status(avail: f32, w: StatusWidths) -> StatusFit {
         language: f32::INFINITY,
     };
     let fixed = w.fixed + w.recording + w.encoding + w.line_ending + w.language;
-    let mut used = fixed + w.counts + w.selections + w.indent + w.notice;
+    let mut used = fixed + w.counts + w.selections + w.indent + w.notice + w.refused;
     for (width, shown) in [
         (w.counts, &mut fit.counts),
         (w.selections, &mut fit.selections),
@@ -528,7 +532,9 @@ pub fn fit_status(avail: f32, w: StatusWidths) -> StatusFit {
             used -= width;
         }
     }
-    used -= w.notice;
+    used -= w.notice + w.refused;
+    fit.refused = elastic(avail - used, w.refused);
+    used += shown_width(fit.refused, w.refused);
     fit.notice = elastic(avail - used, w.notice);
     used += shown_width(fit.notice, w.notice);
     if used > avail && w.recording > 0.0 {
@@ -860,6 +866,7 @@ mod status_tests {
             counts: 150.0,
             selections: 100.0,
             notice: 160.0,
+            refused: 0.0,
             indent: 80.0,
             encoding: 90.0,
             line_ending: 40.0,
@@ -871,6 +878,7 @@ mod status_tests {
             recording_label: true,
             message: Some(inf),
             notice: Some(inf),
+            refused: None,
             counts: true,
             selections: true,
             indent: true,
@@ -941,6 +949,15 @@ mod status_tests {
         assert_eq!(f.notice, Some(600.0 - 480.0 - 16.0));
         let f = rec(480.0 + 63.0);
         assert!(f.recording_label && f.notice.is_none());
+        // Why a file was not saved stays longer than the notice.
+        let w = StatusWidths {
+            refused: 160.0,
+            ..widths
+        };
+        let f = fit_status(330.0 + 160.0, w);
+        assert_eq!((f.refused, f.notice, f.message), (Some(inf), None, None));
+        let f = fit_status(330.0 + 120.0, w);
+        assert_eq!(f.refused, Some(120.0 - 16.0));
         // Then the label goes, the dot stays; the labels stay whole.
         let f = rec(479.0);
         assert!(!f.recording_label);
@@ -962,6 +979,7 @@ mod status_tests {
             StatusFit {
                 message: None,
                 notice: None,
+                refused: None,
                 ..all
             }
         );

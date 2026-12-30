@@ -802,6 +802,8 @@ fn source_memory() {
         minimap: has("minimap"),
         invisibles: has("invisibles"),
         column_guide: has("guide"),
+        indent_guides: !has("indent-guides"),
+        color_swatches: !has("swatches"),
         ..Settings::default()
     };
     let tabs: usize = std::env::var("TEXT3_MEM_TABS")

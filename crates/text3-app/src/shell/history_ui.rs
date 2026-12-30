@@ -7,31 +7,40 @@ impl Shell {
     /// thread, after the bytes the save replaced: the first save of a file
     /// keeps the version it had when opened, later saves add one version
     /// each. Each thread waits for the previous one, so versions are
-    /// stored in save order.
-    pub(super) fn record_history(&mut self) {
+    /// stored in save order. Few `automatic` saves of a tab (#1138) are
+    /// kept.
+    pub(super) fn record_history(&mut self, i: usize, automatic: bool) {
         // Always taken, so the bytes are not kept in memory.
-        let saved = self.editor_mut().take_saved_bytes();
+        let saved = self.ws.tab_mut(i).and_then(|t| t.editor.take_saved_bytes());
+        let file = self.ws.tabs()[i].editor.file();
         // Open files follow a changed `.editorconfig` (#1136).
-        let name = self.editor().file().and_then(|f| f.path.file_name());
+        let name = file.and_then(|f| f.path.file_name());
         if name.is_some_and(|n| n == ".editorconfig") {
             self.tab_indent.clear();
         }
-        let (Some(store), true, Some(saved)) =
+        let path = file.map(|f| f.path.clone());
+        let (Some(store), true, Some(mut saved)) =
             (self.history.clone(), self.settings.local_history, saved)
         else {
             return;
         };
-        let Some(path) = self.editor().file().map(|f| f.path.clone()) else {
+        let Some(path) = path else {
             return;
         };
         // The real path names the history folder. Asked now, while the file
         // is there: when the thread runs, the next save may be replacing it,
         // and on Windows it cannot be asked for then (#1072).
         let path = path.canonicalize().unwrap_or(path);
+        let now = self.ctx.input(|i| i.time);
+        self.auto_save
+            .thin_history(&path, &mut saved, automatic, now);
+        if saved.before.is_none() && saved.after.is_none() {
+            return;
+        }
         // Taken now: if history is cleared before the copy runs, it is
         // dropped instead of landing after the clear.
         let generation = store.generation();
-        self.history_name = Some(self.display_name());
+        self.history_name = Some(self.name_of(&self.ws.tabs()[i].editor));
         let previous = self.history_job.take();
         // Without a thread it is written here, after the earlier ones.
         self.history_job = history_thread("text3-history", move || {

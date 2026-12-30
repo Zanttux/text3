@@ -55,6 +55,8 @@ fn release_free_memory_later() {
 enum SettingsTab {
     General,
     Editor,
+    /// What is drawn in and around the text.
+    View,
     Appearance,
     /// The toolbar's items (#548).
     Toolbar,
@@ -95,6 +97,7 @@ use fonts::*;
 use pickers::*;
 use recipes_run::PaletteCmd;
 use window_place::WindowPlace;
+mod auto_save;
 mod bench;
 mod changes;
 mod chrome;
@@ -138,6 +141,7 @@ mod recipes_run;
 #[cfg(test)]
 mod recipes_tests;
 mod session;
+mod settings_transfer;
 mod sidebar;
 mod sidebar_ops;
 mod spelling;
@@ -518,6 +522,7 @@ enum Then {
 enum Action {
     PurgeHistory,
     InstallExtension,
+    ImportSettings,
     TrashFolder,
     ReplaceInFiles,
     Revert,
@@ -581,6 +586,8 @@ enum Dialog {
     ConfirmTrash(std::path::PathBuf, usize),
     /// Confirm installing the extension package in `Shell::install`.
     ConfirmExtension,
+    /// Confirm importing the settings in `Shell::settings_import`.
+    ImportSettings,
     /// Confirm moving an extension package to the trash (#945): its name as
     /// shown and the items in its folder.
     RemoveExtension {
@@ -811,6 +818,10 @@ pub struct Shell {
     /// Display state of split panes in slots 1 and up, per tab (slot 0
     /// uses `views`, like the single area).
     pane_views: HashMap<(usize, TabId), EditorView>,
+    /// The settings file waiting for [`Dialog::ImportSettings`] (#1139).
+    settings_import: Option<Box<settings_transfer::Import>>,
+    /// Save files automatically (#1138).
+    auto_save: auto_save::AutoSave,
     /// Log viewer tabs (#187), by their tab.
     logs: HashMap<TabId, crate::logview::LogView>,
     /// For work started outside a frame (e.g. opening a file).
@@ -1255,6 +1266,17 @@ impl Shell {
         self.folder.start(ctx);
     }
 
+    /// The Find in Folder check box (#1137): remembered, and a search made
+    /// with the other choice is made again.
+    fn set_search_ignored(&mut self, on: bool, ctx: &egui::Context) {
+        self.settings.search_ignored = on;
+        self.folder.search_ignored = on;
+        self.save_settings();
+        if self.folder.searched() {
+            self.folder_search(ctx);
+        }
+    }
+
     /// Load the recent-files list and add the files open at startup.
     pub fn init_recent(&mut self) {
         if let Some(dir) = &self.settings_dir {
@@ -1398,6 +1420,8 @@ impl Shell {
             split: None,
             window: WindowPlace::default(),
             pane_views: HashMap::new(),
+            settings_import: None,
+            auto_save: auto_save::AutoSave::default(),
             logs: HashMap::new(),
             ctx: egui::Context::default(),
             pane_ax: None,
@@ -1699,6 +1723,8 @@ impl Shell {
             | A::InstallExtensionFolder
             | A::InstallExtensionFile
             | A::ManageExtensions
+            | A::ExportSettings
+            | A::ImportSettings
             | A::NewRecipe
             | A::EditRecipe
             | A::ClearHistory
@@ -2119,6 +2145,8 @@ impl Shell {
         };
         let guide = self.guide_of(id);
         let pairs = self.pair_rules(id);
+        let indent_guides = self.indent_guide_step(id, &indent, tab_width);
+        let swatches = self.swatches(id);
         let vim = self.settings.vim_keys.then(|| crate::view::VimLabels {
             normal: self.t("vim-announce-normal", &[]),
             insert: self.t("vim-announce-insert", &[]),
@@ -2160,6 +2188,8 @@ impl Shell {
             minimap: self.settings.minimap && self.focus_mode.is_none(),
             invisibles: self.settings.invisibles,
             guide,
+            indent_guides,
+            swatches,
             mark_word: self.settings.mark_word,
             words,
             pairs,
@@ -2530,6 +2560,7 @@ impl eframe::App for Shell {
                     .collect();
                 tr(l10n, id, &args)
             };
+            self.folder.search_ignored = self.settings.search_ignored;
             let mut event = None;
             let focus = &mut self.focus;
             let r = egui::Panel::top("find")
@@ -2595,6 +2626,7 @@ impl eframe::App for Shell {
                     }
                 }
                 Some(PanelEvent::Search) => self.folder_search(ui.ctx()),
+                Some(PanelEvent::SearchIgnored(on)) => self.set_search_ignored(on, ui.ctx()),
                 Some(PanelEvent::ReplaceInFiles) => {
                     let (count, files) = (self.folder.hit_count(), self.folder.hit_files().len());
                     self.dialog = Some(Dialog::ConfirmReplaceFiles(count, files));
@@ -2652,6 +2684,7 @@ impl eframe::App for Shell {
         self.about_window(&ctx);
         self.support_window(&ctx);
         self.encoding_window(&ctx);
+        self.poll_auto_save(&ctx);
         self.note_floating_home(&ctx, menu_was_open);
         // After a command run from the palette: keyboard focus goes back
         // to where it was unless the command moved it somewhere (a dialog,
@@ -3040,6 +3073,12 @@ mod tests {
         }
     }
 }
+
+#[cfg(test)]
+mod auto_save_tests;
+
+#[cfg(test)]
+mod settings_transfer_tests;
 
 #[cfg(test)]
 mod tab_strip_tests;

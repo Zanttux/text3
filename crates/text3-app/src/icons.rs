@@ -368,6 +368,15 @@ pub fn of(action: MenuAction) -> Option<&'static [Seg]> {
         A::FolderSidebar => FOLDER_SIDEBAR,
         A::Outline => OUTLINE,
         A::Minimap => MINIMAP,
+        // Lines of text, one block deeper than the other, and the lines
+        // that show how deep.
+        A::IndentGuides => &[
+            Line(&[(2.0, 3.0), (10.0, 3.0)]),
+            Line(&[(3.5, 5.5), (3.5, 14.0)]),
+            Line(&[(6.5, 7.0), (13.0, 7.0)]),
+            Line(&[(8.0, 9.5), (8.0, 14.0)]),
+            Line(&[(11.0, 11.5), (14.0, 11.5)]),
+        ],
         // Lines of text and the line they should not pass.
         A::ColumnGuide => &[
             Line(&[(2.0, 4.0), (9.0, 4.0)]),
@@ -942,6 +951,23 @@ pub fn of(action: MenuAction) -> Option<&'static [Seg]> {
             Line(&[(7.5, 4.5), (14.0, 4.5)]),
             Closed(&[(2.0, 10.0), (5.0, 10.0), (5.0, 13.0), (2.0, 13.0)]),
             Line(&[(7.5, 11.5), (14.0, 11.5)]),
+        ],
+        // Two sliders, and an arrow out of them or in.
+        A::ExportSettings => &[
+            Line(&[(1.5, 5.0), (8.5, 5.0)]),
+            Line(&[(3.5, 3.0), (3.5, 7.0)]),
+            Line(&[(1.5, 11.0), (8.5, 11.0)]),
+            Line(&[(6.5, 9.0), (6.5, 13.0)]),
+            Line(&[(12.5, 13.0), (12.5, 3.0)]),
+            Line(&[(10.5, 5.5), (12.5, 3.0), (14.5, 5.5)]),
+        ],
+        A::ImportSettings => &[
+            Line(&[(1.5, 5.0), (8.5, 5.0)]),
+            Line(&[(3.5, 3.0), (3.5, 7.0)]),
+            Line(&[(1.5, 11.0), (8.5, 11.0)]),
+            Line(&[(6.5, 9.0), (6.5, 13.0)]),
+            Line(&[(12.5, 3.0), (12.5, 13.0)]),
+            Line(&[(10.5, 10.5), (12.5, 13.0), (14.5, 10.5)]),
         ],
         A::InstallExtensionFile => &[
             Closed(&[(2.0, 7.0), (14.0, 7.0), (14.0, 14.0), (2.0, 14.0)]),

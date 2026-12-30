@@ -4,9 +4,10 @@
 //!
 //! The project folder is the folder of the last Find in Folder search,
 //! otherwise the active file's folder; there is no other project concept.
-//! The listing reuses [`filesearch::walk`]: hidden entries and build
-//! folders are skipped, symbolic links are not followed, and it stops at
-//! [`MAX_FILES`]. `.gitignore` is not read.
+//! The listing reuses [`filesearch::walk`]: hidden entries are skipped, so
+//! are build folders and what Git ignores unless Find in Folder searches
+//! them too, symbolic links are not followed, and it stops at
+//! [`MAX_FILES`].
 
 use std::ops::ControlFlow;
 use std::path::{Path, PathBuf};
@@ -14,7 +15,7 @@ use std::sync::Arc;
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::mpsc::{Receiver, Sender, channel};
 
-use crate::filesearch::{self, WalkEnd};
+use crate::filesearch::{self, WalkEnd, Walked};
 use crate::fuzzy;
 use crate::workspace::TabId;
 
@@ -278,11 +279,12 @@ pub struct ListedFile {
 pub fn list_files(
     root: &Path,
     max_files: usize,
+    all: bool,
     cancel: &AtomicBool,
     mut out: impl FnMut(Vec<ListedFile>) -> bool,
-) -> WalkEnd {
+) -> Walked {
     let mut batch = Vec::new();
-    let end = filesearch::walk(root, max_files, cancel, |path, _| {
+    let walked = filesearch::walk(root, max_files, all, cancel, |path, _| {
         batch.push(ListedFile {
             rel: relative(&path, Some(root)),
             path,
@@ -295,12 +297,12 @@ pub fn list_files(
     if !batch.is_empty() {
         out(batch);
     }
-    end
+    walked
 }
 
 enum ScanEvent {
     Files(Vec<ListedFile>),
-    Done(WalkEnd),
+    Done(Walked),
 }
 
 /// The project folder being listed on a background thread. Dropping it
@@ -310,6 +312,8 @@ pub struct Scan {
     pub files: Vec<ListedFile>,
     /// How the listing ended; `None` while it runs.
     pub end: Option<WalkEnd>,
+    /// Entries left out because they are ignored, once it has ended.
+    pub ignored: usize,
     /// Bumped whenever `files` grows (for caching rankings).
     pub generation: u64,
     cancel: Arc<AtomicBool>,
@@ -335,7 +339,12 @@ impl Drop for Scan {
 impl Scan {
     /// Start listing `root` (canonicalized, so paths compare with the
     /// open files'). `wake` is called when files arrive.
-    pub fn start(root: &Path, max_files: usize, wake: impl Fn() + Send + 'static) -> Self {
+    pub fn start(
+        root: &Path,
+        max_files: usize,
+        all: bool,
+        wake: impl Fn() + Send + 'static,
+    ) -> Self {
         let root = root.canonicalize().unwrap_or_else(|_| root.to_owned());
         let cancel = Arc::new(AtomicBool::new(false));
         let (tx, events): (Sender<ScanEvent>, _) = channel();
@@ -344,7 +353,7 @@ impl Scan {
         let spawned = std::thread::Builder::new()
             .name("text3-goto-files".into())
             .spawn(move || {
-                let end = list_files(&dir, max_files, &flag, |batch| {
+                let end = list_files(&dir, max_files, all, &flag, |batch| {
                     let sent = tx.send(ScanEvent::Files(batch)).is_ok();
                     wake();
                     sent
@@ -356,6 +365,7 @@ impl Scan {
             root,
             files: Vec::new(),
             end: None,
+            ignored: 0,
             generation: 0,
             cancel,
             events,
@@ -376,7 +386,10 @@ impl Scan {
                     self.files.extend(f);
                     self.generation += 1;
                 }
-                ScanEvent::Done(end) => self.end = Some(end),
+                ScanEvent::Done(w) => {
+                    self.end = Some(w.end);
+                    self.ignored = w.ignored;
+                }
             }
         }
         changed
@@ -549,11 +562,11 @@ mod tests {
 
     fn list(root: &Path, max: usize) -> (Vec<String>, WalkEnd) {
         let mut out = Vec::new();
-        let end = list_files(root, max, &AtomicBool::new(false), |b| {
+        let walked = list_files(root, max, false, &AtomicBool::new(false), |b| {
             out.extend(b.into_iter().map(|f| f.rel.replace('\\', "/")));
             true
         });
-        (out, end)
+        (out, walked.end)
     }
 
     #[test]
@@ -599,14 +612,15 @@ mod tests {
         let (files, end) = list(d.path(), MAX_FILES);
         assert_eq!(files.len(), BATCH + 20, "batches and the remainder");
         assert_eq!(end, WalkEnd::Complete);
-        let end = list_files(d.path(), MAX_FILES, &AtomicBool::new(true), |_| true);
+        let end = list_files(d.path(), MAX_FILES, false, &AtomicBool::new(true), |_| true).end;
         assert_eq!(end, WalkEnd::Stopped);
         // The receiver going away stops the walk too.
         let mut batches = 0;
-        let end = list_files(d.path(), MAX_FILES, &AtomicBool::new(false), |_| {
+        let end = list_files(d.path(), MAX_FILES, false, &AtomicBool::new(false), |_| {
             batches += 1;
             false
-        });
+        })
+        .end;
         assert_eq!((end, batches), (WalkEnd::Stopped, 1));
     }
 
@@ -627,7 +641,7 @@ mod tests {
         std::fs::write(d.path().join("a.txt"), "").unwrap();
         std::fs::create_dir(d.path().join("b")).unwrap();
         std::fs::write(d.path().join("b/c.txt"), "").unwrap();
-        let mut scan = Scan::start(d.path(), MAX_FILES, || {});
+        let mut scan = Scan::start(d.path(), MAX_FILES, false, || {});
         let deadline = std::time::Instant::now() + std::time::Duration::from_secs(20);
         while scan.end.is_none() && std::time::Instant::now() < deadline {
             scan.poll();

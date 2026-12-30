@@ -143,6 +143,12 @@ impl Shell {
             .filter(|l| l.builtin() != Some(Lang::Markdown))
     }
 
+    /// The revision the highlighting of tab `id` was made for.
+    fn spans_at(&self, id: TabId) -> Option<text3_core::Revision> {
+        self.spans.get(&id)?;
+        self.span_ids.get(&id).map(|s| s.1)
+    }
+
     /// How typing closes brackets and quotes in tab `id` (#1132): the
     /// setting is on and it is a file as for the suggestions.
     pub(super) fn pair_rules(&self, id: TabId) -> Option<text3_app::pairs::PairRules> {
@@ -152,12 +158,33 @@ impl Shell {
         let t = &self.ws.tabs()[self.ws.position(id)?];
         Some(text3_app::pairs::PairRules {
             language: self.code_language(id, &t.editor, t.viewer)?,
-            spans_at: self
-                .spans
-                .contains_key(&id)
-                .then(|| self.span_ids.get(&id).map(|s| s.1))
-                .flatten(),
+            spans_at: self.spans_at(id),
         })
+    }
+
+    /// The language colours are found by in tab `id` (#1158): the setting is
+    /// on and it is a file where they are likely.
+    pub(super) fn swatches(&self, id: TabId) -> Option<crate::view::Swatches> {
+        if !self.settings.color_swatches {
+            return None;
+        }
+        let t = &self.ws.tabs()[self.ws.position(id)?];
+        let lang = self.code_language(id, &t.editor, t.viewer)?.builtin()?;
+        crate::swatches::in_language(lang).then(|| crate::view::Swatches {
+            lang,
+            spans_at: self.spans_at(id),
+        })
+    }
+
+    /// How many columns a level of the indent guides takes in tab `id`
+    /// (#1157): the setting is on and it is a file as for the suggestions.
+    pub(super) fn indent_guide_step(&self, id: TabId, indent: &str, tab: usize) -> Option<usize> {
+        if !self.settings.indent_guides {
+            return None;
+        }
+        let t = &self.ws.tabs()[self.ws.position(id)?];
+        self.code_language(id, &t.editor, t.viewer)?;
+        Some(if indent == "\t" { tab } else { indent.len() })
     }
 
     /// Index tab `id` from now on (starting the indexer).

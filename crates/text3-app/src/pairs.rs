@@ -1,5 +1,5 @@
 //! Closing brackets and quotes while typing, and putting them around
-//! selected text (#1132). Only what is typed: never paste or composed text.
+//! selected text (#1132); closing tags (#1156). Only what is typed: never paste or composed text.
 
 use std::ops::Range;
 
@@ -8,6 +8,7 @@ use text3_language::{Language, Style};
 
 use crate::editor::{Command, Editor, VimLayer};
 use crate::syntax::CharSpan;
+use crate::tags::closing_tag;
 
 /// With more carets than this, brackets are typed as they are.
 const MAX_CARETS: usize = 1000;
@@ -83,6 +84,23 @@ fn span_at<'a>(
     let span = spans.get(i)?;
     let range = now(span.range.start)..now(span.range.end);
     range.contains(&at).then_some((span, range))
+}
+
+/// How the character at `at` is highlighted, by spans made for revision
+/// `since`; `None` also when that is too long ago.
+pub fn style_at(doc: &Document, since: Revision, spans: &[CharSpan], at: usize) -> Option<Style> {
+    if since == doc.revision() {
+        let at = at as u32;
+        let i = spans.partition_point(|s| s.range.end <= at);
+        return spans
+            .get(i)
+            .filter(|s| s.range.contains(&at))
+            .map(|s| s.style);
+    }
+    doc.map_since(since, &mut [])
+        .then(|| span_at(doc, since, spans, at))
+        .flatten()
+        .map(|(s, _)| s.style)
 }
 
 /// Whether the caret at `at` is inside a comment or a string.
@@ -218,6 +236,18 @@ impl Editor {
         {
             return false;
         }
+        !self.in_comment_or_string(at, since, rules, spans)
+    }
+
+    fn in_comment_or_string(
+        &self,
+        at: usize,
+        since: Revision,
+        rules: &PairRules,
+        spans: &[CharSpan],
+    ) -> bool {
+        let doc = self.document();
+        let rope = doc.rope();
         // Just typed, so perhaps not highlighted yet: a string Text³ closed,
         // and a line that is a comment.
         let in_new_string = self.closers.pairs.iter().any(|&(open, close)| {
@@ -229,7 +259,51 @@ impl Editor {
             .language
             .line_comment()
             .is_some_and(|p| head.trim_start().starts_with(p));
-        !in_new_string && !comment && !in_text(doc, since, spans, at)
+        in_new_string || comment || in_text(doc, since, spans, at)
+    }
+
+    /// The closing tag each caret gets when `>` is typed (#1156), as with
+    /// brackets for every caret or for none. A macro types tags as they are:
+    /// it could not repeat what is around them.
+    fn closing_tags(&self, rules: &PairRules, spans: &[CharSpan]) -> Option<Vec<String>> {
+        let doc = self.document();
+        let rope = doc.rope();
+        let lang = rules.language.builtin()?;
+        let since = rules.spans_at.filter(|&r| doc.map_since(r, &mut []))?;
+        if self.is_recording() || self.selections().len() > MAX_CARETS_BEHIND {
+            return None;
+        }
+        self.selections()
+            .iter()
+            .map(|s| {
+                let at = s.head;
+                if !s.is_empty() || rope.get_char(at).is_some_and(is_word) {
+                    return None;
+                }
+                let (open, tag) = closing_tag(rope, at, lang)?;
+                (!self.in_comment_or_string(open + 1, since, rules, spans)).then_some(tag)
+            })
+            .collect()
+    }
+
+    /// Put `tags` after the carets, as an undo step of its own.
+    fn insert_after_carets(&mut self, tags: &[String]) {
+        let before = self.document().revision();
+        let primary = self.selections().primary().head;
+        let heads: Vec<usize> = self.selections().iter().map(|s| s.head).collect();
+        self.insert_at_cursors(tags);
+        if self.document().revision() == before {
+            return;
+        }
+        // Each caret moves by the tags put in before it.
+        let place = |&h: &usize| {
+            let earlier = heads.iter().zip(tags).filter(|(o, _)| **o < h);
+            let at = h + earlier.map(|(_, t)| t.chars().count()).sum::<usize>();
+            (at, at)
+        };
+        let mut carets: Vec<_> = heads.iter().filter(|h| **h != primary).map(place).collect();
+        carets.push(place(&primary));
+        self.execute(Command::SetSelections(carets));
     }
 
     /// Remember the closing character after each caret.
@@ -244,6 +318,13 @@ impl Editor {
     /// Type `c` as [`Self::typing`] says; false when it is to be typed as
     /// usual.
     pub fn type_paired(&mut self, c: char, rules: &PairRules, spans: &[CharSpan]) -> bool {
+        if c == '>'
+            && let Some(tags) = self.closing_tags(rules, spans)
+        {
+            self.execute(Command::Insert(c.into()));
+            self.insert_after_carets(&tags);
+            return true;
+        }
         let typing = self.typing(c, rules, spans);
         match typing {
             Typing::Plain => return false,
@@ -291,21 +372,25 @@ impl Editor {
     /// Before the Vim layer's Insert mode types `c` at its one caret: a
     /// closing character that Text³ put there makes way, so that the layer
     /// types it itself and a count or `.` repeats what was typed. The
-    /// closing character to put in afterwards with [`Self::vim_close`].
+    /// closing character or tag to put in afterwards with
+    /// [`Self::vim_close`].
     pub fn vim_typing(
         &mut self,
         layer: &mut VimLayer,
         c: char,
         rules: &PairRules,
         spans: &[CharSpan],
-    ) -> Option<char> {
+    ) -> Option<String> {
+        if c == '>' && !layer.vim.insert_repeats() {
+            return self.closing_tags(rules, spans)?.pop();
+        }
         match self.typing(c, rules, spans) {
             Typing::Over => {
                 self.vim_edit(layer, Command::Delete);
                 None
             }
             // A count repeats the text at the caret, inside the pair.
-            Typing::Close(close) if !layer.vim.insert_repeats() => Some(close),
+            Typing::Close(close) if !layer.vim.insert_repeats() => Some(close.into()),
             _ => None,
         }
     }
@@ -319,13 +404,16 @@ impl Editor {
     }
 
     /// Put `close` after the caret, as part of what the Vim layer typed.
-    pub fn vim_close(&mut self, layer: &mut VimLayer, close: char) {
+    pub fn vim_close(&mut self, layer: &mut VimLayer, close: &str) {
         let before = self.document().revision();
         self.vim_edit(layer, Command::Insert(close.into()));
         if self.document().revision() != before {
-            let at = self.selections().primary().head - 1;
+            let len = close.chars().count();
+            let at = self.selections().primary().head - len;
             self.execute(Command::PlaceCaret { at, extend: false });
-            self.track_closers();
+            if len == 1 {
+                self.track_closers();
+            }
         }
     }
 }
@@ -625,10 +713,81 @@ mod tests {
     }
 
     #[test]
+    fn a_typed_tag_is_closed_after_the_caret() {
+        let shown = |lang, marked: &str| typed(lang, marked, ">");
+        assert_eq!(shown(Lang::Html, "<p class=\"a\"|"), "<p class=\"a\">|</p>");
+        assert_eq!(
+            shown(Lang::Xml, "<a>\n  <b|\n</a>"),
+            "<a>\n  <b>|</b>\n</a>"
+        );
+        assert_eq!(shown(Lang::Tsx, "const a = <Bc|;"), "const a = <Bc>|</Bc>;");
+        assert_eq!(
+            shown(Lang::Php, "<h1|\n<?php a();"),
+            "<h1>|</h1>\n<?php a();"
+        );
+        // Before a word, in a string and in a comment it is typed plainly.
+        assert_eq!(shown(Lang::Html, "<b|word"), "<b>|word");
+        assert_eq!(shown(Lang::JavaScript, "x = \"<b|\";"), "x = \"<b>|\";");
+        assert_eq!(shown(Lang::JavaScript, "// <b|"), "// <b>|");
+        assert_eq!(shown(Lang::Html, "<!-- <b| -->"), "<!-- <b>| -->");
+        assert_eq!(shown(Lang::Rust, "x = <b|"), "x = <b>|");
+        // Typed in one go, then its closing tag by hand past nothing.
+        assert_eq!(typed(Lang::Html, "|", "<ul><li>a"), "<ul><li>a|</li></ul>");
+        assert_eq!(
+            typed(Lang::JavaScript, "|", "x = <a b=\"c\">d"),
+            "x = <a b=\"c\">d|</a>"
+        );
+        assert_eq!(typed(Lang::JavaScript, "|", "x = \"<a>"), "x = \"<a>|\"");
+    }
+
+    #[test]
+    fn undo_takes_back_the_closing_tag_alone() {
+        let mut t = Typist::new(Lang::Html, "|");
+        t.keys("<b>");
+        assert_eq!(t.shown(), "<b>|</b>");
+        t.run(Command::Undo);
+        assert_eq!(t.shown(), "<b>|");
+        t.run(Command::Redo);
+        t.run(Command::PlaceCaret {
+            at: 3,
+            extend: false,
+        });
+        t.keys("x").run(Command::Undo);
+        assert_eq!(t.shown(), "<b>|</b>");
+    }
+
+    #[test]
+    fn several_carets_close_their_own_tags_or_none() {
+        assert_eq!(
+            typed(Lang::Html, "<b|\n<my-i|\n", ">x"),
+            "<b>x|</b>\n<my-i>x|</my-i>\n"
+        );
+        assert_eq!(typed(Lang::Html, "<b|\n<br|\n", ">"), "<b>|\n<br>|\n");
+        let many = "<b|\n".repeat(MAX_CARETS_BEHIND + 1);
+        assert_eq!(typed(Lang::Html, &many, ">"), many.replace('|', ">|"));
+        // The newest caret stays the one that Esc keeps.
+        let mut t = Typist::new(Lang::Html, "<b|\n<i|\n");
+        t.run(Command::SetSelections(vec![(5, 5), (2, 2)]));
+        t.keys(">").run(Command::SingleSelection);
+        assert_eq!(t.shown(), "<b>|</b>\n<i></i>\n");
+    }
+
+    #[test]
+    fn a_macro_types_tags_as_they_are() {
+        let mut t = Typist::new(Lang::Html, "|");
+        t.ed.start_recording();
+        t.keys("<b>");
+        assert_eq!(t.shown(), "<b>|");
+    }
+
+    #[test]
     fn a_read_only_text_is_left_alone() {
         let mut t = Typist::new(Lang::C, "|");
         t.ed.set_read_only(true);
         assert_eq!(t.keys("()").shown(), "|");
         assert!(t.ed.closers.pairs.is_empty());
+        let mut t = Typist::new(Lang::Html, "<b|");
+        t.ed.set_read_only(true);
+        assert_eq!(t.keys(">").shown(), "<b|");
     }
 }

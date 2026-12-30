@@ -49,7 +49,7 @@ impl Shell {
         let name = self.display_name();
         match outcome {
             SaveOutcome::Saved => {
-                self.record_history();
+                self.record_history(self.ws.active_index(), false);
                 // A commit may have happened since: read HEAD again.
                 self.changes.refresh();
                 let path = self.editor().file().map(|f| f.path.clone());
@@ -59,8 +59,8 @@ impl Shell {
                 self.status = Some((self.t("status-saved", &[("name", name.into())]), false));
                 // A `.language` file: load it and say how that went.
                 if let Some(path) = &path {
-                    self.user_language_saved(path);
-                    self.theme_file_saved(path);
+                    self.user_language_saved(path, true);
+                    self.theme_file_saved(path, true);
                 }
                 return true;
             }

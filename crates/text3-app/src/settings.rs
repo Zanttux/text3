@@ -175,6 +175,10 @@ pub struct Settings {
     pub invisibles: bool,
     /// A thin line after a column (#1136), and which: 1 to 500.
     pub column_guide: bool,
+    /// Lines that show the depth of indentation (#1157).
+    pub indent_guides: bool,
+    /// A bar of its colour under a colour value (#1158).
+    pub color_swatches: bool,
     pub guide_column: u16,
     /// Key mode Vim (#959; off = Standard, the default): the modal key
     /// layer of `text3_core::vim`, in the editor only.
@@ -188,6 +192,11 @@ pub struct Settings {
     /// Typing a bracket or quote in code closes it, or puts it around the
     /// selection (#1132).
     pub close_pairs: bool,
+    /// Find in Folder searches, and Go to Anything lists, ignored files and
+    /// build folders too (#1137).
+    pub search_ignored: bool,
+    /// Save named files on leaving them and after a pause (#1138).
+    pub auto_save: bool,
     /// Other places of a selected word are outlined (#1135).
     pub mark_word: bool,
     /// Editor font family; `None` uses the built-in monospace font.
@@ -259,12 +268,16 @@ impl Default for Settings {
             word_wrap: true,
             invisibles: false,
             column_guide: false,
+            indent_guides: true,
+            color_swatches: true,
             guide_column: 80,
             minimap: false,
             vim_keys: false,
             change_marks: true,
             suggest_words: true,
             close_pairs: true,
+            search_ignored: false,
+            auto_save: false,
             mark_word: true,
             editor_font: None,
             color_theme: None,
@@ -385,6 +398,12 @@ impl Settings {
         if !self.mark_word {
             out.push_str("mark_selected_word=false\n");
         }
+        if !self.indent_guides {
+            out.push_str("indent_guides=false\n");
+        }
+        if !self.color_swatches {
+            out.push_str("color_swatches=false\n");
+        }
         if self.column_guide {
             out.push_str("column_guide=true\n");
         }
@@ -396,6 +415,12 @@ impl Settings {
         }
         if !self.change_marks {
             out.push_str("change_marks=false\n");
+        }
+        if self.search_ignored {
+            out.push_str("search_ignored=true\n");
+        }
+        if self.auto_save {
+            out.push_str("auto_save=true\n");
         }
         if !self.close_pairs {
             out.push_str("close_pairs=false\n");
@@ -531,6 +556,8 @@ impl Settings {
                 "word_wrap" => s.word_wrap = v.parse().unwrap_or(true),
                 "minimap" => s.minimap = v.parse().unwrap_or(false),
                 "mark_selected_word" => s.mark_word = v.parse().unwrap_or(true),
+                "indent_guides" => s.indent_guides = v.parse().unwrap_or(true),
+                "color_swatches" => s.color_swatches = v.parse().unwrap_or(true),
                 "column_guide" => s.column_guide = v.parse().unwrap_or(false),
                 "guide_column" => {
                     s.guide_column = v.parse().map_or(80, |n: u16| n.clamp(1, 500));
@@ -538,6 +565,8 @@ impl Settings {
                 "invisible_characters" => s.invisibles = v.parse().unwrap_or(false),
                 "key_mode" => s.vim_keys = v == "vim",
                 "change_marks" => s.change_marks = v.parse().unwrap_or(true),
+                "auto_save" => s.auto_save = v.parse().unwrap_or(false),
+                "search_ignored" => s.search_ignored = v.parse().unwrap_or(false),
                 "close_pairs" => s.close_pairs = v.parse().unwrap_or(true),
                 "suggest_words" => s.suggest_words = v.parse().unwrap_or(true),
                 "hot_exit" => s.hot_exit = v.parse().unwrap_or(true),
@@ -600,6 +629,23 @@ impl Settings {
         });
         s.goto_moved_notice = notice_done(s.goto_moved_notice, text3_platform::print::available());
         Some(s)
+    }
+
+    /// Take from `own` what belongs to one computer or one installation
+    /// and does not travel in an exported settings file (#1139): paths,
+    /// what was asked and shown, and the packages and icons installed.
+    pub fn keep_own(&mut self, own: &Self) {
+        self.last_update_check = own.last_update_check;
+        self.default_apps_asked = own.default_apps_asked;
+        self.updates_asked = own.updates_asked;
+        self.support_note_seen_version = own.support_note_seen_version.clone();
+        self.support_note_off = own.support_note_off;
+        self.project_folder = own.project_folder.clone();
+        self.sidebar_open = own.sidebar_open;
+        self.icon_pack = own.icon_pack.clone();
+        self.extensions_off = own.extensions_off.clone();
+        self.goto_moved_notice = own.goto_moved_notice;
+        self.print.preview = own.print.preview;
     }
 
     /// Load from `dir/settings`; defaults if missing or unreadable.
@@ -813,11 +859,15 @@ mod tests {
             minimap: false,
             invisibles: true,
             column_guide: true,
+            indent_guides: false,
+            color_swatches: false,
             guide_column: 100,
             vim_keys: true,
             change_marks: false,
             suggest_words: false,
             close_pairs: false,
+            search_ignored: true,
+            auto_save: true,
             mark_word: false,
             editor_font: Some("JetBrains Mono".into()),
             color_theme: Some("nord".into()),

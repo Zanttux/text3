@@ -122,6 +122,8 @@ pub enum MenuAction {
     InstallExtensionFile,
     /// Settings › Extensions (#945).
     ManageExtensions,
+    ExportSettings,
+    ImportSettings,
     AddCursorAbove,
     AddCursorBelow,
     WordWrap,
@@ -130,6 +132,7 @@ pub enum MenuAction {
     PrevSpellingError,
     Minimap,
     InvisibleCharacters,
+    IndentGuides,
     ColumnGuide,
     /// Toggle the Vim key mode (#959).
     VimMode,
@@ -212,7 +215,7 @@ pub enum MenuAction {
 }
 
 impl MenuAction {
-    pub const ALL: [MenuAction; 175] = [
+    pub const ALL: [MenuAction; 178] = [
         Self::New,
         Self::Open,
         Self::Save,
@@ -307,6 +310,8 @@ impl MenuAction {
         Self::InstallExtensionFolder,
         Self::InstallExtensionFile,
         Self::ManageExtensions,
+        Self::ExportSettings,
+        Self::ImportSettings,
         Self::AddCursorAbove,
         Self::AddCursorBelow,
         Self::WordWrap,
@@ -315,6 +320,7 @@ impl MenuAction {
         Self::PrevSpellingError,
         Self::Minimap,
         Self::InvisibleCharacters,
+        Self::IndentGuides,
         Self::ColumnGuide,
         Self::VimMode,
         Self::Outline,
@@ -487,6 +493,8 @@ impl MenuAction {
             Self::InstallExtensionFolder => "tools.install-extension-folder",
             Self::InstallExtensionFile => "tools.install-extension-file",
             Self::ManageExtensions => "tools.manage-extensions",
+            Self::ExportSettings => "tools.export-settings",
+            Self::ImportSettings => "tools.import-settings",
             Self::AddCursorAbove => "edit.add-cursor-above",
             Self::AddCursorBelow => "edit.add-cursor-below",
             Self::WordWrap => "view.word-wrap",
@@ -495,6 +503,7 @@ impl MenuAction {
             Self::PrevSpellingError => "edit.prev-spelling-error",
             Self::Minimap => "view.minimap",
             Self::InvisibleCharacters => "view.invisible-characters",
+            Self::IndentGuides => "view.indent-guides",
             Self::ColumnGuide => "view.column-guide",
             Self::VimMode => "tools.vim-mode",
             Self::Outline => "view.outline",
@@ -684,6 +693,8 @@ impl MenuAction {
             Self::InstallExtensionFolder => "extensions-install-folder",
             Self::InstallExtensionFile => "extensions-install-file",
             Self::ManageExtensions => "extensions-manage",
+            Self::ExportSettings => "tools-export-settings",
+            Self::ImportSettings => "tools-import-settings",
             Self::AddCursorAbove => "edit-add-cursor-above",
             Self::AddCursorBelow => "edit-add-cursor-below",
             Self::WordWrap => "view-word-wrap",
@@ -692,6 +703,7 @@ impl MenuAction {
             Self::PrevSpellingError => "edit-prev-spelling-error",
             Self::Minimap => "view-minimap",
             Self::InvisibleCharacters => "view-invisible-characters",
+            Self::IndentGuides => "view-indent-guides",
             Self::ColumnGuide => "view-column-guide",
             Self::VimMode => "view-vim-mode",
             Self::Outline => "view-outline",
@@ -958,9 +970,12 @@ impl MenuAction {
             | Self::InstallExtensionFolder
             | Self::InstallExtensionFile
             | Self::ManageExtensions
+            | Self::ExportSettings
+            | Self::ImportSettings
             | Self::WordWrap
             | Self::Minimap
             | Self::InvisibleCharacters
+            | Self::IndentGuides
             | Self::ColumnGuide
             | Self::VimMode
             | Self::About
@@ -1267,6 +1282,9 @@ const TOOLS_ITEMS: &[Item] = &[
     Sep,
     Sub("menu-extensions", EXTENSION_ITEMS),
     A(MenuAction::VimMode),
+    Sep,
+    A(MenuAction::ExportSettings),
+    A(MenuAction::ImportSettings),
 ];
 const FOLDING_ITEMS: &[Item] = &[
     A(MenuAction::Fold),
@@ -1296,6 +1314,7 @@ const SHOW_ITEMS: &[Item] = &[
     A(MenuAction::Minimap),
     Sep,
     A(MenuAction::InvisibleCharacters),
+    A(MenuAction::IndentGuides),
     A(MenuAction::ColumnGuide),
 ];
 const ZOOM_ITEMS: &[Item] = &[
@@ -1438,6 +1457,7 @@ impl MenuAction {
             | Self::Toolbar
             | Self::Minimap
             | Self::InvisibleCharacters
+            | Self::IndentGuides
             | Self::ColumnGuide
             | Self::VimMode
             | Self::Outline
@@ -2007,9 +2027,12 @@ mod native {
             | MenuAction::InstallExtensionFolder
             | MenuAction::InstallExtensionFile
             | MenuAction::ManageExtensions
+            | MenuAction::ExportSettings
+            | MenuAction::ImportSettings
             | MenuAction::WordWrap
             | MenuAction::Minimap
             | MenuAction::InvisibleCharacters
+            | MenuAction::IndentGuides
             | MenuAction::ColumnGuide
             | MenuAction::VimMode
             | MenuAction::About

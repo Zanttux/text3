@@ -358,6 +358,7 @@ fn wiki_menu_and_settings_paths_exist() {
     let sections = [
         "settings-tab-general",
         "settings-tab-editor",
+        "menu-view",
         "settings-tab-appearance",
         "settings-tab-toolbar",
         "settings-shortcuts",
