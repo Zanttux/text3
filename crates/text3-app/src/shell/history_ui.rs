@@ -11,6 +11,11 @@ impl Shell {
     pub(super) fn record_history(&mut self) {
         // Always taken, so the bytes are not kept in memory.
         let saved = self.editor_mut().take_saved_bytes();
+        // Open files follow a changed `.editorconfig` (#1136).
+        let name = self.editor().file().and_then(|f| f.path.file_name());
+        if name.is_some_and(|n| n == ".editorconfig") {
+            self.tab_indent.clear();
+        }
         let (Some(store), true, Some(saved)) =
             (self.history.clone(), self.settings.local_history, saved)
         else {

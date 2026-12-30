@@ -10,7 +10,7 @@ use text3_app::syntax::CharSpan;
 use text3_app::{Command, Editor};
 use text3_core::selection::{LineAt, LineSpan, LineWalker, line_content_end};
 
-use crate::invisibles::{Marks, line_end as end_name, mark_of};
+use crate::invisibles::{Marks, joins, line_end as end_name, mark_of};
 use crate::theme;
 use crate::wordlist::{ListKey, WordList};
 
@@ -2513,9 +2513,10 @@ impl EditorView {
                         }
                         let x1 = x_of(i + 1);
                         // The joiner inside an emoji shows in the emoji.
-                        let joins =
-                            c == '\u{200D}' && !text3_core::grapheme::is_boundary(rope, i + 1);
-                        if x1 >= seen.min && !joins {
+                        let inside = c == '\u{200D}'
+                            && !text3_core::grapheme::is_boundary(rope, i + 1)
+                            && rope.get_char(i + 1).is_some_and(joins);
+                        if x1 >= seen.min && !inside {
                             marks.character(mark, x0, x1, y);
                         }
                     }
@@ -2525,6 +2526,7 @@ impl EditorView {
                         let line_break: String = rope.slice(content_end..line_end).into();
                         marks.line_end(end_name(&line_break), x_of(seg_end) + fold, y);
                     }
+                    marks.end_row();
                 }
                 // Misspelled words: a wavy line under the text, after the
                 // selection so it shows on selected text too.
@@ -2623,9 +2625,6 @@ impl EditorView {
                 }
             }
 
-            if let Some(marks) = marks {
-                marks.finish();
-            }
             if let Some(strip) = strip {
                 self.minimap(
                     ui, id, strip, &rows, editor, syntax, palette, tab, row_h, viewport,
@@ -3786,6 +3785,51 @@ mod tests {
                 .filter(|r| r.stroke.color == outline && r.stroke.width == 1.0);
             assert_eq!(other.count(), 1, "the other match");
         }
+    }
+
+    #[test]
+    fn marks_of_a_clipped_long_line_stand_at_its_characters() {
+        let mut p = Probe::new(&("abc ".repeat(2000) + "\nx"), false, SCREEN);
+        p.opts.invisibles = true;
+        p.place(0, 8000);
+        let caret = p.caret_x();
+        let out = p.settle();
+        let char_w = p
+            .ctx
+            .fonts_mut(|f| f.glyph_width(&FontId::monospace(16.0), 'a'));
+        let mut dots: Vec<f32> = Vec::new();
+        for c in &out.shapes {
+            if let egui::Shape::Mesh(m) = &c.shape
+                && m.vertices[0].color == crate::theme::palette(&p.ctx).muted
+            {
+                let quads = m.vertices.chunks(4);
+                dots.extend(quads.map(|q| (q[0].pos.x + q[3].pos.x) / 2.0));
+            }
+        }
+        // The last space ends at the caret; the others stand four apart.
+        let last = dots.last().unwrap();
+        assert!(
+            (last - (caret - char_w / 2.0)).abs() < 1.0,
+            "{last} {caret}"
+        );
+        for w in dots.windows(2) {
+            assert!((w[1] - w[0] - 4.0 * char_w).abs() < 1.1, "{w:?}");
+        }
+        assert!((8..40).contains(&dots.len()));
+        assert_eq!(drawn_rows(&out).iter().filter(|t| *t == "LF").count(), 1);
+    }
+
+    #[test]
+    fn composed_text_covers_the_marks_under_it() {
+        let mut p = Probe::new("ab      cd", false, SCREEN);
+        p.opts.invisibles = true;
+        p.place(0, 2);
+        p.view.preedit = "abc".into();
+        let out = p.settle();
+        let last = |f: &dyn Fn(&egui::Shape) -> bool| out.shapes.iter().rposition(|c| f(&c.shape));
+        let dots = last(&|s| matches!(s, egui::Shape::Mesh(_)));
+        let composed = last(&|s| matches!(s, egui::Shape::Text(t) if t.galley.text() == "abc"));
+        assert!(dots.unwrap() < composed.unwrap());
     }
 
     #[test]

@@ -1098,9 +1098,15 @@ impl Shell {
     /// for its file (none for `off`), else the settings' column. That file
     /// never turns the guide on.
     fn guide_of(&self, id: TabId) -> Option<usize> {
-        let configured = self.tab_indent.get(&id).and_then(|(_, c, _)| c.max_line);
-        let column = configured.unwrap_or(usize::from(self.settings.guide_column));
-        (self.settings.column_guide && column > 0).then_some(column)
+        use text3_app::editorconfig::MaxLine;
+        if !self.settings.column_guide {
+            return None;
+        }
+        match self.tab_indent.get(&id).and_then(|(_, c, _)| c.max_line) {
+            Some(MaxLine::Off) => None,
+            Some(MaxLine::Columns(n)) => Some(n),
+            Some(MaxLine::Unset) | None => Some(usize::from(self.settings.guide_column)),
+        }
     }
 
     /// Columns a tab character takes: the status-bar choice, else

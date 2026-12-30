@@ -32,8 +32,17 @@ pub struct Indent {
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
 pub struct Config {
     pub indent: Indent,
-    /// `max_line_length` in columns; 0 for `off`.
-    pub max_line: Option<usize>,
+    pub max_line: Option<MaxLine>,
+}
+
+/// `max_line_length` as configured.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum MaxLine {
+    /// In columns, at least 1.
+    Columns(usize),
+    Off,
+    /// `unset`: the settings, whatever a file farther up says.
+    Unset,
 }
 
 impl Indent {
@@ -190,8 +199,12 @@ fn apply_in(text: &str, rel_path: &str, config: &mut Config, steps: &Cell<u32>) 
             "tab_width" if found.size.is_none() => found.size = v.parse().ok(),
             "max_line_length" => {
                 max_line = match v.as_str() {
-                    "off" => Some(0),
-                    v => v.parse().ok().filter(|n| *n > 0).or(max_line),
+                    "off" => Some(MaxLine::Off),
+                    "unset" => Some(MaxLine::Unset),
+                    v => match v.parse() {
+                        Ok(n) if n > 0 => Some(MaxLine::Columns(n)),
+                        _ => max_line,
+                    },
                 }
             }
             _ => {}
@@ -375,6 +388,7 @@ mod tests {
 
     #[test]
     fn the_longest_line_comes_from_the_nearest_file() {
+        use MaxLine::{Columns, Off, Unset};
         let d = tempfile::tempdir().unwrap();
         let sub = d.path().join("sub");
         std::fs::create_dir(&sub).unwrap();
@@ -384,10 +398,13 @@ mod tests {
         let max = |p: &str| config_for(&sub.join(p)).max_line;
         assert_eq!(
             (max("a.py"), max("a.rs"), max("a.md")),
-            (Some(79), Some(100), Some(0))
+            (Some(Columns(79)), Some(Columns(100)), Some(Off))
         );
+        // `unset` hides the value of the file farther up.
+        std::fs::write(sub.join(".editorconfig"), "[*]\nmax_line_length = unset\n").unwrap();
+        assert_eq!(config_for(&sub.join("a.rs")).max_line, Some(Unset));
         // What is no length is left out.
-        for odd in ["0", "-1", "wide", "unset", ""] {
+        for odd in ["0", "-1", "wide", ""] {
             let mut c = Config::default();
             let text = format!("[*]\nmax_line_length = {odd}\n");
             apply_in(&text, "a", &mut c, &Cell::new(MAX_STEPS));
