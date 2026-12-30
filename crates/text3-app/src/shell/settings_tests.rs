@@ -219,9 +219,9 @@ fn color_swatches_setting_and_files() {
         std::fs::write(&path, "x").unwrap();
         shell.open(&path);
         let id = shell.ws.active().id;
-        assert_eq!(shell.swatch_language(id).is_some(), on, "{name}");
+        assert_eq!(shell.swatches(id).is_some(), on, "{name}");
         shell.settings.color_swatches = false;
-        assert_eq!(shell.swatch_language(id), None);
+        assert_eq!(shell.swatches(id), None);
         shell.settings.color_swatches = true;
     }
 }

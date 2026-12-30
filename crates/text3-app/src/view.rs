@@ -15,9 +15,6 @@ use crate::invisibles::{Marks, joins, line_end as end_name, mark_of};
 use crate::theme;
 use crate::wordlist::{ListKey, WordList};
 
-/// How far beside a row a colour value and what it stands in are read.
-const BESIDE: usize = 200;
-
 /// Per-frame options from user settings.
 #[derive(Debug, Clone)]
 pub struct ViewOptions {
@@ -48,8 +45,9 @@ pub struct ViewOptions {
     /// Indent guides, a level this many columns wide; `None` for off and in
     /// files without a language for them.
     pub indent_guides: Option<usize>,
-    /// Colour values get a bar of their colour, found as in this language.
-    pub swatches: Option<text3_language::Lang>,
+    /// Colour values get a bar of their colour; `None` for off and in files
+    /// where they are not likely.
+    pub swatches: Option<Swatches>,
     /// The other places of a selected word are outlined.
     pub mark_word: bool,
     /// Misspelled words (absolute char ranges, ascending), underlined.
@@ -66,6 +64,14 @@ pub struct ViewOptions {
     /// The Vim key mode (#959) with its mode names; `None` is Standard
     /// and costs nothing in the typing path.
     pub vim: Option<VimLabels>,
+}
+
+/// How colour values are found (#1158).
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct Swatches {
+    pub lang: text3_language::Lang,
+    /// The revision the highlighting was made for; `None` without it.
+    pub spans_at: Option<text3_core::Revision>,
 }
 
 /// The mode names read out when the Vim mode changes (#959).
@@ -2505,17 +2511,17 @@ impl EditorView {
 
                 // A colour's bar (#1158), behind the letters that reach
                 // down to it.
-                if let Some(lang) = opts.swatches {
+                if let Some(swatches) = opts.swatches {
+                    use crate::swatches::BESIDE;
                     let from = start.saturating_sub(BESIDE).max(line_start);
                     let to = (seg_end + BESIDE).min(content_end);
                     let text: Vec<char> = rope.slice(from..to).chars().collect();
                     let style = |i: usize| {
-                        let at = (from + i) as u32;
-                        let k = syntax.partition_point(|s| s.range.end <= at);
-                        let span = syntax.get(k).filter(|s| s.range.contains(&at));
-                        span.map(|s| s.style)
+                        let doc = editor.document();
+                        text3_app::pairs::style_at(doc, swatches.spans_at?, syntax, from + i)
                     };
-                    for (value, [r, g, b, a]) in crate::swatches::find(&text, lang, style) {
+                    for (value, [r, g, b, a]) in crate::swatches::find(&text, swatches.lang, style)
+                    {
                         let (a0, a1) = (from + value.start, from + value.end);
                         let (a0, a1) = (a0.max(start), a1.min(seg_end));
                         if a0 >= a1 {
@@ -4276,11 +4282,15 @@ mod tests {
 
     #[test]
     fn a_colour_gets_a_bar_under_its_value() {
+        let css = Swatches {
+            lang: text3_language::Lang::Css,
+            spans_at: None,
+        };
         let mut p = Probe::new("a: rgb(1,2,3);\n", false, SCREEN);
         p.editor.execute(Command::SelectAll);
         assert!(swatches(&mut p).0.is_empty());
         let before = p.view.max_width;
-        p.opts.swatches = Some(text3_language::Lang::Css);
+        p.opts.swatches = Some(css);
         let (bars, in_order) = swatches(&mut p);
         assert!(in_order);
         assert_eq!(bars.len(), 1);
@@ -4294,14 +4304,64 @@ mod tests {
         assert!((bar.left() - left).abs() < 1.0 && (bar.right() - right).abs() < 1.0);
         // One that shows through is mixed with the background.
         let mut p = Probe::new("a: rgb(255 0 0 / 0%);\n", false, SCREEN);
-        p.opts.swatches = Some(text3_language::Lang::Css);
+        p.opts.swatches = Some(css);
         let canvas = crate::theme::palette(&p.ctx).canvas;
         assert_eq!(swatches(&mut p).0[0].0, canvas);
         // A part on each row of a wrapped value.
         let text = "a: rgb(100, 120, 130);\n";
         let mut p = Probe::new(text, true, vec2(180.0, 400.0));
-        p.opts.swatches = Some(text3_language::Lang::Css);
+        p.opts.swatches = Some(css);
         assert!(swatches(&mut p).0.len() > 1);
+    }
+
+    #[test]
+    fn a_bar_stays_while_the_highlighting_is_behind() {
+        let text = "x\nlet a = \"#abc\"; // \"#def\"\n";
+        let mut p = Probe::new(text, false, SCREEN);
+        let spans = text3_language::Highlighter::new()
+            .highlight(text3_language::Lang::JavaScript, text.as_bytes(), None)
+            .unwrap();
+        p.syntax = text3_app::syntax::to_char_spans(text, &spans);
+        p.opts.swatches = Some(Swatches {
+            lang: text3_language::Lang::JavaScript,
+            spans_at: Some(p.editor.document().revision()),
+        });
+        let first = swatches_filled(&mut p);
+        assert_eq!(first, [egui::Color32::from_rgb(0xaa, 0xbb, 0xcc)]);
+        p.place(0, 1);
+        p.editor.execute(Command::Insert("\n\n    ".into()));
+        assert_eq!(swatches_filled(&mut p), first);
+    }
+
+    fn swatches_filled(p: &mut Probe) -> Vec<egui::Color32> {
+        let out = p.settle();
+        let control = crate::theme::palette(&p.ctx).control;
+        let bar = |c: &egui::epaint::ClippedShape| match &c.shape {
+            egui::Shape::Rect(r) if r.stroke.color == control && r.rect.height() < 8.0 => {
+                Some(r.fill)
+            }
+            _ => None,
+        };
+        out.shapes.iter().filter_map(bar).collect()
+    }
+
+    #[test]
+    #[ignore = "a measurement"]
+    fn cost_of_swatches_in_a_frame() {
+        let row = "  border: 1px solid #1a2b3c; background: rgb(1, 2, 3);\n";
+        for (name, on) in [("off", false), ("on", true), ("off", false), ("on", true)] {
+            let mut p = Probe::new(&row.repeat(5_000), false, vec2(1200.0, 1000.0));
+            p.opts.swatches = on.then_some(Swatches {
+                lang: text3_language::Lang::Css,
+                spans_at: None,
+            });
+            p.settle();
+            let t = std::time::Instant::now();
+            for _ in 0..200 {
+                p.frame(Vec::new());
+            }
+            println!("{name}: {:?} a frame", t.elapsed() / 200);
+        }
     }
 
     /// What the marks of invisible characters drew: dots, line segments,
@@ -4620,6 +4680,7 @@ mod tests {
         size: Vec2,
         time: f64,
         matches: Vec<std::ops::Range<usize>>,
+        syntax: Vec<CharSpan>,
     }
 
     impl Probe {
@@ -4674,6 +4735,7 @@ mod tests {
                 size,
                 time: 0.0,
                 matches: Vec::new(),
+                syntax: Vec::new(),
             };
             p.frame(Vec::new());
             p
@@ -4695,8 +4757,9 @@ mod tests {
             };
             let (view, editor, opts) = (&mut self.view, &mut self.editor, &self.opts);
             let matches = &self.matches;
+            let syntax = &self.syntax;
             let mut out = self.ctx.run_ui(input, |ui| {
-                view.show(ui, editor, "Editor", matches, &[], opts);
+                view.show(ui, editor, "Editor", matches, syntax, opts);
             });
             out.textures_delta.clear();
             out

@@ -15,6 +15,9 @@ pub fn in_language(lang: Lang) -> bool {
     )
 }
 
+/// How far beside a value the text it stands in is read.
+pub const BESIDE: usize = 200;
+
 /// Red, green, blue and how opaque.
 pub type Rgba = [u8; 4];
 
@@ -35,14 +38,22 @@ pub fn find(
         };
         // `my-rgb(…)`, `a#abc` and `&#123;` are something else.
         let joined = |c: &char| is_word(*c) || matches!(c, '-' | '&' | '#' | '.' | '$');
-        match value {
-            Some((end, color))
-                if !text[..i].last().is_some_and(joined) && likely(text, i..end, lang, &style) =>
-            {
+        let value = value.filter(|_| !text[..i].last().is_some_and(joined));
+        let place = value.and_then(|(end, _)| {
+            let from = i.saturating_sub(BESIDE);
+            let near = &text[from..(end + BESIDE).min(text.len())];
+            place(near, i - from..end - from, lang, style(i))
+        });
+        match value.zip(place) {
+            Some(((end, [a, r, g, b]), Place::OpacityFirst)) if matches!(end - i, 5 | 9) => {
+                found.push((i..end, [r, g, b, a]));
+                i = end;
+            }
+            Some(((end, color), _)) => {
                 found.push((i..end, color));
                 i = end;
             }
-            _ => i += 1,
+            None => i += 1,
         }
     }
     found
@@ -92,7 +103,7 @@ fn function(text: &[char], at: usize) -> Option<(usize, Rgba)> {
     let len = text.get(from..)?.iter().take(80).position(|&c| c == ')')?;
     let inside: String = text[from..from + len].iter().collect();
     let parts: Vec<&str> = inside
-        .split([',', '/', ' '])
+        .split(|c: char| c.is_whitespace() || matches!(c, ',' | '/'))
         .filter(|p| !p.is_empty())
         .collect();
     if !matches!(parts.len(), 3 | 4) {
@@ -132,57 +143,91 @@ fn function(text: &[char], at: usize) -> Option<(usize, Rgba)> {
     Some((from + len + 1, color))
 }
 
-/// Whether the value at `at` stands where `lang` has colours.
-fn likely(
-    text: &[char],
-    at: Range<usize>,
-    lang: Lang,
-    style: &impl Fn(usize) -> Option<Style>,
-) -> bool {
-    let highlight = style(at.start);
+/// Where a colour stands.
+#[derive(Clone, Copy)]
+enum Place {
+    /// `#rrggbbaa`, as in style sheets.
+    Usual,
+    /// `#aarrggbb`, as in Android's and XAML's files.
+    OpacityFirst,
+}
+
+/// Whether the value at `at` stands where `lang` has colours, and which.
+fn place(text: &[char], at: Range<usize>, lang: Lang, highlight: Option<Style>) -> Option<Place> {
     if highlight == Some(Style::Comment) {
-        return false;
+        return None;
     }
-    let hash = text[at.start] == '#';
     let before = &text[..at.start];
     let (prev, next) = (before.last().copied(), text.get(at.end).copied());
     let quoted = |c: char| matches!(c, '"' | '\'' | '`');
+    let usual = |yes: bool| yes.then_some(Place::Usual);
     match lang {
-        Lang::Css => style_value(text, at, 0),
+        Lang::Css => usual(style_value(text, at, 0)),
         Lang::Html | Lang::Xml => {
             if let Some((quote, name)) = attribute(before) {
-                return match name.as_str() {
-                    "style" => style_value(text, at, quote + 1),
-                    "fill" | "stroke" | "content" | "value" | "values" | "from" | "to" => true,
-                    name => name.ends_with("color"),
-                };
+                if name == "style" {
+                    return usual(style_value(text, at, quote + 1));
+                }
+                // `android:tint`, and `Background` in XAML.
+                let named = name.contains(':') || name.starts_with(char::is_uppercase);
+                let name = name.rsplit(':').next()?.to_ascii_lowercase();
+                let known = ["fill", "stroke", "content", "value", "values", "from", "to"];
+                let ends = ["color", "background", "foreground", "tint", "brush"];
+                if !known.contains(&name.as_str()) && !ends.iter().any(|e| name.ends_with(e)) {
+                    return None;
+                }
+                return Some(if lang == Lang::Xml && named {
+                    Place::OpacityFirst
+                } else {
+                    Place::Usual
+                });
             }
             if lang == Lang::Xml {
-                // `<color>#abc</color>`
-                return prev == Some('>') && next == Some('<');
+                // `<color name="a">#abc</color>`
+                return (prev == Some('>') && next == Some('<')).then_some(Place::OpacityFirst);
             }
             // Text has no highlighting, a style sheet has.
-            highlight.is_some() && style_value(text, at, 0)
+            usual(highlight.is_some() && style_value(text, at, 0))
         }
-        Lang::Json | Lang::Toml | Lang::Yaml => prev.is_some_and(quoted) && prev == next,
-        _ => {
-            if highlight != Some(Style::String) {
-                return false;
-            }
-            let Some(quote) = before.iter().rposition(|c| quoted(*c)) else {
-                return true;
-            };
-            !hash || !names_an_element(&text[..quote])
-        }
+        Lang::Json | Lang::Toml | Lang::Yaml => usual(prev.is_some_and(quoted) && prev == next),
+        _ => usual(highlight == Some(Style::String) && in_string(text, at)),
+    }
+}
+
+/// Whether the value at `at` in a string of a script is a colour: all of
+/// the string or a part as in a style sheet, not a selector or `#123` in a
+/// sentence.
+fn in_string(text: &[char], at: Range<usize>) -> bool {
+    if text[at.start] != '#' {
+        return true;
+    }
+    let before = &text[..at.start];
+    let quote = before.iter().rposition(|c| matches!(c, '"' | '\'' | '`'));
+    let Some(quote) = quote else {
+        // The string started on a line above.
+        return style_value(text, at, 0);
+    };
+    let inside: String = before[quote + 1..].iter().collect();
+    let inside = inside.trim_end();
+    let last = inside.rsplit([' ', '(', ',']).next().unwrap_or_default();
+    let line = ["solid", "dashed", "dotted", "double"].contains(&last);
+    let mut after = text[at.end..].iter().skip_while(|c| c.is_whitespace());
+    if inside.is_empty() {
+        let sentence = after.next().is_some_and(|c| c.is_alphabetic());
+        !sentence && !names_an_element(&before[..quote])
+    } else {
+        // `0 1px #abc`, `1px solid #abc`, `a(#abc, #def`, `color: #abc`.
+        let size = last.starts_with(|c: char| c.is_ascii_digit() || c == '#');
+        line || size || inside.ends_with([':', ',', '('])
     }
 }
 
 /// The attribute whose value `before` ends in: where its quote is, and its
-/// name in small letters.
+/// name.
 fn attribute(before: &[char]) -> Option<(usize, String)> {
     let quote = before.iter().rposition(|c| matches!(c, '"' | '\''))?;
     let (name, equals) = word_before(&before[..quote]);
-    (equals == Some('=')).then(|| (quote, name.to_ascii_lowercase()))
+    (equals == Some('=')).then_some((quote, name))
 }
 
 /// The last sign of `text`, spaces aside, and the word before it.
@@ -200,13 +245,30 @@ fn word_before(text: &[char]) -> (String, Option<char>) {
 /// Whether the string after `before` is a selector or the name of an
 /// element: `$("#add")`, `href="#bad"`.
 fn names_an_element(before: &[char]) -> bool {
-    let (word, sign) = word_before(before);
+    let (mut word, sign) = word_before(before);
+    if sign == Some('(')
+        && word.is_empty()
+        && let Some(open) = before.iter().rposition(|&c| c == '<')
+    {
+        // `querySelector<HTMLElement>(`
+        word = word_before(&[&before[..open], &['(']].concat()).0;
+    }
     match sign {
         Some('(') => matches!(
             word.as_str(),
-            "$" | "jQuery" | "querySelector" | "querySelectorAll" | "closest" | "matches" | "find"
+            "$" | "$$"
+                | "jQuery"
+                | "querySelector"
+                | "querySelectorAll"
+                | "closest"
+                | "matches"
+                | "find"
+                | "get"
+                | "click"
+                | "locator"
+                | "waitForSelector"
         ),
-        Some('=') => matches!(word.as_str(), "href" | "id" | "to" | "htmlFor"),
+        Some('=') => matches!(word.as_str(), "href" | "id" | "to" | "htmlFor" | "hash"),
         _ => false,
     }
 }
@@ -222,7 +284,16 @@ fn style_value(text: &[char], at: Range<usize>, from: usize) -> bool {
     let before = &before[before.iter().rposition(ends).map_or(0, |i| i + 1)..];
     let open = before.iter().rposition(|c| matches!(c, '(' | ')'));
     let url = open.is_some_and(|i| before[i] == '(' && word_before(&before[..=i]).0 == "url");
-    let selector = text[at.end..].iter().find(|c| ends(c)) == Some(&'{');
+    let mut after = text[at.end..].iter();
+    // A list of selectors may go on in the next line: `a:hover #add,`.
+    let selector = match after.clone().find(|c| ends(c)) {
+        Some(c) => *c == '{',
+        None => {
+            let pseudo = before.iter().skip_while(|c| **c != ':').nth(1);
+            after.rfind(|c| !c.is_whitespace()) == Some(&',')
+                && pseudo.is_some_and(|c| c.is_alphabetic() || *c == ':')
+        }
+    };
     before.contains(&':') && !url && !selector
 }
 
@@ -296,6 +367,9 @@ mod tests {
                 ("a { color: rgb(1, 2, 3", &[]),
                 ("a { color: red; b: var(--c) }", &[]),
                 ("  x: my-rgb(1, 2, 3);", &[]),
+                ("a:hover #add,", &[]),
+                ("  color: rgb(1,\t2,\t3);", &["rgb(1,\t2,\t3) 010203ff"]),
+                ("  background: linear-gradient(#abc,", &["#abc aabbccff"]),
                 ("/* see: #123 */", &[]),
             ],
         );
@@ -336,6 +410,41 @@ mod tests {
     }
 
     #[test]
+    fn android_and_xaml_write_the_opacity_first() {
+        check(
+            Lang::Xml,
+            &[
+                (
+                    "<color name=\"a\">#80FF0000</color>",
+                    &["#80FF0000 ff000080"],
+                ),
+                ("<View android:background=\"#8f00\"/>", &["#8f00 ff000088"]),
+                (
+                    "<View app:tint=\"#FF000000\" a=\"#abc\"/>",
+                    &["#FF000000 000000ff"],
+                ),
+                ("<Grid Background=\"#80FF0000\"/>", &["#80FF0000 ff000080"]),
+                ("<rect fill=\"#ff000080\"/>", &["#ff000080 ff000080"]),
+                ("<rect style=\"fill: #ff000080\"/>", &["#ff000080 ff000080"]),
+            ],
+        );
+        check(
+            Lang::Html,
+            &[("<p bgcolor=\"#f008\"></p>", &["#f008 ff000088"])],
+        );
+    }
+
+    #[test]
+    fn a_long_line_of_values_is_read_in_a_moment() {
+        let line: Vec<char> = "#abc ".repeat(40_000).chars().collect();
+        let t = std::time::Instant::now();
+        find(&line, Lang::Css, |_| None);
+        // Each value looks a little to its sides only; the whole line for
+        // each of them would take minutes here.
+        assert!(t.elapsed().as_secs() < 5, "{:?}", t.elapsed());
+    }
+
+    #[test]
     fn data_files_have_them_as_whole_strings() {
         check(
             Lang::Json,
@@ -369,10 +478,28 @@ mod tests {
                     ),
                     ("f(`rgb(1, 2, 3)`)", &["rgb(1, 2, 3) 010203ff"]),
                     ("x = rgb(1, 2, 3); this.#abc = 1;", &[]),
+                    (
+                        "cy.get('#add').click(\"#bad\"); location.hash = '#abc'",
+                        &[],
+                    ),
+                    ("log('fixed #123'); s = '#123 is done';", &[]),
+                    (
+                        "a = '0 1px #000, 0 0 rgb(1,2,3)';",
+                        &["#000 000000ff", "rgb(1,2,3) 010203ff"],
+                    ),
+                    (
+                        "a = `color: #333; background: #444`;",
+                        &["#333 333333ff", "#444 444444ff"],
+                    ),
+                    ("fill('#abc')", &["#abc aabbccff"]),
                     ("$('#add'); d.querySelector(\"#bad\"); // '#abc'", &[]),
                 ],
             );
         }
+        check(
+            Lang::TypeScript,
+            &[("d.querySelector<HTMLElement>(\"#add\");", &[])],
+        );
         check(
             Lang::Tsx,
             &[

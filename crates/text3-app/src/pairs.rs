@@ -86,6 +86,23 @@ fn span_at<'a>(
     range.contains(&at).then_some((span, range))
 }
 
+/// How the character at `at` is highlighted, by spans made for revision
+/// `since`; `None` also when that is too long ago.
+pub fn style_at(doc: &Document, since: Revision, spans: &[CharSpan], at: usize) -> Option<Style> {
+    if since == doc.revision() {
+        let at = at as u32;
+        let i = spans.partition_point(|s| s.range.end <= at);
+        return spans
+            .get(i)
+            .filter(|s| s.range.contains(&at))
+            .map(|s| s.style);
+    }
+    doc.map_since(since, &mut [])
+        .then(|| span_at(doc, since, spans, at))
+        .flatten()
+        .map(|(s, _)| s.style)
+}
+
 /// Whether the caret at `at` is inside a comment or a string.
 fn in_text(doc: &Document, since: Revision, spans: &[CharSpan], at: usize) -> bool {
     let rope = doc.rope();
