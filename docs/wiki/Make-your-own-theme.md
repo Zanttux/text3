@@ -270,6 +270,31 @@ licence of the theme you import and credit its author.
 
 ## Share a theme
 
-A theme is one small text file, so you can share it as it is. If you
-base a theme on someone else's colour scheme, check its licence and
-credit its author in a comment at the top of the file.
+A theme is one small text file, so you can share it as it is.
+
+The [theme gallery](https://text3.app/themes.html) shows themes people have
+sent. There are two ways to add yours:
+
+- Fill in the
+  [Share a theme](https://github.com/Zanttux/text3/issues/new?template=share-theme.yml)
+  form on GitHub.
+- Or open a pull request that adds the file to the `themes` folder.
+
+A maintainer looks at every theme before it is added, and removes one if its
+author asks. The file must have:
+
+- a name such as `harbour-night.theme`: a-z, 0-9 and hyphens
+- two comment lines at the top, for example `# author: Your name` and
+  `# licence: CC0-1.0` (or `CC-BY-4.0` or `MPL-2.0`)
+- `name`, `dark`, `canvas`, `surface`, `text`, `muted`, `accent`, `border` and
+  the nine code colours from `keyword` to `attribute`
+- readable colours: `text` at least 4.5:1 on `canvas`, `surface`,
+  `selection`, `match`, `current-line`, `tab-active`, `sidebar` and
+  `statusbar`; `muted` at least 3:1 on `canvas`, `gutter` and
+  `tab-inactive`; `line-number-active` at least 3:1 on `canvas` and
+  `gutter`; the code colours at least 3:1 on `canvas`; and `control`, if you
+  set it, at least 3:1 on `canvas` and `surface`
+- a name no other theme has, and at most 8 KB
+
+Send only a theme you made yourself. Colours copied from another app or
+theme are not added, whatever its licence.

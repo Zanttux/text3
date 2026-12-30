@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Generate website/index.html (English only, owner decision #105).
+"""Generate website/index.html and themes.html (English only, owner decision #105).
 Brand: docs/BRAND.md (neutral white/gray surfaces, ink text, ochre only for
 the mark, the one download button and rank-1 discs, green only in links,
 system fonts, no slogans). Design: #918. No JavaScript and no request to
@@ -15,9 +15,13 @@ import urllib.error
 import urllib.request
 
 HERE = os.path.dirname(os.path.abspath(__file__))
+sys.path.insert(0, HERE)
+import gallery  # noqa: E402 - beside this file
+
 REPO = "https://github.com/Zanttux/text3"
 API_RELEASES = "https://api.github.com/repos/Zanttux/text3/releases?per_page=30"
 SITE = "https://text3.app/"
+THEMES_PAGE = "themes.html"
 NIGHTLY = REPO + "/releases/tag/nightly"
 MS_STORE = "https://apps.microsoft.com/detail/9PN9HLX007P7"
 # Mac App Store: set to "https://apps.apple.com/app/id6840298000" once the
@@ -144,7 +148,9 @@ T = {
         "product": "Text³",
         "skip": "Skip to content",
         "navigation": "Main navigation",
-        "github": "GitHub", "wiki": "Wiki", "privacy_file": "PRIVACY.md", "sponsor": "Sponsor",
+        "github": "GitHub", "wiki": "Wiki", "themes": "Themes",
+        "themes_desc": "Colour themes for the Text³ text editor, free to download.",
+        "privacy_file": "PRIVACY.md", "sponsor": "Sponsor",
         "featured": "Featured on ProductsBoost",
         "eyebrow": "Free and open source · Windows, macOS, Linux · {version} pre-alpha",
         "hero_h": "A native editor for text, code, Markdown and data.",
@@ -449,46 +455,30 @@ def download_cards(t, tag, direct):
     return f'<div class="cards">{"".join(cards)}</div>'
 
 
-def page(t, tag, sb=None, direct=True):
-    """The page for release `tag`. `direct`: link the files of DL_FILES
-    themselves; False links the release page from every card."""
-    mac = (f'<a href="{MAC_STORE}">{e(t["dl_mac"])}</a>. {e(t["dl_support"])}' if MAC_STORE
-           else f'{e(t["dl_mac"])}: {e(t["dl_soon"])}.')
-    stores = f'<a class="btn" href="{MS_STORE}">{e(t["buy_ms"])}</a> '
-    if MAC_STORE:
-        stores += f'<a class="btn" href="{MAC_STORE}">{e(t["buy_mac"])}</a> '
-    sb = sb if sb is not None else load_scoreboard()
-    r = t["root"]
-    version = tag[1:]
-    release = REPO + "/releases/tag/" + tag
-    cta = t["cta"].replace("{version}", version)
-    dl_release = (t["dl_release"][0], t["dl_release"][1].replace("{version}", version), t["dl_release"][2])
+def nav_links(t, home=""):
+    """The header's links; `home` is the front page's address from another page."""
     ids = ["speed", "features", "download", "about"]
-    nav = "".join(f'<a href="#{i}">{e(n)}</a>' for i, n in zip(ids, t["nav"]))
-    nav += f'<a href="{REPO}/wiki">{e(t["wiki"])}</a>'
-    feats = "".join(
-        f'<figure class="feat">{feature_shot(FEATURE_SHOTS[i][0], FEATURE_SHOTS[i][1], r, "(min-width: 64rem) 36rem, 100vw", " loading=\"lazy\" decoding=\"async\"")}'
-        f"<figcaption><h3>{e(h)}</h3><p>{e(p)}</p></figcaption></figure>"
-        if i < len(FEATURE_SHOTS) else f'<div class="feat text"><h3>{e(h)}</h3><p>{e(p)}</p></div>'
-        for i, (h, p) in enumerate(t["feats"]))
-    plats = "".join(platform_shot(*p, r) for p in PLATFORM_SHOTS)
-    phil = "".join(f"<p>{e(p)}</p>" for p in t["phil"])
-    words = e(t["hero_h"]).rsplit(" ", 1)
-    h1 = f'{words[0]} <span class="last">{words[1]}<span class="caret" aria-hidden="true"></span></span>'
-    hero_sizes = "(min-width: 64rem) 62vw, 160vw"
+    links = [f'<a href="{home}#{i}">{e(n)}</a>' for i, n in zip(ids, t["nav"])]
+    links.insert(2, f'<a href="{THEMES_PAGE}">{e(t["themes"])}</a>')
+    return "".join(links) + f'<a href="{REPO}/wiki">{e(t["wiki"])}</a>'
+
+
+def head(t, title, desc, url, nav):
+    """The document up to <main>."""
+    r = t["root"]
     return f"""<!doctype html>
 <html lang="{t['lang']}">
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<title>{e(t['title'])}</title>
-<meta name="description" content="{e(t['desc'])}">
+<title>{e(title)}</title>
+<meta name="description" content="{e(desc)}">
 <meta name="color-scheme" content="light dark">
-<link rel="canonical" href="{SITE}">
+<link rel="canonical" href="{url}">
 <meta property="og:type" content="website">
 <meta property="og:title" content="{e(t['product'])}">
-<meta property="og:description" content="{e(t['desc'])}">
-<meta property="og:url" content="{SITE}">
+<meta property="og:description" content="{e(desc)}">
+<meta property="og:url" content="{url}">
 <meta property="og:image" content="{SITE}social-preview.png">
 <meta name="twitter:card" content="summary_large_image">
 <link rel="icon" href="{r}favicon.ico" sizes="32x32">
@@ -503,7 +493,67 @@ def page(t, tag, sb=None, direct=True):
   <a class="brand" href="./"><img src="{r}favicon.svg" alt="" width="28" height="28">{e(t['product'])}</a>
   <nav aria-label="{e(t['navigation'])}">{nav}<a class="nav-gh" href="{REPO}">{e(t['github'])}</a></nav>
   <a class="gh" href="{REPO}">{e(t['github'])}</a>
-</header>
+</header>"""
+
+
+def footer(t):
+    r = t["root"]
+    return f"""<footer><div class="wrap">
+  <picture><source media="(prefers-color-scheme: dark)" srcset="{r}text3-lockup-dark.svg"><img class="lockup" src="{r}text3-lockup.svg" alt="{e(t['product'])}" width="201" height="60" loading="lazy"></picture>
+  <p>{e(t['footer'])}</p>
+  <p class="links"><a href="{REPO}">{e(t['github'])}</a> <a href="{THEMES_PAGE}">{e(t['themes'])}</a> <a href="{REPO}/wiki">{e(t['wiki'])}</a> <a href="{REPO}/blob/main/PRIVACY.md">{e(t['privacy_file'])}</a> <a href="https://github.com/sponsors/Zanttux">{e(t['sponsor'])}</a> <a href="https://productsboost.com/p/text3">{e(t['featured'])}</a></p>
+</div></footer>
+</body>
+</html>
+"""
+
+
+def usable_themes(folder=gallery.THEMES):
+    """The gallery's themes. CI refuses a bad file; one that is on main all
+    the same (two pull requests with one name) is left out with a warning, so
+    it does not stop the download links from being updated."""
+    themes, errors = gallery.load(folder)
+    for err in errors:
+        print(f"::warning::{err}", file=sys.stderr)
+    return themes
+
+
+def themes_page(t, themes):
+    """The theme gallery (#1015), from the files of themes/."""
+    top = head(t, f"{t['themes']} · Text³", t["themes_desc"], SITE + THEMES_PAGE, nav_links(t, "./"))
+    return f"""{top}
+<main id="content">
+{gallery.content(themes, REPO)}
+</main>
+{footer(t)}"""
+
+
+def page(t, tag, sb=None, direct=True):
+    """The page for release `tag`. `direct`: link the files of DL_FILES
+    themselves; False links the release page from every card."""
+    mac = (f'<a href="{MAC_STORE}">{e(t["dl_mac"])}</a>. {e(t["dl_support"])}' if MAC_STORE
+           else f'{e(t["dl_mac"])}: {e(t["dl_soon"])}.')
+    stores = f'<a class="btn" href="{MS_STORE}">{e(t["buy_ms"])}</a> '
+    if MAC_STORE:
+        stores += f'<a class="btn" href="{MAC_STORE}">{e(t["buy_mac"])}</a> '
+    sb = sb if sb is not None else load_scoreboard()
+    r = t["root"]
+    version = tag[1:]
+    release = REPO + "/releases/tag/" + tag
+    cta = t["cta"].replace("{version}", version)
+    dl_release = (t["dl_release"][0], t["dl_release"][1].replace("{version}", version), t["dl_release"][2])
+    nav = nav_links(t)
+    feats = "".join(
+        f'<figure class="feat">{feature_shot(FEATURE_SHOTS[i][0], FEATURE_SHOTS[i][1], r, "(min-width: 64rem) 36rem, 100vw", " loading=\"lazy\" decoding=\"async\"")}'
+        f"<figcaption><h3>{e(h)}</h3><p>{e(p)}</p></figcaption></figure>"
+        if i < len(FEATURE_SHOTS) else f'<div class="feat text"><h3>{e(h)}</h3><p>{e(p)}</p></div>'
+        for i, (h, p) in enumerate(t["feats"]))
+    plats = "".join(platform_shot(*p, r) for p in PLATFORM_SHOTS)
+    phil = "".join(f"<p>{e(p)}</p>" for p in t["phil"])
+    words = e(t["hero_h"]).rsplit(" ", 1)
+    h1 = f'{words[0]} <span class="last">{words[1]}<span class="caret" aria-hidden="true"></span></span>'
+    hero_sizes = "(min-width: 64rem) 62vw, 160vw"
+    return f"""{head(t, t['title'], t['desc'], SITE, nav)}
 <main id="content">
 <section class="hero">
   <p class="eyebrow">{e(t['eyebrow'].replace('{version}', version))}</p>
@@ -576,14 +626,7 @@ def page(t, tag, sb=None, direct=True):
 </section>
 </div>
 </main>
-<footer><div class="wrap">
-  <picture><source media="(prefers-color-scheme: dark)" srcset="{r}text3-lockup-dark.svg"><img class="lockup" src="{r}text3-lockup.svg" alt="{e(t['product'])}" width="201" height="60" loading="lazy"></picture>
-  <p>{e(t['footer'])}</p>
-  <p class="links"><a href="{REPO}">{e(t['github'])}</a> <a href="{REPO}/wiki">{e(t['wiki'])}</a> <a href="{REPO}/blob/main/PRIVACY.md">{e(t['privacy_file'])}</a> <a href="https://github.com/sponsors/Zanttux">{e(t['sponsor'])}</a> <a href="https://productsboost.com/p/text3">{e(t['featured'])}</a></p>
-</div></footer>
-</body>
-</html>
-"""
+{footer(t)}"""
 
 
 def links_ok(tag, names):
@@ -601,11 +644,12 @@ def main():
     if not direct:
         print(f"website/build.py: {tag} lacks a file of DL_FILES; the cards link the release page",
               file=sys.stderr)
-    for key, out in (("en", "index.html"),):
+    themes = usable_themes()
+    for out, text in (("index.html", page(T["en"], tag, direct=direct)),
+                      (THEMES_PAGE, themes_page(T["en"], themes))):
         path = os.path.join(HERE, out)
-        os.makedirs(os.path.dirname(path), exist_ok=True)
         with open(path, "w", encoding="utf-8") as f:
-            f.write(page(T[key], tag, direct=direct))
+            f.write(text)
         print(path)
 
 

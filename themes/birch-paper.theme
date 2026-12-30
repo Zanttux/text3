@@ -1,0 +1,27 @@
+# author: Text³ project
+# licence: CC0-1.0
+# source: made for Text³, not based on another theme
+name = Birch Paper
+dark = false
+
+canvas = #fbfaf7
+surface = #efede7
+text = #23262a
+muted = #5c6068
+accent = #2f5fa8
+border = #d5d2c9
+control = #7c7b75
+error = #a8261f
+warning = #7d5200
+keyword = #7a3e9d
+string = #2e6b3a
+escape = #8f4a12
+comment = #62676f
+number = #a03a5b
+function = #1f5c99
+type = #0f6a6e
+tag = #9c3226
+attribute = #6d5a14
+selection = #cfe0f6
+match = #f3e3a6
+current-line = #f2f0ea

@@ -1,0 +1,45 @@
+name: Share a theme
+description: Send a colour theme for the gallery on text3.app
+title: "Theme: "
+labels: [enhancement, needs-triage]
+body:
+  - type: markdown
+    attributes:
+      value: Themes are public. A maintainer checks each one before it is added, and removes it if you ask.
+  - type: input
+    id: name
+    attributes:
+      label: Theme name
+    validations:
+      required: true
+  - type: input
+    id: author
+    attributes:
+      label: Author name, as shown on the website
+    validations:
+      required: true
+  - type: dropdown
+    id: licence
+    attributes:
+      label: Licence
+      options:
+        - CC0-1.0
+        - CC-BY-4.0
+        - MPL-2.0
+    validations:
+      required: true
+  - type: textarea
+    id: file
+    attributes:
+      label: Theme file
+      description: Paste the whole .theme file.
+      render: ini
+    validations:
+      required: true
+  - type: checkboxes
+    id: own
+    attributes:
+      label: Your own work
+      options:
+        - label: I made this theme myself. Its colours are not copied from another app or theme.
+          required: true
