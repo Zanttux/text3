@@ -315,7 +315,13 @@ impl Palette {
                                     // What the row shows is part of its node's id:
                                     // a screen reader's click aimed at an entry
                                     // that has gone finds nothing (#1091).
-                                    let key = ("text3-palette-option", row, &e.label, &e.shortcut);
+                                    let key = (
+                                        "text3-palette-option",
+                                        self.mode as u8,
+                                        row,
+                                        &e.label,
+                                        &e.shortcut,
+                                    );
                                     let framed = ui
                                         .push_id(key, |ui| {
                                             egui::Frame::NONE
@@ -585,6 +591,16 @@ mod tests {
         assert!(!node.supports_action(Action::Click));
         assert_eq!(h.frame(&list, click(id)).0, None);
         assert!(h.palette.open);
+    }
+
+    /// The same name in another picker (Play and Delete Saved Macro).
+    #[test]
+    fn a_click_meant_for_another_picker_runs_nothing() {
+        let mut h = Harness::new();
+        h.palette.open(Mode::MacroPlaySaved);
+        let (id, _) = h.row(&["Tidy"], "Tidy");
+        h.palette.open(Mode::MacroDeleteSaved);
+        assert_eq!(h.frame(&["Tidy"], click(id)).0, None);
     }
 
     /// The reader aims at the tree of an earlier frame: another entry may
