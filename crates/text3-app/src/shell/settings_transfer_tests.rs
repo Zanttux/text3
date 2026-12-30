@@ -251,17 +251,27 @@ fn a_bad_file_or_a_backup_that_fails_changes_nothing() {
     new.settings.tab_width = 9;
     std::fs::write(&file, new.to_zip().unwrap()).unwrap();
     h.import(&file);
-    // The settings folder became a file: no backup can be written there.
-    std::fs::remove_dir(h.dir.path().join("config")).unwrap();
-    std::fs::write(h.dir.path().join("config"), "").unwrap();
+    // Nothing can be written in the settings folder: no backup.
+    let config = h.dir.path().join("config");
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::PermissionsExt;
+        let mode = |m| std::fs::set_permissions(&config, PermissionsExt::from_mode(m)).unwrap();
+        mode(0o555);
+        h.s.dialog = None;
+        h.s.finish_import();
+        mode(0o755);
+        let why = "Settings not imported: the present settings could not be saved first: ";
+        assert!(h.status().starts_with(why), "{}", h.status());
+        assert!(h.files().is_empty());
+        h.import(&file);
+    }
+    // The settings folder became a file.
+    std::fs::remove_dir(&config).unwrap();
+    std::fs::write(&config, "").unwrap();
     h.s.dialog = None;
     h.s.finish_import();
-    assert!(
-        h.status()
-            .starts_with("Settings not imported: the present settings could not be saved first: "),
-        "{}",
-        h.status()
-    );
+    assert!(h.status().starts_with("Settings not imported: "));
     assert_eq!(h.s.settings.tab_width, 4);
 }
 

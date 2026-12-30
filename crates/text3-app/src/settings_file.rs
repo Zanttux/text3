@@ -12,7 +12,7 @@ use std::io::{self, Read as _};
 use std::path::{Path, PathBuf};
 
 use crate::extinstall::{Names, check_path};
-use crate::macros::{MacroError, MacroStore};
+use crate::macros::MacroStore;
 use crate::settings::Settings;
 use crate::zipread::{self, MAX_ENTRIES, MAX_TOTAL, Refused};
 
@@ -103,18 +103,31 @@ impl Bundle {
         own.keep_own(&Settings::default());
         let mut out = Self {
             settings: own,
-            macros: MacroStore::load(dir),
+            macros: MacroStore::load_whole(dir)
+                .map_err(|e| ExportError::Read(dir.join(MACROS), e))?,
             files: BTreeMap::new(),
         };
         let mut room = MAX_TOTAL;
         for (_, folder, end) in FOLDERS {
-            let Ok(entries) = std::fs::read_dir(dir.join(folder)) else {
-                continue;
+            let folder_path = dir.join(folder);
+            let failed = |e| ExportError::Read(folder_path.clone(), e);
+            let entries = match std::fs::read_dir(&folder_path) {
+                Ok(entries) => entries,
+                Err(e) if e.kind() == io::ErrorKind::NotFound => continue,
+                Err(e) => return Err(failed(e)),
             };
-            for path in entries.filter_map(Result::ok).map(|e| e.path()) {
+            for entry in entries {
+                let path = entry.map_err(failed)?.path();
                 let name = path.file_name().unwrap_or_default().to_string_lossy();
-                if !name.ends_with(end) || !std::fs::metadata(&path).is_ok_and(|m| m.is_file()) {
+                if !name.ends_with(end) || name.starts_with('.') {
                     continue;
+                }
+                match std::fs::metadata(&path) {
+                    Ok(m) if m.is_file() => {}
+                    Ok(_) => continue,
+                    // A link to nothing.
+                    Err(e) if e.kind() == io::ErrorKind::NotFound => continue,
+                    Err(e) => return Err(ExportError::Read(path, e)),
                 }
                 if out.files.len() == MAX_ENTRIES {
                     return Err(ExportError::Refused(Refused::TooMany));
@@ -190,7 +203,7 @@ impl Bundle {
         let mut out = Self {
             settings: Settings::decode(settings).ok_or(ReadError::Other)?,
             macros: match text(MACROS) {
-                Some(t) => MacroStore::decode(t?),
+                Some(t) => MacroStore::decode_whole(t?).ok_or(ReadError::Other)?,
                 None => MacroStore::default(),
             },
             files: BTreeMap::new(),
@@ -224,6 +237,14 @@ pub struct Plan {
     pub counts: Vec<(Kind, usize, usize)>,
 }
 
+/// Why a file cannot be imported here.
+#[derive(Debug)]
+pub enum PlanError {
+    TooManyMacros,
+    /// With it, the settings could not be exported again.
+    Refused(Refused),
+}
+
 /// An import that failed. What is named in `left` could not be put back.
 #[derive(Debug)]
 pub struct ApplyError {
@@ -237,10 +258,15 @@ impl Plan {
     ///
     /// # Errors
     ///
-    /// When there would be too many macros.
-    pub fn new(new: &Bundle, now: &Bundle, own: &Settings) -> Result<Self, MacroError> {
+    /// When a limit would be passed.
+    pub fn new(new: &Bundle, now: &Bundle, own: &Settings, dir: &Path) -> Result<Self, PlanError> {
         let mut settings = new.settings.clone();
         settings.keep_own(own);
+        if settings.color_theme.is_some() && settings.color_theme == own.color_theme {
+            // Not in use, so not told: not changed either.
+            settings.theme = own.theme;
+        }
+        let mut all = now.clone();
         let mut counts = Vec::new();
         let mut files = Vec::new();
         for (kind, ..) in FOLDERS {
@@ -249,8 +275,18 @@ impl Plan {
                 if kind_of(path) != Some(kind) {
                     continue;
                 }
-                // One file on a system that ignores case.
-                let there = now.files.iter().find(|(p, _)| p.eq_ignore_ascii_case(path));
+                let there = now
+                    .files
+                    .get_key_value(path)
+                    .or_else(|| now.files.iter().find(|(p, _)| p.eq_ignore_ascii_case(path)))
+                    // One file on this disk by another name.
+                    .or_else(|| {
+                        let real = std::fs::canonicalize(dir.join(path)).ok()?;
+                        let same = |p: &str| std::fs::canonicalize(dir.join(p)).ok();
+                        now.files
+                            .iter()
+                            .find(|(p, _)| same(p).as_ref() == Some(&real))
+                    });
                 match there {
                     Some((_, old)) if old == bytes => continue,
                     Some(_) => replaced += 1,
@@ -258,6 +294,7 @@ impl Plan {
                 }
                 let path = there.map_or(path, |(p, _)| p);
                 files.push((path.clone(), bytes.clone()));
+                all.files.insert(path.clone(), bytes.clone());
             }
             counts.push((kind, added, replaced));
         }
@@ -269,9 +306,15 @@ impl Plan {
                 Some(_) => replaced += 1,
                 None => added += 1,
             }
-            macros.insert(&m.name, &m.steps)?;
+            macros
+                .insert(&m.name, &m.steps)
+                .map_err(|_| PlanError::TooManyMacros)?;
         }
         counts.push((Kind::Macros, added, replaced));
+        all.macros = macros.clone();
+        all.settings = settings.clone();
+        all.settings.keep_own(&Settings::default());
+        all.to_zip().map_err(PlanError::Refused)?;
         counts.retain(|(_, added, replaced)| added + replaced > 0);
         Ok(Self {
             settings,
@@ -299,11 +342,20 @@ impl Plan {
             if let Some(parent) = path.parent() {
                 std::fs::create_dir_all(parent)?;
             }
+            // A link stays one: the file it leads to is changed.
+            let path = std::fs::canonicalize(&path).unwrap_or(path);
             let permissions = std::fs::metadata(&path).ok().map(|m| m.permissions());
             text3_io::write_atomic(&path, bytes, permissions).map(drop)
         };
+        let old_macros = std::fs::read(dir.join(MACROS)).ok();
         let mut all = || -> io::Result<()> {
             for (path, bytes) in &self.files {
+                // Not told, so not replaced: it came since, or two of the
+                // names are one file here.
+                if !now.files.contains_key(path) && dir.join(path).symlink_metadata().is_ok() {
+                    let e = io::ErrorKind::AlreadyExists;
+                    return Err(io::Error::new(e, format!("{path}: {e}")));
+                }
                 write(path, bytes)?;
                 done.push(path);
             }
@@ -320,7 +372,9 @@ impl Plan {
             return Ok(());
         };
         let back = |path: &str| match now.files.get(path) {
-            _ if path == MACROS => now.macros.save(dir),
+            _ if path == MACROS && old_macros.is_some() => {
+                write(path, old_macros.as_deref().unwrap_or_default())
+            }
             Some(old) => write(path, old),
             None => std::fs::remove_file(dir.join(path)),
         };
@@ -445,6 +499,14 @@ mod tests {
         m
     }
 
+    fn bundle(files: &[(&str, &str)]) -> Bundle {
+        let files = files.iter().map(|(k, v)| ((*k).into(), (*v).into()));
+        Bundle {
+            files: files.collect(),
+            ..Bundle::default()
+        }
+    }
+
     /// Settings of another computer: something of every kind.
     fn other() -> (tempfile::TempDir, Settings) {
         let dir = tempfile::tempdir().unwrap();
@@ -534,7 +596,7 @@ mod tests {
             ..Settings::default()
         };
         let now = Bundle::collect(d, &own).unwrap();
-        let plan = Plan::new(&new, &now, &own).unwrap();
+        let plan = Plan::new(&new, &now, &own, d).unwrap();
         assert_eq!(
             plan.counts,
             [
@@ -558,7 +620,7 @@ mod tests {
         assert_eq!(saved.project_folder, own.project_folder);
         // Once more: nothing is left to do.
         let now = Bundle::collect(d, &saved).unwrap();
-        assert!(Plan::new(&new, &now, &saved).unwrap().is_empty(&saved));
+        assert!(Plan::new(&new, &now, &saved, d).unwrap().is_empty(&saved));
     }
 
     /// The last write fails: everything is as it was.
@@ -574,7 +636,7 @@ mod tests {
         write(d, "settings/x", "");
         let own = Settings::default();
         let now = Bundle::collect(d, &own).unwrap();
-        let plan = Plan::new(&new, &now, &own).unwrap();
+        let plan = Plan::new(&new, &now, &own, d).unwrap();
         let e = plan.apply(d, &now, &own).unwrap_err();
         assert!(e.left.is_empty(), "{e:?}");
         assert_eq!(Bundle::collect(d, &own).unwrap(), now);
@@ -656,6 +718,117 @@ mod tests {
             export(),
             Err(ExportError::Refused(Refused::TooBig))
         ));
+    }
+
+    /// Names that are one file on this disk (`Ö` and `ö` on macOS and
+    /// Windows): told as replaced, and there again after a failure.
+    #[test]
+    fn a_name_that_is_one_file_here_is_replaced_not_added() {
+        let dir = tempfile::tempdir().unwrap();
+        let d = dir.path();
+        write(d, "themes/öljy.theme", "mine");
+        let one_file = d.join("themes/Öljy.theme").exists();
+        let own = Settings::default();
+        let new = bundle(&[("themes/Öljy.theme", "new")]);
+        let now = Bundle::collect(d, &own).unwrap();
+        let plan = Plan::new(&new, &now, &own, d).unwrap();
+        let expected = if one_file { (0, 1) } else { (1, 0) };
+        assert_eq!(plan.counts, [(Kind::Themes, expected.0, expected.1)]);
+        // Failing after it: the settings cannot be written.
+        write(d, "settings/x", "");
+        let mut plan = plan;
+        plan.settings.tab_width = 9;
+        assert!(plan.apply(d, &now, &own).unwrap_err().left.is_empty());
+        assert_eq!(read(d, "themes/öljy.theme"), "mine");
+        // Two new ones that are one file here: refused, nothing is left.
+        let new = bundle(&[("themes/Ä.theme", "1"), ("themes/ä.theme", "2")]);
+        let plan = Plan::new(&new, &now, &own, d).unwrap();
+        if one_file {
+            assert!(plan.apply(d, &now, &own).unwrap_err().left.is_empty());
+            assert_eq!(Bundle::collect(d, &own).unwrap(), now);
+        }
+    }
+
+    /// Never so much that the settings could not be exported again: the
+    /// way back would be closed.
+    #[test]
+    fn an_import_stays_within_the_limits_of_an_export() {
+        let dir = tempfile::tempdir().unwrap();
+        for i in 0..100 {
+            write(dir.path(), &format!("themes/{i}.theme"), "x");
+        }
+        let mut new = Bundle::default();
+        for i in 0..200 {
+            let name = format!("recipes/{i}.t3recipe.json");
+            new.files.insert(name, b"x".to_vec());
+        }
+        let own = Settings::default();
+        let now = Bundle::collect(dir.path(), &own).unwrap();
+        assert!(matches!(
+            Plan::new(&new, &now, &own, dir.path()),
+            Err(PlanError::Refused(Refused::TooMany))
+        ));
+    }
+
+    /// A theme kept elsewhere and linked here stays there.
+    #[cfg(unix)]
+    #[test]
+    fn a_linked_file_is_changed_where_it_is() {
+        let dir = tempfile::tempdir().unwrap();
+        let d = dir.path();
+        write(d, "elsewhere", "old");
+        std::fs::create_dir(d.join("themes")).unwrap();
+        std::os::unix::fs::symlink("../elsewhere", d.join("themes/x.theme")).unwrap();
+        let own = Settings::default();
+        let now = Bundle::collect(d, &own).unwrap();
+        let plan = Plan::new(&bundle(&[("themes/x.theme", "new")]), &now, &own, d).unwrap();
+        plan.apply(d, &now, &own).unwrap();
+        assert_eq!(read(d, "elsewhere"), "new");
+        assert!(d.join("themes/x.theme").is_symlink());
+    }
+
+    /// What cannot be read whole is not left out in silence.
+    #[test]
+    fn unreadable_macros_are_told() {
+        let dir = tempfile::tempdir().unwrap();
+        let text = "text3-macros 1\nmacro A\ninsert a\nend\nmacro B\nfuture-step\nend\n";
+        write(dir.path(), "macros", text);
+        assert!(matches!(
+            Bundle::collect(dir.path(), &Settings::default()),
+            Err(ExportError::Read(path, _)) if path.ends_with("macros")
+        ));
+        let settings = Settings::default().encode();
+        let zip = pack(&[
+            (MARK, b"text3-settings 1\n"),
+            (SETTINGS, settings.as_bytes()),
+            (MACROS, text.as_bytes()),
+        ]);
+        assert_eq!(Bundle::read(&zip), Err(ReadError::Other));
+    }
+
+    /// The Finder's and other hidden files are not a person's themes.
+    #[test]
+    fn hidden_files_are_left_out() {
+        let dir = tempfile::tempdir().unwrap();
+        write(dir.path(), "themes/._x.theme", "from https://example.com");
+        let b = Bundle::collect(dir.path(), &Settings::default()).unwrap();
+        assert!(b.files.is_empty());
+    }
+
+    /// A failure leaves no macros file where there was none.
+    #[test]
+    fn a_failed_import_leaves_no_macros() {
+        let dir = tempfile::tempdir().unwrap();
+        let d = dir.path();
+        write(d, "settings/x", "");
+        let own = Settings::default();
+        let now = Bundle::collect(d, &own).unwrap();
+        let mut new = bundle(&[]);
+        new.macros = macros(&[("one", "1")]);
+        new.settings.tab_width = 9;
+        let plan = Plan::new(&new, &now, &own, d).unwrap();
+        assert!(plan.apply(d, &now, &own).unwrap_err().left.is_empty());
+        assert!(!d.join(MACROS).exists());
     }
 
     #[test]

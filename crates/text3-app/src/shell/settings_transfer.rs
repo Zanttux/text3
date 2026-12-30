@@ -2,7 +2,9 @@
 //! dialogs, one confirmation that tells what an import changes, and using
 //! the new settings. The file itself is `text3_app::settings_file`.
 
-use text3_app::settings_file::{self, ApplyError, Bundle, ExportError, Kind, Plan, ReadError};
+use text3_app::settings_file::{
+    self, ApplyError, Bundle, ExportError, Kind, Plan, PlanError, ReadError,
+};
 use text3_app::zipread::{MAX_ENTRIES, MAX_TOTAL, Refused};
 
 use super::extension_install::{Confirmation, package_text};
@@ -58,6 +60,10 @@ impl Shell {
             .ok_or_else(|| self.t("settings-theme-import-no-folder", &[]))?;
         Bundle::collect(dir, &self.settings).map_err(|e| match e {
             ExportError::Refused(r) => self.refused_reason(&r),
+            ExportError::Read(path, e) if e.kind() == std::io::ErrorKind::InvalidData => {
+                let why = self.t("extension-error-read", &[]);
+                format!("{}: {why}", path.display())
+            }
             ExportError::Read(path, e) => format!("{}: {e}", path.display()),
         })
     }
@@ -103,7 +109,11 @@ impl Shell {
     }
 
     fn plan(&self, new: &Bundle, now: &Bundle) -> Result<Plan, String> {
-        Plan::new(new, now, &self.settings).map_err(|_| self.t("settings-import-macros-full", &[]))
+        let dir = self.settings_dir.as_deref().unwrap_or(Path::new(""));
+        Plan::new(new, now, &self.settings, dir).map_err(|e| match e {
+            PlanError::TooManyMacros => self.t("settings-import-macros-full", &[]),
+            PlanError::Refused(r) => self.refused_reason(&r),
+        })
     }
 
     /// `None`: nothing would change.
@@ -247,7 +257,10 @@ impl Shell {
             })
         };
         let theme_l = match color_theme.as_deref() {
-            Some(id) => package_text(id.strip_prefix("user:").unwrap_or(id)),
+            Some(id) => match self.themes.list.iter().find(|t| t.id == id) {
+                Some(t) => package_text(&t.name),
+                None => package_text(id.strip_prefix("user:").unwrap_or(id)),
+            },
             None => t(match theme {
                 ThemeChoice::System => "settings-theme-system",
                 ThemeChoice::Light => "settings-theme-light",

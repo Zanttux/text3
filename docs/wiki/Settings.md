@@ -163,7 +163,8 @@ SHA-256. Turn one or all of them off, or remove one. See
   are first saved in the settings folder as `settings-before-import.zip`.
   To go back, import that file; what was added stays.
 - A file has at most 256 parts and 8 MB. If your settings folder holds
-  more, nothing is exported and Text³ says why.
+  more, nothing is exported and Text³ says why. The same goes for a file
+  whose name is not allowed on every system, such as `a:b.theme`: rename it.
 
 ## Where settings are stored
 
