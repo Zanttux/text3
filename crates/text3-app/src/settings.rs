@@ -177,6 +177,8 @@ pub struct Settings {
     pub column_guide: bool,
     /// Lines that show the depth of indentation (#1157).
     pub indent_guides: bool,
+    /// A bar of its colour under a colour value (#1158).
+    pub color_swatches: bool,
     pub guide_column: u16,
     /// Key mode Vim (#959; off = Standard, the default): the modal key
     /// layer of `text3_core::vim`, in the editor only.
@@ -267,6 +269,7 @@ impl Default for Settings {
             invisibles: false,
             column_guide: false,
             indent_guides: true,
+            color_swatches: true,
             guide_column: 80,
             minimap: false,
             vim_keys: false,
@@ -397,6 +400,9 @@ impl Settings {
         }
         if !self.indent_guides {
             out.push_str("indent_guides=false\n");
+        }
+        if !self.color_swatches {
+            out.push_str("color_swatches=false\n");
         }
         if self.column_guide {
             out.push_str("column_guide=true\n");
@@ -551,6 +557,7 @@ impl Settings {
                 "minimap" => s.minimap = v.parse().unwrap_or(false),
                 "mark_selected_word" => s.mark_word = v.parse().unwrap_or(true),
                 "indent_guides" => s.indent_guides = v.parse().unwrap_or(true),
+                "color_swatches" => s.color_swatches = v.parse().unwrap_or(true),
                 "column_guide" => s.column_guide = v.parse().unwrap_or(false),
                 "guide_column" => {
                     s.guide_column = v.parse().map_or(80, |n: u16| n.clamp(1, 500));
@@ -853,6 +860,7 @@ mod tests {
             invisibles: true,
             column_guide: true,
             indent_guides: false,
+            color_swatches: false,
             guide_column: 100,
             vim_keys: true,
             change_marks: false,

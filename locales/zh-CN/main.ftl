@@ -476,6 +476,7 @@ settings-minimap = 显示小地图
 settings-invisibles = 显示不可见字符
 settings-indent-guides = 显示缩进参考线
 settings-indent-guides-detail = 适用于代码、配置和数据文件。
+settings-color-swatches = 显示颜色样本
 settings-column-guide = 显示列参考线
 settings-guide-column = 参考线所在列
 settings-suggest-words = 输入代码时建议单词

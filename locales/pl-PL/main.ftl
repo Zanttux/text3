@@ -516,6 +516,7 @@ settings-minimap = Pokaż minimapę
 settings-invisibles = Pokaż niewidoczne znaki
 settings-indent-guides = Pokaż linie wcięć
 settings-indent-guides-detail = W plikach kodu, konfiguracji i danych.
+settings-color-swatches = Pokaż próbki kolorów
 settings-column-guide = Pokaż linię kolumny
 settings-guide-column = Kolumna linii
 settings-suggest-words = Podpowiadaj słowa podczas pisania kodu

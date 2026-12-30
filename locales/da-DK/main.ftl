@@ -490,6 +490,7 @@ settings-minimap = Vis minikort
 settings-invisibles = Vis usynlige tegn
 settings-indent-guides = Vis indrykningslinjer
 settings-indent-guides-detail = I kode-, konfigurations- og datafiler.
+settings-color-swatches = Vis farveprøver
 settings-column-guide = Vis en kolonnelinje
 settings-guide-column = Linjens kolonne
 settings-suggest-words = Foreslå ord, mens du skriver kode

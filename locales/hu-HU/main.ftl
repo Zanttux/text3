@@ -490,6 +490,7 @@ settings-minimap = Minitérkép megjelenítése
 settings-invisibles = Láthatatlan karakterek megjelenítése
 settings-indent-guides = Behúzási vonalak megjelenítése
 settings-indent-guides-detail = Kód-, konfigurációs és adatfájlokban.
+settings-color-swatches = Színminták megjelenítése
 settings-column-guide = Oszlopvonal megjelenítése
 settings-guide-column = A vonal oszlopa
 settings-suggest-words = Szavak javaslása kódírás közben

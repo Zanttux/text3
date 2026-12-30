@@ -506,6 +506,7 @@ settings-minimap = Show minimap
 settings-invisibles = Show invisible characters
 settings-indent-guides = Show indent guides
 settings-indent-guides-detail = In code, configuration and data files.
+settings-color-swatches = Show color swatches
 settings-column-guide = Show a column guide
 settings-guide-column = Guide column
 settings-suggest-words = Suggest words while typing in code

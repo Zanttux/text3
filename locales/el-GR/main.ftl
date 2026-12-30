@@ -490,6 +490,7 @@ settings-minimap = Εμφάνιση μικροχάρτη
 settings-invisibles = Εμφάνιση αόρατων χαρακτήρων
 settings-indent-guides = Εμφάνιση οδηγών εσοχής
 settings-indent-guides-detail = Σε αρχεία κώδικα, ρυθμίσεων και δεδομένων.
+settings-color-swatches = Εμφάνιση δειγμάτων χρώματος
 settings-column-guide = Εμφάνιση οδηγού στήλης
 settings-guide-column = Στήλη οδηγού
 settings-suggest-words = Πρόταση λέξεων κατά την πληκτρολόγηση κώδικα

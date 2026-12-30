@@ -476,6 +476,7 @@ settings-minimap = ミニマップを表示
 settings-invisibles = 不可視文字を表示
 settings-indent-guides = インデントガイドを表示
 settings-indent-guides-detail = コード、設定、データのファイルで有効です。
+settings-color-swatches = 色見本を表示
 settings-column-guide = 桁ガイドを表示
 settings-guide-column = ガイドの桁
 settings-suggest-words = コードの入力中に単語を候補表示

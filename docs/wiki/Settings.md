@@ -83,6 +83,7 @@ What is shown in and around the text.
 | Show indent guides | On | Thin lines at the start of indented lines show how deep each block is; the block the caret is in has a stronger line. The further rows of a wrapped line have none. In code, configuration and data files, not in Markdown and plain text. The same as **View › Show › Indent Guides**. |
 | Show a column guide | Off | A thin line in the text after a column, to see which lines are long. It does not wrap or change them. The same as **View › Show › Column Guide**. |
 | Guide column | 80 | Where the guide is, from 1 to 500. |
+| Show color swatches | On | A bar of the colour under values such as `#e5a13b`, `rgb(…)` and `hsl(…)`: in CSS, in attributes and style sheets of HTML and XML, in strings of JavaScript and TypeScript, and where a string of a JSON, TOML or YAML file is a colour. Named colours have none. |
 | Mark changed lines in the gutter | On | Marks the lines changed since the last commit, in files of a Git work tree. See [[Change marks]]. |
 | Mark other places of the selected word | On | Select a whole word, for example with a double-click: the same word is outlined where it is in view. Capital and small letters differ. Hidden while Find shows its matches; not with several cursors or on very long lines. |
 | Show the character and word count in the status bar | On | Click the count for character, word, line and byte counts. |
@@ -92,6 +93,7 @@ The paths are **Settings › View › Show minimap**,
 **Settings › View › Show indent guides**,
 **Settings › View › Show a column guide**,
 **Settings › View › Guide column**,
+**Settings › View › Show color swatches**,
 **Settings › View › Mark changed lines in the gutter**,
 **Settings › View › Mark other places of the selected word**
 and **Settings › View › Show the character and word count in the status bar**.

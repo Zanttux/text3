@@ -476,6 +476,7 @@ settings-minimap = 미니맵 표시
 settings-invisibles = 보이지 않는 문자 표시
 settings-indent-guides = 들여쓰기 안내선 표시
 settings-indent-guides-detail = 코드, 설정, 데이터 파일에서 작동합니다.
+settings-color-swatches = 색상 견본 표시
 settings-column-guide = 열 안내선 표시
 settings-guide-column = 안내선 열
 settings-suggest-words = 코드 입력 중 단어 제안

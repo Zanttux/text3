@@ -516,6 +516,7 @@ settings-minimap = Показывать мини-карту
 settings-invisibles = Показывать невидимые символы
 settings-indent-guides = Показывать линии отступов
 settings-indent-guides-detail = В файлах кода, конфигурации и данных.
+settings-color-swatches = Показывать образцы цветов
 settings-column-guide = Показывать линию столбца
 settings-guide-column = Столбец линии
 settings-suggest-words = Предлагать слова при вводе кода

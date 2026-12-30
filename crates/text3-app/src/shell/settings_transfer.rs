@@ -219,6 +219,7 @@ impl Shell {
             minimap,
             invisibles,
             indent_guides,
+            color_swatches,
             column_guide,
             guide_column,
             vim_keys,
@@ -342,6 +343,7 @@ impl Shell {
             ("settings-indent-guides", onoff(*indent_guides)),
             ("settings-column-guide", onoff(*column_guide)),
             ("settings-guide-column", guide_column.to_string()),
+            ("settings-color-swatches", onoff(*color_swatches)),
             (
                 "settings-keymode",
                 t(if *vim_keys {

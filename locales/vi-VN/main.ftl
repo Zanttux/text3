@@ -476,6 +476,7 @@ settings-minimap = Hiện bản đồ thu nhỏ
 settings-invisibles = Hiện ký tự ẩn
 settings-indent-guides = Hiện đường kẻ thụt lề
 settings-indent-guides-detail = Trong tệp mã, cấu hình và dữ liệu.
+settings-color-swatches = Hiện mẫu màu
 settings-column-guide = Hiện đường kẻ cột
 settings-guide-column = Cột của đường kẻ
 settings-suggest-words = Gợi ý từ khi gõ mã
