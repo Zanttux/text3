@@ -1741,7 +1741,7 @@ impl Shell {
 
     /// Run a text tool on the selection (or whole document) as one edit.
     fn run_tool(&mut self, action: MenuAction) {
-        use text3_tools::{Newline, json};
+        use text3_tools::{Newline, case::Style, json};
         let indent = self.settings.indent();
         let newline = self.editor().tool_newline();
         let ok = |s: String| Ok::<_, json::JsonError>(s);
@@ -1761,6 +1761,18 @@ impl Shell {
             MenuAction::SortLinesDesc => self
                 .editor_mut()
                 .transform(|t| ok(text3_tools::sort_lines(t, true))),
+            MenuAction::SortLinesNatural => self
+                .editor_mut()
+                .transform(|t| ok(text3_tools::sort_lines_natural(t))),
+            MenuAction::SortLinesIgnoringCase => self
+                .editor_mut()
+                .transform(|t| ok(text3_tools::sort_lines_ignoring_case(t))),
+            MenuAction::TitleCase => Ok(self.editor_mut().change_case(Style::Title)),
+            MenuAction::CamelCase => Ok(self.editor_mut().change_case(Style::Camel)),
+            MenuAction::PascalCase => Ok(self.editor_mut().change_case(Style::Pascal)),
+            MenuAction::SnakeCase => Ok(self.editor_mut().change_case(Style::Snake)),
+            MenuAction::KebabCase => Ok(self.editor_mut().change_case(Style::Kebab)),
+            MenuAction::ConstantCase => Ok(self.editor_mut().change_case(Style::Constant)),
             MenuAction::UniqueLines => self
                 .editor_mut()
                 .transform(|t| ok(text3_tools::unique_lines(t))),
