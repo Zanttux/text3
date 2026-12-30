@@ -27,6 +27,18 @@ const LINES_KEPT: usize = 4096;
 
 type Loaded = (String, Result<Box<dyn Engine + Send>, String>);
 
+/// The engine of one more of the user's languages (#1087), asked for only
+/// once a word is wrong in the first one.
+enum More {
+    Loading(Receiver<Loaded>),
+    Ready(Box<dyn Engine + Send>),
+    Failed,
+}
+
+/// What the languages checked depend on: the setting, else the interface
+/// language and how many languages the engine offers.
+type OrderKey = (Option<String>, String, usize);
+
 /// Underlines a view showed: tab, lines read, revision, ranges.
 type Shown = (TabId, Range<usize>, Revision, Vec<Range<usize>>);
 
@@ -72,6 +84,12 @@ pub(super) struct SpellState {
     loading: Option<(String, Receiver<Loaded>)>,
     /// The language whose engine could not be made, and why.
     failed: Option<(String, String)>,
+    /// The languages checked, best first, and what they were chosen from.
+    order: Option<(OrderKey, Vec<String>)>,
+    /// The engines of the languages after the first.
+    more: HashMap<String, More>,
+    /// Languages of `order` whose engine could not be made.
+    given_up: Vec<String>,
     cache: Cache,
     personal: Option<Personal>,
     /// Ignore in This Document (this session only).
@@ -112,6 +130,15 @@ pub(super) struct SpellState {
     /// The languages the system offers, instead of asking it (tests).
     #[cfg(test)]
     system_langs: Option<Vec<String>>,
+    /// The user's languages in the system (tests: none unless set).
+    #[cfg(test)]
+    user_locales: Vec<String>,
+    /// Engines to make instead of the system's: language and its words
+    /// (`None`: cannot be made), and the languages asked for.
+    #[cfg(test)]
+    fakes: HashMap<String, Option<Vec<&'static str>>>,
+    #[cfg(test)]
+    made: Vec<String>,
     /// Engine time per frame instead of `BUDGET` (tests: wall-clock time
     /// runs out under load, #503).
     #[cfg(test)]
@@ -271,6 +298,16 @@ fn block_inline_skips(
         .collect()
 }
 
+/// Whether this frame has a key press or typed text.
+fn has_key_press(ctx: &egui::Context) -> bool {
+    use egui::Event;
+    ctx.input(|i| {
+        i.events
+            .iter()
+            .any(|e| matches!(e, Event::Key { .. } | Event::Text(_) | Event::Ime(_)))
+    })
+}
+
 impl std::fmt::Debug for SpellState {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
         f.write_str("SpellState")
@@ -304,7 +341,7 @@ impl Shell {
             .is_some_and(|t| !t.viewer && Self::spell_default(&t.editor))
     }
 
-    /// The engine language: the setting, else the interface language.
+    /// The languages the engine offers.
     pub(super) fn spell_languages(&mut self) -> &[String] {
         #[cfg(test)]
         if let Some(fake) = &self.spell.system_langs {
@@ -331,11 +368,181 @@ impl Shell {
     }
 
     fn spell_language(&mut self) -> Option<String> {
-        if let Some(l) = self.settings.spelling_language.clone() {
-            return Some(l);
+        let order = self.spell_order();
+        order
+            .iter()
+            .find(|l| !self.spell.given_up.contains(l))
+            .or(order.last())
+            .cloned()
+    }
+
+    /// The languages to check in, best first (#1087): the one set, else the
+    /// interface language and the user's languages in the system, as far as
+    /// there are dictionaries.
+    fn spell_order(&mut self) -> Vec<String> {
+        let key: OrderKey = match self.settings.spelling_language.clone() {
+            Some(l) => (Some(l), String::new(), 0),
+            None => {
+                let offered = self.spell_languages().len();
+                (None, self.l10n.locale().to_string(), offered)
+            }
+        };
+        if let Some((k, order)) = &self.spell.order
+            && *k == key
+        {
+            return order.clone();
         }
-        let locale = self.l10n.locale();
-        spell::match_language(&locale, self.spell_languages())
+        let order = match &key {
+            (Some(l), ..) => vec![l.clone()],
+            (None, locale, _) => {
+                let mut wanted = vec![locale.clone()];
+                #[cfg(not(test))]
+                {
+                    wanted.extend(sys_locale::get_locales());
+                    wanted.extend(text3_platform::format_locale());
+                }
+                #[cfg(test)]
+                wanted.extend(self.spell.user_locales.iter().cloned());
+                spell::auto_languages(&wanted, self.spell_languages())
+            }
+        };
+        let old = self.spell.order.replace((key, order.clone()));
+        if old.is_some_and(|(_, old)| old != order) {
+            self.spell_engine_changed();
+            self.spell.more.clear();
+            self.spell.given_up.clear();
+        }
+        order
+    }
+
+    fn make_engine(&mut self, lang: &str) -> Result<Box<dyn Engine + Send>, String> {
+        #[cfg(test)]
+        if let Some(fake) = self.spell.fakes.get(lang) {
+            self.spell.made.push(lang.to_owned());
+            return match fake {
+                Some(words) => Ok(Box::new(tests::Words(words.clone()))),
+                None => Err("no dictionary".into()),
+            };
+        }
+        spell::engine_for(lang)
+    }
+
+    /// Whether an engine for `lang` is made at once, on this thread: the
+    /// system's checker (NSSpellChecker, Windows' Spell Checking API).
+    fn made_here(&self, _lang: &str) -> bool {
+        #[cfg(test)]
+        if self.spell.fakes.contains_key(_lang) {
+            return true;
+        }
+        cfg!(any(target_os = "macos", windows))
+    }
+
+    /// Read the dictionary of `lang` in the background.
+    fn load_engine(ctx: &egui::Context, lang: &str) -> Option<Receiver<Loaded>> {
+        let (tx, rx) = std::sync::mpsc::channel();
+        let wake = ctx.clone();
+        let l = lang.to_owned();
+        std::thread::Builder::new()
+            .name("text3-spell".into())
+            .spawn(move || {
+                let r = spell::engine_for(&l);
+                let _ = tx.send((l, r));
+                wake.request_repaint();
+            })
+            .ok()
+            .map(|_| rx)
+    }
+
+    /// The engine of `lang` could not be made: another language of the
+    /// user's takes its place. Returns whether there is one.
+    fn spell_give_up(&mut self, lang: String, why: String) -> bool {
+        self.spell.given_up.push(lang.clone());
+        self.spell.failed = Some((lang.clone(), why));
+        self.spell_language().is_some_and(|next| next != lang)
+    }
+
+    /// Whether `word` is right in `lang`, one of the languages after the
+    /// first. `None` while its engine is not there yet; `wait` waits for it.
+    fn more_ok(&mut self, lang: &str, word: &str, wait: bool) -> Option<bool> {
+        if !self.spell.more.contains_key(lang) {
+            // As for the first engine: not in a frame with a key press.
+            if !wait && has_key_press(&self.ctx) {
+                return None;
+            }
+            let state = if self.made_here(lang) {
+                self.make_engine(lang).map_or(More::Failed, More::Ready)
+            } else {
+                Self::load_engine(&self.ctx, lang).map_or(More::Failed, More::Loading)
+            };
+            self.spell.more.insert(lang.to_owned(), state);
+        }
+        let state = self.spell.more.get_mut(lang)?;
+        if let More::Loading(rx) = state {
+            use std::sync::mpsc::TryRecvError;
+            let got = if wait {
+                rx.recv().map_err(|_| TryRecvError::Disconnected)
+            } else {
+                rx.try_recv()
+            };
+            *state = match got {
+                Ok((_, Ok(engine))) => More::Ready(engine),
+                Err(TryRecvError::Empty) => return None,
+                Ok((_, Err(_))) | Err(TryRecvError::Disconnected) => More::Failed,
+            };
+        }
+        match state {
+            More::Ready(engine) => Some(engine.check(word)),
+            _ => Some(false),
+        }
+    }
+
+    /// Suggestions for `word` at `at` in tab `id`, from the language that
+    /// knows the most of the words around it, else the first.
+    fn spell_suggest(&mut self, id: TabId, at: &Range<usize>, word: &str) -> Vec<String> {
+        const AROUND: usize = 300;
+        let order = self.spell_order();
+        let mut near = Vec::new();
+        let several = self
+            .spell
+            .more
+            .values()
+            .any(|m| matches!(m, More::Ready(_)));
+        if several && let Some(i) = self.ws.position(id) {
+            let rope = self.ws.tabs()[i].editor.document().rope();
+            let (a, b) = (
+                at.start.saturating_sub(AROUND),
+                (at.end + AROUND).min(rope.len_chars()),
+            );
+            let chars: Vec<char> = rope.slice(a..b).chars().collect();
+            let text: String = chars.iter().collect();
+            near = spell::words(&text)
+                .into_iter()
+                .map(|r| chars[r].iter().collect::<String>())
+                .filter(|w| w != word)
+                .collect();
+        }
+        let Some((_, first)) = self.spell.engine.as_mut() else {
+            return Vec::new();
+        };
+        let mut known = near.iter().filter(|w| first.check(w)).count();
+        let mut best = None;
+        for lang in &order {
+            if let Some(More::Ready(engine)) = self.spell.more.get_mut(lang) {
+                let n = near.iter().filter(|w| engine.check(w)).count();
+                if n > known {
+                    (known, best) = (n, Some(lang));
+                }
+            }
+        }
+        match best.and_then(|l| self.spell.more.get_mut(l)) {
+            Some(More::Ready(engine)) => engine.suggest(word),
+            _ => self
+                .spell
+                .engine
+                .as_mut()
+                .map(|(_, e)| e.suggest(word))
+                .unwrap_or_default(),
+        }
     }
 
     /// Whether spell check is known to have nothing to check with: no
@@ -365,14 +572,7 @@ impl Shell {
             && !wait
             && self.spell.engine.is_none()
             && self.spell.loading.is_none()
-            && ctx.input(|i| {
-                i.events.iter().any(|e| {
-                    matches!(
-                        e,
-                        egui::Event::Key { .. } | egui::Event::Text(_) | egui::Event::Ime(_)
-                    )
-                })
-            })
+            && has_key_press(ctx)
         {
             ctx.request_repaint_after(Duration::from_millis(300));
             return false;
@@ -401,14 +601,18 @@ impl Shell {
                             self.spell.engine = Some((l, e));
                             return true;
                         }
-                        Err(why) => self.spell.failed = Some((l, why)),
+                        Err(why) => {
+                            if self.spell_give_up(l, why) {
+                                return self.spell_ready(ctx, wait);
+                            }
+                        }
                     }
                 }
                 return false;
             }
             self.spell.loading = None;
         }
-        if cfg!(any(target_os = "macos", windows)) {
+        if self.made_here(&lang) {
             // Made on the main thread: not in the first frame, so the window
             // shows first, but right after it rather than after a fixed
             // delay. A late load was one more frame half a second after
@@ -419,31 +623,20 @@ impl Shell {
             }
             // The system's checker (NSSpellChecker, Windows' Spell Checking
             // API): made here, used on this (the main) thread.
-            match spell::engine_for(&lang) {
+            match self.make_engine(&lang) {
                 Ok(e) => {
                     self.spell_engine_changed();
                     self.spell.engine = Some((lang, e));
                     return true;
                 }
                 Err(why) => {
-                    self.spell.failed = Some((lang, why));
-                    return false;
+                    return self.spell_give_up(lang, why) && self.spell_ready(ctx, wait);
                 }
             }
         }
         // A Hunspell dictionary takes a moment to read: in the background,
         // started at once so it is ready soon after the first frame.
-        let (tx, rx) = std::sync::mpsc::channel();
-        let wake = ctx.clone();
-        let l = lang.clone();
-        let spawned = std::thread::Builder::new()
-            .name("text3-spell".into())
-            .spawn(move || {
-                let r = spell::engine_for(&l);
-                let _ = tx.send((l, r));
-                wake.request_repaint();
-            });
-        if spawned.is_ok() {
+        if let Some(rx) = Self::load_engine(ctx, &lang) {
             self.spell.loading = Some((lang, rx));
         }
         if wait {
@@ -489,8 +682,21 @@ impl Shell {
         if budget.is_some_and(|deadline| Instant::now() > deadline) {
             return None;
         }
-        let (_, engine) = self.spell.engine.as_mut()?;
-        let ok = engine.check(word);
+        let (first, engine) = self.spell.engine.as_mut()?;
+        let mut ok = engine.check(word);
+        if !ok && self.settings.spelling_language.is_none() {
+            // Right in any of the user's languages is right.
+            let first = first.clone();
+            for lang in self.spell_order() {
+                if lang == first || self.spell.given_up.contains(&lang) {
+                    continue;
+                }
+                if self.more_ok(&lang, word, budget.is_none())? {
+                    ok = true;
+                    break;
+                }
+            }
+        }
         self.spell.cache.put(word, ok);
         Some(ok)
     }
@@ -856,7 +1062,9 @@ impl Shell {
         if self.spell.lines.len() > text3_app::panes::MAX_PANES {
             self.spell.lines.remove(0);
         }
-        if pending {
+        // A dictionary being read asks for the next frame itself.
+        let reading = |m: &More| matches!(m, More::Loading(_));
+        if pending && !self.spell.more.values().any(reading) {
             ctx.request_repaint();
         }
         let at_caret = out
@@ -881,12 +1089,7 @@ impl Shell {
             let suggestions = match &self.spell.suggest {
                 Some((w, s)) if *w == word => s.clone(),
                 _ => {
-                    let mut s = self
-                        .spell
-                        .engine
-                        .as_mut()
-                        .map(|(_, e)| e.suggest(&word))
-                        .unwrap_or_default();
+                    let mut s = self.spell_suggest(id, &r, &word);
                     s.truncate(5);
                     self.spell.suggest = Some((word.clone(), s.clone()));
                     s
@@ -1179,14 +1382,9 @@ impl Shell {
     /// Select the misspelled `word` at `range`, show it and read it out
     /// with its suggestions.
     fn show_misspelling(&mut self, id: TabId, range: Range<usize>, word: String) {
+        let mut sugg = self.spell_suggest(id, &range, &word);
         self.editor_mut().select(range);
         self.active_view(id).reveal();
-        let mut sugg = self
-            .spell
-            .engine
-            .as_mut()
-            .map(|(_, e)| e.suggest(&word))
-            .unwrap_or_default();
         sugg.truncate(3);
         let msg = if sugg.is_empty() {
             self.t("spell-misspelled-no-suggestions", &[("word", word.into())])
@@ -1273,7 +1471,7 @@ mod tests {
     use text3_i18n::Localizer;
 
     /// Knows a fixed word list.
-    struct Words(Vec<&'static str>);
+    pub(super) struct Words(pub Vec<&'static str>);
     impl Engine for Words {
         fn check(&mut self, w: &str) -> bool {
             self.0.iter().any(|x| x.eq_ignore_ascii_case(w))
@@ -2000,6 +2198,119 @@ mod tests {
         s.spell.budget = Some(Duration::from_secs(24 * 3600));
         let (bad, _) = s.spell_view(&ctx, id, 0..1);
         assert_eq!(bad, [0..3, 4..7, 8..13, 14..18]);
+    }
+
+    /// An English interface and the system languages `user`, with fake
+    /// dictionaries for English and Finnish (#1087).
+    fn automatic(text: &str, user: &[&str]) -> (Shell, egui::Context) {
+        let (mut s, ctx) = unloaded();
+        s.settings.spelling_language = None;
+        s.spell.budget = Some(Duration::from_secs(24 * 3600));
+        s.spell.system_langs = Some(vec!["en_US".into(), "fi_FI".into()]);
+        s.spell.user_locales = user.iter().map(|l| l.to_string()).collect();
+        let en = vec!["this", "is", "text", "near", "house"];
+        let fi = vec!["tämä", "on", "teksti", "talo", "vieressä"];
+        s.spell.fakes = [("en_US", en), ("fi_FI", fi)]
+            .map(|(l, w)| (l.to_owned(), Some(w)))
+            .into();
+        s.editor_mut().replace_range(0..0, text);
+        s.editor_mut().select(0..0);
+        (s, ctx)
+    }
+
+    fn wrong(s: &mut Shell, ctx: &egui::Context) -> Vec<String> {
+        let id = s.ws.active().id;
+        let (marks, _) = settled(s, ctx, id, &[]);
+        let rope = s.editor().document().rope().clone();
+        marks
+            .into_iter()
+            .map(|r| rope.slice(r).to_string())
+            .collect()
+    }
+
+    #[test]
+    fn words_of_every_language_of_the_user_are_right() {
+        let text = "this is text\ntämä on teksti\nwrold talp";
+        let (mut s, ctx) = automatic(text, &["fi-FI", "en-US"]);
+        assert_eq!(wrong(&mut s, &ctx), ["wrold", "talp"]);
+        assert_eq!(s.spell.made, ["en_US", "fi_FI"]);
+        // Next Spelling Error goes by the same.
+        s.next_spelling_error(&ctx, true);
+        assert_eq!(s.editor().selections().primary().range(), 28..33);
+    }
+
+    #[test]
+    fn another_language_is_loaded_only_for_a_word_wrong_in_the_first() {
+        let (mut s, ctx) = automatic("this is text", &["fi-FI"]);
+        assert!(wrong(&mut s, &ctx).is_empty());
+        assert_eq!(s.spell.made, ["en_US"]);
+    }
+
+    #[test]
+    fn a_language_chosen_in_settings_is_the_only_one() {
+        let (mut s, ctx) = automatic("this teksti", &["fi-FI"]);
+        assert!(wrong(&mut s, &ctx).is_empty());
+        // What Finnish accepted is not remembered as right.
+        s.settings.spelling_language = Some("en_US".into());
+        assert_eq!(wrong(&mut s, &ctx), ["teksti"]);
+        s.settings.spelling_language = None;
+        assert!(wrong(&mut s, &ctx).is_empty());
+    }
+
+    #[test]
+    fn a_language_without_an_engine_is_passed_over() {
+        for broken in ["en_US", "fi_FI"] {
+            let (mut s, ctx) = automatic("this teksti", &["fi-FI"]);
+            s.spell.fakes.insert(broken.into(), None);
+            let id = s.ws.active().id;
+            // The first frame finds out.
+            s.spell_view(&ctx, id, 0..3);
+            let left = if broken == "en_US" { "this" } else { "teksti" };
+            assert_eq!(wrong(&mut s, &ctx), [left], "{broken}");
+            assert!(s.spell.made.len() <= 2, "asked again: {:?}", s.spell.made);
+        }
+        // None at all: said to be unavailable, no line read again.
+        let (mut s, ctx) = automatic("this teksti", &["fi-FI"]);
+        s.spell.fakes.values_mut().for_each(|f| *f = None);
+        let id = s.ws.active().id;
+        for _ in 0..3 {
+            s.spell_view(&ctx, id, 0..3);
+        }
+        assert!(s.spell_unavailable());
+        assert_eq!(s.spell.made.len(), 2);
+    }
+
+    #[test]
+    fn suggestions_come_from_the_language_of_the_text_around() {
+        struct Named(Vec<&'static str>, &'static str);
+        impl Engine for Named {
+            fn check(&mut self, w: &str) -> bool {
+                self.0.contains(&w)
+            }
+            fn suggest(&mut self, _w: &str) -> Vec<String> {
+                vec![self.1.into()]
+            }
+        }
+        for (text, want) in [
+            ("tämä on tekst vieressä", "suomi"),
+            ("this is tekst near", "english"),
+            ("tekst", "english"),
+        ] {
+            let (mut s, ctx) = automatic(text, &["fi-FI"]);
+            wrong(&mut s, &ctx);
+            let en = Named(vec!["this", "is", "near"], "english");
+            let fi = Named(vec!["tämä", "on", "vieressä"], "suomi");
+            s.spell.engine = Some(("en_US".into(), Box::new(en)));
+            s.spell.more = [("fi_FI".to_owned(), More::Ready(Box::new(fi)))].into();
+            let id = s.ws.active().id;
+            let at = text.find("tekst").unwrap();
+            let at = text[..at].chars().count();
+            assert_eq!(
+                s.spell_suggest(id, &(at..at + 5), "tekst"),
+                [want],
+                "{text}"
+            );
+        }
     }
 
     #[test]
