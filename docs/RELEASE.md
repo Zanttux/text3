@@ -126,6 +126,27 @@ CLI: `text3 [FILE…]`, `text3 --diff LEFT RIGHT`, `--version`, `--help`,
 (`--` ends options). Proposed: `--new`; `--tail` later. No shell interpolation of paths. Importing Notepad++
 settings requires consent and never modifies the originals.
 
+## Flatpak (#782)
+`scripts/make-flatpak.py OUTDIR --tag vX.Y.Z` writes the manifest and the
+list of crates for Flathub (`io.github.zanttux.text3.json`,
+`cargo-sources.json`); without `--tag` it builds the working folder. How it
+is built and what it may reach is in `packaging/linux/flatpak.json`: the
+user's files and the display, no network. It is a store build
+(`--features store`): Flathub updates it, so there is no update check. Git
+features (marks from the index, staging) need a `git` program, which the
+runtime may not have; Text³ then works as on a system without Git.
+
+The Package workflow builds, installs and starts it on pull requests that
+change packaging. On a Linux computer:
+
+    flatpak-builder --user --install --install-deps-from=flathub \
+      --force-clean build OUTDIR/io.github.zanttux.text3.json
+
+Owner steps, at launch: a pull request to `flathub/flathub` with the two
+files, and the app's verification on flathub.org. From then on every
+release needs the two files made again for the new tag in Flathub's own
+repository of the app.
+
 ## winget (#377)
 
 `packaging/windows/winget/` holds the manifest for `Zanttux.Text3`. It is

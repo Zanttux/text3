@@ -5,8 +5,9 @@ pub mod bookmarks;
 pub mod cli;
 pub mod completion;
 
-/// A store build (`--features store`): the Mac App Store app (#79) and
-/// the Microsoft Store MSIX (`scripts/make-msix.py`). Updates come from the
+/// A store build (`--features store`): the Mac App Store app (#79), the
+/// Microsoft Store MSIX (`scripts/make-msix.py`) and the Flatpak
+/// (`scripts/make-flatpak.py`). Updates come from the
 /// store and the store sets the system defaults. For what only the Mac
 /// App Store's sandbox needs, use [`MAC_STORE`].
 pub const STORE: bool = cfg!(feature = "store");

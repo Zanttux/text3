@@ -27,9 +27,8 @@ macOS NSSpellChecker through audited shims in text3-platform (main thread
 only: the shell checks visible lines in batches with a 4 ms budget per
 frame); Linux Hunspell `.aff`/`.dic` files in /usr/share/hunspell or
 /usr/share/myspell, read by the pure-Rust `spellbook` crate (MPL-2.0) on a
-background thread; Windows ISpellChecker (COM) is planned. A Linux
-Flatpak would not see /usr/share/hunspell and would need the dictionaries
-as an extension. The engine is loaded only once a checked tab is shown,
+background thread; Windows ISpellChecker (COM) is planned. The Flatpak
+reads the system's dictionaries under /run/host/usr/share. The engine is loaded only once a checked tab is shown,
 after start-up; answers are cached per word.
 
 ## Invariants

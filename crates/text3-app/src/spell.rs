@@ -433,11 +433,15 @@ pub trait Engine {
     fn learn(&mut self, _word: &str) {}
 }
 
-/// Where Linux keeps Hunspell dictionaries.
+/// Where Linux keeps Hunspell dictionaries; under `/run/host` the
+/// system's, seen from inside Flatpak (#782).
 pub const HUNSPELL_DIRS: &[&str] = &[
     "/usr/share/hunspell",
     "/usr/share/myspell",
     "/usr/share/myspell/dicts",
+    "/run/host/usr/share/hunspell",
+    "/run/host/usr/share/myspell",
+    "/run/host/usr/share/myspell/dicts",
 ];
 
 /// The installed Hunspell dictionaries (language code → .dic path).
