@@ -591,10 +591,15 @@ compare-file-failed = Kan niet vergelijken met { $name }: { $reason }
 cli-help =
     Gebruik:
       text3 [BESTAND…]              bestanden openen
+      text3 BESTAND:12:5            een bestand op een regel en kolom openen
+      text3 --wait BESTAND          wachten tot de bestanden zijn gesloten
+      text3 -                       de uitvoer van een ander programma openen
       text3 --diff LINKS RECHTS     twee bestanden naast elkaar vergelijken
       text3 --version               de versie tonen
       text3 --help                  deze hulp tonen
     Gebruik -- vóór bestandsnamen die met een streepje beginnen.
+input-too-large = De invoer is groter dan { $size } MB en is niet geopend.
+input-unreadable = De invoer kan niet als UTF-8- of UTF-16-tekst worden gelezen.
 cli-unknown-option = Onbekende optie { $option }.
 cli-diff-needs-two = --diff heeft twee bestanden nodig: text3 --diff LINKS RECHTS
 window-move-tab-left = Tabblad naar links verplaatsen

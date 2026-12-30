@@ -46,6 +46,18 @@ unchanged.
   unsaved changes. **Rename File** in the command palette does the same
   for the file you are editing.
 - From a terminal: `text3 FILE…`. `text3 --help` lists all options.
+  - `text3 notes.txt:12` opens the file at line 12, `notes.txt:12:5` also
+    at column 5.
+  - `some-command | text3 -` opens what the command prints as a new,
+    unsaved document (UTF-8 or UTF-16, up to 256 MB).
+  - `text3 --wait FILE` returns when you have closed the file. This lets
+    other programs use Text³ as their editor, for example Git:
+    `git config --global core.editor "text3 --wait"`. The window is
+    separate from your other tabs, and closing it asks about unsaved
+    changes.
+  - On macOS the command is
+    `"/Applications/Text³.app/Contents/MacOS/text3"`. The Mac App Store
+    version may open only files you chose yourself, so it cannot do this.
 
 Text³ opens UTF-8 and UTF-16 files directly. For other encodings, such
 as Windows-1252 or Shift_JIS, it detects the encoding when it is sure,

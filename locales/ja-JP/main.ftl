@@ -570,10 +570,15 @@ compare-file-failed = { $name } と比較できませんでした: { $reason }
 cli-help =
     使い方:
       text3 [ファイル…]      ファイルを開く
+      text3 ファイル:12:5    行と桁を指定してファイルを開く
+      text3 --wait ファイル  ファイルが閉じられるまで待つ
+      text3 -                別のプログラムの出力を開く
       text3 --diff 左 右     2 つのファイルを並べて比較
       text3 --version        バージョンを表示
       text3 --help           このヘルプを表示
     ダッシュで始まるファイル名の前には -- を付けてください。
+input-too-large = 入力が { $size } MB を超えているため、開きませんでした。
+input-unreadable = 入力を UTF-8 または UTF-16 のテキストとして読み取れませんでした。
 cli-unknown-option = 不明なオプション { $option }。
 cli-diff-needs-two = --diff には 2 つのファイルが必要です: text3 --diff 左 右
 window-move-tab-left = タブを左に移動

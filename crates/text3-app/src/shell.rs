@@ -111,6 +111,7 @@ mod floating_windows;
 mod fonts_glue;
 #[cfg(test)]
 mod frame_bench;
+mod from_terminal;
 mod goto_anything;
 mod goto_palette;
 mod history_ui;
@@ -658,6 +659,8 @@ fn paint_chevron(painter: &egui::Painter, c: egui::Pos2, right: bool, stroke: eg
 
 pub struct Shell {
     ws: Workspace,
+    /// What the command line asked for (#1131).
+    terminal: from_terminal::FromTerminal,
     views: HashMap<TabId, EditorView>,
     l10n: Localizer,
     dialog: Option<Dialog>,
@@ -1435,6 +1438,7 @@ impl Shell {
             native_window: Default::default(),
             terminating: false,
             deferred_opens: Vec::new(),
+            terminal: Default::default(),
             hot_exited: Vec::new(),
             owner: None,
             tab_in_view: None,
@@ -2324,6 +2328,7 @@ impl eframe::App for Shell {
         // open (a cancelled Save As, a save that hit a conflict, …) is
         // over: the next attempt starts afresh.
         self.end_unfinished_quit();
+        self.poll_terminal(&ctx);
         // A close a signal asked for (#616) is not stopped either: unlike
         // `allow_close`, on_exit still records the session then.
         if ctx.input(|i| i.viewport().close_requested()) && !self.allow_close && !self.terminating {

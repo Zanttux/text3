@@ -631,10 +631,15 @@ compare-file-failed = Nie można porównać z { $name }: { $reason }
 cli-help =
     Użycie:
       text3 [PLIK…]               otwórz pliki
+      text3 PLIK:12:5             otwórz plik w podanym wierszu i kolumnie
+      text3 --wait PLIK           czekaj, aż pliki zostaną zamknięte
+      text3 -                     otwórz dane wyjściowe innego programu
       text3 --diff LEWY PRAWY     porównaj dwa pliki obok siebie
       text3 --version             pokaż wersję
       text3 --help                pokaż tę pomoc
     Użyj -- przed nazwami plików zaczynającymi się od myślnika.
+input-too-large = Dane wejściowe przekraczają { $size } MB i nie zostały otwarte.
+input-unreadable = Nie można odczytać danych wejściowych jako tekstu UTF-8 lub UTF-16.
 cli-unknown-option = Nieznana opcja { $option }.
 cli-diff-needs-two = --diff wymaga dwóch plików: text3 --diff LEWY PRAWY
 window-move-tab-left = Przenieś kartę w lewo

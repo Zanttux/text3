@@ -570,10 +570,15 @@ compare-file-failed = 無法與 { $name } 比較：{ $reason }
 cli-help =
     用法：
       text3 [檔案…]          開啟檔案
+      text3 檔案:12:5        在指定的行與欄開啟檔案
+      text3 --wait 檔案      等待檔案關閉
+      text3 -                開啟其他程式的輸出
       text3 --diff 左 右     並排比較兩個檔案
       text3 --version        顯示版本
       text3 --help           顯示此說明
     以連字號開頭的檔案名稱前請使用 --。
+input-too-large = 輸入超過 { $size } MB，未開啟。
+input-unreadable = 無法將輸入讀取為 UTF-8 或 UTF-16 文字。
 cli-unknown-option = 未知的選項 { $option }。
 cli-diff-needs-two = --diff 需要兩個檔案：text3 --diff 左 右
 window-move-tab-left = 向左移動標籤頁

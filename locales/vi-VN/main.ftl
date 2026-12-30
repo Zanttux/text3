@@ -570,10 +570,15 @@ compare-file-failed = Không thể so sánh với { $name }: { $reason }
 cli-help =
     Cách dùng:
       text3 [TỆP…]               mở tệp
+      text3 TỆP:12:5             mở tệp tại một dòng và cột
+      text3 --wait TỆP           đợi đến khi các tệp được đóng
+      text3 -                    mở kết quả của chương trình khác
       text3 --diff TRÁI PHẢI     so sánh hai tệp cạnh nhau
       text3 --version            hiển thị phiên bản
       text3 --help               hiển thị trợ giúp này
     Dùng -- trước tên tệp bắt đầu bằng dấu gạch ngang.
+input-too-large = Dữ liệu vào lớn hơn { $size } MB nên không được mở.
+input-unreadable = Không thể đọc dữ liệu vào dưới dạng văn bản UTF-8 hoặc UTF-16.
 cli-unknown-option = Tùy chọn không xác định { $option }.
 cli-diff-needs-two = --diff cần hai tệp: text3 --diff TRÁI PHẢI
 window-move-tab-left = Di chuyển thẻ sang trái
