@@ -3,8 +3,8 @@
 //! and following a file as it grows.
 
 use eframe::egui;
-use std::fs::File;
-use std::io::{Read, Seek, SeekFrom};
+use std::fs::{File, Metadata};
+use std::io::{self, Read, Seek, SeekFrom};
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
 use std::sync::atomic::{AtomicBool, Ordering};
@@ -13,10 +13,34 @@ use std::time::{Duration, Instant};
 
 use text3_core::search::{Matcher, Query};
 use text3_io::logfile::{self, CHUNK, LineIndex};
+use text3_io::open_loadable;
 
 /// Bytes of a line shown (and searched); longer lines are cut.
 const MAX_LINE: usize = 16 * 1024;
 const POLL: Duration = Duration::from_millis(500);
+
+fn open_regular(path: &Path) -> io::Result<File> {
+    let file = open_loadable(path)?;
+    if file.metadata()?.is_file() {
+        Ok(file)
+    } else {
+        Err(io::Error::other("not a file"))
+    }
+}
+
+/// A growing file keeps its identity; a replacement needs fresh offsets.
+fn same_file(opened: &Metadata, path: &Metadata) -> bool {
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::MetadataExt;
+        opened.dev() == path.dev() && opened.ino() == path.ino()
+    }
+    #[cfg(windows)]
+    {
+        use std::os::windows::fs::MetadataExt;
+        opened.creation_time() == path.creation_time()
+    }
+}
 
 enum Msg {
     Index {
@@ -31,7 +55,18 @@ enum Msg {
         done_bytes: u64,
         finished: bool,
     },
-    Error(String),
+    IndexError {
+        epoch: u64,
+        job: Arc<AtomicBool>,
+        error: String,
+        /// The path was not a regular file: what is there next is read anew.
+        special: bool,
+    },
+    FilterError {
+        epoch: u64,
+        job: Arc<AtomicBool>,
+        error: String,
+    },
 }
 
 struct Filter {
@@ -42,11 +77,15 @@ struct Filter {
     /// Indexed length and completeness when the last pass started.
     scanned: (u64, bool),
     running: Option<Arc<AtomicBool>>,
+    /// Wait for a regular file before retrying a failed scan.
+    failed: bool,
 }
 
 pub struct LogView {
     pub path: PathBuf,
     file: File,
+    /// The path no longer refers to the displayed file; reopen when regular.
+    file_stale: bool,
     index: LineIndex,
     len: u64,
     epoch: u64,
@@ -87,7 +126,7 @@ fn spawn_index(
         .name("text3-log-index".into())
         .spawn(move || {
             let run = || -> std::io::Result<()> {
-                let mut f = File::open(&path)?;
+                let mut f = open_loadable(&path)?;
                 f.seek(SeekFrom::Start(from))?;
                 let mut buf = vec![0; CHUNK];
                 let mut end = from;
@@ -136,7 +175,12 @@ fn spawn_index(
                 }
             };
             if let Err(e) = run() {
-                let _ = tx.send(Msg::Error(e.to_string()));
+                let _ = tx.send(Msg::IndexError {
+                    epoch,
+                    job: stop,
+                    special: e.kind() == io::ErrorKind::InvalidInput,
+                    error: e.to_string(),
+                });
                 ctx.request_repaint();
             }
         });
@@ -162,7 +206,7 @@ fn spawn_filter(
         .name("text3-log-filter".into())
         .spawn(move || {
             let run = || -> std::io::Result<()> {
-                let mut f = File::open(&path)?;
+                let mut f = open_loadable(&path)?;
                 f.seek(SeekFrom::Start(from))?;
                 let mut done_bytes = from;
                 let finished = logfile::filter_lines(
@@ -197,7 +241,11 @@ fn spawn_filter(
                 Ok(())
             };
             if let Err(e) = run() {
-                let _ = tx.send(Msg::Error(e.to_string()));
+                let _ = tx.send(Msg::FilterError {
+                    epoch,
+                    job: stop,
+                    error: e.to_string(),
+                });
                 ctx.request_repaint();
             }
         });
@@ -206,11 +254,8 @@ fn spawn_filter(
 
 impl LogView {
     pub fn open(path: &Path, ctx: &egui::Context) -> std::io::Result<Self> {
-        let mut file = File::open(path)?;
+        let mut file = open_regular(path)?;
         let meta = file.metadata()?;
-        if !meta.is_file() {
-            return Err(std::io::Error::other("not a file"));
-        }
         let mut head = Vec::new();
         (&mut file).take(64 * 1024).read_to_end(&mut head)?;
         let encoding = logfile::detect(&head);
@@ -218,6 +263,7 @@ impl LogView {
         let mut v = Self {
             path: path.to_owned(),
             file,
+            file_stale: false,
             index: LineIndex::default(),
             len: meta.len(),
             epoch: 0,
@@ -289,8 +335,12 @@ impl LogView {
         self.cancel_all();
         self.epoch += 1;
         self.index = LineIndex::default();
-        if let Ok(f) = File::open(&self.path) {
-            self.file = f;
+        match open_regular(&self.path) {
+            Ok(f) => {
+                self.file = f;
+                self.file_stale = false;
+            }
+            Err(_) => self.file_stale = true,
         }
         if let Some(f) = &mut self.filter {
             f.lines.clear();
@@ -330,6 +380,7 @@ impl LogView {
                     done: 0,
                     scanned: (0, false),
                     running: None,
+                    failed: false,
                 });
             }
             Ok(None) => {}
@@ -375,13 +426,54 @@ impl LogView {
                         }
                     }
                 }
-                Msg::Error(e) => self.error = Some(e),
+                Msg::IndexError {
+                    epoch,
+                    job,
+                    error,
+                    special,
+                } if epoch == self.epoch
+                    && self.indexing.as_ref().is_some_and(|c| Arc::ptr_eq(c, &job)) =>
+                {
+                    self.indexing = None;
+                    self.file_stale |= special;
+                    self.error = Some(error);
+                }
+                Msg::FilterError { epoch, job, error } if epoch == self.epoch => {
+                    if let Some(f) = &mut self.filter
+                        && f.running.as_ref().is_some_and(|c| Arc::ptr_eq(c, &job))
+                    {
+                        f.running = None;
+                        f.scanned = (0, false);
+                        f.failed = true;
+                        self.error = Some(error);
+                    }
+                }
                 _ => {}
             }
         }
         if self.last_poll.elapsed() >= POLL {
             self.last_poll = Instant::now();
             if let Ok(meta) = std::fs::metadata(&self.path) {
+                if meta.is_file() {
+                    let replaced = self.file_stale
+                        || self
+                            .file
+                            .metadata()
+                            .is_ok_and(|opened| !same_file(&opened, &meta));
+                    // While the new file cannot be read, the lines of the
+                    // old one stay.
+                    if replaced && open_regular(&self.path).is_ok() {
+                        self.reset();
+                    }
+                } else {
+                    self.file_stale = true;
+                }
+                if meta.is_file()
+                    && !self.file_stale
+                    && let Some(f) = &mut self.filter
+                {
+                    f.failed = false;
+                }
                 let len = meta.len();
                 if len < self.index.end() {
                     self.reset();
@@ -396,12 +488,15 @@ impl LogView {
                     ));
                 }
                 self.len = len;
+            } else {
+                self.file_stale = true;
             }
         }
         let indexed = self.index.end();
         let complete = self.indexing.is_none();
         if let Some(f) = &mut self.filter
             && f.running.is_none()
+            && !f.failed
             && (indexed > f.scanned.0 || (complete && !f.scanned.1))
             && let Some(first_line) = self.index.line_at(f.done)
         {
@@ -470,5 +565,273 @@ impl LogView {
             }
         }
         out
+    }
+}
+
+#[cfg(all(test, unix))]
+mod special_file_tests {
+    use super::*;
+    use std::sync::mpsc;
+
+    fn make_fifo(path: &Path) {
+        assert!(
+            std::process::Command::new("/usr/bin/mkfifo")
+                .arg(path)
+                .status()
+                .expect("run mkfifo")
+                .success()
+        );
+    }
+
+    fn wait_for(view: &mut LogView, ready: impl Fn(&LogView) -> bool) {
+        let deadline = Instant::now() + Duration::from_secs(5);
+        while Instant::now() < deadline {
+            view.tick();
+            if ready(view) {
+                return;
+            }
+            std::thread::sleep(Duration::from_millis(10));
+        }
+        panic!("log worker did not reach the expected state");
+    }
+
+    #[test]
+    fn open_refuses_fifo_promptly_and_opens_regular_file() {
+        let dir = tempfile::tempdir().unwrap();
+        let fifo = dir.path().join("pipe");
+        make_fifo(&fifo);
+        let (tx, rx) = mpsc::channel();
+        std::thread::spawn(move || {
+            let result = LogView::open(&fifo, &egui::Context::default())
+                .err()
+                .map(|e| e.kind());
+            let _ = tx.send(result);
+        });
+        assert_eq!(
+            rx.recv_timeout(Duration::from_secs(5))
+                .expect("LogView::open waited on a FIFO"),
+            Some(std::io::ErrorKind::InvalidInput)
+        );
+
+        let regular = dir.path().join("app.log");
+        std::fs::write(&regular, b"first\nsecond\n").unwrap();
+        let mut view = LogView::open(&regular, &egui::Context::default()).unwrap();
+        assert_eq!(view.len, 13);
+        view.file.rewind().unwrap();
+        let mut bytes = Vec::new();
+        view.file.read_to_end(&mut bytes).unwrap();
+        assert_eq!(bytes, b"first\nsecond\n");
+    }
+
+    /// A log that cannot be read any more keeps the lines already shown
+    /// (review of #1112).
+    #[test]
+    fn an_unreadable_log_keeps_its_lines() {
+        use std::os::unix::fs::PermissionsExt;
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("app.log");
+        std::fs::write(&path, b"first\nsecond\n").unwrap();
+        let mut view = LogView::open(&path, &egui::Context::default()).unwrap();
+        wait_for(&mut view, |v| v.indexed() && v.line_count() == 2);
+
+        let mut log = std::fs::OpenOptions::new()
+            .append(true)
+            .open(&path)
+            .unwrap();
+        std::io::Write::write_all(&mut log, b"third\n").unwrap();
+        let mode = |m| std::fs::set_permissions(&path, PermissionsExt::from_mode(m)).unwrap();
+        mode(0o000);
+        if File::open(&path).is_ok() {
+            return; // root reads everything
+        }
+        view.last_poll = Instant::now() - POLL;
+        wait_for(&mut view, |v| v.error.is_some());
+        for _ in 0..3 {
+            view.last_poll = Instant::now() - POLL;
+            view.tick();
+            std::thread::sleep(Duration::from_millis(20));
+            view.tick();
+        }
+        assert_eq!(view.row_lines(0..2)[1].1, "second");
+
+        mode(0o644);
+        view.last_poll = Instant::now() - POLL;
+        wait_for(&mut view, |v| v.indexed() && v.line_count() == 3);
+        assert_eq!(view.row_lines(0..3)[2].1, "third");
+    }
+
+    #[test]
+    fn longer_replacement_reindexes_lines_and_filter() {
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("app.log");
+        std::fs::write(&path, b"a\nb\n").unwrap();
+        let mut view = LogView::open(&path, &egui::Context::default()).unwrap();
+        wait_for(&mut view, |v| v.indexed() && v.line_count() == 2);
+        view.query = "z".into();
+        view.set_query();
+        wait_for(&mut view, LogView::filter_finished);
+        assert_eq!(view.matches(), Some((0, false)));
+
+        let replacement = dir.path().join("replacement");
+        std::fs::write(&replacement, b"abcdef\nz\n").unwrap();
+        std::fs::rename(replacement, &path).unwrap();
+        view.last_poll = Instant::now() - POLL;
+        wait_for(&mut view, |v| {
+            v.indexed() && v.line_count() == 2 && v.filter_finished()
+        });
+        assert_eq!(view.row_lines(0..1)[0].1, "z");
+        view.query.clear();
+        view.set_query();
+        assert_eq!(view.row_lines(0..2)[0].1, "abcdef");
+        assert_eq!(view.row_lines(0..2)[1].1, "z");
+    }
+
+    #[test]
+    fn indexing_recovers_after_regular_file_becomes_fifo_then_regular_file() {
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("app.log");
+        std::fs::write(&path, b"first\nsecond\n").unwrap();
+        let mut view = LogView::open(&path, &egui::Context::default()).unwrap();
+        wait_for(&mut view, |v| v.indexed() && v.line_count() == 2);
+
+        std::fs::remove_file(&path).unwrap();
+        make_fifo(&path);
+        view.last_poll = Instant::now() - POLL;
+        wait_for(&mut view, |v| {
+            v.indexed() && v.line_count() == 0 && v.error.is_some()
+        });
+        assert!(view.progress().is_none());
+
+        std::fs::remove_file(&path).unwrap();
+        std::fs::write(&path, b"restored\nthird\n").unwrap();
+        wait_for(&mut view, |v| {
+            v.indexed() && v.line_count() == 2 && v.index.end() == 15
+        });
+        assert_eq!(view.row_lines(0..2)[0].1, "restored");
+    }
+
+    #[test]
+    fn indexing_reopens_empty_file_after_fifo_replacement() {
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("app.log");
+        std::fs::write(&path, b"").unwrap();
+        let mut view = LogView::open(&path, &egui::Context::default()).unwrap();
+        wait_for(&mut view, |v| v.indexed() && v.index.end() == 0);
+
+        std::fs::remove_file(&path).unwrap();
+        make_fifo(&path);
+        view.last_poll = Instant::now() - POLL;
+        view.tick();
+        assert!(view.file_stale);
+
+        std::fs::remove_file(&path).unwrap();
+        std::fs::write(&path, b"restored\n").unwrap();
+        view.last_poll = Instant::now() - POLL;
+        wait_for(&mut view, |v| v.indexed() && v.index.end() == 9);
+        assert_eq!(view.row_lines(0..1)[0].1, "restored");
+    }
+
+    #[test]
+    fn indexing_reopens_empty_file_when_worker_finishes_before_poll() {
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("app.log");
+        std::fs::write(&path, b"").unwrap();
+        let mut view = LogView::open(&path, &egui::Context::default()).unwrap();
+        wait_for(&mut view, |v| v.indexed() && v.index.end() == 0);
+
+        std::fs::remove_file(&path).unwrap();
+        make_fifo(&path);
+        std::fs::remove_file(&path).unwrap();
+        std::fs::write(&path, b"restored\n").unwrap();
+        view.indexing = Some(spawn_index(
+            path.clone(),
+            0,
+            view.epoch,
+            view.encoding,
+            view.tx.clone(),
+            view.ctx.clone(),
+        ));
+        let worker_msg = view
+            .rx
+            .recv_timeout(Duration::from_secs(5))
+            .expect("index worker did not read the restored file");
+        assert!(matches!(
+            worker_msg,
+            Msg::Index {
+                end: 9,
+                done: true,
+                ..
+            }
+        ));
+        view.tx.send(worker_msg).unwrap();
+        view.last_poll = Instant::now() - POLL;
+        wait_for(&mut view, |v| v.indexed() && v.index.end() == 9);
+        assert_eq!(view.index.end(), 9);
+        assert_eq!(view.row_lines(0..1)[0].1, "restored");
+    }
+
+    #[test]
+    fn index_error_reopens_equal_length_restoration_before_next_poll() {
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("app.log");
+        std::fs::write(&path, b"old\n").unwrap();
+        let mut view = LogView::open(&path, &egui::Context::default()).unwrap();
+        wait_for(&mut view, |v| v.indexed() && v.line_count() == 1);
+
+        std::fs::remove_file(&path).unwrap();
+        make_fifo(&path);
+        view.indexing = Some(spawn_index(
+            path.clone(),
+            view.index.end(),
+            view.epoch,
+            view.encoding,
+            view.tx.clone(),
+            view.ctx.clone(),
+        ));
+        let worker_msg = view
+            .rx
+            .recv_timeout(Duration::from_secs(5))
+            .expect("index worker did not reject the FIFO");
+        assert!(matches!(worker_msg, Msg::IndexError { .. }));
+        std::fs::remove_file(&path).unwrap();
+        std::fs::write(&path, b"new\n").unwrap();
+        view.tx.send(worker_msg).unwrap();
+        view.last_poll = Instant::now();
+        view.tick();
+        assert!(view.file_stale);
+
+        view.last_poll = Instant::now() - POLL;
+        wait_for(&mut view, |v| v.indexed() && !v.file_stale);
+        assert_eq!(view.index.end(), 4);
+        assert_eq!(view.row_lines(0..1)[0].1, "new");
+    }
+
+    #[test]
+    fn filtering_recovers_after_regular_file_becomes_fifo_then_regular_file() {
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("app.log");
+        std::fs::write(&path, b"match one\nother\n").unwrap();
+        let mut view = LogView::open(&path, &egui::Context::default()).unwrap();
+        wait_for(&mut view, |v| v.indexed() && v.line_count() == 2);
+
+        std::fs::remove_file(&path).unwrap();
+        make_fifo(&path);
+        view.query = "match".into();
+        view.set_query();
+        view.last_poll = Instant::now();
+        view.tick();
+        wait_for(&mut view, |v| {
+            v.matches() == Some((0, false)) && v.error.is_some()
+        });
+        assert!(!view.filter_finished());
+
+        view.last_poll = Instant::now() - POLL;
+        view.tick();
+        std::fs::remove_file(&path).unwrap();
+        std::fs::write(&path, b"other\nmatch again\n").unwrap();
+        wait_for(&mut view, |v| {
+            v.filter_finished() && v.matches() == Some((1, false))
+        });
+        assert_eq!(view.row_lines(0..1)[0].1, "match again");
     }
 }
