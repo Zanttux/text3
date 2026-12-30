@@ -1,11 +1,12 @@
 #!/usr/bin/env python3
-"""The theme gallery (#1015): the files of themes/ checked, and drawn as
+"""The theme gallery (#1015, #1154): the files of themes/ checked, and drawn as
 cards for website/themes.html. A theme is sent in by anyone: its text is
 data, never run. Only checked #RRGGBB colours reach a style attribute and
 everything else is escaped. That each file loads in the app, and that its
 name is not a built-in theme's, is tested in crates/text3-app/src/themes.rs.
 Check the files: python3 website/gallery.py"""
 import html
+import json
 import os
 import re
 import sys
@@ -54,6 +55,8 @@ class Theme:
     def __init__(self, file, name, author, licence, dark, colours, styles):
         self.file, self.name, self.author, self.licence = file, name, author, licence
         self.dark, self.colours, self.styles = dark, colours, styles
+        # From themes.json, and the likes from GitHub (build.py).
+        self.added, self.comment, self.likes = "", "", 0
 
 
 def luminance(colour):
@@ -174,7 +177,7 @@ def parse(file, data):
 
 def load(folder=THEMES):
     """(themes by name, errors) of the folder."""
-    themes, errors, names = [], [], {}
+    themes, errors, names, about = [], [], {}, data()["themes"]
     for file in sorted(os.listdir(folder)):
         if file == "README.md" or file.startswith("."):
             continue
@@ -187,6 +190,7 @@ def load(folder=THEMES):
             other = names.setdefault(theme.name.casefold(), file)
             if other != file:
                 raise Bad(f"the name is already used by {other}")
+            theme.added = about.get(file, {}).get("added", "")
             themes.append(theme)
         except Bad as err:
             errors.append(f"themes/{file}: {err}")
@@ -228,18 +232,22 @@ def tokens(line):
                 yield ("text" if text.isspace() or text[0].isalnum() else "muted"), text
 
 
-def preview(theme):
-    """A small Text³ window in the theme's colours, which style.css takes
-    from variables: only checked #RRGGBB values get here. Hidden from screen
-    readers: the text below it says the same."""
+def variables(theme):
+    """The theme as CSS variables: only checked #RRGGBB values and our own
+    words get here."""
     c = shown(theme)
-    variables = ";".join(f"--p-{k}:{c[k]}" for k in PREVIEW)
+    font = {"bold": ("w", "700"), "italic": ("i", "italic"), "underline": ("u", "underline")}
+    return ";".join([f"--p-{k}:{c[k]}" for k in PREVIEW] + [
+        f"--{font[s][0]}-{k}:{font[s][1]}" for k in SYNTAX for s in theme.styles.get(k, [])])
+
+
+def preview(theme, style=True):
+    """A small Text³ window in the theme's colours, which style.css takes
+    from `variables`, here or around it. Hidden from screen readers: the text
+    beside it says the same."""
 
     def token(key, text):
-        if key == "text":
-            return e(text)
-        flags = "".join(" " + s for s in theme.styles.get(key, []))
-        return f'<span class="p-{key}{flags}">{e(text)}</span>'
+        return e(text) if key == "text" else f'<span class="p-{key}">{e(text)}</span>'
 
     rows, small = "", ""
     for n, line in enumerate(CODE, 1):
@@ -252,9 +260,10 @@ def preview(theme):
             blank = "" if text.strip() else " blank"
             bars += f'<b class="p-{key}{blank}" style="width:{len(text)}px"></b>'
         small += f"<p>{bars}</p>"
+    style = f' style="{variables(theme)}"' if style else ""
     files = "".join(f"<p{' class=' + chr(34) + 'now' + chr(34) if f == FILES[0] else ''}>{f}</p>" for f in FILES)
     return (
-        f'<div class="pv" aria-hidden="true" style="{variables}">'
+        f'<div class="pv" aria-hidden="true"{style}>'
         f'<div class="pv-tabs"><span class="now">{FILES[0]}</span><span>{FILES[1]}</span></div>'
         f'<div class="pv-main"><div class="pv-side">{files}</div><div class="pv-code">{rows}</div>'
         f'<div class="pv-map">{small}</div></div>'
@@ -269,38 +278,122 @@ def caption(name, details, href):
             f'<a class="btn" href="{href}" download>Download<span class="vh"> {name}</span></a></div>')
 
 
+def words(name):
+    """A name for the stage: its first word in the text colour, the rest in
+    the theme's keyword colour. gallery.js does the same."""
+    first, _, rest = name.partition(" ")
+    return f"<span>{e(first)}</span>" + (f" <b>{e(rest)}</b>" if rest else "")
+
+
+def width(name):
+    """How many letters wide the stage must hold: the longest word, or a
+    third of the name, so that many short words stay on a few lines.
+    gallery.js does the same."""
+    name = " ".join(name.split())
+    return max(*map(len, name.split()), -(-len(name) // 3))
+
+
+def meta(theme):
+    return (f'{"Dark" if theme.dark else "Light"} · {e(theme.author)} · '
+            f'<a href="{LICENCES[theme.licence]}">{theme.licence}</a>')
+
+
+def like(theme):
+    """A like is a thumbs-up on the theme's comment on GitHub: a link, so
+    that this page asks nothing of another site."""
+    if not theme.comment:
+        return ""
+    count = f" · {theme.likes}" if theme.likes else ""
+    what = (" like" if theme.likes == 1 else " likes") if theme.likes else ""
+    return f'<a class="like" href="{e(theme.comment)}">Like<span class="gh-word"> on GitHub</span>{count}<span class="vh">{what}, {e(theme.name)}</span></a>'
+
+
+def stage(theme):
+    """The large view on top, in one theme's colours. gallery.js puts another
+    theme on it."""
+    band = "".join(f'<i class="c-{k}"></i>' for k in SYNTAX)
+    return f"""<section class="stage" style="{variables(theme)}" aria-label="Theme on show">
+<div class="stage-in">
+<div class="on-show">
+<h1>Themes</h1>
+<h2 class="name" tabindex="-1" style="--n:{width(theme.name)}">{words(theme.name)}</h2>
+<p class="meta">{meta(theme)}</p>
+<p class="acts"><a class="get-it" href="themes/{theme.file}" download>Download<span class="vh"> {e(theme.name)}</span></a><span class="like-it">{like(theme)}</span></p>
+<div class="steer" hidden><button type="button" data-step="-1">Previous</button><button type="button" data-step="1">Next</button></div>
+</div>
+<div class="shot">{preview(theme, False)}</div>
+</div>
+<div class="colours" aria-hidden="true">{band}</div>
+</section>"""
+
+
 def card(theme):
-    details = (f'{"Dark" if theme.dark else "Light"} · {e(theme.author)} · '
-               f'<a href="{LICENCES[theme.licence]}">{theme.licence}</a>')
-    return f'<li class="theme">{preview(theme)}{caption(e(theme.name), details, "themes/" + theme.file)}</li>'
+    """One theme on the wall. Its button, which gallery.js shows, covers the
+    tile and puts the theme on the stage."""
+    code = "".join(
+        "<p>" + "".join(e(text) if key == "text" else f'<span class="p-{key}">{e(text)}</span>' for key, text in tokens(line)) + "</p>"
+        for line in CODE[5:10])
+    kind = "dark" if theme.dark else "light"
+    return (
+        f'<li class="tile" style="{variables(theme)}" data-file="{theme.file}" data-name="{e(theme.name)}" data-kind="{kind}"'
+        f' data-added="{e(theme.added)}" data-likes="{theme.likes}">'
+        f'<button type="button" class="try" hidden aria-pressed="false"><span class="vh">Show {e(theme.name)} above</span></button>'
+        f'<div class="bit" aria-hidden="true">{code}</div><h3>{e(theme.name)}</h3><p class="meta">{meta(theme)}</p>'
+        f'<p class="acts"><a class="get" href="themes/{theme.file}" download>Download<span class="vh"> {e(theme.name)}</span></a>'
+        f'{like(theme)}</p></li>')
 
 
 def arranged(themes):
-    """Light and dark in turns, so that two columns make a checkerboard:
-    light dark, dark light. What is left of one kind comes last."""
+    """Light and dark in turns; what is left of one kind comes last."""
     light, dark = ([t for t in themes if t.dark == d] for d in (False, True))
     both = min(len(light), len(dark))
-    out = []
-    for n in range(both):
-        out += [light[n], dark[n]] if n % 2 == 0 else [dark[n], light[n]]
-    return out + light[both:] + dark[both:]
+    return [t for pair in zip(light, dark) for t in pair] + light[both:] + dark[both:]
+
+
+def tools(themes):
+    """Filter and sort, shown by gallery.js. A sort that would change nothing
+    is left out."""
+    sorts = [("mixed", "Mixed"), ("name", "Name")]
+    if len({t.added for t in themes}) > 1:
+        sorts.append(("newest", "Newest"))
+    if any(t.likes for t in themes):
+        sorts.append(("liked", "Most liked"))
+    shows = "".join(
+        f'<label><input type="radio" name="show" value="{v}" autocomplete="off"{" checked" if v == "all" else ""}><span>{text}</span></label>'
+        for v, text in (("all", "All"), ("light", "Light"), ("dark", "Dark")))
+    options = "".join(f'<option value="{v}">{text}</option>' for v, text in sorts)
+    return (f'<div class="tools" hidden><fieldset><legend class="vh">Appearance</legend>{shows}</fieldset>'
+            f'<label class="sort">Sort <select id="sort" autocomplete="off">{options}</select></label></div>')
 
 
 def content(themes, repo):
-    """What the page has between the header and the footer (#1148): the
-    themes first, how to install and share them at the end."""
-    return f"""<div class="wrap page">
-<div class="page-top"><h1>Themes</h1><a href="#install">How to install</a></div>
-<ul class="themes">{"".join(map(card, arranged(themes)))}</ul>
-<div class="pair sec">
+    """What the page has between the header and the footer (#1148, #1154): one
+    theme on the stage, all of them on the wall, how to install and share
+    them at the end."""
+    lead = next((t for t in themes if t.file == data()["lead"]), themes[0] if themes else None)
+    likes = ("<p class=\"notes\">A like is a thumbs-up on the theme's comment on GitHub and needs a GitHub account. "
+             "Counts update daily.</p>") if any(t.comment for t in themes) else ""
+    return f"""{stage(lead) if lead else '<div class="wrap page"><h1>Themes</h1></div>'}
+<div class="bar-row">{tools(themes)}<a href="#install">How to install</a></div>
+<p class="said vh" role="status"></p>
+<ul class="wall" role="list">{"".join(map(card, arranged(themes)))}</ul>
+<div class="wrap page"><div class="pair sec">
 <section id="install"><h2>Install a theme</h2>
 <ol class="steps"><li>Download a theme file.</li>
-<li>In Text³, open Settings › Appearance, click Open Themes Folder, put the file there and choose it under Theme.</li></ol></section>
+<li>In Text³, open Settings › Appearance, click Open Themes Folder, put the file there and choose it under Theme.</li></ol>{likes}</section>
 <section><h2>Share a theme</h2>
 <p class="intro">Made a theme? Send it to us and we will look at it before it is added.</p>
 <p class="actions"><a class="btn" href="{repo}/issues/new?template=share-theme.yml">Share a theme</a> <a class="btn" href="{repo}/wiki/Make-your-own-theme">Make your own theme</a></p></section>
 </div>
-</div>"""
+</div>
+<script src="gallery.js" defer></script>"""
+
+
+def data():
+    """themes.json: the theme on the stage at first (`lead`), the discussion
+    with a comment for each theme, and when each theme was added."""
+    with open(os.path.join(HERE, "themes.json"), encoding="utf-8") as f:
+        return json.load(f)
 
 
 def checked(folder=THEMES):
