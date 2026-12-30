@@ -15,6 +15,7 @@ struct Harness {
     s: Shell,
     ctx: egui::Context,
     time: f64,
+    width: f32,
     height: f32,
 }
 
@@ -40,6 +41,7 @@ impl Harness {
             s,
             ctx,
             time: 0.0,
+            width: 800.0,
             height: 600.0,
         }
     }
@@ -75,7 +77,7 @@ impl Harness {
         let input = egui::RawInput {
             screen_rect: Some(egui::Rect::from_min_size(
                 egui::Pos2::ZERO,
-                egui::vec2(800.0, self.height),
+                egui::vec2(self.width, self.height),
             )),
             time: Some(self.time),
             events,
@@ -488,3 +490,42 @@ fn a_bad_file_name_is_not_called_a_folder_name() {
 const EMPTY_MANIFEST_ZIP: &[u8] = b"PK\x03\x04\x14\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\x0c\0\0\0package.toml\
 PK\x01\x02\x14\x03\x14\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\x0c\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0package.toml\
 PK\x05\x06\0\0\0\0\x01\0\x01\0\x3a\0\0\0\x2a\0\0\0\0\0";
+
+/// At the smallest window the last line, the hash, is reached with the
+/// keyboard alone while the focus stays on Cancel (#1102).
+#[test]
+fn the_whole_dialog_is_read_with_the_keyboard_in_a_small_window() {
+    for keys in [
+        vec![Key::End],
+        vec![Key::PageDown; 20],
+        vec![Key::ArrowDown; 60],
+    ] {
+        let mut h = Harness::new();
+        [h.width, h.height] = text3_app::screenfit::MIN_INNER;
+        let source = h.package("1");
+        let toml = source.join("package.toml");
+        let long = std::fs::read_to_string(&toml)
+            .unwrap()
+            .replace("Night colours", &"Night colours ".repeat(8));
+        std::fs::write(&toml, long).unwrap();
+        let update = h.choose(Source::Folder(source.clone()));
+        let hash = shown_hash(&source);
+        let place = |u: &TreeUpdate| {
+            let top = node(u, button(u, "Cancel")).bounds().unwrap().y0;
+            let line = u.nodes.iter().find(|(_, n)| n.value() == Some(&hash));
+            // Not in the tree or below the buttons' top: out of view.
+            line.is_some_and(|(_, n)| n.bounds().unwrap().y1 <= top)
+        };
+        assert!(!place(&update), "below the fold at first");
+        let what = keys[0];
+        for key in keys {
+            h.press(key);
+        }
+        let update = h.frame(Vec::new());
+        assert!(place(&update), "{what:?}");
+        assert_eq!(update.focus, button(&update, "Cancel"), "{what:?}");
+        h.press(Key::Home);
+        let update = h.frame(Vec::new());
+        assert!(!place(&update), "back at the top");
+    }
+}
