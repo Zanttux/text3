@@ -65,6 +65,17 @@ fn moved_away(anchor: egui::Pos2, centre: egui::Pos2) -> bool {
     (anchor - centre).abs().max_elem() > 1.5
 }
 
+fn held_id() -> egui::Id {
+    egui::Id::unique("text3-floating-held")
+}
+
+/// Whether something over the windows (the palette, a menu) has the keyboard
+/// this frame: Escape is then for it. egui takes the focus from the field
+/// before anyone sees the key, so the windows cannot tell (#1116).
+pub fn hold_keys(ctx: &egui::Context, held: bool) {
+    ctx.data_mut(|d| d.insert_temp(held_id(), held));
+}
+
 /// What happened to the window this frame.
 #[derive(Debug, Default, Clone, Copy)]
 pub struct Shown {
@@ -155,12 +166,21 @@ pub fn window<R>(
     ctx.data_mut(|d| d.insert_temp(place_id, place));
     let layer = r.response.layer_id;
     let focused = ctx.memory(|m| m.focused());
+    // Not `read_response`: that takes the focus from a widget that got it in
+    // the frame of a click elsewhere (Find, chosen from a menu; #1116).
     shown.focused = focused
-        .and_then(|f| ctx.read_response(f))
-        .is_some_and(|f| f.layer_id == layer);
+        .and_then(|f| {
+            ctx.viewport(|v| {
+                let widget = v.this_pass.widgets.get(f);
+                widget.or(v.prev_pass.widgets.get(f)).map(|w| w.layer_id)
+            })
+        })
+        .is_some_and(|l| l == layer);
     // Escape: the innermost transient UI first (an open drop-down), then
     // the window, when the focus is in it or nowhere.
+    let held = ctx.data(|d| d.get_temp(held_id()).unwrap_or(false));
     if keys
+        && !held
         && (shown.focused || focused.is_none())
         && !egui::Popup::is_any_open(ctx)
         && ctx.input_mut(|i| i.consume_key(Modifiers::NONE, Key::Escape))

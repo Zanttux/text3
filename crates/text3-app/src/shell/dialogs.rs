@@ -7,36 +7,63 @@ pub(super) fn focus_key() -> egui::Id {
     egui::Id::unique("text3-dialog-focused")
 }
 
-/// The widget of a floating window that had the focus when the dialog
-/// opened, if any.
-type DialogFrom = Option<egui::Id>;
+/// The text's scroll offset and how far it goes, last frame.
+pub(super) fn scroll_key() -> egui::Id {
+    egui::Id::unique("text3-dialog-scroll")
+}
 
-fn from_key() -> egui::Id {
-    egui::Id::unique("text3-dialog-from")
+/// The text of a dialog, at most `max` tall. A longer one scrolls: with the
+/// arrow, Page, Home and End keys too, while the focus stays on the buttons
+/// (#1102). `first` starts it at the top.
+fn scrolled_text(ui: &mut egui::Ui, max: f32, first: bool, text: impl FnOnce(&mut egui::Ui)) {
+    use egui::{Key, Modifiers as M};
+    let key = scroll_key();
+    let mut area = egui::ScrollArea::vertical()
+        .max_height(max)
+        .min_scrolled_height(0.0);
+    // The offset and how far it goes, when the text was too long last frame.
+    let last = ui.ctx().data(|d| d.get_temp::<(f32, f32)>(key));
+    if first {
+        area = area.vertical_scroll_offset(0.0);
+    } else if let Some((offset, end)) = last.filter(|(_, end)| *end > 0.0) {
+        let line = ui.text_style_height(&egui::TextStyle::Body) + ui.spacing().item_spacing.y;
+        let page = (max - line).max(line);
+        let by = ui.input_mut(|i| {
+            [
+                (Key::ArrowDown, line),
+                (Key::ArrowUp, -line),
+                (Key::PageDown, page),
+                (Key::PageUp, -page),
+                (Key::End, end),
+                (Key::Home, -end),
+            ]
+            .into_iter()
+            .map(|(k, by)| i.count_and_consume_key(M::NONE, k) as f32 * by)
+            .sum::<f32>()
+        });
+        if by != 0.0 {
+            area = area.vertical_scroll_offset((offset + by).clamp(0.0, end));
+        }
+    }
+    // The bar shows without the pointer: it says that there is more.
+    let scroll = &mut ui.spacing_mut().scroll;
+    scroll.dormant_handle_opacity = scroll.active_handle_opacity;
+    scroll.floating_allocated_width = scroll.floating_width + 4.0;
+    let out = area.show(ui, text);
+    let end = (out.content_size.y - out.inner_rect.height()).max(0.0);
+    let state = (out.state.clamped_offset().y, end);
+    ui.ctx().data_mut(|d| d.insert_temp(key, state));
+    // Up and Down scroll instead of moving the focus.
+    if let Some(focused) = ui.memory(|m| m.focused()) {
+        let filter = egui::EventFilter {
+            vertical_arrows: end > 0.0,
+            ..Default::default()
+        };
+        ui.memory_mut(|m| m.set_focus_lock_filter(focused, filter));
+    }
 }
 
 impl Shell {
-    /// After a dialog closed over a floating window (Settings): the keyboard
-    /// goes back to what had it there, not to the document behind the
-    /// window (#1105). egui takes no focus below a modal until a frame
-    /// without it has passed; until then the keyboard is nowhere.
-    fn return_dialog_focus(&mut self, ctx: &egui::Context) {
-        let Some(from) = ctx.data(|d| d.get_temp::<DialogFrom>(from_key())) else {
-            return;
-        };
-        if ctx.memory(|m| m.top_modal_layer().is_some()) {
-            ctx.request_repaint();
-            return;
-        }
-        ctx.data_mut(|d| d.remove::<DialogFrom>(from_key()));
-        if let Some(from) = from
-            && !self.open_floating().is_empty()
-            && ctx.memory(|m| m.focused().is_none())
-        {
-            ctx.memory_mut(|m| m.request_focus(from));
-        }
-    }
-
     pub(super) fn encoding_label(&self, e: TextEncoding) -> String {
         match e {
             TextEncoding::Legacy(enc) => {
@@ -158,7 +185,7 @@ impl Shell {
                     }
                 }
                 egui::ComboBox::from_id_salt("encoding-choice")
-                    .width(360.0)
+                    .width(ui.available_width().min(360.0))
                     .selected_text(labels.get(*selected).cloned().unwrap_or_default())
                     .show_ui(ui, |ui| {
                         for (i, l) in labels.iter().enumerate() {
@@ -528,17 +555,8 @@ impl Shell {
         let Some(dialog) = self.dialog.clone() else {
             // The next dialog's default button takes focus again.
             ctx.data_mut(|d| d.remove::<bool>(focus_key));
-            self.return_dialog_focus(ctx);
             return;
         };
-        // What had the keyboard in a floating window when the dialog opened,
-        // for [`Self::return_dialog_focus`]; nothing when it was elsewhere. A
-        // dialog that follows another one keeps what the first found.
-        let from_key = from_key();
-        if ctx.data(|d| d.get_temp::<DialogFrom>(from_key)).is_none() {
-            let from: DialogFrom = self.floating_now.and(ctx.memory(|m| m.focused()));
-            ctx.data_mut(|d| d.insert_temp(from_key, from));
-        }
         let name = self.display_name();
         let mut close = false;
         let mut after: Option<Action> = None;
@@ -546,12 +564,18 @@ impl Shell {
         // `focus_key` is set once the default button has taken focus.
         // The backdrop does not close the dialog (a choice is never lost
         // to a stray click); Escape picks Cancel in the button row.
-        let modal_id = egui::Id::unique("text3-dialog");
+        // An area of its own per kind: egui lays out an area from its size
+        // before, and one short dialog would squeeze the next.
+        let kind = std::mem::discriminant(&dialog);
+        let modal_id = egui::Id::unique("text3-dialog").with(kind);
         let extension = matches!(dialog, Dialog::ConfirmExtension)
             .then(|| self.extension_confirmation())
             .flatten();
         egui::Modal::new(modal_id).show(ctx, |ui| {
-            ui.set_max_width(420.0);
+            // The room inside the frame, 16 points from the window's edges.
+            let frame = egui::Frame::popup(ui.style()).total_margin().sum();
+            let most = ui.ctx().content_rect().size() - egui::vec2(32.0, 32.0) - frame;
+            ui.set_max_width(most.x.min(420.0));
             let (title, body) = match &dialog {
                 Dialog::Unsaved(_) => (
                     self.t("dialog-unsaved-title", &[("name", name.clone().into())]),
@@ -640,30 +664,6 @@ impl Shell {
                     n.set_description(desc);
                 }
             });
-            ui.strong(title);
-            if let Some(c) = &extension {
-                // Scrolls when the window is small; the buttons stay.
-                let max = (ui.ctx().content_rect().height() - 160.0).max(80.0);
-                egui::ScrollArea::vertical().max_height(max).show(ui, |ui| {
-                    for (line, hash) in &c.lines {
-                        let text = egui::RichText::new(line);
-                        let text = if *hash { text.monospace() } else { text };
-                        ui.add(egui::Label::new(text).selectable(*hash).wrap());
-                    }
-                });
-            } else if !body.is_empty() {
-                if matches!(dialog, Dialog::OpenLink(_)) {
-                    // The whole address, selectable, scheme and host first.
-                    ui.add(
-                        egui::Label::new(egui::RichText::new(&body).monospace())
-                            .selectable(true)
-                            .wrap(),
-                    );
-                } else {
-                    ui.label(body);
-                }
-            }
-            ui.add_space(8.0);
             use crate::dialogbuttons::{Button, Role};
             enum Then {
                 Close(Option<Action>),
@@ -778,10 +778,39 @@ impl Shell {
                     0,
                 ),
             };
-            let p = crate::theme::palette(ui.ctx());
             let first = !ui
                 .ctx()
                 .data(|d| d.get_temp::<bool>(focus_key).unwrap_or(false));
+            // The text scrolls when it does not fit; the buttons stay.
+            let gap = 8.0;
+            let below = gap
+                + 2.0 * ui.spacing().item_spacing.y
+                + crate::dialogbuttons::height(ui, &buttons);
+            let two_lines = 2.0 * ui.text_style_height(&egui::TextStyle::Body);
+            let max = (most.y - below).max(two_lines);
+            scrolled_text(ui, max, first, |ui| {
+                ui.strong(title);
+                if let Some(c) = &extension {
+                    for (line, hash) in &c.lines {
+                        let text = egui::RichText::new(line);
+                        let text = if *hash { text.monospace() } else { text };
+                        ui.add(egui::Label::new(text).selectable(*hash).wrap());
+                    }
+                } else if !body.is_empty() {
+                    if matches!(dialog, Dialog::OpenLink(_)) {
+                        // The whole address, selectable, scheme and host first.
+                        ui.add(
+                            egui::Label::new(egui::RichText::new(&body).monospace())
+                                .selectable(true)
+                                .wrap(),
+                        );
+                    } else {
+                        ui.label(body);
+                    }
+                }
+            });
+            ui.add_space(gap);
+            let p = crate::theme::palette(ui.ctx());
             ui.ctx().data_mut(|d| d.insert_temp(focus_key, true));
             if let Some(i) = crate::dialogbuttons::row(ui, p, &buttons, default, first) {
                 close = true;
@@ -793,6 +822,9 @@ impl Shell {
         });
         if close {
             self.dialog = None;
+            // One that follows at once starts afresh too: its default button
+            // focused, its text at the top.
+            ctx.data_mut(|d| d.remove::<bool>(focus_key));
             if after.is_none() {
                 // Cancelled: a later quit records the session afresh (the
                 // texts hot exit wrote stay as ordinary checkpoints).
@@ -804,17 +836,7 @@ impl Shell {
                     self.cancel_install();
                 }
             }
-            if self.open_floating().is_empty()
-                || ctx
-                    .data(|d| d.get_temp::<DialogFrom>(from_key))
-                    .flatten()
-                    .is_none()
-            {
-                ctx.data_mut(|d| d.remove::<DialogFrom>(from_key));
-                self.focus_active();
-            } else {
-                ctx.request_repaint();
-            }
+            self.leave_overlay();
             match after {
                 Some(Action::SaveThen(then)) => {
                     if self.save() {
