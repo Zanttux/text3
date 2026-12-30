@@ -403,6 +403,28 @@ pub fn match_language(wanted: &str, available: &[String]) -> Option<String> {
         .cloned()
 }
 
+/// Languages the automatic choice checks in at most (#1087).
+const AUTO_LANGUAGES: usize = 3;
+
+/// The languages to check in for the user's `wanted` tags, best first: one
+/// per language, those with a dictionary among `available`.
+pub fn auto_languages(wanted: &[String], available: &[String]) -> Vec<String> {
+    let base = |s: &str| {
+        let end = s.find(['-', '_', '.', '@']).unwrap_or(s.len());
+        s[..end].to_ascii_lowercase()
+    };
+    let mut out: Vec<String> = Vec::new();
+    for w in wanted {
+        if let Some(l) = match_language(w, available)
+            && !out.iter().any(|o| base(o) == base(&l))
+        {
+            out.push(l);
+        }
+    }
+    out.truncate(AUTO_LANGUAGES);
+    out
+}
+
 /// A spelling engine for one language.
 pub trait Engine {
     fn check(&mut self, word: &str) -> bool;
@@ -639,6 +661,22 @@ mod tests {
             .into_iter()
             .map(|r| c[r].iter().collect())
             .collect()
+    }
+
+    #[test]
+    fn automatic_languages_are_the_users_with_a_dictionary() {
+        let all: Vec<String> = ["en_US", "en_GB", "fi_FI", "sv", "de_DE", "fr_FR"]
+            .map(String::from)
+            .into();
+        let auto = |wanted: &[&str]| {
+            let wanted: Vec<String> = wanted.iter().map(|s| s.to_string()).collect();
+            auto_languages(&wanted, &all)
+        };
+        assert_eq!(auto(&["en-US", "fi-FI", "en-GB"]), ["en_US", "fi_FI"]);
+        // No dictionary: the next one leads.
+        assert_eq!(auto(&["ja-JP", "sv-SE"]), ["sv"]);
+        assert_eq!(auto(&["en-US", "fi", "sv", "de"]).len(), 3);
+        assert!(auto(&["ja-JP"]).is_empty());
     }
 
     #[test]
