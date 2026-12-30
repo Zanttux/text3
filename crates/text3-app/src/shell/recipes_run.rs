@@ -9,6 +9,7 @@ use text3_app::editor::RecipeInput;
 use text3_app::recipe_save::{self, Mark, SaveError};
 use text3_app::recipes::{self, Done, Entry as RecipeEntry, Failure, Job, Listing};
 use text3_tools::Newline;
+use text3_tools::case::Style;
 use text3_tools::recipe::{MAX_STEPS, RecipeError, RunError, Step, StepFailure};
 
 /// What a palette row runs: a menu command or the n-th listed recipe.
@@ -257,7 +258,20 @@ impl Shell {
     /// give another result next time, so they are none.
     pub(super) fn saveable_action(&mut self, action: MenuAction) -> Option<recipe_save::Action> {
         use MenuAction as A;
+        // On its own a case style changes the word at the caret, where a
+        // recipe would change the whole document (#1134).
+        let selected = self.editor().first_selected().is_some();
         let step = match action {
+            A::TitleCase
+            | A::CamelCase
+            | A::PascalCase
+            | A::SnakeCase
+            | A::KebabCase
+            | A::ConstantCase
+                if !selected =>
+            {
+                return None;
+            }
             A::JsonFormat => Step::JsonFormat {
                 indent: if self.settings.insert_spaces {
                     self.settings.tab_width.clamp(1, 8)
@@ -269,6 +283,14 @@ impl Shell {
             A::JsonMinify => Step::JsonMinify,
             A::SortLines => Step::SortLines { descending: false },
             A::SortLinesDesc => Step::SortLines { descending: true },
+            A::SortLinesNatural => Step::SortLinesNatural,
+            A::SortLinesIgnoringCase => Step::SortLinesIgnoringCase,
+            A::TitleCase => Step::Case(Style::Title),
+            A::CamelCase => Step::Case(Style::Camel),
+            A::PascalCase => Step::Case(Style::Pascal),
+            A::SnakeCase => Step::Case(Style::Snake),
+            A::KebabCase => Step::Case(Style::Kebab),
+            A::ConstantCase => Step::Case(Style::Constant),
             A::UniqueLines => Step::UniqueLines,
             A::TrimTrailing => Step::TrimTrailing,
             A::UpperCase => Step::UpperCase,
