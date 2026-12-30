@@ -232,12 +232,29 @@ mod linux {
     }
 
     /// `$XDG_DATA_HOME/Trash`, or `~/.local/share/Trash`.
+    #[cfg(not(target_os = "macos"))]
     fn home_trash() -> Option<PathBuf> {
-        let share = std::env::var_os("XDG_DATA_HOME")
+        let flatpak = Path::new("/.flatpak-info").exists();
+        home_trash_in(flatpak, |k| std::env::var_os(k))
+    }
+
+    /// Inside Flatpak `XDG_DATA_HOME` is the app's own folder, where no file
+    /// manager would show the item; the user's is `HOST_XDG_DATA_HOME` when
+    /// they set one (#782).
+    pub(crate) fn home_trash_in(
+        flatpak: bool,
+        var: impl Fn(&str) -> Option<std::ffi::OsString>,
+    ) -> Option<PathBuf> {
+        let data = if flatpak {
+            "HOST_XDG_DATA_HOME"
+        } else {
+            "XDG_DATA_HOME"
+        };
+        let share = var(data)
             .map(PathBuf::from)
             .filter(|p| p.is_absolute())
             .or_else(|| {
-                std::env::var_os("HOME")
+                var("HOME")
                     .map(|h| PathBuf::from(h).join(".local/share"))
                     .filter(|p| p.is_absolute())
             })?;
@@ -416,6 +433,31 @@ mod linux {
             assert!(info.starts_with("[Trash Info]\nPath="));
             assert!(info.contains("%C3%A4%20b/note.txt\n"), "{info}");
             assert!(info.contains("DeletionDate="));
+        }
+
+        #[test]
+        fn in_flatpak_the_trash_is_the_users_not_the_apps() {
+            let trash = |flatpak, vars: &[(&str, &str)]| {
+                let var = |k: &str| {
+                    let found = vars.iter().find(|(name, _)| *name == k);
+                    found.map(|(_, v)| std::ffi::OsString::from(v))
+                };
+                home_trash_in(flatpak, var).unwrap()
+            };
+            let app = (
+                "XDG_DATA_HOME",
+                "/home/a/.var/app/io.github.zanttux.text3/data",
+            );
+            let home = ("HOME", "/home/a");
+            let users = Path::new("/home/a/.local/share/Trash");
+            assert_eq!(trash(true, &[app, home]), users);
+            assert_eq!(trash(false, &[home]), users);
+            let host = ("HOST_XDG_DATA_HOME", "/data/a");
+            assert_eq!(trash(true, &[app, home, host]), Path::new("/data/a/Trash"));
+            assert_eq!(
+                trash(false, &[("XDG_DATA_HOME", "/d")]),
+                Path::new("/d/Trash")
+            );
         }
 
         #[test]
