@@ -58,5 +58,24 @@ class Zip(unittest.TestCase):
             self.pack(method=zipfile.ZIP_LZMA)
 
 
+class Checksum(unittest.TestCase):
+    def test_a_line_ends_in_lf_on_every_system(self):
+        # As on Windows, where text mode writes CR LF unless told not to.
+        real = open
+
+        def windows(path, mode="r", **kw):
+            if "b" not in mode and "w" in mode:
+                kw.setdefault("newline", "\r\n")
+            return real(path, mode, **kw)
+        with tempfile.TemporaryDirectory() as d, mock.patch("builtins.open", windows), mock.patch("builtins.print"):
+            path = os.path.join(d, "a.zip")
+            with real(path, "wb") as f:
+                f.write(b"abc")
+            package.checksum(path)
+            with real(path + ".sha256", "rb") as f:
+                line = f.read()
+        self.assertEqual(line, b"ba7816bf8f01cfea414140de5dae2223b00361a396177a9cb410ff61f20015ad  a.zip\n")
+
+
 if __name__ == "__main__":
     unittest.main()
