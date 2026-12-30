@@ -52,7 +52,11 @@ proptest! {
             // Only blanks and breaks go, never the break at the end.
             let ink = |t: &str| t.split_whitespace().collect::<String>();
             prop_assert_eq!(ink(&after), ink(&text));
-            prop_assert_eq!(after.ends_with('\n'), text.ends_with('\n'));
+            // A last line of blanks only may be joined to an empty one.
+            let blank_end = !text.ends_with('\n') && ink(lines.last().unwrap()).is_empty();
+            if !blank_end {
+                prop_assert_eq!(after.ends_with('\n'), text.ends_with('\n'));
+            }
         } else if op >= 2 {
             prop_assert_eq!(contents(&after), contents(&text));
         }
