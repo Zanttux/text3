@@ -150,30 +150,66 @@ table.score { border-collapse: collapse; width: 100%; min-width: 44rem; font-siz
 .sign { align-self: start; padding-top: var(--s3); border-top: 1px solid var(--line); }
 .dl-notes { max-width: 48rem; margin-top: var(--s8); font-size: .9375rem; }
 
-/* Theme gallery (#1015): the preview's colours are the theme's own. */
-.page { padding-top: clamp(2rem, 1rem + 3vw, 4rem); }
-.page h1 { font-size: clamp(2.5rem, 1.2rem + 4vw, 4rem); font-weight: 800; letter-spacing: -.035em; line-height: 1.05; margin-bottom: var(--s4); }
-.page .sec { margin-top: var(--s16); }
+/* Themes (#1015, #1148) and extensions (#1146): the previews come first. The
+   preview's colours are the theme's own, in the --p- variables. */
+.page { padding-top: clamp(1.5rem, 1rem + 2vw, 3rem); }
+.page-top { display: flex; flex-wrap: wrap; align-items: baseline; justify-content: space-between; gap: 0 var(--s6); margin-bottom: var(--s6); }
+.page-top a { display: inline-flex; align-items: center; min-height: 44px; }
+.page h1 { font-size: clamp(2.5rem, 1.2rem + 4vw, 4rem); font-weight: 800; letter-spacing: -.035em; line-height: 1.05; }
+.early { margin-bottom: var(--s6); }
+.page .sec { margin-top: var(--gap); }
 .steps { max-width: 40rem; padding-inline-start: 1.5rem; }
 .steps li + li { margin-top: var(--s2); }
 .page .intro { margin-bottom: var(--s6); }
-.themes { list-style: none; padding: 0; display: grid; grid-template-columns: repeat(auto-fill, minmax(min(100%, 18rem), 1fr)); gap: var(--s12) var(--s8); }
-.theme { min-width: 0; overflow-wrap: anywhere; content-visibility: auto; contain-intrinsic-size: auto 20rem; }
-.theme h3 { margin-top: var(--s4); }
-.theme .btn { margin-top: var(--s3); }
-/* Extensions (#1146) */
+.notes { max-width: 40rem; margin-top: var(--s4); }
+.notes p + p { margin-top: var(--s2); }
+.themes { list-style: none; padding: 0; display: grid; grid-template-columns: repeat(auto-fill, minmax(min(100%, 30rem), 1fr)); gap: var(--s12) var(--s8); }
+.theme { min-width: 0; overflow-wrap: anywhere; content-visibility: auto; contain-intrinsic-size: auto 26rem; container-type: inline-size; }
+.cap { display: flex; align-items: center; justify-content: space-between; gap: var(--s4); }
+.pv + .cap { margin-top: var(--s4); }
+.cap > div { min-width: 0; }
+.cap .btn { flex: none; }
+.cap h2 { font-size: 1.25rem; font-weight: 700; letter-spacing: -.01em; line-height: 1.3; }
+.cap .sys { color: var(--mute); }
 .pkg > p { margin-top: var(--s2); }
 .pkg details { margin-top: var(--s2); }
 .pkg .sha { font: .8125rem/1.6 var(--mono); color: var(--mute); }
-.notes { max-width: 40rem; margin-top: var(--s4); }
-.notes p + p { margin-top: var(--s2); }
-.pv { border: 1px solid; border-radius: 6px; overflow: hidden; font: .75rem/1.6 var(--mono); }
-.pv-tabs { display: flex; }
-.pv-tabs span { padding: var(--s1) var(--s3); border-top: 2px solid transparent; }
-.pv-code { padding-block: var(--s2); }
-.ln { display: block; white-space: pre; }
-.ln i { display: inline-block; width: 3ch; margin-inline-end: 1ch; text-align: right; font-style: normal; }
-.pv-status { padding: 2px var(--s3); border-top: 1px solid; }
+
+.pv { border: 1px solid var(--p-border); border-radius: 10px; outline: 1px solid var(--line); overflow: hidden; background: var(--p-canvas); color: var(--p-text); font: .8125rem/1.6 var(--mono); overflow-wrap: normal; white-space: pre; }
+.pv-tabs { display: flex; background: var(--p-tab-inactive); }
+.pv-tabs span { padding: var(--s2) var(--s4); border-top: 2px solid transparent; color: var(--p-muted); }
+.pv-tabs .now { background: var(--p-tab-active); border-top-color: var(--p-tab-accent); color: var(--p-text); }
+.pv-main { display: flex; }
+.pv-side { flex: 0 0 8rem; padding-block: var(--s3); background: var(--p-sidebar); border-inline-end: 1px solid var(--p-border); }
+.pv-side p { padding: 0 var(--s4); }
+.pv-side .now { background: var(--p-selection); }
+.pv-code { flex: 1; min-width: 0; overflow: hidden; padding-block: var(--s3); background: linear-gradient(to right, var(--p-gutter) 4ch, transparent 4ch); }
+.pv-code p { min-height: 1.6em; }
+.pv-code i { display: inline-block; width: 3ch; margin-inline-end: 2ch; text-align: right; font-style: normal; color: var(--p-muted); }
+.pv-code .now { background: var(--p-current-line); }
+.pv-code .now i { color: var(--p-line-number-active); }
+.pv-map { flex: 0 0 3.5rem; padding: var(--s3) var(--s2); background: var(--p-minimap); overflow: hidden; }
+.pv-map p { display: flex; height: 4px; }
+.pv-map b { flex: none; height: 2px; background: currentColor; opacity: .75; }
+.pv-map .blank { visibility: hidden; }
+.pv-status { display: flex; gap: var(--s6); padding: var(--s1) var(--s4); border-top: 1px solid var(--p-border); background: var(--p-statusbar); font-size: .75rem; }
+.pv-status span:first-child { margin-inline-end: auto; }
+.p-keyword { color: var(--p-keyword); }
+.p-string { color: var(--p-string); }
+.p-escape { color: var(--p-escape); }
+.p-comment { color: var(--p-comment); }
+.p-number { color: var(--p-number); }
+.p-function { color: var(--p-function); }
+.p-type { color: var(--p-type); }
+.p-tag { color: var(--p-tag); }
+.p-attribute { color: var(--p-attribute); }
+.p-match { background: var(--p-match); }
+.p-selection { background: var(--p-selection); }
+.pv .bold { font-weight: 700; }
+.pv .italic { font-style: italic; }
+.pv .underline { text-decoration: underline; }
+@container (max-width: 30.99rem) { .pv-side { display: none; } }
+@container (max-width: 23.99rem) { .pv { font-size: .75rem; } .pv-map, .pv-more { display: none; } }
 
 /* Privacy, about, support. */
 .pair { display: grid; grid-template-columns: 1fr 1fr; gap: var(--s12) 1.5rem; }
@@ -229,5 +265,5 @@ footer .links a { display: inline-flex; align-items: center; min-height: 2rem; }
 @media (forced-colors: active) {
   .bar i, .caret, .rank.r1 { forced-color-adjust: none; background: CanvasText; color: Canvas; }
   .rank, .card, .btn, .hero-shot, .feat img { border: 1px solid CanvasText; }
-  .pv { forced-color-adjust: none; outline: 1px solid CanvasText; }
+  .pv { forced-color-adjust: none; outline-color: CanvasText; }
 }

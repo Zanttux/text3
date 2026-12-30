@@ -1,0 +1,27 @@
+# author: Text³ project
+# licence: CC0-1.0
+# source: made for Text³, not based on another theme
+name = Harbour Night
+dark = true
+
+canvas = #101a26
+surface = #172433
+text = #dbe6f0
+muted = #8b9cae
+accent = #5fb0e8
+border = #2a3b4e
+control = #6f8296
+error = #ff8f8f
+warning = #f0c36a
+keyword = #7cc4ff
+string = #9fd9a4
+escape = #ffb77a
+comment = #8294a6
+number = #f5a3b5
+function = #ffd58a
+type = #6fdcd4
+tag = #ff9d8a
+attribute = #c5b3ff
+selection = #25476a
+match = #5a4a1c
+current-line = #162231

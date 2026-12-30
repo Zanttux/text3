@@ -149,7 +149,10 @@ class Page(Case):
         self.assertIn('href="extensions.html"', build.themes_page(build.T["en"], []))
 
     def test_which_version_it_needs(self):
-        self.assertIn("nightly build</a>.", self.page([]))
+        page = self.page([])
+        self.assertIn("nightly build</a>.", page)
+        # Before the packages, not after a download (#1148).
+        self.assertLess(page.index("nightly build"), page.index('<ul class="themes">'))
         for tag in ("v0.2.8", "v0.10.0", "v1.0.0"):
             page = self.page([], tag)
             self.assertIn("newer than 0.2.7", page)

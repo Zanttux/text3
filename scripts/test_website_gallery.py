@@ -111,7 +111,7 @@ class Rules(unittest.TestCase):
 class Page(unittest.TestCase):
     def test_the_gallery_is_accepted_and_on_the_page(self):
         themes = gallery.checked()
-        self.assertGreaterEqual(len(themes), 3)
+        self.assertGreaterEqual(len(themes), 10)
         page = build.themes_page(build.T["en"], themes)
         for t in themes:
             self.assertIn(f'href="themes/{t.file}" download', page)
@@ -119,8 +119,38 @@ class Page(unittest.TestCase):
         self.assertNotIn("<script", page)
         self.assertNotIn("url(", page)
         self.assertIn('href="./#speed"', page)
+        # The themes come first (#1148): only the title and a link before them.
+        top = page[page.index("<h1>"):page.index('<ul class="themes">')]
+        self.assertEqual(re.sub(r"<[^>]*>", " ", top).split(), ["Themes", "How", "to", "install"])
+        self.assertIn('<section id="install">', page)
         self.assertIn('<link rel="canonical" href="https://text3.app/themes.html">', page)
         self.assertIn('href="themes.html"', build.page(build.T["en"], "v1.2.3"))
+
+    def test_the_preview(self):
+        t = parse(GOOD.replace("keyword = #d3a1f5", "keyword = #d3a1f5 bold italic"))
+        out = gallery.preview(t)
+        self.assertIn('class="p-keyword bold italic"', out)
+        # Every syntax colour is in the code, and style.css draws it.
+        with open(os.path.join(ROOT, "website", "style.css"), encoding="utf-8") as f:
+            css = f.read()
+        for key in gallery.SYNTAX + ("match", "selection"):
+            self.assertRegex(out, f'class="p-{key}[ "]')
+            self.assertIn(f".p-{key} {{", css)
+        for key in re.findall(r"var\(--p-([a-z-]+)\)", css):
+            self.assertIn(key, gallery.PREVIEW)
+        # Only checked colours and the lengths of our own words.
+        for style in re.findall(r'style="([^"]*)"', out):
+            self.assertRegex(style, r"\A(--p-[a-z-]+:#[0-9a-f]{6}(;|\Z))+\Z|\Awidth:[0-9]+px\Z")
+        for line in gallery.CODE:
+            self.assertLessEqual(sum(len(t if isinstance(t, str) else t[1]) for t in line), 34)
+
+    def test_light_and_dark_in_turns(self):
+        light = GOOD.replace("dark = true", "dark = false")
+        def kinds(some):
+            return "".join("D" if t.dark else "L" for t in gallery.arranged([parse(x) for x in some]))
+        self.assertEqual(kinds([GOOD] * 3 + [light] * 3), "LDDLLD")
+        self.assertEqual(kinds([GOOD] * 3 + [light]), "LDDD")
+        self.assertEqual(kinds([]), "")
 
     def test_names_are_escaped(self):
         t = parse(GOOD.replace("Plum Dusk", "<b>&\"'").replace("Text³ project", "<script>x</script>"))

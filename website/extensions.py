@@ -243,39 +243,41 @@ def card(package, size):
     digest = sha256(package.files)
     groups = " ".join(digest[n:n + 8] for n in range(0, 64, 8))
     shown = gallery.preview(package.themes[0]) if package.themes else ""
+    details = (f'{e(i["author"])} · <a href="{gallery.LICENCES[package.licence]}">{package.licence}</a>'
+               f' · version {e(i["version"])} · {kb(size)}')
     return (
-        f'<li class="theme pkg">{shown}<h3>{name}</h3><p>{e(i["description"])}</p>'
-        f'<p class="sys">by {e(i["author"])} · <a href="{gallery.LICENCES[package.licence]}">{package.licence}</a>'
-        f' · version {e(i["version"])} · {kb(size)}</p>{contents(package)}'
-        f'<a class="btn" href="extensions/{package.id}.zip" download>Download<span class="vh"> {name}</span></a>'
+        f'<li class="theme pkg">{shown}{gallery.caption(name, details, f"extensions/{package.id}.zip")}'
+        f'<p>{e(i["description"])}</p>{contents(package)}'
         f'<details><summary>SHA-256<span class="vh"> of {name}</span></summary><p class="sha">{groups}</p></details></li>')
 
 
 def content(packages, sizes, repo, release):
-    """What the page has between the header and the footer. `release` is the
-    newest release as (major, minor, patch)."""
+    """What the page has between the header and the footer: the packages
+    first, how to install and share them at the end. `release` is the newest
+    release as (major, minor, patch)."""
     old = ".".join(map(str, TOO_OLD))
-    needs = f"You need a Text³ newer than {old}."
+    early, needs = "", f" You need a Text³ newer than {old}."
     if release <= TOO_OLD:
-        needs = (f'Text³ {old} cannot install it yet: until the next release you need the '
-                 f'<a href="{repo}/releases/tag/nightly">nightly build</a>.')
-    cards = "".join(card(p, sizes[p.id]) for p in packages)
+        early = (f'<p class="early">Text³ {old} cannot install these yet. Until the next release, use the '
+                 f'<a href="{repo}/releases/tag/nightly">nightly build</a>.</p>\n')
+        needs = ""
+    # Those with a preview are tall: last, so that no hole is left beside one.
+    cards = "".join(card(p, sizes[p.id]) for p in sorted(packages, key=lambda p: bool(p.themes)))
     return f"""<div class="wrap page">
-<h1>Extensions</h1>
-<p class="lead">An extension adds syntax languages, themes or recipes to Text³. It is data only and runs no code.</p>
-<p class="intro">For a single theme file, see <a href="themes.html">Themes</a>.</p>
-<section class="sec"><h2>Install an extension</h2>
-<ol class="steps"><li>Download a .zip file. {needs}</li>
+<div class="page-top"><h1>Extensions</h1><a href="#install">How to install</a></div>
+{early}<ul class="themes">{cards}</ul>
+<div class="pair sec">
+<section id="install"><h2>Install an extension</h2>
+<ol class="steps"><li>Download a .zip file.{needs}</li>
 <li>In Text³, choose Tools › Extensions › Install Extension from File… and pick the file.</li>
 <li>Check what it contains, then choose Install.</li></ol>
-<div class="notes"><p>If your browser unpacked the file, choose Install Extension from Folder… instead.</p>
-<p>A maintainer looks at each extension before it is added here. A recipe changes text only when you run it, and one Undo reverts it.</p>
+<div class="notes"><p>An extension is data only and runs no code. A recipe changes text only when you run it, and one Undo reverts it.</p>
+<p>If your browser unpacked the file, choose Install Extension from Folder… instead.</p>
 <p>Before installing, Text³ shows a SHA-256. It should match the one listed here. It covers the files inside, not the .zip.</p></div></section>
-<section class="sec"><h2>Download</h2>
-<ul class="themes">{cards}</ul></section>
-<section class="sec"><h2>Share an extension</h2>
+<section><h2>Share an extension</h2>
 <p class="intro">Made an extension? Send it to us and we will look at it before it is added.</p>
 <p class="actions"><a class="btn" href="{repo}/issues/new?template=share-extension.yml">Share an extension</a> <a class="btn" href="{repo}/wiki/Extension-packages">Make your own extension</a></p></section>
+</div>
 </div>"""
 
 
