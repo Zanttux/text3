@@ -99,6 +99,7 @@ def check_contrast(theme):
         "canvas", "surface", "selection", "match", "current-line", "tab-active", "sidebar", "statusbar")]
     pairs += [("muted", "gutter", 3.0), ("muted", "tab-inactive", 3.0), ("line-number-active", "gutter", 3.0)]
     pairs += [(key, "canvas", 3.0) for key in ("muted", "line-number-active") + SYNTAX]
+    pairs += [(key, "current-line", 3.0) for key in ("muted", "line-number-active") + SYNTAX]
     if "control" in theme.colours:
         pairs += [("control", on, 3.0) for on in ("canvas", "surface")]
     for key, on, needed in pairs:
@@ -196,8 +197,8 @@ def e(s):
     return html.escape(s, quote=True)
 
 
-# The preview's code, our own: tokens as (colour key, text), a plain string in
-# the text colour. Every syntax key is used; at most 34 characters a line.
+# The preview's code, our own: tokens as (colour key, text); in a plain string
+# words have the text colour and marks the muted one, as in the app. Every syntax key is used; at most 34 characters a line.
 CODE = (
     (("comment", "// Packing list for the weekend"),),
     (("keyword", "import"), " { ", "sum", " } ", ("keyword", "from"), " ", ("string", '"./sum"')),
@@ -217,6 +218,16 @@ CURRENT = 7
 FILES = ("list.tsx", "notes.md", "style.css", "sum.ts")
 
 
+def tokens(line):
+    """The (colour key, text) tokens of a line of `CODE`."""
+    for t in line:
+        if isinstance(t, tuple):
+            yield t
+        else:
+            for text in re.findall(r"[^\w\s]+|\w+|\s+", t):
+                yield ("text" if text.isspace() or text[0].isalnum() else "muted"), text
+
+
 def preview(theme):
     """A small Text³ window in the theme's colours, which style.css takes
     from variables: only checked #RRGGBB values get here. Hidden from screen
@@ -224,21 +235,19 @@ def preview(theme):
     c = shown(theme)
     variables = ";".join(f"--p-{k}:{c[k]}" for k in PREVIEW)
 
-    def token(t):
-        if isinstance(t, str):
-            return e(t)
-        key, text = t
+    def token(key, text):
+        if key == "text":
+            return e(text)
         flags = "".join(" " + s for s in theme.styles.get(key, []))
         return f'<span class="p-{key}{flags}">{e(text)}</span>'
 
     rows, small = "", ""
     for n, line in enumerate(CODE, 1):
         here = ' class="now"' if n == CURRENT else ""
-        rows += f"<p{here}><i>{n}</i>{''.join(map(token, line))}</p>"
+        rows += f"<p{here}><i>{n}</i>{''.join(token(*t) for t in tokens(line))}</p>"
         # The minimap: each word a bar as wide as it is long.
         bars = ""
-        for t in line:
-            key, text = ("text", t) if isinstance(t, str) else t
+        for key, text in tokens(line):
             key = "text" if key in ("match", "selection") else key
             blank = "" if text.strip() else " blank"
             bars += f'<b class="p-{key}{blank}" style="width:{len(text)}px"></b>'

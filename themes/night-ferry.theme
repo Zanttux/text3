@@ -1,7 +1,7 @@
 # author: Text³ project
 # licence: CC0-1.0
 # source: made for Text³, not based on another theme
-name = Harbour Night
+name = Night Ferry
 dark = true
 
 canvas = #101a26

@@ -164,7 +164,7 @@ table.score { border-collapse: collapse; width: 100%; min-width: 44rem; font-siz
 .notes { max-width: 40rem; margin-top: var(--s4); }
 .notes p + p { margin-top: var(--s2); }
 .themes { list-style: none; padding: 0; display: grid; grid-template-columns: repeat(auto-fill, minmax(min(100%, 30rem), 1fr)); gap: var(--s12) var(--s8); }
-.theme { min-width: 0; overflow-wrap: anywhere; content-visibility: auto; contain-intrinsic-size: auto 26rem; container-type: inline-size; }
+.theme { min-width: 0; overflow-wrap: anywhere; container-type: inline-size; }
 .cap { display: flex; align-items: center; justify-content: space-between; gap: var(--s4); }
 .pv + .cap { margin-top: var(--s4); }
 .cap > div { min-width: 0; }
@@ -186,7 +186,7 @@ table.score { border-collapse: collapse; width: 100%; min-width: 44rem; font-siz
 .pv-code { flex: 1; min-width: 0; overflow: hidden; padding-block: var(--s3); background: linear-gradient(to right, var(--p-gutter) 4ch, transparent 4ch); }
 .pv-code p { min-height: 1.6em; }
 .pv-code i { display: inline-block; width: 3ch; margin-inline-end: 2ch; text-align: right; font-style: normal; color: var(--p-muted); }
-.pv-code .now { background: var(--p-current-line); }
+.pv-code .now { background: linear-gradient(to right, var(--p-gutter) 4ch, var(--p-current-line) 4ch); }
 .pv-code .now i { color: var(--p-line-number-active); }
 .pv-map { flex: 0 0 3.5rem; padding: var(--s3) var(--s2); background: var(--p-minimap); overflow: hidden; }
 .pv-map p { display: flex; height: 4px; }
@@ -194,6 +194,7 @@ table.score { border-collapse: collapse; width: 100%; min-width: 44rem; font-siz
 .pv-map .blank { visibility: hidden; }
 .pv-status { display: flex; gap: var(--s6); padding: var(--s1) var(--s4); border-top: 1px solid var(--p-border); background: var(--p-statusbar); font-size: .75rem; }
 .pv-status span:first-child { margin-inline-end: auto; }
+.p-muted { color: var(--p-muted); }
 .p-keyword { color: var(--p-keyword); }
 .p-string { color: var(--p-string); }
 .p-escape { color: var(--p-escape); }

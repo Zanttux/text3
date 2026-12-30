@@ -74,6 +74,7 @@ class Rules(unittest.TestCase):
                           ("sidebar = #e8e2ee", "text on sidebar"), ("tab-active = #e8e2ee", "text on tab-active"),
                           ("tab-inactive = #a99fb6", "muted on tab-inactive")):
             self.refused(GOOD + line + "\n", why)
+        self.refused(GOOD.replace("current-line = #2a2432", "current-line = #5a5066"), "on current-line")
 
     def test_a_name_must_be_visible(self):
         self.refused(GOOD.replace("Plum Dusk", "…"), "the name must")
@@ -133,7 +134,7 @@ class Page(unittest.TestCase):
         # Every syntax colour is in the code, and style.css draws it.
         with open(os.path.join(ROOT, "website", "style.css"), encoding="utf-8") as f:
             css = f.read()
-        for key in gallery.SYNTAX + ("match", "selection"):
+        for key in gallery.SYNTAX + ("match", "selection", "muted"):
             self.assertRegex(out, f'class="p-{key}[ "]')
             self.assertIn(f".p-{key} {{", css)
         for key in re.findall(r"var\(--p-([a-z-]+)\)", css):
@@ -141,6 +142,10 @@ class Page(unittest.TestCase):
         # Only checked colours and the lengths of our own words.
         for style in re.findall(r'style="([^"]*)"', out):
             self.assertRegex(style, r"\A(--p-[a-z-]+:#[0-9a-f]{6}(;|\Z))+\Z|\Awidth:[0-9]+px\Z")
+        # As in the app, marks between words are muted; words are not.
+        plain = re.sub(r"<span class=.*?</span>", "", re.search(r'<div class="pv-code">(.*?)</div>', out)[1])
+        self.assertNotRegex(re.sub(r"<[^>]*>|&[a-z#0-9]+;", "", plain), r"[^\w\s]")
+        self.assertNotRegex(out, r'class="p-muted">[^<]*\w')
         for line in gallery.CODE:
             self.assertLessEqual(sum(len(t if isinstance(t, str) else t[1]) for t in line), 34)
 
@@ -151,6 +156,14 @@ class Page(unittest.TestCase):
         self.assertEqual(kinds([GOOD] * 3 + [light] * 3), "LDDLLD")
         self.assertEqual(kinds([GOOD] * 3 + [light]), "LDDD")
         self.assertEqual(kinds([]), "")
+
+    def test_no_name_of_the_wiki_example(self):
+        # People keep that file in the folder a download goes to.
+        with open(os.path.join(ROOT, "docs", "wiki", "examples", "harbour-night.theme"), encoding="utf-8") as f:
+            name = re.search(r"^name = (.*)$", f.read(), re.M)[1]
+        for t in gallery.checked():
+            self.assertNotEqual(t.file, "harbour-night.theme")
+            self.assertNotEqual(t.name.casefold(), name.strip().casefold())
 
     def test_names_are_escaped(self):
         t = parse(GOOD.replace("Plum Dusk", "<b>&\"'").replace("Text³ project", "<script>x</script>"))
