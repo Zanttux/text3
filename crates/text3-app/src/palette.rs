@@ -312,7 +312,19 @@ impl Palette {
                                     } else {
                                         egui::Color32::TRANSPARENT
                                     };
-                                    let framed = egui::Frame::NONE
+                                    // What the row shows is part of its node's id:
+                                    // a screen reader's click aimed at an entry
+                                    // that has gone finds nothing (#1091).
+                                    let key = (
+                                        "text3-palette-option",
+                                        self.mode as u8,
+                                        row,
+                                        &e.label,
+                                        &e.shortcut,
+                                    );
+                                    let framed = ui
+                                        .push_id(key, |ui| {
+                                            egui::Frame::NONE
                                         .fill(fill)
                                         .corner_radius(4.0)
                                         .inner_margin(egui::Margin::symmetric(8, 4))
@@ -340,7 +352,9 @@ impl Palette {
                                                 );
                                             });
                                             ui.unique_id()
-                                        });
+                                        })
+                                        })
+                                        .inner;
                                     let resp = ui.interact(
                                         framed.response.rect,
                                         egui::Id::unique((
@@ -368,7 +382,9 @@ impl Palette {
                                         if active {
                                             n.set_live(egui::accesskit::Live::Polite);
                                         }
-                                        if !e.enabled {
+                                        if e.enabled {
+                                            n.add_action(egui::accesskit::Action::Click);
+                                        } else {
                                             n.set_disabled();
                                         }
                                         n.set_bounds(egui::accesskit::Rect {
@@ -387,7 +403,13 @@ impl Palette {
                                         self.selected = row;
                                         self.touched = true;
                                     }
-                                    if resp.clicked() && e.enabled {
+                                    let asked = ctx.input(|i| {
+                                        i.has_accesskit_action_request(
+                                            framed.inner,
+                                            egui::accesskit::Action::Click,
+                                        )
+                                    });
+                                    if (resp.clicked() || asked) && e.enabled {
                                         chosen = Some(e.action);
                                     }
                                 }
@@ -463,5 +485,131 @@ impl Palette {
             self.open = false;
         }
         enter.then(|| self.query.clone())
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use egui::accesskit::{Action, ActionRequest, Node, NodeId, TreeId};
+
+    fn entries(labels: &[&str]) -> Vec<Entry<usize>> {
+        labels
+            .iter()
+            .enumerate()
+            .map(|(i, l)| Entry {
+                action: i,
+                label: (*l).to_owned(),
+                shortcut: String::new(),
+                enabled: *l != "Off",
+            })
+            .collect()
+    }
+
+    struct Harness {
+        palette: Palette,
+        ctx: egui::Context,
+        time: f64,
+    }
+
+    impl Harness {
+        fn new() -> Self {
+            let ctx = egui::Context::default();
+            ctx.enable_accesskit();
+            let mut palette = Palette::default();
+            palette.open(Mode::Commands);
+            Self {
+                palette,
+                ctx,
+                time: 0.0,
+            }
+        }
+
+        fn frame(
+            &mut self,
+            labels: &[&str],
+            events: Vec<egui::Event>,
+        ) -> (Option<usize>, Vec<(NodeId, Node)>) {
+            self.time += 0.05;
+            let input = egui::RawInput {
+                screen_rect: Some(egui::Rect::from_min_size(
+                    egui::Pos2::ZERO,
+                    egui::vec2(800.0, 600.0),
+                )),
+                time: Some(self.time),
+                events,
+                ..Default::default()
+            };
+            let entries = entries(labels);
+            let palette = &mut self.palette;
+            let mut chosen = None;
+            let mut out = self.ctx.run_ui(input, |ui| {
+                let ctx = ui.ctx().clone();
+                chosen = chosen.or(palette.show(&ctx, &entries, "Commands"));
+            });
+            out.textures_delta.clear();
+            (chosen, out.platform_output.accesskit_update.unwrap().nodes)
+        }
+
+        /// The row named `label` in the tree of a frame showing `labels`.
+        fn row(&mut self, labels: &[&str], label: &str) -> (NodeId, Node) {
+            self.frame(labels, Vec::new());
+            let (_, nodes) = self.frame(labels, Vec::new());
+            nodes
+                .into_iter()
+                .find(|(_, n)| {
+                    n.role() == egui::accesskit::Role::ListBoxOption && n.label() == Some(label)
+                })
+                .unwrap_or_else(|| panic!("no row {label:?}"))
+        }
+    }
+
+    fn click(target_node: NodeId) -> Vec<egui::Event> {
+        vec![egui::Event::AccessKitActionRequest(ActionRequest {
+            action: Action::Click,
+            target_tree: TreeId::ROOT,
+            target_node,
+            data: None,
+        })]
+    }
+
+    #[test]
+    fn a_screen_readers_click_runs_the_row() {
+        let list = ["Open", "Save", "Close"];
+        let mut h = Harness::new();
+        let (id, node) = h.row(&list, "Save");
+        assert!(node.supports_action(Action::Click));
+        assert_eq!(h.frame(&list, click(id)).0, Some(1));
+        assert!(!h.palette.open, "closed, as after a pointer click");
+    }
+
+    #[test]
+    fn a_click_on_a_disabled_row_runs_nothing() {
+        let list = ["Open", "Off"];
+        let mut h = Harness::new();
+        let (id, node) = h.row(&list, "Off");
+        assert!(!node.supports_action(Action::Click));
+        assert_eq!(h.frame(&list, click(id)).0, None);
+        assert!(h.palette.open);
+    }
+
+    /// The same name in another picker (Play and Delete Saved Macro).
+    #[test]
+    fn a_click_meant_for_another_picker_runs_nothing() {
+        let mut h = Harness::new();
+        h.palette.open(Mode::MacroPlaySaved);
+        let (id, _) = h.row(&["Tidy"], "Tidy");
+        h.palette.open(Mode::MacroDeleteSaved);
+        assert_eq!(h.frame(&["Tidy"], click(id)).0, None);
+    }
+
+    /// The reader aims at the tree of an earlier frame: another entry may
+    /// have taken the row's place since.
+    #[test]
+    fn a_click_on_a_replaced_row_runs_nothing() {
+        let mut h = Harness::new();
+        let (id, _) = h.row(&["Open", "Save", "Close"], "Save");
+        assert_eq!(h.frame(&["Open", "Delete", "Close"], click(id)).0, None);
+        assert!(h.palette.open);
     }
 }
