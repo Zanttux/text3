@@ -1497,6 +1497,34 @@ mod macos {
     }
 }
 
+/// The language of the user's regional format ("fi-FI"), which on Windows
+/// may differ from the display language and on Linux from the messages'
+/// (`LC_TIME`). `None` where it says no more than the language list
+/// (macOS) or is not set.
+pub fn format_locale() -> Option<String> {
+    #[cfg(windows)]
+    {
+        // LOCALE_NAME_MAX_LENGTH, with the closing zero.
+        let mut name = [0u16; 85];
+        // SAFETY: the call writes at most the slice's length and returns
+        // how much, with the closing zero; 0 when it fails.
+        #[allow(unsafe_code)]
+        let n = unsafe { ::windows::Win32::Globalization::GetUserDefaultLocaleName(&mut name) };
+        let n = usize::try_from(n).ok()?.checked_sub(1)?;
+        Some(String::from_utf16_lossy(&name[..n])).filter(|s| !s.is_empty())
+    }
+    #[cfg(all(unix, not(target_os = "macos")))]
+    {
+        let set = |k| std::env::var(k).ok().filter(|v| !v.is_empty());
+        let tag = set("LC_ALL").or_else(|| set("LC_TIME"))?;
+        // "fi_FI.UTF-8@euro"
+        let tag = tag.split(['.', '@']).next()?.replace('_', "-");
+        (tag != "C" && tag != "POSIX").then_some(tag)
+    }
+    #[cfg(not(any(windows, all(unix, not(target_os = "macos")))))]
+    None
+}
+
 /// The languages the system's spell checker offers: macOS (`en`, `en_GB`,
 /// `fi` …) or Windows (`en-US`, `fi-FI` …); empty elsewhere or before
 /// AppKit is loaded. Main thread only.
