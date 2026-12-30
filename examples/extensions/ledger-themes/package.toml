@@ -1,0 +1,7 @@
+# An example extension package for Text³: data only, no code.
+# licence: CC0-1.0
+format = 1
+name = Ledger themes
+version = 1.0
+description = One calm theme in two versions, light and dark
+author = Text³ project

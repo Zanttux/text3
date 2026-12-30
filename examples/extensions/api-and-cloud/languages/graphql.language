@@ -1,0 +1,12 @@
+# GraphQL schemas and queries.
+# Words from the specification at spec.graphql.org.
+name = GraphQL
+extensions = graphql graphqls gql
+line_comment = #
+string = """ """ multiline
+string = " " backslash
+keywords = query mutation subscription fragment on schema extend scalar type interface implements union enum input directive repeatable
+types = Int Float String Boolean ID
+constants = true false null
+functions = skip include deprecated specifiedBy
+folds = braces

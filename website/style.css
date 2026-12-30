@@ -39,6 +39,7 @@ header.top { display: flex; align-items: stretch; gap: var(--s6); padding-inline
 header nav { display: flex; overflow-x: auto; scrollbar-width: none; margin-inline-end: auto; border-inline-start: 1px solid var(--line); }
 header nav a, .gh { display: flex; align-items: center; min-height: 44px; padding: 0 var(--s4); color: var(--ink); font-size: .9375rem; text-decoration: none; white-space: nowrap; border-top: 2px solid transparent; }
 header nav a { border-inline-end: 1px solid var(--line); }
+header nav a[aria-current] { border-top-color: var(--link); }
 header nav a:hover, .gh:hover { background: var(--bg); border-top-color: var(--link); }
 .gh { color: var(--mute); }
 header nav a.nav-gh { display: none; }
@@ -160,6 +161,12 @@ table.score { border-collapse: collapse; width: 100%; min-width: 44rem; font-siz
 .theme { min-width: 0; overflow-wrap: anywhere; content-visibility: auto; contain-intrinsic-size: auto 20rem; }
 .theme h3 { margin-top: var(--s4); }
 .theme .btn { margin-top: var(--s3); }
+/* Extensions (#1146) */
+.pkg > p { margin-top: var(--s2); }
+.pkg details { margin-top: var(--s2); }
+.pkg .sha { font: .8125rem/1.6 var(--mono); color: var(--muted); }
+.notes { max-width: 40rem; margin-top: var(--s4); }
+.notes p + p { margin-top: var(--s2); }
 .pv { border: 1px solid; border-radius: 6px; overflow: hidden; font: .75rem/1.6 var(--mono); }
 .pv-tabs { display: flex; }
 .pv-tabs span { padding: var(--s1) var(--s3); border-top: 2px solid transparent; }

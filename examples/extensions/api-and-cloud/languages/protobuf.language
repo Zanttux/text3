@@ -1,0 +1,12 @@
+# Protocol Buffers: .proto files (proto2 and proto3).
+# Words from the language specification at protobuf.dev.
+name = Protocol Buffers
+extensions = proto
+line_comment = //
+block_comment = /* */
+string = " " backslash
+string = ' ' backslash
+keywords = syntax edition import weak public package option message enum service rpc returns stream oneof extend extensions reserved to max optional required repeated group map
+types = double float int32 int64 uint32 uint64 sint32 sint64 fixed32 fixed64 sfixed32 sfixed64 bool string bytes
+constants = true false inf nan
+folds = braces
