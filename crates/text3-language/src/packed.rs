@@ -2,7 +2,7 @@
 //!
 //! `build.rs` moves each grammar's six big tables (C# 7 MB, C++ 3.4 MB,
 //! TypeScript, TSX, Ruby and PHP 2 to 3 MB; Shell, Rust, Markdown and C
-//! 0.4 to 1.4 MB, #976) out of the generated C into one
+//! 0.2 to 1.2 MB, #976) out of the generated C into one
 //! zero-initialised static struct per grammar and stores them deflated. The
 //! first call to a grammar's function ([`c_sharp`], [`cpp`], [`typescript`],
 //! [`tsx`], [`ruby`], [`php`], [`bash`], [`rust`], [`markdown`],
@@ -12,7 +12,7 @@
 //! Lifetime: tree-sitter parsers and trees keep a raw pointer to the
 //! language, and the tables are plain static memory, so they are never
 //! released while the process lives (up to about 7 MB resident for C# after
-//! the first C# file, 0.4 to 3.5 MB for the others, since every table is
+//! the first C# file, 0.2 to 3.5 MB for the others, since every table is
 //! written). Freeing them would need proof that no `Tree`, `Parser` or query
 //! still points at them; that is not cheap to guarantee, so it is not done.
 use tree_sitter_language::LanguageFn;

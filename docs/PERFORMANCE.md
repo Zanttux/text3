@@ -930,7 +930,7 @@ macOS arm64 release build (Apple M5), one build of each, base `49545f90`; the ma
 | Binary | 26,049,712 B | 23,209,824 B | −2.84 MB (−10.9 %) |
 | Binary, gzip -9 | 11,264,199 B | 11,220,686 B | −0.04 MB: downloads stay the same |
 
-First use, medians of 3 runs of `cargo test -p text3-language --release -- --ignored first_use`:
+First use on the same loaded machine (a quiet one can only be faster), medians of 3 runs of `cargo test -p text3-language --release -- --ignored first_use`:
 
 | Grammar | Tables | In the binary | `language()` | First parse |
 |---|---|---|---|---|

@@ -2,7 +2,7 @@
 //!
 //! A generated `parser.c` is mostly big pointer-free tables (C# 7 MB, C++
 //! 3.4 MB, TypeScript, TSX, Ruby and PHP 2 to 3 MB each, Shell, Rust,
-//! Markdown and C 0.4 to 1.4 MB, #976). For every grammar
+//! Markdown and C 0.2 to 1.2 MB, #976). For every grammar
 //! in [`GRAMMARS`] this script
 //!  1. finds the grammar crate's source through `cargo metadata` (no
 //!     registry globbing; `T3_GRAMMAR_SRC` overrides it);
