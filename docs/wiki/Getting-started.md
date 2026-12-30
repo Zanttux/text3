@@ -109,6 +109,10 @@ Every change can be undone, including text tools and Replace All.
   folder, and can replace in all of them after a confirmation. Files
   open in a tab change there and can be undone; other files are saved,
   and their previous contents are kept in local history when it is on.
+  Files that `.gitignore` names, also when Git tracks them, and build
+  folders such as `target` are left out, and the panel says how many;
+  **Search ignored files** searches them too. **Go to Anything** follows
+  the same choice. Hidden files are never searched.
 
 ## The command palette
 

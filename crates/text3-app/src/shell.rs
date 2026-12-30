@@ -2519,6 +2519,7 @@ impl eframe::App for Shell {
                     .collect();
                 tr(l10n, id, &args)
             };
+            self.folder.search_ignored = self.settings.search_ignored;
             let mut event = None;
             let focus = &mut self.focus;
             let r = egui::Panel::top("find")
@@ -2584,6 +2585,13 @@ impl eframe::App for Shell {
                     }
                 }
                 Some(PanelEvent::Search) => self.folder_search(ui.ctx()),
+                Some(PanelEvent::SearchIgnored(on)) => {
+                    self.settings.search_ignored = on;
+                    self.save_settings();
+                    if self.folder.searched() {
+                        self.folder_search(ui.ctx());
+                    }
+                }
                 Some(PanelEvent::ReplaceInFiles) => {
                     let (count, files) = (self.folder.hit_count(), self.folder.hit_files().len());
                     self.dialog = Some(Dialog::ConfirmReplaceFiles(count, files));

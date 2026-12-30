@@ -80,9 +80,12 @@ impl Shell {
                 return;
             }
             let ctx = self.ctx.clone();
-            self.goto.scan = Some(goto::Scan::start(&root, goto::MAX_FILES, move || {
-                ctx.request_repaint()
-            }));
+            self.goto.scan = Some(goto::Scan::start(
+                &root,
+                goto::MAX_FILES,
+                self.settings.search_ignored,
+                move || ctx.request_repaint(),
+            ));
         }
         self.palette.open(Mode::Anything);
     }
@@ -228,7 +231,11 @@ impl Shell {
             None => Some(self.t("goto-anything-no-folder", &[])),
             Some(s) => {
                 let folder = short_dir(&s.root);
-                match s.end {
+                let ignored = (s.ignored > 0).then(|| {
+                    let count = (s.ignored as i64).into();
+                    self.t("goto-anything-ignored", &[("count", count)])
+                });
+                let note = match s.end {
                     None => Some(self.t("goto-anything-scanning", &[("folder", folder.into())])),
                     Some(WalkEnd::Limit) => Some(self.t(
                         "goto-anything-limit",
@@ -244,7 +251,9 @@ impl Shell {
                             ("folder", folder.into()),
                         ],
                     )),
-                }
+                };
+                // Why a file may be missing (#1137).
+                note.map(|n| ignored.map_or(n.clone(), |i| format!("{n} · {i}")))
             }
         };
         (entries, note)
