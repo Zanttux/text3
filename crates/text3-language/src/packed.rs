@@ -1,16 +1,18 @@
 //! Grammars with their parse tables packed (#982, #984, ADR 0009 option b).
 //!
 //! `build.rs` moves each grammar's six big tables (C# 7 MB, C++ 3.4 MB,
-//! TypeScript, TSX, Ruby and PHP 2 to 3 MB) out of the generated C into one
+//! TypeScript, TSX, Ruby and PHP 2 to 3 MB; Shell, Rust, Markdown and C
+//! 0.2 to 1.2 MB, #976) out of the generated C into one
 //! zero-initialised static struct per grammar and stores them deflated. The
 //! first call to a grammar's function ([`c_sharp`], [`cpp`], [`typescript`],
-//! [`tsx`], [`ruby`], [`php`]) inflates only that grammar's tables; nothing
+//! [`tsx`], [`ruby`], [`php`], [`bash`], [`rust`], [`markdown`],
+//! [`markdown_inline`], [`c`]) inflates only that grammar's tables; nothing
 //! happens at start-up or for any other language.
 //!
 //! Lifetime: tree-sitter parsers and trees keep a raw pointer to the
 //! language, and the tables are plain static memory, so they are never
 //! released while the process lives (up to about 7 MB resident for C# after
-//! the first C# file, 2 to 3.5 MB for the others, since every table is
+//! the first C# file, 0.2 to 3.5 MB for the others, since every table is
 //! written). Freeing them would need proof that no `Tree`, `Parser` or query
 //! still points at them; that is not cheap to guarantee, so it is not done.
 use tree_sitter_language::LanguageFn;
@@ -187,6 +189,45 @@ mod tests {
         "sample.php"
     );
 
+    // Heredocs (also quoted and with tabs), regexes and expansions.
+    same_as_stock!(
+        bash_matches_stock,
+        bash(),
+        tree_sitter_bash::LANGUAGE.into(),
+        tree_sitter_bash::HIGHLIGHT_QUERY,
+        "sample.sh"
+    );
+    // Raw strings and nested block comments.
+    same_as_stock!(
+        rust_matches_stock,
+        rust(),
+        tree_sitter_rust::LANGUAGE.into(),
+        tree_sitter_rust::HIGHLIGHTS_QUERY,
+        "sample.rs"
+    );
+    same_as_stock!(
+        markdown_matches_stock,
+        markdown(),
+        tree_sitter_md::LANGUAGE.into(),
+        tree_sitter_md::HIGHLIGHT_QUERY_BLOCK,
+        "sample.md"
+    );
+    same_as_stock!(
+        markdown_inline_matches_stock,
+        markdown_inline(),
+        tree_sitter_md::INLINE_LANGUAGE.into(),
+        tree_sitter_md::HIGHLIGHT_QUERY_INLINE,
+        "inline.md"
+    );
+    // No external scanner.
+    same_as_stock!(
+        c_matches_stock,
+        c(),
+        tree_sitter_c::LANGUAGE.into(),
+        tree_sitter_c::HIGHLIGHT_QUERY,
+        "sample.c"
+    );
+
     #[test]
     fn php_fixture_has_html_text_nodes() {
         let mut p = Parser::new();
@@ -199,7 +240,19 @@ mod tests {
 
     #[test]
     fn languages_are_stable_across_calls() {
-        for f in [c_sharp, cpp, typescript, tsx, ruby, php] {
+        for f in [
+            c_sharp,
+            cpp,
+            typescript,
+            tsx,
+            ruby,
+            php,
+            bash,
+            rust,
+            markdown,
+            markdown_inline,
+            c,
+        ] {
             assert_eq!(f().unwrap().abi_version(), f().unwrap().abi_version());
             assert_eq!(
                 f().unwrap().node_kind_count(),
@@ -220,7 +273,7 @@ mod tests {
             fn() -> Option<tree_sitter::Language>,
             &'static str,
         );
-        let cases: [Case; 6] = [
+        let cases: [Case; 11] = [
             (
                 "c_sharp",
                 c_sharp,
@@ -251,6 +304,27 @@ mod tests {
                 php,
                 include_str!("../tests/fixtures/packed/sample.php"),
             ),
+            (
+                "bash",
+                bash,
+                include_str!("../tests/fixtures/packed/sample.sh"),
+            ),
+            (
+                "rust",
+                rust,
+                include_str!("../tests/fixtures/packed/sample.rs"),
+            ),
+            (
+                "markdown",
+                markdown,
+                include_str!("../tests/fixtures/packed/sample.md"),
+            ),
+            (
+                "markdown_inline",
+                markdown_inline,
+                include_str!("../tests/fixtures/packed/inline.md"),
+            ),
+            ("c", c, include_str!("../tests/fixtures/packed/sample.c")),
         ];
         for (name, f, src) in cases {
             let t = std::time::Instant::now();
