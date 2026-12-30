@@ -4,7 +4,7 @@
 
 use eframe::egui;
 use std::fs::File;
-use std::io::{Read, Seek, SeekFrom};
+use std::io::{self, Read, Seek, SeekFrom};
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
 use std::sync::atomic::{AtomicBool, Ordering};
@@ -19,6 +19,15 @@ use text3_io::open_loadable;
 const MAX_LINE: usize = 16 * 1024;
 const POLL: Duration = Duration::from_millis(500);
 
+fn open_regular(path: &Path) -> io::Result<File> {
+    let file = open_loadable(path)?;
+    if file.metadata()?.is_file() {
+        Ok(file)
+    } else {
+        Err(io::Error::other("not a file"))
+    }
+}
+
 enum Msg {
     Index {
         epoch: u64,
@@ -32,7 +41,16 @@ enum Msg {
         done_bytes: u64,
         finished: bool,
     },
-    Error(String),
+    IndexError {
+        epoch: u64,
+        job: Arc<AtomicBool>,
+        error: String,
+    },
+    FilterError {
+        epoch: u64,
+        job: Arc<AtomicBool>,
+        error: String,
+    },
 }
 
 struct Filter {
@@ -43,11 +61,15 @@ struct Filter {
     /// Indexed length and completeness when the last pass started.
     scanned: (u64, bool),
     running: Option<Arc<AtomicBool>>,
+    /// Wait for a regular file before retrying a failed scan.
+    failed: bool,
 }
 
 pub struct LogView {
     pub path: PathBuf,
     file: File,
+    /// The path could not be reopened during a replacement reset.
+    file_stale: bool,
     index: LineIndex,
     len: u64,
     epoch: u64,
@@ -137,7 +159,11 @@ fn spawn_index(
                 }
             };
             if let Err(e) = run() {
-                let _ = tx.send(Msg::Error(e.to_string()));
+                let _ = tx.send(Msg::IndexError {
+                    epoch,
+                    job: stop,
+                    error: e.to_string(),
+                });
                 ctx.request_repaint();
             }
         });
@@ -198,7 +224,11 @@ fn spawn_filter(
                 Ok(())
             };
             if let Err(e) = run() {
-                let _ = tx.send(Msg::Error(e.to_string()));
+                let _ = tx.send(Msg::FilterError {
+                    epoch,
+                    job: stop,
+                    error: e.to_string(),
+                });
                 ctx.request_repaint();
             }
         });
@@ -207,11 +237,8 @@ fn spawn_filter(
 
 impl LogView {
     pub fn open(path: &Path, ctx: &egui::Context) -> std::io::Result<Self> {
-        let mut file = open_loadable(path)?;
+        let mut file = open_regular(path)?;
         let meta = file.metadata()?;
-        if !meta.is_file() {
-            return Err(std::io::Error::other("not a file"));
-        }
         let mut head = Vec::new();
         (&mut file).take(64 * 1024).read_to_end(&mut head)?;
         let encoding = logfile::detect(&head);
@@ -219,6 +246,7 @@ impl LogView {
         let mut v = Self {
             path: path.to_owned(),
             file,
+            file_stale: false,
             index: LineIndex::default(),
             len: meta.len(),
             epoch: 0,
@@ -290,8 +318,12 @@ impl LogView {
         self.cancel_all();
         self.epoch += 1;
         self.index = LineIndex::default();
-        if let Ok(f) = open_loadable(&self.path) {
-            self.file = f;
+        match open_regular(&self.path) {
+            Ok(f) => {
+                self.file = f;
+                self.file_stale = false;
+            }
+            Err(_) => self.file_stale = true,
         }
         if let Some(f) = &mut self.filter {
             f.lines.clear();
@@ -331,6 +363,7 @@ impl LogView {
                     done: 0,
                     scanned: (0, false),
                     running: None,
+                    failed: false,
                 });
             }
             Ok(None) => {}
@@ -376,13 +409,42 @@ impl LogView {
                         }
                     }
                 }
-                Msg::Error(e) => self.error = Some(e),
+                Msg::IndexError { epoch, job, error }
+                    if epoch == self.epoch
+                        && self.indexing.as_ref().is_some_and(|c| Arc::ptr_eq(c, &job)) =>
+                {
+                    self.indexing = None;
+                    self.error = Some(error);
+                }
+                Msg::FilterError { epoch, job, error } if epoch == self.epoch => {
+                    if let Some(f) = &mut self.filter
+                        && f.running.as_ref().is_some_and(|c| Arc::ptr_eq(c, &job))
+                    {
+                        f.running = None;
+                        f.scanned = (0, false);
+                        f.failed = true;
+                        self.error = Some(error);
+                    }
+                }
                 _ => {}
             }
         }
         if self.last_poll.elapsed() >= POLL {
             self.last_poll = Instant::now();
             if let Ok(meta) = std::fs::metadata(&self.path) {
+                if meta.is_file()
+                    && self.file_stale
+                    && let Ok(f) = open_regular(&self.path)
+                {
+                    self.file = f;
+                    self.file_stale = false;
+                }
+                if meta.is_file()
+                    && !self.file_stale
+                    && let Some(f) = &mut self.filter
+                {
+                    f.failed = false;
+                }
                 let len = meta.len();
                 if len < self.index.end() {
                     self.reset();
@@ -403,6 +465,7 @@ impl LogView {
         let complete = self.indexing.is_none();
         if let Some(f) = &mut self.filter
             && f.running.is_none()
+            && !f.failed
             && (indexed > f.scanned.0 || (complete && !f.scanned.1))
             && let Some(first_line) = self.index.line_at(f.done)
         {
@@ -479,17 +542,33 @@ mod special_file_tests {
     use super::*;
     use std::sync::mpsc;
 
+    fn make_fifo(path: &Path) {
+        assert!(
+            std::process::Command::new("/usr/bin/mkfifo")
+                .arg(path)
+                .status()
+                .expect("run mkfifo")
+                .success()
+        );
+    }
+
+    fn wait_for(view: &mut LogView, ready: impl Fn(&LogView) -> bool) {
+        let deadline = Instant::now() + Duration::from_secs(5);
+        while Instant::now() < deadline {
+            view.tick();
+            if ready(view) {
+                return;
+            }
+            std::thread::sleep(Duration::from_millis(10));
+        }
+        panic!("log worker did not reach the expected state");
+    }
+
     #[test]
     fn open_refuses_fifo_promptly_and_opens_regular_file() {
         let dir = tempfile::tempdir().unwrap();
         let fifo = dir.path().join("pipe");
-        assert!(
-            std::process::Command::new("/usr/bin/mkfifo")
-                .arg(&fifo)
-                .status()
-                .unwrap()
-                .success()
-        );
+        make_fifo(&fifo);
         let (tx, rx) = mpsc::channel();
         std::thread::spawn(move || {
             let result = LogView::open(&fifo, &egui::Context::default())
@@ -511,5 +590,58 @@ mod special_file_tests {
         let mut bytes = Vec::new();
         view.file.read_to_end(&mut bytes).unwrap();
         assert_eq!(bytes, b"first\nsecond\n");
+    }
+
+    #[test]
+    fn indexing_recovers_after_regular_file_becomes_fifo_then_regular_file() {
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("app.log");
+        std::fs::write(&path, b"first\nsecond\n").unwrap();
+        let mut view = LogView::open(&path, &egui::Context::default()).unwrap();
+        wait_for(&mut view, |v| v.indexed() && v.line_count() == 2);
+
+        std::fs::remove_file(&path).unwrap();
+        make_fifo(&path);
+        view.last_poll = Instant::now() - POLL;
+        wait_for(&mut view, |v| {
+            v.indexed() && v.line_count() == 0 && v.error.is_some()
+        });
+        assert!(view.progress().is_none());
+
+        std::fs::remove_file(&path).unwrap();
+        std::fs::write(&path, b"restored\nthird\n").unwrap();
+        wait_for(&mut view, |v| {
+            v.indexed() && v.line_count() == 2 && v.index.end() == 15
+        });
+        assert_eq!(view.row_lines(0..2)[0].1, "restored");
+    }
+
+    #[test]
+    fn filtering_recovers_after_regular_file_becomes_fifo_then_regular_file() {
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("app.log");
+        std::fs::write(&path, b"match one\nother\n").unwrap();
+        let mut view = LogView::open(&path, &egui::Context::default()).unwrap();
+        wait_for(&mut view, |v| v.indexed() && v.line_count() == 2);
+
+        std::fs::remove_file(&path).unwrap();
+        make_fifo(&path);
+        view.query = "match".into();
+        view.set_query();
+        view.last_poll = Instant::now();
+        view.tick();
+        wait_for(&mut view, |v| {
+            v.matches() == Some((0, false)) && v.error.is_some()
+        });
+        assert!(!view.filter_finished());
+
+        view.last_poll = Instant::now() - POLL;
+        view.tick();
+        std::fs::remove_file(&path).unwrap();
+        std::fs::write(&path, b"other\nmatch again\n").unwrap();
+        wait_for(&mut view, |v| {
+            v.filter_finished() && v.matches() == Some((1, false))
+        });
+        assert_eq!(view.row_lines(0..1)[0].1, "match again");
     }
 }
