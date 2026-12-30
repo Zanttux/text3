@@ -58,6 +58,16 @@ verification and the public launch.
   available to the account); the loop falls back to Claude.
 
 ## Done
+- #1083 review correction: an initially empty log now refreshes its display
+  handle when a FIFO is observed or the restored file has a different length,
+  even if the index worker finishes before the next poll. Unix regressions cover
+  both poll orders. The change reads no extra file content and adds no strings
+  or dependencies. Focused log viewer tests and G6 review pass. `scripts/check.sh`
+  passes all steps except cargo-deny, which reports RUSTSEC-2026-0740 and
+  RUSTSEC-2026-0741 in unchanged locked dependencies. Locked workspace tests
+  pass the app and core suites, then stop at the documented sandbox-only
+  `text3-io` 4755 mode assertion. No benchmark, GUI or platform runtime checks
+  were run.
 - #1083 review follow-up: log index and filter errors now clear only their
   active worker; a failed filter waits for the path to be a regular file before
   retrying. After a FIFO replacement, the viewer reopens the restored file

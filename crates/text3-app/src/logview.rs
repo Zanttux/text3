@@ -68,7 +68,7 @@ struct Filter {
 pub struct LogView {
     pub path: PathBuf,
     file: File,
-    /// The path could not be reopened during a replacement reset.
+    /// The path no longer refers to the displayed file; reopen when regular.
     file_stale: bool,
     index: LineIndex,
     len: u64,
@@ -433,11 +433,18 @@ impl LogView {
             self.last_poll = Instant::now();
             if let Ok(meta) = std::fs::metadata(&self.path) {
                 if meta.is_file()
-                    && self.file_stale
+                    && (self.file_stale
+                        || self
+                            .file
+                            .metadata()
+                            .is_ok_and(|opened| opened.len() != meta.len()))
                     && let Ok(f) = open_regular(&self.path)
                 {
                     self.file = f;
                     self.file_stale = false;
+                }
+                if !meta.is_file() {
+                    self.file_stale = true;
                 }
                 if meta.is_file()
                     && !self.file_stale
@@ -459,6 +466,8 @@ impl LogView {
                     ));
                 }
                 self.len = len;
+            } else {
+                self.file_stale = true;
             }
         }
         let indexed = self.index.end();
@@ -614,6 +623,67 @@ mod special_file_tests {
             v.indexed() && v.line_count() == 2 && v.index.end() == 15
         });
         assert_eq!(view.row_lines(0..2)[0].1, "restored");
+    }
+
+    #[test]
+    fn indexing_reopens_empty_file_after_fifo_replacement() {
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("app.log");
+        std::fs::write(&path, b"").unwrap();
+        let mut view = LogView::open(&path, &egui::Context::default()).unwrap();
+        wait_for(&mut view, |v| v.indexed() && v.index.end() == 0);
+
+        std::fs::remove_file(&path).unwrap();
+        make_fifo(&path);
+        view.last_poll = Instant::now() - POLL;
+        view.tick();
+        assert!(view.file_stale);
+
+        std::fs::remove_file(&path).unwrap();
+        std::fs::write(&path, b"restored\n").unwrap();
+        view.last_poll = Instant::now() - POLL;
+        wait_for(&mut view, |v| v.indexed() && v.index.end() == 9);
+        assert_eq!(view.row_lines(0..1)[0].1, "restored");
+    }
+
+    #[test]
+    fn indexing_reopens_empty_file_when_worker_finishes_before_poll() {
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("app.log");
+        std::fs::write(&path, b"").unwrap();
+        let mut view = LogView::open(&path, &egui::Context::default()).unwrap();
+        wait_for(&mut view, |v| v.indexed() && v.index.end() == 0);
+
+        std::fs::remove_file(&path).unwrap();
+        make_fifo(&path);
+        std::fs::remove_file(&path).unwrap();
+        std::fs::write(&path, b"restored\n").unwrap();
+        view.indexing = Some(spawn_index(
+            path.clone(),
+            0,
+            view.epoch,
+            view.encoding,
+            view.tx.clone(),
+            view.ctx.clone(),
+        ));
+        let worker_msg = view
+            .rx
+            .recv_timeout(Duration::from_secs(5))
+            .expect("index worker did not read the restored file");
+        assert!(matches!(
+            worker_msg,
+            Msg::Index {
+                end: 9,
+                done: true,
+                ..
+            }
+        ));
+        view.tx.send(worker_msg).unwrap();
+        view.last_poll = Instant::now() - POLL;
+        view.tick();
+        assert!(view.indexed());
+        assert_eq!(view.index.end(), 9);
+        assert_eq!(view.row_lines(0..1)[0].1, "restored");
     }
 
     #[test]
