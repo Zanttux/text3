@@ -54,6 +54,7 @@ pub mod spell;
 pub mod startprobe;
 pub mod support;
 pub mod syntax;
+mod tags;
 pub mod toolbar;
 pub mod update;
 pub mod workspace;

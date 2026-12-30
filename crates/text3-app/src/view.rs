@@ -1896,7 +1896,7 @@ impl EditorView {
                                 }
                                 let r = editor.vim_key(layer, key);
                                 if let Some(close) = close {
-                                    editor.vim_close(layer, close);
+                                    editor.vim_close(layer, &close);
                                 }
                                 self.vim_too_large |= r.too_large;
                                 self.vim_request = r.request.or(self.vim_request);
@@ -5783,6 +5783,35 @@ mod tests {
         assert_eq!(p.editor.document().text(), "f(a)");
         type_str(&mut p, "u");
         assert_eq!(p.editor.document().text(), "");
+    }
+
+    #[test]
+    fn typed_tags_close_but_pasted_ones_do_not_and_vim_repeats_them() {
+        let html = |mut p: Probe| {
+            p.opts.pairs = Some(text3_app::pairs::PairRules {
+                language: text3_language::Lang::Html.into(),
+                spans_at: Some(p.editor.document().revision()),
+            });
+            p
+        };
+        let mut p = html(Probe::new("", false, SCREEN));
+        type_str(&mut p, "<b>x");
+        assert_eq!(at_caret(&p), "<b>x|</b>");
+        let mut p = html(Probe::new("<b", false, SCREEN));
+        p.place(0, 2);
+        p.frame(vec![Event::Paste(">".into())]);
+        assert_eq!(at_caret(&p), "<b>|");
+        // Vim: `.` repeats what was typed, as with brackets, and the tag
+        // is part of the one undo step.
+        let mut p = html(vim_probe("\n\n"));
+        p.place(0, 0);
+        type_str(&mut p, "i<b>x");
+        assert_eq!(at_caret(&p), "<b>x|</b>\n\n");
+        p.frame(vec![key_event(Key::Escape, NONE)]);
+        type_str(&mut p, "j0.");
+        assert_eq!(p.editor.document().text(), "<b>x</b>\n<b>x\n");
+        type_str(&mut p, "uu");
+        assert_eq!(p.editor.document().text(), "\n\n");
     }
 
     #[test]
