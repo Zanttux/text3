@@ -92,6 +92,35 @@ fn example_recipes_check_box_is_named_and_on() {
     assert_eq!(node.toggled(), Some(egui::accesskit::Toggled::True));
 }
 
+/// View › Show › Invisible Characters and its check box after Show minimap
+/// (#1130): off by default, said in the status bar, read as a check box.
+#[test]
+fn invisible_characters_are_off_and_told_when_shown() {
+    let ctx = egui::Context::default();
+    ctx.enable_accesskit();
+    let mut shell = shell();
+    shell.settings_open = true;
+    shell.settings_tab = SettingsTab::Editor;
+    for on in [false, true] {
+        assert_eq!(shell.settings.invisibles, on);
+        frame(&ctx, &mut shell, None);
+        let update = frame(&ctx, &mut shell, None);
+        let find = |label: &str| {
+            let node = update.nodes.iter().find(|(_, n)| n.label() == Some(label));
+            node.map(|(_, n)| n.clone()).expect("a check box")
+        };
+        let node = find(&shell.t("settings-invisibles", &[]));
+        assert_eq!(node.role(), egui::accesskit::Role::CheckBox);
+        assert_eq!(node.toggled(), Some(on.into()));
+        let above = find(&shell.t("settings-minimap", &[]));
+        assert!(node.bounds().unwrap().y0 > above.bounds().unwrap().y0);
+        shell.dispatch(MenuAction::InvisibleCharacters, &ctx);
+        let said = if on { "hidden" } else { "shown" };
+        let status = shell.status.as_ref().unwrap();
+        assert_eq!(status.0, format!("Invisible characters {said}."));
+    }
+}
+
 /// Settings › Editor › "Suggest words while typing in code" (#465):
 /// a check box after Show minimap, on by default, its detail as its
 /// description.

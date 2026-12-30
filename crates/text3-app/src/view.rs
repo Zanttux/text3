@@ -10,6 +10,7 @@ use text3_app::syntax::CharSpan;
 use text3_app::{Command, Editor};
 use text3_core::selection::{LineAt, LineSpan, LineWalker, line_content_end};
 
+use crate::invisibles::{Marks, line_end as end_name, mark_of};
 use crate::theme;
 use crate::wordlist::{ListKey, WordList};
 
@@ -36,6 +37,8 @@ pub struct ViewOptions {
     pub current_match: Option<usize>,
     /// The minimap strip at the right edge (View › Minimap).
     pub minimap: bool,
+    /// Spaces, tabs, line ends and characters without a width are shown.
+    pub invisibles: bool,
     /// Misspelled words (absolute char ranges, ascending), underlined.
     pub spelling: Vec<std::ops::Range<usize>>,
     /// The misspelled word at the caret with its suggestions, for the
@@ -2248,6 +2251,11 @@ impl EditorView {
             self.long_parts.clear();
             // The rows' lines, read top to bottom (#311).
             let mut lines = LineWalker::new(rope);
+            let mut marks = opts
+                .invisibles
+                .then(|| Marks::new(&painter, palette.muted, font.size, row_h));
+            // The columns in view: marks outside them are not drawn.
+            let seen = ui.clip_rect().x_range();
             let match_outline = palette.find_match_outline();
             // Opaque, so that a selected match does not mix two fills.
             let selection_fill = palette.text_selection();
@@ -2483,6 +2491,29 @@ impl EditorView {
                     galley.clone()
                 };
                 painter.galley(pos2(gx, y), shown, palette.text);
+                if let Some(marks) = &mut marks {
+                    for (i, c) in rope.chars_at(start).take(seg_end - start).enumerate() {
+                        let Some(mark) = mark_of(c) else { continue };
+                        let i = start + i;
+                        let x0 = x_of(i);
+                        if x0 > seen.max {
+                            break;
+                        }
+                        let x1 = x_of(i + 1);
+                        // The joiner inside an emoji shows in the emoji.
+                        let joins =
+                            c == '\u{200D}' && !text3_core::grapheme::is_boundary(rope, i + 1);
+                        if x1 >= seen.min && !joins {
+                            marks.character(mark, x0, x1, y);
+                        }
+                    }
+                    if seg.last && seg_end == content_end {
+                        // After the sign of a folded part.
+                        let fold = if folded { 4.0 * char_w } else { 0.0 };
+                        let line_break: String = rope.slice(content_end..line_end).into();
+                        marks.line_end(end_name(&line_break), x_of(seg_end) + fold, y);
+                    }
+                }
                 // Misspelled words: a wavy line under the text, after the
                 // selection so it shows on selected text too.
                 let first_sp = spelling.partition_point(|r| r.end <= start);
@@ -2580,6 +2611,9 @@ impl EditorView {
                 }
             }
 
+            if let Some(marks) = marks {
+                marks.finish();
+            }
             if let Some(strip) = strip {
                 self.minimap(
                     ui, id, strip, &rows, editor, syntax, palette, tab, row_h, viewport,
@@ -3628,6 +3662,7 @@ mod tests {
                 spelling: Vec::new(),
                 spell_menu: None,
                 minimap: false,
+                invisibles: false,
                 words: Default::default(),
                 vim: None,
             };
@@ -3697,6 +3732,7 @@ mod tests {
                 spelling: Vec::new(),
                 spell_menu: None,
                 minimap: false,
+                invisibles: false,
                 words: Default::default(),
                 vim: None,
             };
@@ -3738,6 +3774,87 @@ mod tests {
         }
     }
 
+    /// What the marks of invisible characters drew: dots, line segments,
+    /// rings, squares, triangles, and the small texts.
+    fn invisible_marks(text: &str, on: bool) -> ([usize; 5], Vec<String>) {
+        let mut p = Probe::new(text, false, SCREEN);
+        p.opts.gutter = false;
+        let count = |out: &egui::FullOutput| {
+            let mut n = [0; 5];
+            let mut names = Vec::new();
+            for c in &out.shapes {
+                match &c.shape {
+                    egui::Shape::Mesh(m) => n[0] += m.vertices.len() / 4,
+                    egui::Shape::LineSegment { .. } => n[1] += 1,
+                    egui::Shape::Circle(_) => n[2] += 1,
+                    egui::Shape::Rect(r) if r.fill == egui::Color32::TRANSPARENT => n[3] += 1,
+                    egui::Shape::Path(p) if p.points.len() == 3 => n[4] += 1,
+                    egui::Shape::Text(t) if t.galley.job.sections[0].format.font_id.size < 16.0 => {
+                        names.push(t.galley.text().to_owned())
+                    }
+                    _ => {}
+                }
+            }
+            (n, names)
+        };
+        let before = p.settle();
+        let (base, _) = count(&before);
+        p.opts.invisibles = on;
+        let out = p.settle();
+        let (mut n, names) = count(&out);
+        for (n, b) in n.iter_mut().zip(base) {
+            *n -= b;
+        }
+        let rows = |out: &egui::FullOutput| -> Vec<(String, Pos2)> {
+            let texts = out.shapes.iter().filter_map(|c| match &c.shape {
+                egui::Shape::Text(t) if t.galley.job.sections[0].format.font_id.size == 16.0 => {
+                    Some((t.galley.text().to_owned(), t.pos))
+                }
+                _ => None,
+            });
+            texts.collect()
+        };
+        assert_eq!(rows(&before), rows(&out), "the text does not move");
+        (n, names)
+    }
+
+    #[test]
+    fn invisible_characters_show_their_marks_and_line_ends() {
+        let text = "a b  \r\n\tx\n\u{A0}\u{3000}\u{200B}\r\u{2028}end";
+        let (n, names) = invisible_marks(text, true);
+        // Three dots; an arrow of three lines and one tick; a ring; a
+        // square; a triangle.
+        assert_eq!(n, [3, 4, 1, 1, 1]);
+        assert_eq!(names, ["CRLF", "LF", "CR", "LS"], "none at the end");
+        assert_eq!(invisible_marks(text, false), ([0; 5], Vec::new()));
+        // The joiner of an emoji is part of it, one alone is not.
+        let (n, _) = invisible_marks("👩\u{200D}💻 x\u{200D}", true);
+        assert_eq!((n[0], n[4]), (1, 1));
+    }
+
+    #[test]
+    fn a_wrapped_line_names_its_end_once_and_a_long_one_only_in_view() {
+        let mut p = Probe::new(&"ab ".repeat(100), true, SCREEN);
+        p.opts.invisibles = true;
+        p.editor.execute(Command::DocumentEnd { extend: false });
+        p.editor.execute(Command::Insert("\n".into()));
+        let ends = |out: &egui::FullOutput| drawn_rows(out).iter().filter(|t| *t == "LF").count();
+        let out = p.settle();
+        assert_eq!(ends(&out), 1);
+        p.opts.wrap = false;
+        p.place(0, 0);
+        let out = p.settle();
+        let dots: usize = out
+            .shapes
+            .iter()
+            .map(|c| match &c.shape {
+                egui::Shape::Mesh(m) => m.vertices.len() / 4,
+                _ => 0,
+            })
+            .sum();
+        assert!((10..40).contains(&dots), "{dots}");
+    }
+
     /// Change marks (#466 G1): a solid accent bar for an added line, a
     /// striped one for a changed line, a triangle in the error colour for
     /// deleted lines, all at the gutter's left edge; nothing without marks.
@@ -3762,6 +3879,7 @@ mod tests {
                 spelling: Vec::new(),
                 spell_menu: None,
                 minimap: false,
+                invisibles: false,
                 words: Default::default(),
                 vim: None,
             };
@@ -4008,6 +4126,7 @@ mod tests {
                     spelling: Vec::new(),
                     spell_menu: None,
                     minimap: false,
+                    invisibles: false,
                     words: Default::default(),
                     vim: None,
                 },

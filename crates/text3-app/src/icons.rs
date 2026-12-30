@@ -368,6 +368,19 @@ pub fn of(action: MenuAction) -> Option<&'static [Seg]> {
         A::FolderSidebar => FOLDER_SIDEBAR,
         A::Outline => OUTLINE,
         A::Minimap => MINIMAP,
+        // A pilcrow, the usual sign for this.
+        A::InvisibleCharacters => &[
+            Line(&[
+                (13.0, 2.5),
+                (6.5, 2.5),
+                (4.0, 4.0),
+                (4.0, 7.0),
+                (6.5, 8.5),
+                (8.0, 8.5),
+            ]),
+            Line(&[(8.0, 2.5), (8.0, 13.5)]),
+            Line(&[(11.5, 2.5), (11.5, 13.5)]),
+        ],
         // A block caret and a bar caret: the two shapes of the modes.
         A::VimMode => &[
             Closed(&[(2.5, 3.5), (8.5, 3.5), (8.5, 12.5), (2.5, 12.5)]),

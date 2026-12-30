@@ -2131,6 +2131,7 @@ impl Shell {
             spelling,
             spell_menu,
             minimap: self.settings.minimap && self.focus_mode.is_none(),
+            invisibles: self.settings.invisibles,
             words,
             vim,
         };

@@ -129,6 +129,7 @@ pub enum MenuAction {
     NextSpellingError,
     PrevSpellingError,
     Minimap,
+    InvisibleCharacters,
     /// Toggle the Vim key mode (#959).
     VimMode,
     Outline,
@@ -210,7 +211,7 @@ pub enum MenuAction {
 }
 
 impl MenuAction {
-    pub const ALL: [MenuAction; 173] = [
+    pub const ALL: [MenuAction; 174] = [
         Self::New,
         Self::Open,
         Self::Save,
@@ -312,6 +313,7 @@ impl MenuAction {
         Self::NextSpellingError,
         Self::PrevSpellingError,
         Self::Minimap,
+        Self::InvisibleCharacters,
         Self::VimMode,
         Self::Outline,
         Self::DistractionFree,
@@ -490,6 +492,7 @@ impl MenuAction {
             Self::NextSpellingError => "edit.next-spelling-error",
             Self::PrevSpellingError => "edit.prev-spelling-error",
             Self::Minimap => "view.minimap",
+            Self::InvisibleCharacters => "view.invisible-characters",
             Self::VimMode => "tools.vim-mode",
             Self::Outline => "view.outline",
             Self::DistractionFree => "view.distraction-free",
@@ -685,6 +688,7 @@ impl MenuAction {
             Self::NextSpellingError => "edit-next-spelling-error",
             Self::PrevSpellingError => "edit-prev-spelling-error",
             Self::Minimap => "view-minimap",
+            Self::InvisibleCharacters => "view-invisible-characters",
             Self::VimMode => "view-vim-mode",
             Self::Outline => "view-outline",
             Self::DistractionFree => "view-distraction-free",
@@ -952,6 +956,7 @@ impl MenuAction {
             | Self::ManageExtensions
             | Self::WordWrap
             | Self::Minimap
+            | Self::InvisibleCharacters
             | Self::VimMode
             | Self::About
             | Self::KeyboardShortcuts
@@ -1277,19 +1282,22 @@ const PANES_ITEMS: &[Item] = &[
     A(MenuAction::FocusPrevRegion),
 ];
 /// The parts of the window shown or hidden (#548): the toolbar, the
-/// folder sidebar, the outline and the minimap.
+/// folder sidebar, the outline and the minimap; then what is drawn in the
+/// text besides itself (#1130).
 const SHOW_ITEMS: &[Item] = &[
     A(MenuAction::Toolbar),
     A(MenuAction::FolderSidebar),
     A(MenuAction::Outline),
     A(MenuAction::Minimap),
+    Sep,
+    A(MenuAction::InvisibleCharacters),
 ];
 const ZOOM_ITEMS: &[Item] = &[
     A(MenuAction::ZoomIn),
     A(MenuAction::ZoomOut),
     A(MenuAction::ZoomReset),
 ];
-/// View, regrouped to 15 entries (#548): Show holds the window's parts,
+/// View, regrouped to 15 entries (#548): Show holds the window's parts and marks,
 /// Panes the focus commands.
 const VIEW_ITEMS: &[Item] = &[
     A(MenuAction::CommandPalette),
@@ -1423,6 +1431,7 @@ impl MenuAction {
             Self::WordWrap
             | Self::Toolbar
             | Self::Minimap
+            | Self::InvisibleCharacters
             | Self::VimMode
             | Self::Outline
             | Self::FolderSidebar
@@ -1993,6 +2002,7 @@ mod native {
             | MenuAction::ManageExtensions
             | MenuAction::WordWrap
             | MenuAction::Minimap
+            | MenuAction::InvisibleCharacters
             | MenuAction::VimMode
             | MenuAction::About
             // No key on the Mac (#1100).

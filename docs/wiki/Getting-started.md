@@ -87,6 +87,15 @@ Text³ has the usual editing commands, plus:
   line endings, indentation, and JSON, XML and YAML tools (see
   [[Compare, JSON and XML|Compare-JSON-and-XML]]).
 - Code folding in **View › Folding**.
+- **View › Show › Invisible Characters** marks what does not show by
+  itself. The text and what you copy stay the same.
+  - A dot is a space and an arrow is a tab.
+  - A ring is a space that does not break the line, a small square is a
+    space of another width.
+  - A tick with a triangle is a character without a width, such as a
+    zero-width space or a text direction mark.
+  - **LF**, **CRLF** or **CR** ends each line, so mixed line endings are
+    easy to find. **Tools › Line Endings** makes them all the same.
 
 Every change can be undone, including text tools and Replace All.
 

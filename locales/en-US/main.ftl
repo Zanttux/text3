@@ -459,10 +459,14 @@ spell-unavailable = Spell check is not available on this system yet.
 settings-spelling-language = Spelling language
 settings-spelling-match = Automatic (your languages)
 view-minimap = Minimap
+view-invisible-characters = Invisible Characters
+status-invisibles-on = Invisible characters shown.
+status-invisibles-off = Invisible characters hidden.
 status-wrap-on = Long lines now wrap to the window width.
 status-wrap-off = Long lines no longer wrap.
 settings-word-wrap = Wrap long lines
 settings-minimap = Show minimap
+settings-invisibles = Show invisible characters
 settings-suggest-words = Suggest words while typing in code
 settings-suggest-words-detail = Shows matching words from your open tabs and the language’s keywords after three letters. In Markdown and plain text, use Complete Word in the Edit menu.
 edit-go-to-line = Go to Line…
@@ -992,7 +996,7 @@ macos-local-network-usage = Lets the print dialog find printers on your local ne
 # default, and its list in Settings › Toolbar.
 # View › Show menu check item that shows or hides the toolbar row above the tabs.
 view-toolbar = Toolbar
-# View menu submenu holding the window parts that can be shown or hidden: Toolbar, Folder Sidebar, Outline, Minimap. Must differ from the View menu's own name.
+# View menu submenu holding the window parts that can be shown or hidden: Toolbar, Folder Sidebar, Outline, Minimap, and what is marked in the text. Must differ from the View menu's own name.
 menu-show = Show
 # Settings section name.
 settings-tab-toolbar = Toolbar

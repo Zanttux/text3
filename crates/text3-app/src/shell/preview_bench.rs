@@ -800,6 +800,7 @@ fn source_memory() {
         show_counts: !has("counts"),
         suggest_words: !has("suggest"),
         minimap: has("minimap"),
+        invisibles: has("invisibles"),
         ..Settings::default()
     };
     let tabs: usize = std::env::var("TEXT3_MEM_TABS")
