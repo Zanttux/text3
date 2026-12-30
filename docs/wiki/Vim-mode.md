@@ -33,7 +33,8 @@ The choice is saved. The editor then starts every tab in Normal mode.
 - **Operators**: `d`, `c` and `y` with a motion or doubled (`dd`, `cc`,
   `yy`), with counts.
 - **Editing**: `x`, `p`, `P`; `i a I A o O` to start Insert mode;
-  `.` repeats the last change. After an Insert
+  `.` repeats the last change; a closing
+  bracket Text³ put in counts once you type it yourself. After an Insert
   session in which something else changed the text (Tab, Paste, typing over
   a selection or at several carets) it does nothing, rather than repeat a
   part of it.

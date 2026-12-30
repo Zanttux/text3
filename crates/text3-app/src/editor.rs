@@ -323,6 +323,8 @@ pub struct VimLayer {
     visual: Option<VimVisual>,
     /// The revision the layer's last key left in Insert mode.
     insert: Option<text3_core::Revision>,
+    /// An edit made for the next key, at this undo mark: one step with it.
+    joined: Option<usize>,
 }
 
 /// The layer's own anchor and head, whose head character the real
@@ -1360,7 +1362,9 @@ impl Editor {
         let mark = self.doc.undo_mark();
         self.execute(cmd);
         self.macro_rec = rec;
-        if mark > 0 && layer.vim.insert_typed() {
+        if !layer.vim.insert_typed() {
+            layer.joined = Some(mark);
+        } else if mark > 0 {
             self.doc.merge_undo_since(mark - 1);
         }
         layer.insert = Some(self.doc.revision());
@@ -1429,6 +1433,9 @@ impl Editor {
                     }
                 }
             }
+        }
+        if let Some(mark) = layer.joined.take() {
+            self.doc.merge_undo_since(mark);
         }
         use text3_core::vim::Mode;
         let mode = vim.mode();
