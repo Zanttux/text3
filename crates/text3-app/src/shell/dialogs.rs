@@ -63,36 +63,7 @@ fn scrolled_text(ui: &mut egui::Ui, max: f32, first: bool, text: impl FnOnce(&mu
     }
 }
 
-/// The widget of a floating window that had the focus when the dialog
-/// opened, if any.
-type DialogFrom = Option<egui::Id>;
-
-fn from_key() -> egui::Id {
-    egui::Id::unique("text3-dialog-from")
-}
-
 impl Shell {
-    /// After a dialog closed over a floating window (Settings): the keyboard
-    /// goes back to what had it there, not to the document behind the
-    /// window (#1105). egui takes no focus below a modal until a frame
-    /// without it has passed; until then the keyboard is nowhere.
-    fn return_dialog_focus(&mut self, ctx: &egui::Context) {
-        let Some(from) = ctx.data(|d| d.get_temp::<DialogFrom>(from_key())) else {
-            return;
-        };
-        if ctx.memory(|m| m.top_modal_layer().is_some()) {
-            ctx.request_repaint();
-            return;
-        }
-        ctx.data_mut(|d| d.remove::<DialogFrom>(from_key()));
-        if let Some(from) = from
-            && !self.open_floating().is_empty()
-            && ctx.memory(|m| m.focused().is_none())
-        {
-            ctx.memory_mut(|m| m.request_focus(from));
-        }
-    }
-
     pub(super) fn encoding_label(&self, e: TextEncoding) -> String {
         match e {
             TextEncoding::Legacy(enc) => {
@@ -584,17 +555,8 @@ impl Shell {
         let Some(dialog) = self.dialog.clone() else {
             // The next dialog's default button takes focus again.
             ctx.data_mut(|d| d.remove::<bool>(focus_key));
-            self.return_dialog_focus(ctx);
             return;
         };
-        // What had the keyboard in a floating window when the dialog opened,
-        // for [`Self::return_dialog_focus`]; nothing when it was elsewhere. A
-        // dialog that follows another one keeps what the first found.
-        let from_key = from_key();
-        if ctx.data(|d| d.get_temp::<DialogFrom>(from_key)).is_none() {
-            let from: DialogFrom = self.floating_now.and(ctx.memory(|m| m.focused()));
-            ctx.data_mut(|d| d.insert_temp(from_key, from));
-        }
         let name = self.display_name();
         let mut close = false;
         let mut after: Option<Action> = None;
@@ -874,17 +836,7 @@ impl Shell {
                     self.cancel_install();
                 }
             }
-            if self.open_floating().is_empty()
-                || ctx
-                    .data(|d| d.get_temp::<DialogFrom>(from_key))
-                    .flatten()
-                    .is_none()
-            {
-                ctx.data_mut(|d| d.remove::<DialogFrom>(from_key));
-                self.focus_active();
-            } else {
-                ctx.request_repaint();
-            }
+            self.leave_overlay();
             match after {
                 Some(Action::SaveThen(then)) => {
                     if self.save() {
