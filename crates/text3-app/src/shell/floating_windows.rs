@@ -18,11 +18,12 @@ impl Shell {
         let focused = ctx.memory(|m| m.focused());
         if self.menu_open || menu_was_open {
             self.home_due |= !self.menu_open && self.floating_home.is_some();
-            self.menu_focus = focused.or(self.menu_focus);
         } else if !self.home_due
             && !self.palette.open
             && self.dialog.is_none()
             && let Some(focused) = focused
+            // The palette's field, for a frame after it closed.
+            && Some(focused) != self.palette.field
         {
             self.floating_home = self.floating_now.map(|kind| (kind, focused));
         }
@@ -54,10 +55,9 @@ impl Shell {
             return;
         }
         self.home_due = false;
-        let left = [self.palette.field, self.menu_focus.take()];
         let free = ctx
             .memory(|m| m.focused())
-            .is_none_or(|f| left.contains(&Some(f)));
+            .is_none_or(|f| Some(f) == self.palette.field);
         if let Some((kind, id)) = self.floating_home
             && free
             && self.open_floating().contains(&kind)

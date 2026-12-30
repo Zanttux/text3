@@ -166,9 +166,16 @@ pub fn window<R>(
     ctx.data_mut(|d| d.insert_temp(place_id, place));
     let layer = r.response.layer_id;
     let focused = ctx.memory(|m| m.focused());
+    // Not `read_response`: that takes the focus from a widget that got it in
+    // the frame of a click elsewhere (Find, chosen from a menu; #1116).
     shown.focused = focused
-        .and_then(|f| ctx.read_response(f))
-        .is_some_and(|f| f.layer_id == layer);
+        .and_then(|f| {
+            ctx.viewport(|v| {
+                let widget = v.this_pass.widgets.get(f);
+                widget.or(v.prev_pass.widgets.get(f)).map(|w| w.layer_id)
+            })
+        })
+        .is_some_and(|l| l == layer);
     // Escape: the innermost transient UI first (an open drop-down), then
     // the window, when the focus is in it or nowhere.
     let held = ctx.data(|d| d.get_temp(held_id()).unwrap_or(false));

@@ -835,9 +835,8 @@ pub struct Shell {
     floating_home: Option<(Floating, egui::Id)>,
     /// The keyboard goes back to `floating_home` once it can.
     home_due: bool,
-    /// An in-window menu is open, and what in it had the focus.
+    /// An in-window menu is open.
     menu_open: bool,
-    menu_focus: Option<egui::Id>,
     floating_last: Option<Floating>,
     /// The floating windows open last frame (one at a time).
     floating_open: Vec<Floating>,
@@ -1372,7 +1371,6 @@ impl Shell {
             floating_home: None,
             home_due: false,
             menu_open: false,
-            menu_focus: None,
             floating_last: None,
             floating_open: Vec::new(),
             ui_fonts: UiFonts::default(),

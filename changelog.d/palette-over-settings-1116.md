@@ -4,6 +4,8 @@
   window, not to the text behind it (#1116).
 - Esc in the command palette or the in-window menu over Settings closes the
   palette or the menu, not Settings (#1116).
+- Find… chosen with the mouse from the in-window menu while Settings is open
+  has the keyboard in the Find field (#1116).
 
 ## Status
 - #1116: one way back (`leave_overlay`, `return_home`) for the palette, the
