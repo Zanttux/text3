@@ -70,7 +70,7 @@ picked. Three more ids are in the tab strip and one on the toolbar:
 
 **View**
 
-`view.zoom-in`, `view.zoom-out`, `view.zoom-reset`, `view.command-palette`, `view.markdown-source`, `view.markdown-split`, `view.markdown-preview`, `view.folder-sidebar`, `view.reveal-in-sidebar`, `view.log-follow`, `view.compare-ignore-whitespace`, `view.structured`, `view.fold`, `view.unfold`, `view.unfold-all`, `view.open-languages-folder`, `view.word-wrap`, `view.check-spelling`, `view.minimap`, `view.invisible-characters`, `view.outline`, `view.distraction-free`, `view.split-editor`, `view.split-down`, `view.close-pane`, `view.focus-next-pane`, `view.focus-prev-pane`, `view.focus-next-region`, `view.focus-prev-region`, `view.toolbar`
+`view.zoom-in`, `view.zoom-out`, `view.zoom-reset`, `view.command-palette`, `view.markdown-source`, `view.markdown-split`, `view.markdown-preview`, `view.folder-sidebar`, `view.reveal-in-sidebar`, `view.log-follow`, `view.compare-ignore-whitespace`, `view.structured`, `view.fold`, `view.unfold`, `view.unfold-all`, `view.open-languages-folder`, `view.word-wrap`, `view.check-spelling`, `view.minimap`, `view.invisible-characters`, `view.column-guide`, `view.outline`, `view.distraction-free`, `view.split-editor`, `view.split-down`, `view.close-pane`, `view.focus-next-pane`, `view.focus-prev-pane`, `view.focus-next-region`, `view.focus-prev-region`, `view.toolbar`
 
 **Tools**
 

@@ -39,6 +39,8 @@ pub struct ViewOptions {
     pub minimap: bool,
     /// Spaces, tabs, line ends and characters without a width are shown.
     pub invisibles: bool,
+    /// The column a thin line is drawn after.
+    pub guide: Option<usize>,
     /// Misspelled words (absolute char ranges, ascending), underlined.
     pub spelling: Vec<std::ops::Range<usize>>,
     /// The misspelled word at the caret with its suggestions, for the
@@ -2248,6 +2250,15 @@ impl EditorView {
                     c,
                 );
             }
+            // The column guide (#1136), behind the text and the selection.
+            // Its place counts cells, so it moves with zoom and scrolling.
+            let guide = opts.guide.map(|n| text_x + n as f32 * char_w);
+            let guide_line = |y: egui::Rangef| {
+                if let Some(x) = guide {
+                    painter.vline(x, y, Stroke::new(1.0, palette.control));
+                }
+            };
+            guide_line(ui.clip_rect().y_range());
             self.long_parts.clear();
             // The rows' lines, read top to bottom (#311).
             let mut lines = LineWalker::new(rope);
@@ -2315,6 +2326,7 @@ impl EditorView {
                         0.0,
                         c,
                     );
+                    guide_line(egui::Rangef::new(y, y + row_h));
                 }
                 // Find matches: fills under the selection, cues over it.
                 let first_hit = highlights.partition_point(|h| h.end <= start);
@@ -3663,6 +3675,7 @@ mod tests {
                 spell_menu: None,
                 minimap: false,
                 invisibles: false,
+                guide: None,
                 words: Default::default(),
                 vim: None,
             };
@@ -3733,6 +3746,7 @@ mod tests {
                 spell_menu: None,
                 minimap: false,
                 invisibles: false,
+                guide: None,
                 words: Default::default(),
                 vim: None,
             };
@@ -3771,6 +3785,40 @@ mod tests {
                 .iter()
                 .filter(|r| r.stroke.color == outline && r.stroke.width == 1.0);
             assert_eq!(other.count(), 1, "the other match");
+        }
+    }
+
+    #[test]
+    fn the_column_guide_stands_after_its_column_in_every_view() {
+        let guides = |p: &mut Probe| -> Vec<(f32, bool)> {
+            let out = p.settle();
+            let control = crate::theme::palette(&p.ctx).control;
+            let mut found = Vec::new();
+            let mut text_before = false;
+            for c in &out.shapes {
+                match &c.shape {
+                    egui::Shape::LineSegment { points, stroke }
+                        if stroke.color == control && points[0].x == points[1].x =>
+                    {
+                        found.push((points[0].x, text_before))
+                    }
+                    egui::Shape::Text(_) => text_before = true,
+                    _ => {}
+                }
+            }
+            found
+        };
+        for wrap in [false, true] {
+            // Ten wide characters and tabs: the guide counts cells.
+            let mut p = Probe::new("0123456789\n\t日本\n", wrap, SCREEN);
+            assert_eq!(guides(&mut p), []);
+            p.place(0, 10);
+            let at_ten = p.caret_x();
+            p.opts.guide = Some(10);
+            let found = guides(&mut p);
+            assert_eq!(found.len(), 1);
+            assert!((found[0].0 - at_ten).abs() < 0.5, "{found:?} {at_ten}");
+            assert!(!found[0].1, "behind the text");
         }
     }
 
@@ -3880,6 +3928,7 @@ mod tests {
                 spell_menu: None,
                 minimap: false,
                 invisibles: false,
+                guide: None,
                 words: Default::default(),
                 vim: None,
             };
@@ -4127,6 +4176,7 @@ mod tests {
                     spell_menu: None,
                     minimap: false,
                     invisibles: false,
+                    guide: None,
                     words: Default::default(),
                     vim: None,
                 },
@@ -4186,6 +4236,16 @@ mod tests {
 
         fn line_col(&self) -> (usize, usize) {
             text3_core::selection::line_col(self.editor.document().rope(), self.head())
+        }
+
+        fn caret_x(&mut self) -> f32 {
+            let out = self.settle();
+            let text = crate::theme::palette(&self.ctx).text;
+            let caret = out.shapes.iter().find_map(|c| match &c.shape {
+                egui::Shape::Rect(r) if r.fill == text && r.rect.width() == 2.0 => Some(r.rect),
+                _ => None,
+            });
+            caret.unwrap().left()
         }
 
         fn caret_y(&mut self) -> f32 {

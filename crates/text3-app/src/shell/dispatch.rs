@@ -21,6 +21,7 @@ impl Shell {
             MenuAction::CheckSpelling => self.spell_enabled(id),
             MenuAction::Minimap => self.settings.minimap,
             MenuAction::InvisibleCharacters => self.settings.invisibles,
+            MenuAction::ColumnGuide => self.settings.column_guide,
             MenuAction::VimMode => self.settings.vim_keys,
             MenuAction::Toolbar => self.settings.toolbar_visible,
             MenuAction::Outline => self.outline_open,
@@ -1038,6 +1039,11 @@ impl Shell {
                     "status-invisibles-off"
                 };
                 self.status = Some((self.t(id, &[]), false));
+                return;
+            }
+            MenuAction::ColumnGuide => {
+                self.settings.column_guide = !self.settings.column_guide;
+                self.save_settings();
                 return;
             }
             MenuAction::VimMode => {

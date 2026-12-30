@@ -1,6 +1,7 @@
-//! `.editorconfig` support (https://editorconfig.org) for indentation:
-//! `indent_style`, `indent_size` and `tab_width`. Other properties are
-//! read but not applied (end of line, charset and whitespace trimming would
+//! `.editorconfig` support (https://editorconfig.org) for indentation
+//! (`indent_style`, `indent_size`, `tab_width`) and where the column guide
+//! is drawn (`max_line_length`, #1136). Other properties are read but not
+//! applied (end of line, charset and whitespace trimming would
 //! change file bytes; Text³ keeps files as they are).
 //!
 //! Files are searched from the document's folder upwards until one says
@@ -25,6 +26,14 @@ pub struct Indent {
     pub tabs: Option<bool>,
     /// Columns per indentation level.
     pub size: Option<usize>,
+}
+
+/// What is configured for a file.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
+pub struct Config {
+    pub indent: Indent,
+    /// `max_line_length` in columns; 0 for `off`.
+    pub max_line: Option<usize>,
 }
 
 impl Indent {
@@ -131,17 +140,24 @@ fn matches(p: &[u8], s: &[u8], steps: &Cell<u32>) -> bool {
     }
 }
 
-/// Apply one `.editorconfig` file's text to `indent` for `rel_path`.
-/// Returns whether the file declares `root = true`.
 #[cfg(test)]
 fn apply(text: &str, rel_path: &str, indent: &mut Indent) -> bool {
-    apply_in(text, rel_path, indent, &Cell::new(MAX_STEPS))
+    let mut config = Config {
+        indent: *indent,
+        max_line: None,
+    };
+    let root = apply_in(text, rel_path, &mut config, &Cell::new(MAX_STEPS));
+    *indent = config.indent;
+    root
 }
 
-fn apply_in(text: &str, rel_path: &str, indent: &mut Indent, steps: &Cell<u32>) -> bool {
+/// Apply one `.editorconfig` file's text to `config` for `rel_path`.
+/// Returns whether the file declares `root = true`.
+fn apply_in(text: &str, rel_path: &str, config: &mut Config, steps: &Cell<u32>) -> bool {
     let mut root = false;
     let mut active = false;
     let mut found = Indent::default();
+    let mut max_line = None;
     for line in text.lines() {
         let line = line.trim();
         if line.is_empty() || line.starts_with('#') || line.starts_with(';') {
@@ -172,22 +188,34 @@ fn apply_in(text: &str, rel_path: &str, indent: &mut Indent, steps: &Cell<u32>) 
             }
             "indent_size" if v != "tab" => found.size = v.parse().ok().or(found.size),
             "tab_width" if found.size.is_none() => found.size = v.parse().ok(),
+            "max_line_length" => {
+                max_line = match v.as_str() {
+                    "off" => Some(0),
+                    v => v.parse().ok().filter(|n| *n > 0).or(max_line),
+                }
+            }
             _ => {}
         }
     }
     // Nearer files (applied first) win over farther ones.
-    indent.tabs = indent.tabs.or(found.tabs);
-    indent.size = indent.size.or(found.size);
+    config.indent.tabs = config.indent.tabs.or(found.tabs);
+    config.indent.size = config.indent.size.or(found.size);
+    config.max_line = config.max_line.or(max_line);
     root
 }
 
-/// Indentation configured for `path` by `.editorconfig` files in its
-/// folder and above.
-pub fn indent_for(path: &Path) -> Indent {
-    let mut indent = Indent::default();
+#[cfg(test)]
+fn indent_for(path: &Path) -> Indent {
+    config_for(path).indent
+}
+
+/// What the `.editorconfig` files in the folder of `path` and above
+/// configure for it.
+pub fn config_for(path: &Path) -> Config {
+    let mut config = Config::default();
     let steps = Cell::new(MAX_STEPS);
     let Some(mut dir) = path.parent() else {
-        return indent;
+        return config;
     };
     loop {
         let cfg = dir.join(".editorconfig");
@@ -197,7 +225,7 @@ pub fn indent_for(path: &Path) -> Indent {
             && let Ok(rel) = path.strip_prefix(dir)
         {
             let rel = rel.to_string_lossy().replace('\\', "/");
-            if apply_in(&text, &rel, &mut indent, &steps) {
+            if apply_in(&text, &rel, &mut config, &steps) {
                 break;
             }
         }
@@ -206,7 +234,7 @@ pub fn indent_for(path: &Path) -> Indent {
             None => break,
         }
     }
-    indent
+    config
 }
 
 #[cfg(test)]
@@ -319,9 +347,9 @@ mod tests {
     fn an_ordinary_large_file_works() {
         let cfg = "[*.{js,ts,jsx,tsx,json,yml,yaml,html,css}]\nindent_size = 2\n".repeat(200);
         let steps = Cell::new(MAX_STEPS);
-        let mut i = Indent::default();
+        let mut i = Config::default();
         apply_in(&cfg, "src/some/folder/component.test.css", &mut i, &steps);
-        assert_eq!(i.size, Some(2));
+        assert_eq!(i.indent.size, Some(2));
         assert!(steps.get() > 0, "steps left");
     }
 
@@ -342,6 +370,28 @@ mod tests {
             if made.is_ok_and(|s| s.success()) {
                 assert_eq!(indent_for(&d.path().join("a.txt")).size, None);
             }
+        }
+    }
+
+    #[test]
+    fn the_longest_line_comes_from_the_nearest_file() {
+        let d = tempfile::tempdir().unwrap();
+        let sub = d.path().join("sub");
+        std::fs::create_dir(&sub).unwrap();
+        let far = "root = true\n[*]\nmax_line_length = 100\n[*.md]\nmax_line_length = OFF\n";
+        std::fs::write(d.path().join(".editorconfig"), far).unwrap();
+        std::fs::write(sub.join(".editorconfig"), "[*.py]\nmax_line_length = 79\n").unwrap();
+        let max = |p: &str| config_for(&sub.join(p)).max_line;
+        assert_eq!(
+            (max("a.py"), max("a.rs"), max("a.md")),
+            (Some(79), Some(100), Some(0))
+        );
+        // What is no length is left out.
+        for odd in ["0", "-1", "wide", "unset", ""] {
+            let mut c = Config::default();
+            let text = format!("[*]\nmax_line_length = {odd}\n");
+            apply_in(&text, "a", &mut c, &Cell::new(MAX_STEPS));
+            assert_eq!(c.max_line, None, "{odd}");
         }
     }
 

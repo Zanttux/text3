@@ -368,6 +368,13 @@ pub fn of(action: MenuAction) -> Option<&'static [Seg]> {
         A::FolderSidebar => FOLDER_SIDEBAR,
         A::Outline => OUTLINE,
         A::Minimap => MINIMAP,
+        // Lines of text and the line they should not pass.
+        A::ColumnGuide => &[
+            Line(&[(2.0, 4.0), (9.0, 4.0)]),
+            Line(&[(2.0, 8.0), (7.0, 8.0)]),
+            Line(&[(2.0, 12.0), (8.5, 12.0)]),
+            Line(&[(12.0, 2.0), (12.0, 14.0)]),
+        ],
         // A pilcrow, the usual sign for this.
         A::InvisibleCharacters => &[
             Line(&[
