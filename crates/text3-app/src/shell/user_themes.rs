@@ -74,10 +74,11 @@ impl Shell {
         self.themes.list = list;
         self.themes.errors = errors;
         // The chosen package theme, read on its own like a user theme.
-        if let Some(t) = crate::extensions::chosen_theme(
-            self.settings_dir.as_deref(),
-            self.settings.color_theme.as_deref(),
-        ) {
+        let id = self.settings.color_theme.as_deref().filter(|id| {
+            crate::extensions::theme_package(id)
+                .is_none_or(|p| !self.settings.extensions_off.has(p))
+        });
+        if let Some(t) = crate::extensions::chosen_theme(self.settings_dir.as_deref(), id) {
             self.themes.list.push(t);
         }
         self.themes.stamp = self.own_stamp();
@@ -161,6 +162,9 @@ impl Shell {
     pub(super) fn themes_maybe_edited(&mut self) {
         if self.themes.shown {
             self.read_themes();
+        }
+        if self.ext.page {
+            self.refresh_extensions();
         }
     }
 

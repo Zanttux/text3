@@ -616,6 +616,19 @@ impl Shell {
                         ),
                     )
                 }
+                Dialog::RemoveExtension { name, count, .. } => {
+                    let bin = self.bin_name();
+                    (
+                        self.t(
+                            "sidebar-trash-title",
+                            &[("name", name.clone().into()), ("bin", bin.clone().into())],
+                        ),
+                        self.t(
+                            "sidebar-trash-body",
+                            &[("count", (*count as i64).into()), ("bin", bin.into())],
+                        ),
+                    )
+                }
                 Dialog::ConfirmExtension => match &extension {
                     Some(c) => (
                         c.title.clone(),
@@ -726,7 +739,7 @@ impl Shell {
                     vec![Then::Close(Some(Action::ReplaceInFiles)), Then::Close(None)],
                     1,
                 ),
-                Dialog::ConfirmTrash(..) => (
+                Dialog::ConfirmTrash(..) | Dialog::RemoveExtension { .. } => (
                     vec![b(self.t("sidebar-trash", &[]), Role::Primary), cancel()],
                     vec![Then::Close(Some(Action::TrashFolder)), Then::Close(None)],
                     1,
@@ -854,6 +867,9 @@ impl Shell {
                 Some(Action::TrashFolder) => {
                     if let Dialog::ConfirmTrash(path, _) = &dialog {
                         self.sidebar_trash(path);
+                    }
+                    if let Dialog::RemoveExtension { id, name, .. } = &dialog {
+                        self.remove_extension(id, name);
                     }
                 }
                 Some(Action::Overwrite) => {
