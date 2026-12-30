@@ -6,6 +6,7 @@
 use text3_app::recipe_save::{self, EditError, Original};
 use text3_app::recipes;
 use text3_tools::Newline;
+use text3_tools::case::Style;
 use text3_tools::recipe::{MAX_NAME_CHARS, MAX_STEPS, Step};
 
 use super::recipe_preview::Preview;
@@ -59,12 +60,36 @@ const CHOICES: &[Choice] = {
         command("tools-json-minify", Step::JsonMinify, A::JsonMinify),
         command("tools-sort-lines", sort(false), A::SortLines),
         command("tools-sort-lines-desc", sort(true), A::SortLinesDesc),
+        command(
+            "tools-sort-lines-natural",
+            Step::SortLinesNatural,
+            A::SortLinesNatural,
+        ),
+        command(
+            "tools-sort-lines-ignoring-case",
+            Step::SortLinesIgnoringCase,
+            A::SortLinesIgnoringCase,
+        ),
         command("tools-unique-lines", Step::UniqueLines, A::UniqueLines),
         Choice("recipe-step-remove-empty", Step::RemoveEmptyLines, None),
         Choice("recipe-step-reverse", Step::ReverseLines, None),
         command("tools-trim-trailing", Step::TrimTrailing, A::TrimTrailing),
         command("tools-upper-case", Step::UpperCase, A::UpperCase),
         command("tools-lower-case", Step::LowerCase, A::LowerCase),
+        command("tools-title-case", Step::Case(Style::Title), A::TitleCase),
+        command("tools-camel-case", Step::Case(Style::Camel), A::CamelCase),
+        command(
+            "tools-pascal-case",
+            Step::Case(Style::Pascal),
+            A::PascalCase,
+        ),
+        command("tools-snake-case", Step::Case(Style::Snake), A::SnakeCase),
+        command("tools-kebab-case", Step::Case(Style::Kebab), A::KebabCase),
+        command(
+            "tools-constant-case",
+            Step::Case(Style::Constant),
+            A::ConstantCase,
+        ),
         command("tools-base64-encode", Step::Base64Encode, A::Base64Encode),
         command("tools-base64-decode", Step::Base64Decode, A::Base64Decode),
         command("tools-url-encode", Step::UrlEncode, A::UrlEncode),
@@ -118,9 +143,6 @@ pub(super) struct RecipeEditor {
     taken: Option<String>,
     focus_name: bool,
     preview: Preview,
-    /// The keyboard is the window's: it has the focus or was clicked last.
-    /// egui takes the focus from everything when a button is clicked.
-    held: bool,
     /// What in the window had the focus last.
     home: Option<egui::Id>,
 }
@@ -139,7 +161,6 @@ impl RecipeEditor {
             original,
             taken: None,
             preview: Preview::default(),
-            held: false,
             home: None,
         }
     }
@@ -465,7 +486,7 @@ impl Shell {
         let keys = self.dialog.is_none();
         // The room between the title and the buttons.
         let most = (ctx.content_rect().height() - 128.0).max(ROOM_MIN);
-        let (_, mut shown) = crate::floating::window(
+        let (_, shown) = crate::floating::window(
             ctx,
             "text3-recipe-editor",
             &title,
@@ -482,26 +503,15 @@ impl Shell {
                 self.recipe_buttons(ui, &e, &mut event);
             },
         );
-        let mut focused = ctx.memory(|m| m.focused());
-        // What had it went with the click (a removed step's drop-down).
-        if !shown.focused && focused.is_some() && focused == e.home {
-            (focused, e.home) = (None, None);
-        }
-        if shown.focused {
-            (e.held, e.home) = (true, focused);
-        } else if focused.is_some() {
-            e.held = false;
-        } else if !egui::Popup::is_any_open(ctx) {
-            e.held = shown.pressed.unwrap_or(e.held);
-        }
-        // The keys stay the window's after a click on a button or beside
-        // one: they would go to the document (Save, Undo, Close Tab).
-        if e.held && focused.is_none() {
-            shown.focused = true;
-            if free && !self.menu_open && !egui::Popup::is_any_open(ctx) {
-                let home = e.home.unwrap_or_else(itemlist::steps_id);
-                ctx.memory_mut(|m| m.request_focus(home));
-            }
+        // After a click on a button or beside one: back to what had the
+        // focus, or to the list when that is gone (a removed step's
+        // drop-down).
+        if shown.at.is_some() {
+            e.home = shown.at;
+        } else if shown.focused && free && !self.menu_open && !egui::Popup::is_any_open(ctx) {
+            let lost = ctx.memory(|m| m.focused());
+            let home = e.home.take().filter(|h| Some(*h) != lost);
+            ctx.memory_mut(|m| m.request_focus(home.unwrap_or_else(itemlist::steps_id)));
         }
         self.recipe_editor = Some(e);
         self.note_floating(Floating::RecipeEditor, shown);

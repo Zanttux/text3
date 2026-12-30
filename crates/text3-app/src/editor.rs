@@ -29,6 +29,7 @@ pub enum Command {
     DeleteWordForward,
     DeleteLine,
     DuplicateLine,
+    JoinLines,
     MoveLineUp,
     MoveLineDown,
     Right {
@@ -188,23 +189,72 @@ fn add(total: &mut LineEndingCounts, more: LineEndingCounts) {
     total.cr += more.cr;
 }
 
+/// The line breaks of one piece of a text, and whether half of a CRLF may
+/// lie at its edges.
+#[derive(Debug, Clone, Copy)]
+struct PieceBreaks {
+    counts: LineEndingCounts,
+    empty: bool,
+    starts_lf: bool,
+    ends_cr: bool,
+}
+
+impl PieceBreaks {
+    fn of(piece: ropey::RopeSlice<'_>) -> Self {
+        let len = piece.len_chars();
+        Self {
+            counts: LineEndingCounts::of(piece),
+            empty: len == 0,
+            starts_lf: piece.get_char(0) == Some('\n'),
+            ends_cr: len > 0 && piece.char(len - 1) == '\r',
+        }
+    }
+
+    fn of_str(piece: &str) -> Self {
+        let mut counter = LineEndingCounter::default();
+        counter.feed(piece);
+        Self {
+            counts: counter.finish(),
+            empty: piece.is_empty(),
+            starts_lf: piece.starts_with('\n'),
+            ends_cr: piece.ends_with('\r'),
+        }
+    }
+}
+
 /// The part of a document a recipe does not touch, as far as its line
 /// endings go (the default is an LF document with nothing outside).
-#[derive(Debug, Clone, Copy, Default)]
+#[derive(Debug, Clone, Default)]
 pub struct LineContext {
-    outside: LineEndingCounts,
+    /// Before the first range, between the ranges and after the last one.
+    outside: Vec<PieceBreaks>,
     default: &'static str,
 }
 
 impl LineContext {
     /// [`Editor::tool_newline`] of the document with `texts` in place of
-    /// the recipe's input.
+    /// the recipe's input. A CR and an LF that meet where two pieces do
+    /// are one CRLF (#1094).
     pub fn newline(&self, texts: &[String]) -> &'static str {
-        let mut all = self.outside;
+        let mut all = LineEndingCounts::default();
+        let mut after_cr = false;
+        let mut put = |piece: PieceBreaks| {
+            if piece.empty {
+                return;
+            }
+            add(&mut all, piece.counts);
+            if after_cr && piece.starts_lf {
+                all.cr -= 1;
+                all.lf -= 1;
+                all.crlf += 1;
+            }
+            after_cr = piece.ends_cr;
+        };
+        let mut outside = self.outside.iter().copied();
+        outside.next().into_iter().for_each(&mut put);
         for text in texts {
-            let mut counter = LineEndingCounter::default();
-            counter.feed(text);
-            add(&mut all, counter.finish());
+            put(PieceBreaks::of_str(text));
+            outside.next().into_iter().for_each(&mut put);
         }
         tool_break(or_default(all.style(), self.default))
     }
@@ -718,6 +768,10 @@ impl Editor {
                 let (tx, s) = lines::duplicate_lines(rope, &self.sels, self.newline());
                 (Some(tx), s)
             }
+            Command::JoinLines => {
+                let (tx, s) = lines::join_lines(rope, &self.sels);
+                (Some(tx), s)
+            }
             Command::MoveLineUp | Command::MoveLineDown => {
                 let (tx, s) = lines::move_lines(rope, &self.sels, cmd == Command::MoveLineDown);
                 (Some(tx), s)
@@ -949,16 +1003,13 @@ impl Editor {
     /// [`Self::tool_newline`] would. Scans the text outside them.
     pub fn line_context(&self, ranges: &[std::ops::Range<usize>]) -> LineContext {
         let rope = self.doc.rope();
-        let mut outside = LineEndingCounts::default();
+        let mut outside = Vec::with_capacity(ranges.len() + 1);
         let mut at = 0;
         for range in ranges {
-            add(
-                &mut outside,
-                LineEndingCounts::of(rope.slice(at..range.start)),
-            );
+            outside.push(PieceBreaks::of(rope.slice(at..range.start)));
             at = range.end;
         }
-        add(&mut outside, LineEndingCounts::of(rope.slice(at..)));
+        outside.push(PieceBreaks::of(rope.slice(at..)));
         LineContext {
             outside,
             default: self.newline,
@@ -1045,6 +1096,61 @@ impl Editor {
         Ok(true)
     }
 
+    /// Put the names in every selection in a case style (#1134) as one
+    /// undoable edit, the results selected. With nothing selected, the
+    /// word at each caret, never the whole document. Returns whether the
+    /// text changed.
+    pub fn change_case(&mut self, style: text3_tools::case::Style) -> bool {
+        if self.doc.is_read_only() {
+            return false;
+        }
+        let at_carets = self.sels.iter().all(|s| s.is_empty());
+        let mut ranges: Vec<std::ops::Range<usize>> = if at_carets {
+            self.sels.iter().map(|s| self.name_at(s.head)).collect()
+        } else {
+            self.sels.iter().map(|s| s.range()).collect()
+        };
+        if at_carets {
+            ranges.retain(|r| !r.is_empty());
+            ranges.dedup();
+        }
+        let before: Vec<String> = ranges
+            .iter()
+            .map(|r| self.doc.rope().slice(r.clone()).into())
+            .collect();
+        let after: Vec<String> = before
+            .iter()
+            .map(|t| text3_tools::case::convert(t, style))
+            .collect();
+        if after == before {
+            return false;
+        }
+        if at_carets {
+            let items = ranges.iter().map(|r| Selection::new(r.start, r.end));
+            self.sels = Selections::new(items.collect(), 0, self.doc.len_chars());
+        }
+        self.apply_each(&ranges, false, after);
+        true
+    }
+
+    /// The letters, digits and `_` around `at`; empty when there are none.
+    fn name_at(&self, at: usize) -> std::ops::Range<usize> {
+        let rope = self.doc.rope();
+        let word = |r: &std::ops::Range<usize>| {
+            !r.is_empty() && text3_core::words::is_word_char(rope.char(r.start))
+        };
+        let after = sel::run_at_char(rope, at);
+        if word(&after) {
+            return after;
+        }
+        let before = sel::run_at_char(rope, at.saturating_sub(1));
+        if word(&before) && before.end == at {
+            before
+        } else {
+            at..at
+        }
+    }
+
     /// What a recipe runs on (#956): every selection on its own, or the
     /// whole document when nothing is selected, the same as
     /// [`Self::convert_each`]. `None` for a read-only document.
@@ -1094,7 +1200,7 @@ impl Editor {
             self.line_context(&[range])
         } else {
             LineContext {
-                outside: LineEndingCounts::default(),
+                outside: Vec::new(),
                 default: self.newline,
             }
         };
@@ -1991,6 +2097,33 @@ mod tests {
     use std::fs;
 
     #[test]
+    fn case_styles_change_each_selection_or_the_word_at_the_caret() {
+        use text3_tools::case::Style;
+        let mut ed = Editor::new();
+        ed.execute(Command::Insert("total_price = tax_rate;\nnet sum".into()));
+        // In the word, at its end; not the whole document.
+        ed.select(3..3);
+        assert!(ed.change_case(Style::Camel));
+        assert_eq!(ed.document().text(), "totalPrice = tax_rate;\nnet sum");
+        assert_eq!(ed.selections().primary().range(), 0..10);
+        ed.select(21..21);
+        assert!(ed.change_case(Style::Constant));
+        assert_eq!(ed.document().text(), "totalPrice = TAX_RATE;\nnet sum");
+        // Beside no word.
+        ed.select(12..12);
+        assert!(!ed.change_case(Style::Kebab));
+        // Two selections, one undo step, both still selected.
+        let two = vec![Selection::new(0, 10), Selection::new(23, 30)];
+        ed.sels = Selections::new(two, 0, ed.document().len_chars());
+        assert!(ed.change_case(Style::Snake));
+        assert_eq!(ed.document().text(), "total_price = TAX_RATE;\nnet_sum");
+        let ranges: Vec<_> = ed.selections().iter().map(|s| s.range()).collect();
+        assert_eq!(ranges, [0..11, 24..31]);
+        ed.execute(Command::Undo);
+        assert_eq!(ed.document().text(), "totalPrice = TAX_RATE;\nnet sum");
+    }
+
+    #[test]
     fn vim_visual_selects_and_deletes_whole_graphemes_in_both_directions() {
         use text3_core::vim::Key;
         let dir = tempfile::tempdir().unwrap();
@@ -2875,6 +3008,40 @@ mod tests {
         assert_eq!(ed.document().text(), "foo and bar");
         ed.execute(Command::Undo);
         assert_eq!(ed.document().text(), "Zm9v and YmFy", "one step");
+    }
+
+    /// A selection edge inside a CRLF (a match of `\}\s` in Find) does not
+    /// make two breaks of it: a recipe breaks lines as the menu does (#1094).
+    #[test]
+    fn recipe_counts_a_crlf_split_by_a_selection_edge_once() {
+        let check = |text: &str, sels: &[(usize, usize)]| {
+            let mut ed = Editor::new();
+            ed.execute(Command::Insert(text.into()));
+            assert_eq!(ed.document().text(), text);
+            let all = sels.iter().map(|&(a, b)| Selection::new(a, b)).collect();
+            ed.sels = Selections::new(all, 0, text.chars().count());
+            let input = ed.recipe_input().unwrap();
+            let lines = ed.line_context(&input.ranges);
+            assert_eq!(
+                lines.newline(&input.texts),
+                ed.tool_newline(),
+                "{text:?} {sels:?}"
+            );
+            lines
+        };
+        check("{}\r\n", &[(0, 3)]); // ends between CR and LF
+        check("a\r\n{}", &[(2, 5)]); // begins between them
+        check("a\r\n{}\r\nb", &[(2, 6)]); // both edges
+        check("a\r\nb", &[(0, 2), (2, 4)]); // two selections meet there
+        check("a\r\nb", &[(0, 1), (2, 4)]); // CR outside, between two
+        check("a\rb\n", &[(0, 2)]); // a CR and an LF apart stay two breaks
+        // The text of a later step decides, not what was selected: with the
+        // CR replaced, the LF outside is a break of its own.
+        let lines = check("{}\r\n", &[(0, 3)]);
+        assert_eq!(lines.newline(&["{}".into()]), "\n");
+        // An emptied selection lets the text around it meet.
+        let lines = check("a\rx\n", &[(2, 3)]);
+        assert_eq!(lines.newline(&[String::new()]), "\r\n");
     }
 
     #[test]

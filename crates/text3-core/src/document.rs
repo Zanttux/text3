@@ -488,9 +488,7 @@ impl Document {
         };
         for (_, txs) in self.log.iter().skip(first) {
             for tx in txs {
-                for p in positions.iter_mut() {
-                    *p = tx.map_pos(*p);
-                }
+                tx.map_positions(positions);
             }
         }
         true
@@ -918,6 +916,21 @@ mod tests {
         assert_eq!(doc.undo_carets(), Some(vec![1, 3]));
         assert_eq!(doc.redo_carets(), Some(vec![2, 6]));
         assert_eq!(doc.redo_carets(), None);
+    }
+
+    #[test]
+    fn map_since_many_carets_over_descending_line_edits() {
+        let mut doc = Document::from_saved_text(&"x\n".repeat(32));
+        let since = doc.revision();
+        let mut tx = Transaction::new();
+        for line in (0..32).rev() {
+            tx.push(Change::insert(line * 2, "  "));
+        }
+        doc.apply(&tx).unwrap();
+        let mut positions: Vec<_> = (0..=64).collect();
+        let expected: Vec<_> = positions.iter().map(|&p| tx.map_pos(p)).collect();
+        assert!(doc.map_since(since, &mut positions));
+        assert_eq!(positions, expected);
     }
 
     #[test]

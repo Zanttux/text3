@@ -164,9 +164,16 @@ fn ui_font_candidates() -> Vec<(PathBuf, u32)> {
             "/usr/share/fonts/cantarell/Cantarell-VF.otf",
         ]
         .iter()
-        .map(|p| (PathBuf::from(p), 0))
+        .flat_map(|p| with_host(p))
+        .map(|p| (p, 0))
         .collect()
     }
+}
+
+/// A system font's path and where Flatpak shows the system's fonts (#782).
+fn with_host(path: &str) -> [PathBuf; 2] {
+    let host = path.replacen("/usr/share/fonts", "/run/host/fonts", 1);
+    [path.into(), host.into()]
 }
 
 /// The CJK font for an interface language (ja, ko, zh-CN, zh-TW), so the
@@ -210,7 +217,8 @@ fn cjk_font_candidates(locale: &str) -> Vec<(PathBuf, u32)> {
             "/usr/share/fonts/noto-cjk/NotoSansCJK-Regular.ttc",
         ]
         .iter()
-        .map(|p| (PathBuf::from(p), kind))
+        .flat_map(|p| with_host(p))
+        .map(|p| (p, kind))
         .collect()
     }
 }

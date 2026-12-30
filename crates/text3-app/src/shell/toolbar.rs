@@ -110,6 +110,10 @@ impl Shell {
             // From More (⋯) the focus went to the menu: back to the
             // document unless the command moved it (as from the palette).
             Some(Event::Run(action)) => {
+                // The click was outside every floating window; they have
+                // not seen it yet this frame (#1127).
+                self.floating_now = None;
+                self.floating_last = None;
                 self.dispatch(action, &ctx);
                 self.refocus = true;
             }
