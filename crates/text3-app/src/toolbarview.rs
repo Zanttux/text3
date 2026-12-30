@@ -13,8 +13,8 @@ use items::{Appearance, Display};
 use text3_app::keymap::Keymap;
 use text3_app::toolbar as items;
 
-use crate::barwidgets::Announcer;
 use crate::icons;
+use crate::itemlist::{self, ItemList, Op as ListOp, Row, set_bounds, text_width};
 use crate::menu::{self, Item, ItemState, Label, MenuAction};
 use crate::theme;
 
@@ -463,20 +463,10 @@ fn icon_color(p: &theme::Palette, r: &Response, enabled: bool, on: bool) -> egui
 // ---------------------------------------------------------------------
 // Settings › Toolbar
 
-/// The list's state between frames.
+/// The page's state between frames.
 #[derive(Default)]
 pub struct Page {
-    /// The selected row.
-    pub selected: Option<usize>,
-    /// The row being dragged.
-    drag: Option<usize>,
-    /// Read out after a move ("Undo, position 5 of 13").
-    announcer: Announcer,
-    announce: String,
-    /// Give the list keyboard focus on the next frame.
-    pub focus_list: bool,
-    /// Scroll the selected row into view (moved by keys or a button).
-    reveal: bool,
+    pub list: ItemList,
 }
 
 /// The page's strings.
@@ -503,39 +493,15 @@ pub enum PageEvent {
     AddCommand,
 }
 
-/// The id of Settings › Toolbar's list: while it has the focus, its
-/// arrow keys are its own, not the editor's shortcuts.
-pub fn list_id() -> Id {
-    Id::unique("text3-toolbar-items")
-}
-
-/// The keys the list uses itself (with or without Alt): while it has the
-/// focus, shortcuts on them are not the editor's.
-pub fn is_list_key(key: egui::Key) -> bool {
-    use egui::Key;
-    matches!(
-        key,
-        Key::ArrowUp | Key::ArrowDown | Key::Home | Key::End | Key::Delete | Key::Backspace
-    )
-}
-
-/// A change to the list, applied once a frame.
+/// A change to the items, applied once a frame.
 enum Op {
-    /// Row, up.
-    Move(usize, bool),
-    /// From row, before row (drag and drop).
-    MoveTo(usize, usize),
-    Remove(usize),
+    List(ListOp),
     Separator,
     Reset,
 }
 
-/// A row's height in the list: a 24 px target (UX rule 9).
-const ROW: f32 = 24.0;
 /// The list's narrowest.
 const LIST_MIN: f32 = 160.0;
-/// The list is at least this many rows tall.
-const MIN_ROWS: usize = 4;
 
 impl Page {
     /// Settings › Toolbar: "Show the toolbar", the list of items with the
@@ -565,9 +531,18 @@ impl Page {
         ui.add_space(4.0);
         let list: Vec<String> = items.clone().unwrap_or_else(|| defaults.to_vec());
         let rows = items::rows(&list, known);
-        if self.selected.is_some_and(|s| s >= rows.len()) {
-            self.selected = rows.len().checked_sub(1);
-        }
+        let drawn: Vec<Row> = rows
+            .iter()
+            .map(|&i| {
+                let muted = list[i] == items::SEPARATOR;
+                let name = if muted {
+                    l.separator.clone()
+                } else {
+                    describe(&list[i]).0
+                };
+                Row { name, muted }
+            })
+            .collect();
         let mut op = None;
         let change_icon = label("toolbar-change-icon");
         let reset_icon = label("toolbar-reset-icon");
@@ -610,52 +585,38 @@ impl Page {
             let w = (ui.available_width() - column - gap - edges).max(LIST_MIN);
             frame.show(ui, |ui| {
                 ui.set_width(w);
-                // The list is one focusable widget under its rows (as the
-                // folder sidebar's tree): the rows take the pointer, the
-                // list the keys, and its active option is the selection.
-                // As tall as its rows (the page scrolls), at least a few
-                // rows, so the empty state and drops have room.
-                let list_id = list_id();
-                let height = ROW * rows.len().max(MIN_ROWS) as f32;
-                let area = Rect::from_min_size(ui.cursor().min, egui::vec2(w, height));
-                let list_r = ui.interact(area, list_id, Sense::focusable_noninteractive());
-                // Asked for last frame (a row was clicked, a command added).
-                if std::mem::take(&mut self.focus_list) {
-                    list_r.request_focus();
-                }
-                let options = ui
-                    .scope_builder(
-                        egui::UiBuilder::new()
-                            .max_rect(area)
-                            .layout(egui::Layout::top_down(egui::Align::Min)),
-                        |ui| {
-                            ui.spacing_mut().item_spacing.y = 0.0;
-                            ui.set_min_height(height);
-                            self.rows(ui, &list, &rows, appearance, describe, l, &mut op)
-                        },
-                    )
-                    .inner;
-                let selected = self.selected.and_then(|s| options.get(s).copied());
-                let name = l.items.clone();
-                ui.ctx().accesskit_node_builder(list_id, |n| {
-                    n.set_role(egui::accesskit::Role::ListBox);
-                    n.set_label(name);
-                    set_bounds(n, area);
-                    if let Some(o) = selected {
-                        n.set_active_descendant(o.accesskit_id());
+                let font = egui::TextStyle::Body.resolve(ui.style());
+                let icon = |painter: &egui::Painter, rect: Rect, k: usize| {
+                    let action = MenuAction::from_id(&list[rows[k]]);
+                    match action.and_then(|a| resolved_icon(appearance, a)) {
+                        _ if drawn[k].muted => {
+                            let line = egui::Stroke::new(1.0, p.muted);
+                            painter.hline(rect.x_range(), rect.center().y, line);
+                        }
+                        Some(shape) => {
+                            let width = icons::stroke_width(p.high_contrast);
+                            icons::paint(painter, rect, shape, p.text, width);
+                        }
+                        None => {
+                            painter.text(
+                                rect.center(),
+                                egui::Align2::CENTER_CENTER,
+                                "Aa",
+                                egui::FontId::proportional(font.size * 0.85),
+                                p.muted,
+                            );
+                        }
                     }
-                });
-                theme::focus_ring_at(ui.ctx(), list_r.id, theme::RingAt::Inside);
-                if list_r.has_focus() {
-                    self.keys(ui, list_r.id, rows.len(), &mut op);
-                }
-                // The announcement after a move, read out at once.
-                self.announcer
-                    .show(ui, Id::unique("text3-toolbar-moved"), &self.announce);
+                };
+                let id = itemlist::toolbar_id();
+                op = self
+                    .list
+                    .show(ui, id, &l.items, w, &drawn, &l.empty, &icon)
+                    .map(Op::List);
             });
             ui.vertical(|ui| {
                 ui.set_width(column);
-                let sel = self.selected;
+                let sel = self.list.selected;
                 let n = rows.len();
                 let button = |ui: &mut Ui, text: &str, on: bool| {
                     ui.add_enabled(
@@ -667,13 +628,13 @@ impl Page {
                     .clicked()
                 };
                 if button(ui, &l.move_up, sel.is_some_and(|s| s > 0)) {
-                    op = sel.map(|s| Op::Move(s, true));
+                    op = sel.map(|s| Op::List(ListOp::Move(s, true)));
                 }
                 if button(ui, &l.move_down, sel.is_some_and(|s| s + 1 < n)) {
-                    op = sel.map(|s| Op::Move(s, false));
+                    op = sel.map(|s| Op::List(ListOp::Move(s, false)));
                 }
                 if button(ui, &l.remove, sel.is_some()) {
-                    op = sel.map(Op::Remove);
+                    op = sel.map(|s| Op::List(ListOp::Remove(s)));
                 }
                 let selected_action = sel
                     .and_then(|s| rows.get(s))
@@ -748,32 +709,32 @@ impl Page {
             return event;
         };
         let list = items.get_or_insert_with(|| defaults.to_vec());
-        self.reveal = true;
+        self.list.reveal = true;
         match op {
-            Op::Move(row, up) => {
+            Op::List(ListOp::Move(row, up)) => {
                 if let Some(to) = items::move_row(list, known, row, up) {
-                    self.selected = Some(to);
+                    self.list.selected = Some(to);
                     self.moved(list, known, describe, to, l);
                 }
             }
-            Op::MoveTo(from, to) => {
+            Op::List(ListOp::MoveTo(from, to)) => {
                 if let Some(at) = items::move_to(list, known, from, to) {
-                    self.selected = Some(at);
+                    self.list.selected = Some(at);
                     if at != from {
                         self.moved(list, known, describe, at, l);
                     }
                 }
             }
-            Op::Remove(row) => {
-                self.selected = items::remove_row(list, known, row);
+            Op::List(ListOp::Remove(row)) => {
+                self.list.selected = items::remove_row(list, known, row);
             }
             Op::Separator => {
-                let at = items::insert_after(list, known, self.selected, items::SEPARATOR);
-                self.selected = Some(at);
+                let at = items::insert_after(list, known, self.list.selected, items::SEPARATOR);
+                self.list.selected = Some(at);
             }
             Op::Reset => {
                 *items = None;
-                self.selected = None;
+                self.list.selected = None;
             }
         }
         event
@@ -791,12 +752,12 @@ impl Page {
         let list = items.get_or_insert_with(|| defaults.to_vec());
         let rows = items::rows(list, known);
         if let Some(row) = rows.iter().position(|&i| list[i] == id) {
-            self.selected = Some(row);
+            self.list.selected = Some(row);
         } else {
-            self.selected = Some(items::insert_after(list, known, self.selected, id));
+            self.list.selected = Some(items::insert_after(list, known, self.list.selected, id));
         }
-        self.focus_list = true;
-        self.reveal = true;
+        self.list.focus_list = true;
+        self.list.reveal = true;
     }
 
     fn moved(
@@ -814,204 +775,8 @@ impl Page {
         } else {
             describe(id).0
         };
-        self.announce = (l.moved)(&name, row + 1, rows.len());
-        self.announcer.now();
+        self.list.moved((l.moved)(&name, row + 1, rows.len()));
     }
-
-    /// The rows; returns each option's id. Clicking selects, dragging
-    /// moves (a 2 px accent line where it will drop). The rows are not
-    /// Tab stops: the list is, and its active option is the selected row.
-    #[allow(clippy::too_many_arguments)]
-    fn rows(
-        &mut self,
-        ui: &mut Ui,
-        list: &[String],
-        rows: &[usize],
-        appearance: &Appearance,
-        describe: &dyn Fn(&str) -> (String, Option<MenuAction>),
-        l: &PageStrings<'_>,
-        op: &mut Option<Op>,
-    ) -> Vec<Id> {
-        let p = theme::palette(ui.ctx());
-        let mut ids = Vec::with_capacity(rows.len());
-        if rows.is_empty() {
-            ui.add_space(4.0);
-            ui.horizontal(|ui| {
-                ui.add_space(6.0);
-                ui.add(egui::Label::new(egui::RichText::new(&l.empty).color(p.muted)).wrap());
-            });
-            return ids;
-        }
-        let top = ui.cursor().min.y;
-        let width = ui.available_width();
-        let font = egui::TextStyle::Body.resolve(ui.style());
-        for (k, &i) in rows.iter().enumerate() {
-            let id = &list[i];
-            let sep = id == items::SEPARATOR;
-            let (name, action) = if sep {
-                (l.separator.clone(), None)
-            } else {
-                describe(id)
-            };
-            let (rect, r) =
-                ui.allocate_exact_size(egui::vec2(width, ROW), Sense::CLICK | Sense::DRAG);
-            let selected = self.selected == Some(k);
-            if ui.is_rect_visible(rect) {
-                let painter = ui.painter();
-                if selected {
-                    painter.rect_filled(rect, 3.0, p.selection());
-                } else if r.hovered() && self.drag.is_none() {
-                    painter.add(crate::barwidgets::hover_shape(rect, 3.0, p, false));
-                }
-                // The drag grip: three short lines.
-                let cy = rect.center().y;
-                let grip = egui::Rangef::new(rect.left() + 6.0, rect.left() + 14.0);
-                for dy in [-3.0, 0.0, 3.0] {
-                    painter.hline(grip, cy + dy, egui::Stroke::new(1.0, p.muted));
-                }
-                let icon = Rect::from_center_size(
-                    egui::pos2(rect.left() + 28.0, cy),
-                    egui::vec2(icons::GRID, icons::GRID),
-                );
-                let width = icons::stroke_width(p.high_contrast);
-                match action.and_then(|a| resolved_icon(appearance, a)) {
-                    _ if sep => {
-                        painter.hline(icon.x_range(), cy, egui::Stroke::new(1.0, p.muted));
-                    }
-                    Some(shape) => icons::paint(painter, icon, shape, p.text, width),
-                    None => {
-                        painter.text(
-                            icon.center(),
-                            egui::Align2::CENTER_CENTER,
-                            "Aa",
-                            egui::FontId::proportional(font.size * 0.85),
-                            p.muted,
-                        );
-                    }
-                }
-                let text = egui::WidgetText::from(egui::RichText::new(&name).color(if sep {
-                    p.muted
-                } else {
-                    p.text
-                }))
-                .into_galley(
-                    ui,
-                    Some(egui::TextWrapMode::Truncate),
-                    (rect.width() - 48.0).max(0.0),
-                    egui::TextStyle::Body,
-                );
-                let at = egui::pos2(rect.left() + 42.0, cy - text.size().y / 2.0);
-                ui.painter().galley(at, text, p.text);
-            }
-            if selected && std::mem::take(&mut self.reveal) {
-                ui.scroll_to_rect(rect, None);
-            }
-            ui.ctx().accesskit_node_builder(r.id, |n| {
-                n.set_role(egui::accesskit::Role::ListBoxOption);
-                n.set_label(name.clone());
-                n.set_selected(selected);
-                set_bounds(n, rect);
-            });
-            // The list takes the focus on the next frame: egui gives it up
-            // again in a second pass that still sees the click.
-            if r.clicked() || r.drag_started() {
-                self.selected = Some(k);
-                self.focus_list = true;
-                ui.ctx().request_repaint();
-            }
-            if r.drag_started() {
-                self.drag = Some(k);
-            }
-            ids.push(r.id);
-        }
-        if let Some(from) = self.drag {
-            let (pos, released) = ui.input(|i| (i.pointer.interact_pos(), !i.pointer.any_down()));
-            match pos {
-                Some(pos) => {
-                    let to = ((pos.y - top) / ROW + 0.5)
-                        .floor()
-                        .clamp(0.0, rows.len() as f32);
-                    let to = to as usize;
-                    let y = top + to as f32 * ROW;
-                    let x = egui::Rangef::new(ui.min_rect().left(), ui.min_rect().left() + width);
-                    ui.painter().hline(x, y, egui::Stroke::new(2.0, p.accent));
-                    if released {
-                        *op = Some(Op::MoveTo(from, to));
-                        self.drag = None;
-                    }
-                }
-                None => self.drag = None,
-            }
-        }
-        ids
-    }
-
-    /// The focused list's keys: Up/Down (Home/End) select, Alt+Up/Down
-    /// move the selected item, Delete removes it.
-    fn keys(&mut self, ui: &Ui, list_id: Id, n: usize, op: &mut Option<Op>) {
-        ui.memory_mut(|m| {
-            m.set_focus_lock_filter(
-                list_id,
-                egui::EventFilter {
-                    vertical_arrows: true,
-                    ..Default::default()
-                },
-            )
-        });
-        if n == 0 {
-            return;
-        }
-        let sel = self.selected;
-        let changed = ui.input_mut(|i| {
-            use egui::{Key, Modifiers as M};
-            if i.consume_key(M::ALT, Key::ArrowUp) {
-                *op = sel.map(|s| Op::Move(s, true));
-            } else if i.consume_key(M::ALT, Key::ArrowDown) {
-                *op = sel.map(|s| Op::Move(s, false));
-            } else if i.consume_key(M::NONE, Key::ArrowUp) {
-                self.selected = Some(sel.map_or(0, |s| s.saturating_sub(1)));
-            } else if i.consume_key(M::NONE, Key::ArrowDown) {
-                self.selected = Some(sel.map_or(0, |s| (s + 1).min(n - 1)));
-            } else if i.consume_key(M::NONE, Key::Home) {
-                self.selected = Some(0);
-            } else if i.consume_key(M::NONE, Key::End) {
-                self.selected = Some(n - 1);
-            } else if i.consume_key(M::NONE, Key::Delete) || i.consume_key(M::NONE, Key::Backspace)
-            {
-                *op = sel.map(Op::Remove);
-            } else {
-                return false;
-            }
-            true
-        });
-        // Only a key of the list brings the selection into view, not
-        // every frame: the page scrolls freely while the list has focus.
-        if changed {
-            self.reveal = true;
-        }
-    }
-}
-
-/// A node's bounds (containers built here get none of their own).
-fn set_bounds(n: &mut egui::accesskit::Node, r: Rect) {
-    n.set_bounds(egui::accesskit::Rect {
-        x0: r.min.x.into(),
-        y0: r.min.y.into(),
-        x1: r.max.x.into(),
-        y1: r.max.y.into(),
-    });
-}
-
-fn text_width(ui: &Ui, text: &str) -> f32 {
-    egui::WidgetText::from(text)
-        .into_galley(
-            ui,
-            Some(egui::TextWrapMode::Extend),
-            f32::INFINITY,
-            egui::TextStyle::Button,
-        )
-        .size()
-        .x
 }
 
 /// Unknown saved icon ids fall back to the action's original drawing.

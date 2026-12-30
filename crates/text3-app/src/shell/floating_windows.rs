@@ -76,6 +76,7 @@ impl Shell {
             (Floating::ReplacePreview, self.replace_preview.is_some()),
             (Floating::DefaultApps, self.default_apps.is_some()),
             (Floating::Support, self.support_open),
+            (Floating::RecipeEditor, self.recipe_editor_open()),
         ]
         .into_iter()
         .filter_map(|(k, open)| open.then_some(k))
@@ -99,6 +100,12 @@ impl Shell {
     /// Close a floating window (Close Tab while it has focus) and go back
     /// to the editor.
     pub(super) fn close_floating(&mut self, kind: Floating) {
+        if kind == Floating::RecipeEditor {
+            // Asks first when there are changes.
+            let ctx = self.ctx.clone();
+            self.leave_recipe(super::recipe_editor::Next::Close, &ctx);
+            return;
+        }
         self.shut_floating(kind);
         self.focus_active();
     }
@@ -115,6 +122,7 @@ impl Shell {
             Floating::About => self.about_open = false,
             Floating::ReplacePreview => self.replace_preview = None,
             Floating::Support => self.support_answered(),
+            Floating::RecipeEditor => self.hide_recipe_editor(),
             Floating::DefaultApps => {
                 if let Some(state) = self.default_apps.take() {
                     self.setup_answered(&state);
