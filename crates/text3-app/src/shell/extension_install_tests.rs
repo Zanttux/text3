@@ -529,3 +529,31 @@ fn the_whole_dialog_is_read_with_the_keyboard_in_a_small_window() {
         assert!(!place(&update), "back at the top");
     }
 }
+
+/// Install and Replace, in every language, with a long text (#1102).
+#[test]
+fn buttons_are_whole_in_the_smallest_window() {
+    use super::super::dialog_tests::{assert_whole_buttons, locales};
+    let mut h = Harness::new();
+    let first = h.package("1");
+    for replace in [false, true] {
+        if replace {
+            let update = h.choose(Source::Folder(first.clone()));
+            h.click(&update, "Install");
+            assert_eq!(h.installed_version().as_deref(), Some("1"));
+            h.package("2");
+        }
+        [h.width, h.height] = text3_app::screenfit::MIN_INNER;
+        for locale in locales() {
+            h.s.l10n = Localizer::new(&[&locale]).unwrap();
+            h.choose(Source::Folder(first.clone()));
+            h.frame(Vec::new());
+            let update = h.frame(Vec::new());
+            let (title, _) = dialog(&update).expect("a dialog");
+            assert_whole_buttons(&update, &format!("{locale} {title}"));
+            h.press(Key::Escape);
+            h.staging_goes();
+        }
+        h.s.l10n = Localizer::new(&["en-US"]).unwrap();
+    }
+}

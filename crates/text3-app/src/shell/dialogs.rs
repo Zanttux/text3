@@ -7,12 +7,17 @@ pub(super) fn focus_key() -> egui::Id {
     egui::Id::unique("text3-dialog-focused")
 }
 
+/// The text's scroll offset and how far it goes, last frame.
+pub(super) fn scroll_key() -> egui::Id {
+    egui::Id::unique("text3-dialog-scroll")
+}
+
 /// The text of a dialog, at most `max` tall. A longer one scrolls: with the
 /// arrow, Page, Home and End keys too, while the focus stays on the buttons
 /// (#1102). `first` starts it at the top.
 fn scrolled_text(ui: &mut egui::Ui, max: f32, first: bool, text: impl FnOnce(&mut egui::Ui)) {
     use egui::{Key, Modifiers as M};
-    let key = egui::Id::unique("text3-dialog-scroll");
+    let key = scroll_key();
     let mut area = egui::ScrollArea::vertical()
         .max_height(max)
         .min_scrolled_height(0.0);
@@ -559,7 +564,10 @@ impl Shell {
         // `focus_key` is set once the default button has taken focus.
         // The backdrop does not close the dialog (a choice is never lost
         // to a stray click); Escape picks Cancel in the button row.
-        let modal_id = egui::Id::unique("text3-dialog");
+        // An area of its own per kind: egui lays out an area from its size
+        // before, and one short dialog would squeeze the next.
+        let kind = std::mem::discriminant(&dialog);
+        let modal_id = egui::Id::unique("text3-dialog").with(kind);
         let extension = matches!(dialog, Dialog::ConfirmExtension)
             .then(|| self.extension_confirmation())
             .flatten();
@@ -814,6 +822,9 @@ impl Shell {
         });
         if close {
             self.dialog = None;
+            // One that follows at once starts afresh too: its default button
+            // focused, its text at the top.
+            ctx.data_mut(|d| d.remove::<bool>(focus_key));
             if after.is_none() {
                 // Cancelled: a later quit records the session afresh (the
                 // texts hot exit wrote stay as ordinary checkpoints).

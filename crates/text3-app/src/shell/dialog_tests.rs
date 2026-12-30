@@ -1,3 +1,4 @@
+use super::dialogs::scroll_key;
 use super::*;
 use egui::{Event, Key, Modifiers};
 
@@ -132,15 +133,7 @@ fn clicking_outside_keeps_the_dialog() {
 /// apart from each other and from the text (#1102).
 #[test]
 fn buttons_are_whole_at_the_minimum_window_size() {
-    let [w, height] = text3_app::screenfit::MIN_INNER;
-    let locales = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../../locales");
-    let mut names: Vec<String> = std::fs::read_dir(locales)
-        .unwrap()
-        .map(|e| e.unwrap().file_name().into_string().unwrap())
-        .filter(|n| n.len() == 5)
-        .collect();
-    names.sort();
-    assert!(names.len() >= 26);
+    let names = locales();
     let long = "a long word ".repeat(60);
     for locale in &names {
         for d in [
@@ -161,30 +154,79 @@ fn buttons_are_whole_at_the_minimum_window_size() {
                 .collect::<String>();
             let mut h = Harness::new(d);
             h.shell.l10n = Localizer::new(&[locale]).unwrap();
-            h.size = egui::vec2(w, height);
+            h.size = text3_app::screenfit::MIN_INNER.into();
             for _ in 0..3 {
                 h.frame(Vec::new());
             }
-            let update = h.frame(Vec::new());
-            let mut buttons: Vec<egui::accesskit::Rect> = update
-                .nodes
-                .iter()
-                .filter(|(_, n)| n.role() == egui::accesskit::Role::Button)
-                .map(|(_, n)| n.bounds().unwrap())
-                .collect();
-            assert!(!buttons.is_empty(), "{what}");
-            for b in &buttons {
-                assert!(
-                    b.x0 >= 0.0 && b.y0 >= 0.0 && b.x1 <= f64::from(w) && b.y1 <= f64::from(height),
-                    "{what}: {b:?}"
-                );
-            }
-            buttons.sort_by(|a, b| (a.y0, a.x0).partial_cmp(&(b.y0, b.x0)).unwrap());
-            for p in buttons.windows(2) {
-                assert!(p[0].x1 <= p[1].x0 || p[0].y1 <= p[1].y0, "{what}: {p:?}");
-            }
+            assert_whole_buttons(&h.frame(Vec::new()), &what);
         }
     }
+}
+
+/// Every language of the interface.
+pub(super) fn locales() -> Vec<String> {
+    let dir = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../../locales");
+    let mut names: Vec<String> = std::fs::read_dir(dir)
+        .unwrap()
+        .map(|e| e.unwrap().file_name().into_string().unwrap())
+        .filter(|n| n.len() == 5)
+        .collect();
+    names.sort();
+    assert!(names.len() >= 26);
+    names
+}
+
+/// Every button of `update` lies in the smallest window, none on another.
+pub(super) fn assert_whole_buttons(update: &egui::accesskit::TreeUpdate, what: &str) {
+    let [w, height] = text3_app::screenfit::MIN_INNER.map(f64::from);
+    let mut buttons: Vec<egui::accesskit::Rect> = update
+        .nodes
+        .iter()
+        .filter(|(_, n)| n.role() == egui::accesskit::Role::Button)
+        .map(|(_, n)| n.bounds().unwrap())
+        .collect();
+    assert!(!buttons.is_empty(), "{what}");
+    for b in &buttons {
+        let inside = b.x0 >= 0.0 && b.y0 >= 0.0 && b.x1 <= w && b.y1 <= height;
+        assert!(inside, "{what}: {b:?}");
+    }
+    buttons.sort_by(|a, b| (a.y0, a.x0).partial_cmp(&(b.y0, b.x0)).unwrap());
+    for p in buttons.windows(2) {
+        assert!(p[0].x1 <= p[1].x0 || p[0].y1 <= p[1].y0, "{what}: {p:?}");
+    }
+}
+
+/// A question that follows another one at once (quitting with two unsaved
+/// tabs) starts afresh: its text at the top, its default button focused.
+#[test]
+fn a_following_dialog_starts_at_the_top_with_its_default_focused() {
+    let mut h = Harness::new(Dialog::Error("a long word ".repeat(100)));
+    h.size = text3_app::screenfit::MIN_INNER.into();
+    for _ in 0..3 {
+        h.frame(Vec::new());
+    }
+    h.press(Key::End);
+    let offset = |h: &Harness| {
+        h.ctx
+            .data(|d| d.get_temp::<(f32, f32)>(scroll_key()))
+            .unwrap()
+            .0
+    };
+    assert!(offset(&h) > 0.0);
+    // Closed, and the next one set before a frame without a dialog.
+    h.press(Key::Escape);
+    assert!(h.shell.dialog.is_none());
+    h.shell.dialog = Some(Dialog::Error("another word ".repeat(100)));
+    h.frame(Vec::new());
+    let update = h.frame(Vec::new());
+    assert_eq!(offset(&h), 0.0);
+    let ok = update
+        .nodes
+        .iter()
+        .find(|(_, n)| n.role() == egui::accesskit::Role::Button)
+        .unwrap()
+        .0;
+    assert_eq!(update.focus, ok);
 }
 
 /// Headless pictures of dialogs in the smallest and a usual window for the
