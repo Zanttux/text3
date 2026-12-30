@@ -1,0 +1,8 @@
+{
+  "version": 1,
+  "name": "Last line first",
+  "steps": [
+    { "id": "lines.remove_empty" },
+    { "id": "lines.reverse" }
+  ]
+}

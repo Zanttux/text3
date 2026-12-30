@@ -129,13 +129,21 @@ text = #dce3ea
 keyword = #c792ea
 ```
 
-A larger example to copy is
-[server-config](https://github.com/Zanttux/text3/tree/main/examples/extensions/server-config):
-nginx, Apache and `.env` files, tested with the app. It is not part of
-Text³ and nothing installs it for you: download the repository as a `.zip`
-from GitHub, unpack it and choose the folder
-`examples/extensions/server-config` in **Install Extension from Folder…**.
-Files with other names, such as `sites-available/default`, stay plain until
+Larger examples to copy are in
+[examples/extensions](https://github.com/Zanttux/text3/tree/main/examples/extensions),
+all tested with the app. They are not part of Text³ and nothing installs
+them for you: [text3.app/extensions.html](https://text3.app/extensions.html)
+has each one as a `.zip`.
+
+| Package | What it adds |
+|---|---|
+| `server-config` | nginx, Apache and `.env` files |
+| `api-and-cloud` | Protocol Buffers, GraphQL and Terraform files |
+| `log-files` | `.log` files: levels, times and quoted text |
+| `list-tools` | four recipes for lists and one for JSON in a URL |
+| `ledger-themes` | a light and a dark theme |
+
+With `server-config`, files with other names, such as `sites-available/default`, stay plain until
 you pick the language with **Tools › Choose Syntax Language…**.
 
 To test a package, install it with **Install Extension from Folder…**:
@@ -149,6 +157,29 @@ To test a package, install it with **Install Extension from Folder…**:
 
 To share it, zip the folder and publish the SHA-256 beside the file: the
 install dialog shows the same number.
+
+## Share an extension
+
+There are two ways to get yours on
+[text3.app/extensions.html](https://text3.app/extensions.html):
+
+- Fill in the
+  [Share an extension](https://github.com/Zanttux/text3/issues/new?template=share-extension.yml)
+  form on GitHub.
+- Or open a pull request that adds the folder to `examples/extensions`.
+
+A maintainer looks at every extension before it is added, and removes one if
+its author asks. Besides the rules on this page, it must have:
+
+- a `name` no other extension has, a `version`, `description` and `author`,
+  and a comment line `# licence: CC0-1.0` (or `CC-BY-4.0` or
+  `MPL-2.0`) in `package.toml`
+- file names of a-z, 0-9 and single hyphens, and no other files
+- themes that follow the rules in [[Make your own theme]], section "Share a
+  theme"
+
+Send only what you made yourself. Word lists, colours or recipes copied from
+another app or project are not added, whatever their licence.
 
 ## Where it shows
 
