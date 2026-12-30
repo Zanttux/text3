@@ -135,3 +135,25 @@ Web search over more editors (VS Code, Sublime Text, Notepad++, Zed, Helix, Vim 
 Also from the Smart Tools list: Base64, URL, UUID and timestamp actions (#926) and reusable pipelines (#927). Offline use, no account and no AI in the default UI already answer the top complaints.
 
 Sources (accessed 2026-12-25): [R1] https://blog.logrocket.com/native-alternatives-vscode · [R2] https://zed.dev/compare/vscode · [R3] https://apps.kde.org/kate · [R4] https://makerstack.co/reviews/helix-review/ · [R5] https://dev.to/nikfp/i-moved-to-neovim-and-love-it-but-is-it-right-for-you-1ial · [R6] https://github.com/microsoft/vscode/issues?q=is%3Aissue+is%3Aopen+label%3Afeature-request+sort%3Areactions-%2B1-desc · [R7] https://dev.to/charudatta10/i-wanted-to-switch-to-zed-but-the-extension-ecosystem-pulled-me-back-to-vs-code-man · [R8] https://github.com/zed-industries/zed/issues?q=is%3Aissue+is%3Aopen+sort%3Areactions-%2B1-desc · [R9] https://www.windowscentral.com/microsoft/windows-11/microsoft-finally-begins-removing-copilot-from-notepad-on-windows-11-but-the-ai-still-persists · [R10] https://forum.sublimetext.com/t/after-recent-update-i-see-license-upgrade-required/57924?page=3
+
+## Feature survey 2026-12-30
+Owner request: compare the app with its competitors when the backlog runs low. The two maps above asked what people praise; this one asked which everyday commands of other editors Text³ lacks. Checked against the code, the strings and the guide, and the other editors' own manuals. All of these are small, need no network and fit the mission; the big gaps stay as they were (extensions with code #944, language servers later).
+
+| Gap | Who has it | Issue |
+|---|---|---|
+| Invisible characters shown | Notepad++ [F1] | #1130 |
+| Open at a line, wait until closed, standard input | Sublime Text [F2], VS Code [F3] | #1131 |
+| Brackets and quotes closed, or put around a selection | Notepad++ [F4], VS Code [F5] | #1132 |
+| Join lines; natural and case-blind sort | Notepad++ [F6], Kate [F7] | #1133 |
+| Title, camel, snake, kebab and constant case | Notepad++ (some) [F6] | #1134 |
+| Other places of the selected word marked | Notepad++ [F4] | #1135 |
+| Column guide | Notepad++ [F4] | #1136 |
+| `.gitignore` in Find in Folder and Go to Anything | named as a gap above | #1137 |
+| Automatic save (optional) | VS Code [F5] | #1138 |
+| Settings exported and imported | CotEditor 6.2 [F8] | #1139 |
+
+Seen and not taken up: editing over SSH (CotEditor 7.2 [F9]; a network feature, the owner decides), images and formatted tables in Notepad [F10] (rich text, by design), a running external command or shell filter (never run by the editor), hex view (E16, later).
+
+What it means for Text³: Notepad is criticised for growing beyond plain text [F10], and Notepad++'s update server was hijacked in 2025 [F11]. Text³'s answers exist and stay: no AI or account, updates off until turned on, release files with a build attestation; the macOS builds are signed and notarized, the Windows build is not yet.
+
+Sources (accessed 2026-12-30): [F1] https://npp-user-manual.org/docs/views/ · [F2] https://www.sublimetext.com/docs/command_line.html · [F3] https://code.visualstudio.com/docs/configure/command-line · [F4] https://npp-user-manual.org/docs/preferences/ · [F5] https://code.visualstudio.com/docs/editing/codebasics · [F6] https://npp-user-manual.org/docs/editing/ · [F7] https://docs.kde.org/stable5/en/kate/katepart/advanced-editing-tools-edit.html · [F8] https://coteditor.com/releasenotes/6.2.0.en · [F9] https://borncity.com/news/coteditor-7-2-0-dateien-auf-servern-jetzt-direkt-ueber-ssh-bearbeiten/ (a news site; not checked against CotEditor's own notes) · [F10] https://www.techspot.com/news/111428-microsoft-adding-images-notepad-users-wondering-why.html · [F11] https://www.helpnetsecurity.com/2026/02/02/2025-notepad-supply-chain-compromise/

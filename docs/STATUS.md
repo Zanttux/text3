@@ -1,6 +1,6 @@
 # Status
 
-Updated 2026-12-29. Version 0.2.7 (pre-alpha; released 2026-12-28;
+Updated 2026-12-30. Version 0.2.7 (pre-alpha; released 2026-12-28;
 published in the Microsoft Store by 2026-12-29). `nightly`
 pre-release published automatically from main (D23); its macOS build is
 signed and notarized, Windows and Linux builds are not signed.
@@ -58,6 +58,14 @@ verification and the public launch.
   available to the account); the loop falls back to Claude.
 
 ## Done
+- #1140: Undoing Indent, Outdent or Toggle Comment on a very large
+  selection no longer freezes the window. Descending edits and their
+  inverses compute caret positions in one pass, and bulk caret mapping
+  uses indexed displacements. Random-transaction property tests compare
+  both paths with the original behavior. A headless release run undid
+  Indent on 1,000,000 lines in 154 ms on macOS arm64; no GUI run or
+  other-platform runtime check was made. No UI strings, locales, assets
+  or dependencies changed.
 - #1085 review fix: personal dictionary additions now append under a file lock
   or create exclusively, preserving existing bytes, hard links and symlinks;
   read-only, unreadable and invalid text is refused. Regressions cover external

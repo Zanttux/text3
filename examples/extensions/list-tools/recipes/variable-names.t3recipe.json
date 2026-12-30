@@ -1,0 +1,9 @@
+{
+  "version": 1,
+  "name": "Names to CONSTANT_CASE",
+  "steps": [
+    { "id": "lines.trim_trailing" },
+    { "id": "text.constant_case" },
+    { "id": "lines.unique" }
+  ]
+}

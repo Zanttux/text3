@@ -1,0 +1,27 @@
+# author: Text³ project
+# licence: CC0-1.0
+# source: made for Text³, not based on another theme
+name = Ledger Light
+dark = false
+
+canvas = #f8faf6
+surface = #ebefe8
+text = #25302b
+muted = #5d6b64
+accent = #2f6f73
+border = #ccd4cc
+control = #74827a
+error = #a93434
+warning = #7d5600
+keyword = #235f8a bold
+string = #3c6b2f
+escape = #8a4b16
+comment = #63706a italic
+number = #914078
+function = #5b4a9c
+type = #1f6e6a
+tag = #9a3b3b
+attribute = #7a5a12
+selection = #cfe3e1
+match = #f3e3ad
+current-line = #f0f4ee

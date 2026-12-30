@@ -242,7 +242,7 @@ impl LangConfig {
                     (language, lang.name(), query, lang.injections_query())
                 }
                 Grammar::MdInline => (
-                    tree_sitter_md::INLINE_LANGUAGE.into(),
+                    crate::packed::markdown_inline()?,
                     MARKDOWN_INLINE,
                     tree_sitter_md::HIGHLIGHT_QUERY_INLINE.into(),
                     crate::MARKDOWN_INLINE_INJECTIONS.as_str(),

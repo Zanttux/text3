@@ -655,10 +655,15 @@ compare-file-failed = Nelze porovnat se souborem { $name }: { $reason }
 cli-help =
     Použití:
       text3 [SOUBOR…]             otevřít soubory
+      text3 SOUBOR:12:5           otevřít soubor na řádku a sloupci
+      text3 --wait SOUBOR         počkat, dokud se soubory nezavřou
+      text3 -                     otevřít výstup jiného programu
       text3 --diff LEVÝ PRAVÝ     porovnat dva soubory vedle sebe
       text3 --version             zobrazit verzi
       text3 --help                zobrazit tuto nápovědu
     Před názvy souborů začínajícími pomlčkou použijte --.
+input-too-large = Vstup je větší než { $size } MB a nebyl otevřen.
+input-unreadable = Vstup se nepodařilo přečíst jako text UTF-8 nebo UTF-16.
 cli-unknown-option = Neznámá volba { $option }.
 cli-diff-needs-two = --diff vyžaduje dva soubory: text3 --diff LEVÝ PRAVÝ
 window-move-tab-left = Přesunout kartu doleva
