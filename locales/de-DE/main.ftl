@@ -456,6 +456,7 @@ settings-column-guide = Spaltenlinie anzeigen
 settings-guide-column = Spalte der Linie
 settings-suggest-words = Beim Schreiben von Code Wörter vorschlagen
 settings-suggest-words-detail = Zeigt nach drei Buchstaben passende Wörter aus deinen offenen Tabs und die Schlüsselwörter der Sprache. In Markdown und reinem Text nutze „Wort vervollständigen“ im Menü „Bearbeiten“.
+settings-mark-word = Andere Stellen des ausgewählten Worts markieren
 edit-go-to-line = Gehe zu Zeile…
 edit-go-to-heading = Gehe zu Überschrift…
 goto-line-hint = Zeile oder Zeile:Spalte

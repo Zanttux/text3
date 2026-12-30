@@ -442,6 +442,7 @@ settings-column-guide = 열 안내선 표시
 settings-guide-column = 안내선 열
 settings-suggest-words = 코드 입력 중 단어 제안
 settings-suggest-words-detail = 세 글자를 입력하면 열린 탭의 일치하는 단어와 언어 키워드를 보여 줍니다. Markdown과 일반 텍스트에서는 편집 메뉴의 단어 완성을 사용하세요.
+settings-mark-word = 선택한 단어의 다른 위치 표시
 edit-go-to-line = 줄로 이동…
 edit-go-to-heading = 제목으로 이동…
 goto-line-hint = 줄 또는 줄:열

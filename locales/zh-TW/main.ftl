@@ -442,6 +442,7 @@ settings-column-guide = 顯示欄參考線
 settings-guide-column = 參考線所在欄
 settings-suggest-words = 輸入程式碼時建議單字
 settings-suggest-words-detail = 輸入三個字母後，顯示已開啟標籤頁中相符的單字與語言的關鍵字。在 Markdown 與純文字中，請使用「編輯」選單中的「補全單字」。
+settings-mark-word = 標示所選單字的其他位置
 edit-go-to-line = 移至行…
 edit-go-to-heading = 移至標題…
 goto-line-hint = 行 或 行:欄

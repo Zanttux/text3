@@ -1176,6 +1176,14 @@ impl Editor {
         })
     }
 
+    /// The selection, when it is the only one and exactly one word.
+    pub fn selected_word(&self) -> Option<std::ops::Range<usize>> {
+        let r = self.sels.primary().range();
+        let rope = self.doc.rope();
+        let one = self.sels.len() == 1 && !r.is_empty() && r.len() <= 200;
+        (one && sel::is_whole_word(rope, r.clone())).then_some(r)
+    }
+
     /// The first selection that is not empty.
     pub fn first_selected(&self) -> Option<std::ops::Range<usize>> {
         self.sels.iter().map(|s| s.range()).find(|r| !r.is_empty())

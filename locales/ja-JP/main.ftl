@@ -442,6 +442,7 @@ settings-column-guide = 桁ガイドを表示
 settings-guide-column = ガイドの桁
 settings-suggest-words = コードの入力中に単語を候補表示
 settings-suggest-words-detail = 3 文字入力すると、開いているタブの一致する単語と言語のキーワードを表示します。Markdown とプレーンテキストでは、編集メニューの「単語を補完」を使います。
+settings-mark-word = 選択した単語のほかの出現箇所に印を付ける
 edit-go-to-line = 行へ移動…
 edit-go-to-heading = 見出しへ移動…
 goto-line-hint = 行 または 行:列

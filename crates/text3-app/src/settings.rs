@@ -185,6 +185,8 @@ pub struct Settings {
     /// Word suggestions open by themselves while typing in code,
     /// configuration and data files (#465).
     pub suggest_words: bool,
+    /// Other places of a selected word are outlined (#1135).
+    pub mark_word: bool,
     /// Editor font family; `None` uses the built-in monospace font.
     pub editor_font: Option<String>,
     /// A bundled or user colour theme (its id) replacing `theme`.
@@ -259,6 +261,7 @@ impl Default for Settings {
             vim_keys: false,
             change_marks: true,
             suggest_words: true,
+            mark_word: true,
             editor_font: None,
             color_theme: None,
             icon_pack: None,
@@ -374,6 +377,9 @@ impl Settings {
         }
         if self.invisibles {
             out.push_str("invisible_characters=true\n");
+        }
+        if !self.mark_word {
+            out.push_str("mark_selected_word=false\n");
         }
         if self.column_guide {
             out.push_str("column_guide=true\n");
@@ -517,6 +523,7 @@ impl Settings {
                 "local_history" => s.local_history = v.parse().unwrap_or(true),
                 "word_wrap" => s.word_wrap = v.parse().unwrap_or(true),
                 "minimap" => s.minimap = v.parse().unwrap_or(false),
+                "mark_selected_word" => s.mark_word = v.parse().unwrap_or(true),
                 "column_guide" => s.column_guide = v.parse().unwrap_or(false),
                 "guide_column" => {
                     s.guide_column = v.parse().map_or(80, |n: u16| n.clamp(1, 500));
@@ -802,6 +809,7 @@ mod tests {
             vim_keys: true,
             change_marks: false,
             suggest_words: false,
+            mark_word: false,
             editor_font: Some("JetBrains Mono".into()),
             color_theme: Some("nord".into()),
             icon_pack: Some("outline-lite".into()),

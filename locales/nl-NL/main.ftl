@@ -456,6 +456,7 @@ settings-column-guide = Een kolomlijn tonen
 settings-guide-column = Kolom van de lijn
 settings-suggest-words = Woorden voorstellen tijdens het typen van code
 settings-suggest-words-detail = Toont na drie letters overeenkomende woorden uit je geopende tabbladen en de sleutelwoorden van de taal. Gebruik in Markdown en platte tekst Woord aanvullen in het menu Wijzig.
+settings-mark-word = Andere plaatsen van het geselecteerde woord markeren
 edit-go-to-line = Ga naar regel…
 edit-go-to-heading = Ga naar kop…
 goto-line-hint = Regel of regel:kolom

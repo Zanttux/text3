@@ -469,6 +469,7 @@ settings-column-guide = Afișează un ghid de coloană
 settings-guide-column = Coloana ghidului
 settings-suggest-words = Sugerează cuvinte în timp ce scrii cod
 settings-suggest-words-detail = După trei litere, afișează cuvinte potrivite din filele deschise și cuvintele cheie ale limbajului. În Markdown și text simplu, folosește Completează cuvântul din meniul Editare.
+settings-mark-word = Marchează celelalte apariții ale cuvântului selectat
 edit-go-to-line = Salt la linia…
 edit-go-to-heading = Salt la titlu…
 goto-line-hint = Linie sau linie:coloană

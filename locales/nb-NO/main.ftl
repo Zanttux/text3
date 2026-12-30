@@ -456,6 +456,7 @@ settings-column-guide = Vis en kolonnelinje
 settings-guide-column = Linjens kolonne
 settings-suggest-words = Foreslå ord mens du skriver kode
 settings-suggest-words-detail = Viser samsvarende ord fra de åpne fanene og språkets nøkkelord etter tre bokstaver. I Markdown og ren tekst bruker du Fullfør ord i Rediger-menyen.
+settings-mark-word = Marker andre forekomster av det valgte ordet
 edit-go-to-line = Gå til linje…
 edit-go-to-heading = Gå til overskrift…
 goto-line-hint = Linje eller linje:kolonne

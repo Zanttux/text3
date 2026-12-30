@@ -456,6 +456,7 @@ settings-column-guide = Mostra una guida di colonna
 settings-guide-column = Colonna della guida
 settings-suggest-words = Suggerisci parole durante la scrittura di codice
 settings-suggest-words-detail = Dopo tre lettere mostra le parole corrispondenti delle schede aperte e le parole chiave del linguaggio. In Markdown e nel testo semplice usa Completa parola nel menu Modifica.
+settings-mark-word = Evidenzia le altre occorrenze della parola selezionata
 edit-go-to-line = Vai alla riga…
 edit-go-to-heading = Vai al titolo…
 goto-line-hint = Riga o riga:colonna
