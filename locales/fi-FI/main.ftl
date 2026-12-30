@@ -609,10 +609,15 @@ compare-file-failed = Vertailu tiedostoon { $name } ei onnistunut: { $reason }
 cli-help =
     Käyttö:
       text3 [TIEDOSTO…]            avaa tiedostot
+      text3 TIEDOSTO:12:5          avaa tiedosto riviltä ja sarakkeesta
+      text3 --wait TIEDOSTO        odota, kunnes tiedostot on suljettu
+      text3 -                      avaa toisen ohjelman tuloste
       text3 --diff VASEN OIKEA     vertaa kahta tiedostoa rinnakkain
       text3 --version              näytä versio
       text3 --help                 näytä tämä ohje
     Kirjoita -- ennen tiedostonimiä, jotka alkavat viivalla.
+input-too-large = Syöte on yli { $size } Mt, eikä sitä avattu.
+input-unreadable = Syötettä ei voitu lukea UTF-8- tai UTF-16-tekstinä.
 cli-unknown-option = Tuntematon valitsin { $option }.
 cli-diff-needs-two = --diff tarvitsee kaksi tiedostoa: text3 --diff VASEN OIKEA
 window-move-tab-left = Siirrä välilehti vasemmalle

@@ -609,10 +609,15 @@ compare-file-failed = { $name } ile karşılaştırılamadı: { $reason }
 cli-help =
     Kullanım:
       text3 [DOSYA…]           dosyaları aç
+      text3 DOSYA:12:5         dosyayı belirli bir satır ve sütunda aç
+      text3 --wait DOSYA       dosyalar kapatılana kadar bekle
+      text3 -                  başka bir programın çıktısını aç
       text3 --diff SOL SAĞ     iki dosyayı yan yana karşılaştır
       text3 --version          sürümü göster
       text3 --help             bu yardımı göster
     Tire ile başlayan dosya adlarından önce -- kullanın.
+input-too-large = Girdi { $size } MB’tan büyük olduğu için açılmadı.
+input-unreadable = Girdi UTF-8 veya UTF-16 metni olarak okunamadı.
 cli-unknown-option = Bilinmeyen seçenek { $option }.
 cli-diff-needs-two = --diff iki dosya gerektirir: text3 --diff SOL SAĞ
 window-move-tab-left = Sekmeyi Sola Taşı

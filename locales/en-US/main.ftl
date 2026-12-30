@@ -625,10 +625,15 @@ compare-file-failed = Could not compare with { $name }: { $reason }
 cli-help =
     Usage:
       text3 [FILE…]               open files
+      text3 FILE:12:5             open a file at a line and column
+      text3 --wait FILE           wait until the files are closed
+      text3 -                     open what another program prints
       text3 --diff LEFT RIGHT     compare two files side by side
       text3 --version             show the version
       text3 --help                show this help
     Use -- before file names that start with a dash.
+input-too-large = The input is larger than { $size } MB and was not opened.
+input-unreadable = The input could not be read as UTF-8 or UTF-16 text.
 cli-unknown-option = Unknown option { $option }.
 cli-diff-needs-two = --diff needs two files: text3 --diff LEFT RIGHT
 window-move-tab-left = Move Tab Left
