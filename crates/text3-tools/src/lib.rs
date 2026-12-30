@@ -2,6 +2,7 @@
 //! returns new text (or an error); the app applies the result as one
 //! undoable edit. Nothing here touches the network or the filesystem.
 
+pub mod case;
 pub mod changes;
 pub mod convert;
 pub mod csv;
@@ -74,6 +75,57 @@ pub fn sort_lines(text: &str, descending: bool) -> String {
         lines.reverse();
     }
     join(&lines, dominant_break(text), ends_with_break(text))
+}
+
+/// Sort lines as [`sort_lines`] does, without regard to case. Lines that
+/// differ only in case keep their order.
+pub fn sort_lines_ignoring_case(text: &str) -> String {
+    let mut lines: Vec<&str> = lines_with_breaks(text)
+        .into_iter()
+        .map(|(l, _)| l)
+        .collect();
+    lines.sort_by_cached_key(|l| l.to_lowercase());
+    join(&lines, dominant_break(text), ends_with_break(text))
+}
+
+/// Sort lines without regard to case and with numbers by their value:
+/// `file2` before `file10`. Equal lines keep their order.
+pub fn sort_lines_natural(text: &str) -> String {
+    let mut lines: Vec<(String, &str)> = lines_with_breaks(text)
+        .into_iter()
+        .map(|(l, _)| (l.to_lowercase(), l))
+        .collect();
+    lines.sort_by(|a, b| natural_order(&a.0, &b.0));
+    let lines: Vec<&str> = lines.into_iter().map(|(_, l)| l).collect();
+    join(&lines, dominant_break(text), ends_with_break(text))
+}
+
+/// Digits 0 to 9 compare as whole numbers of any length, the rest by
+/// Unicode scalar order.
+fn natural_order(mut a: &str, mut b: &str) -> std::cmp::Ordering {
+    /// Take the number at the start, without leading zeros.
+    fn number<'a>(s: &mut &'a str) -> &'a str {
+        let end = s.find(|c: char| !c.is_ascii_digit()).unwrap_or(s.len());
+        let (n, rest) = s.split_at(end);
+        *s = rest;
+        n.trim_start_matches('0')
+    }
+    loop {
+        let (Some(x), Some(y)) = (a.chars().next(), b.chars().next()) else {
+            return a.len().cmp(&b.len());
+        };
+        let order = if x.is_ascii_digit() && y.is_ascii_digit() {
+            let (m, n) = (number(&mut a), number(&mut b));
+            m.len().cmp(&n.len()).then_with(|| m.cmp(n))
+        } else {
+            a = &a[x.len_utf8()..];
+            b = &b[y.len_utf8()..];
+            x.cmp(&y)
+        };
+        if order.is_ne() {
+            return order;
+        }
+    }
 }
 
 /// Reverse the order of lines, keeping line ending style and final break.
@@ -171,6 +223,28 @@ pub fn lower_case(text: &str) -> String {
 
 #[cfg(test)]
 mod tests {
+    #[test]
+    fn natural_sort_reads_numbers_and_ignores_case() {
+        use super::sort_lines_natural as n;
+        assert_eq!(
+            n("file10\r\nFile2\r\nfile1\r\nZebra\r\napple"),
+            "apple\r\nfile1\r\nFile2\r\nfile10\r\nZebra"
+        );
+        assert_eq!(n("1.10\n1.9\n1\n"), "1\n1.9\n1.10\n");
+        // Zeros in front do not count; equal lines keep their order.
+        assert_eq!(n("a02\na1\na2\nA2"), "a1\na02\na2\nA2");
+        let long = "x99999999999999999999999\nx100000000000000000000000";
+        assert_eq!(n(long), long, "longer than any integer type");
+        assert_eq!(n(""), "");
+    }
+
+    #[test]
+    fn sort_ignoring_case_is_stable() {
+        use super::sort_lines_ignoring_case as s;
+        assert_eq!(s("b\nB\na\nÄ\nä\nC\n"), "a\nb\nB\nC\nÄ\nä\n");
+        assert_eq!(s("file10\nfile2"), "file10\nfile2");
+    }
+
     #[test]
     fn indentation_converts_both_ways() {
         use super::convert_indentation as c;

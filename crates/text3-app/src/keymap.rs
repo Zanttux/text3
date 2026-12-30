@@ -157,6 +157,7 @@ impl Preset {
                 ("edit.duplicate-line", "Mod+D"),
                 ("edit.select-next-occurrence", "none"),
                 ("edit.delete-line", "Mod+Shift+L"),
+                ("edit.join-lines", "Mod+J"),
                 ("edit.move-line-up", "Mod+Shift+ArrowUp"),
                 ("edit.move-line-down", "Mod+Shift+ArrowDown"),
                 ("edit.find-next", "F3"),
@@ -174,6 +175,7 @@ impl Preset {
                 // Mod+D duplicates the line in Notepad++.
                 ("edit.select-next-occurrence", "none"),
                 ("edit.delete-line", "Mod+Shift+L"),
+                ("edit.join-lines", "Mod+J"),
                 ("edit.move-line-up", "Mod+Shift+ArrowUp"),
                 ("edit.move-line-down", "Mod+Shift+ArrowDown"),
                 ("edit.find-next", "F3"),

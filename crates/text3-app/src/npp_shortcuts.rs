@@ -53,6 +53,7 @@ pub const INTERNAL_COMMANDS: &[(u32, &str)] = &[
     (42005, "edit.paste"),            // IDM_EDIT_PASTE
     (42007, "edit.select-all"),       // IDM_EDIT_SELECTALL
     (42010, "edit.duplicate-line"),   // IDM_EDIT_DUP_LINE
+    (42013, "edit.join-lines"),       // IDM_EDIT_JOIN_LINES
     (42014, "edit.move-line-up"),     // IDM_EDIT_LINE_UP
     (42015, "edit.move-line-down"),   // IDM_EDIT_LINE_DOWN
     (42016, "tools.upper-case"),      // IDM_EDIT_UPPERCASE

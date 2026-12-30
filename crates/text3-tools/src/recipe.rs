@@ -17,6 +17,7 @@
 //! newer `version`, more than [`MAX_STEPS`] steps or a file over
 //! [`MAX_FILE_BYTES`] reject the whole recipe before anything runs.
 
+use crate::case::Style;
 use crate::json::{self, Node};
 use crate::{Newline, convert};
 
@@ -50,6 +51,14 @@ pub const STEP_IDS: &[&str] = &[
     "text.upper_case",
     "text.lower_case",
     "indent.convert",
+    "lines.sort_natural",
+    "lines.sort_ignoring_case",
+    "text.title_case",
+    "text.camel_case",
+    "text.pascal_case",
+    "text.snake_case",
+    "text.kebab_case",
+    "text.constant_case",
 ];
 
 /// One step with its typed arguments.
@@ -69,6 +78,9 @@ pub enum Step {
     SortLines {
         descending: bool,
     },
+    /// Numbers by value, without regard to case.
+    SortLinesNatural,
+    SortLinesIgnoringCase,
     UniqueLines,
     RemoveEmptyLines,
     ReverseLines,
@@ -78,6 +90,8 @@ pub enum Step {
     },
     UpperCase,
     LowerCase,
+    /// Every name in a case style.
+    Case(Style),
     ConvertIndentation {
         to_tabs: bool,
         indent: u8,
@@ -105,6 +119,14 @@ impl Step {
             Step::UpperCase => STEP_IDS[13],
             Step::LowerCase => STEP_IDS[14],
             Step::ConvertIndentation { .. } => STEP_IDS[15],
+            Step::SortLinesNatural => STEP_IDS[16],
+            Step::SortLinesIgnoringCase => STEP_IDS[17],
+            Step::Case(Style::Title) => STEP_IDS[18],
+            Step::Case(Style::Camel) => STEP_IDS[19],
+            Step::Case(Style::Pascal) => STEP_IDS[20],
+            Step::Case(Style::Snake) => STEP_IDS[21],
+            Step::Case(Style::Kebab) => STEP_IDS[22],
+            Step::Case(Style::Constant) => STEP_IDS[23],
         }
     }
 
@@ -144,6 +166,8 @@ impl Step {
             }
             Step::JsonMinify => json::minify(text)?,
             Step::SortLines { descending } => crate::sort_lines(text, *descending),
+            Step::SortLinesNatural => crate::sort_lines_natural(text),
+            Step::SortLinesIgnoringCase => crate::sort_lines_ignoring_case(text),
             Step::UniqueLines => crate::unique_lines(text),
             Step::RemoveEmptyLines => crate::remove_empty_lines(text),
             Step::ReverseLines => crate::reverse_lines(text),
@@ -151,6 +175,7 @@ impl Step {
             Step::ConvertNewlines { to } => crate::convert_newlines(text, *to),
             Step::UpperCase => crate::upper_case(text),
             Step::LowerCase => crate::lower_case(text),
+            Step::Case(style) => crate::case::convert(text, *style),
             Step::ConvertIndentation {
                 to_tabs,
                 indent,
@@ -467,6 +492,14 @@ fn step_from(index: usize, node: Node) -> Result<Step, RecipeError> {
         }
         "text.upper_case" => Step::UpperCase,
         "text.lower_case" => Step::LowerCase,
+        "lines.sort_natural" => Step::SortLinesNatural,
+        "lines.sort_ignoring_case" => Step::SortLinesIgnoringCase,
+        "text.title_case" => Step::Case(Style::Title),
+        "text.camel_case" => Step::Case(Style::Camel),
+        "text.pascal_case" => Step::Case(Style::Pascal),
+        "text.snake_case" => Step::Case(Style::Snake),
+        "text.kebab_case" => Step::Case(Style::Kebab),
+        "text.constant_case" => Step::Case(Style::Constant),
         "indent.convert" => {
             let to_tabs = match a.take("to").as_ref().and_then(string_of).as_deref() {
                 Some("tabs") => true,
@@ -580,6 +613,14 @@ mod tests {
             Step::TrimTrailing,
             Step::ConvertNewlines { to: Newline::Lf },
             Step::ConvertNewlines { to: Newline::CrLf },
+            Step::SortLinesNatural,
+            Step::SortLinesIgnoringCase,
+            Step::Case(Style::Title),
+            Step::Case(Style::Camel),
+            Step::Case(Style::Pascal),
+            Step::Case(Style::Snake),
+            Step::Case(Style::Kebab),
+            Step::Case(Style::Constant),
             Step::UpperCase,
             Step::LowerCase,
             Step::ConvertIndentation {
