@@ -59,6 +59,8 @@ enum Msg {
         epoch: u64,
         job: Arc<AtomicBool>,
         error: String,
+        /// The path was not a regular file: what is there next is read anew.
+        special: bool,
     },
     FilterError {
         epoch: u64,
@@ -176,6 +178,7 @@ fn spawn_index(
                 let _ = tx.send(Msg::IndexError {
                     epoch,
                     job: stop,
+                    special: e.kind() == io::ErrorKind::InvalidInput,
                     error: e.to_string(),
                 });
                 ctx.request_repaint();
@@ -423,12 +426,16 @@ impl LogView {
                         }
                     }
                 }
-                Msg::IndexError { epoch, job, error }
-                    if epoch == self.epoch
-                        && self.indexing.as_ref().is_some_and(|c| Arc::ptr_eq(c, &job)) =>
+                Msg::IndexError {
+                    epoch,
+                    job,
+                    error,
+                    special,
+                } if epoch == self.epoch
+                    && self.indexing.as_ref().is_some_and(|c| Arc::ptr_eq(c, &job)) =>
                 {
                     self.indexing = None;
-                    self.file_stale = true;
+                    self.file_stale |= special;
                     self.error = Some(error);
                 }
                 Msg::FilterError { epoch, job, error } if epoch == self.epoch => {
@@ -448,12 +455,14 @@ impl LogView {
             self.last_poll = Instant::now();
             if let Ok(meta) = std::fs::metadata(&self.path) {
                 if meta.is_file() {
-                    if self.file_stale
+                    let replaced = self.file_stale
                         || self
                             .file
                             .metadata()
-                            .is_ok_and(|opened| !same_file(&opened, &meta))
-                    {
+                            .is_ok_and(|opened| !same_file(&opened, &meta));
+                    // While the new file cannot be read, the lines of the
+                    // old one stay.
+                    if replaced && open_regular(&self.path).is_ok() {
                         self.reset();
                     }
                 } else {
@@ -612,6 +621,43 @@ mod special_file_tests {
         let mut bytes = Vec::new();
         view.file.read_to_end(&mut bytes).unwrap();
         assert_eq!(bytes, b"first\nsecond\n");
+    }
+
+    /// A log that cannot be read any more keeps the lines already shown
+    /// (review of #1112).
+    #[test]
+    fn an_unreadable_log_keeps_its_lines() {
+        use std::os::unix::fs::PermissionsExt;
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("app.log");
+        std::fs::write(&path, b"first\nsecond\n").unwrap();
+        let mut view = LogView::open(&path, &egui::Context::default()).unwrap();
+        wait_for(&mut view, |v| v.indexed() && v.line_count() == 2);
+
+        let mut log = std::fs::OpenOptions::new()
+            .append(true)
+            .open(&path)
+            .unwrap();
+        std::io::Write::write_all(&mut log, b"third\n").unwrap();
+        let mode = |m| std::fs::set_permissions(&path, PermissionsExt::from_mode(m)).unwrap();
+        mode(0o000);
+        if File::open(&path).is_ok() {
+            return; // root reads everything
+        }
+        view.last_poll = Instant::now() - POLL;
+        wait_for(&mut view, |v| v.error.is_some());
+        for _ in 0..3 {
+            view.last_poll = Instant::now() - POLL;
+            view.tick();
+            std::thread::sleep(Duration::from_millis(20));
+            view.tick();
+        }
+        assert_eq!(view.row_lines(0..2)[1].1, "second");
+
+        mode(0o644);
+        view.last_poll = Instant::now() - POLL;
+        wait_for(&mut view, |v| v.indexed() && v.line_count() == 3);
+        assert_eq!(view.row_lines(0..3)[2].1, "third");
     }
 
     #[test]
