@@ -39,9 +39,10 @@ addresses of links and images are not checked.
 
 ## Language
 
-Spell check uses your interface language. To check another language,
-choose it in **Settings › Editor › Spelling language**. The list shows
-the languages your system can check.
+Spell check uses your interface language and your system's languages, at
+most three. A word is right when one of them knows it. To check in one
+language only, choose it in **Settings › Editor › Spelling language**. The
+list shows the languages your system can check.
 
 ## Spell checkers on each system
 
