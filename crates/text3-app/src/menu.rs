@@ -39,6 +39,7 @@ pub enum MenuAction {
     Paste,
     SelectAll,
     DuplicateLine,
+    JoinLines,
     DeleteLine,
     MoveLineUp,
     MoveLineDown,
@@ -65,10 +66,18 @@ pub enum MenuAction {
     JsonMinify,
     SortLines,
     SortLinesDesc,
+    SortLinesNatural,
+    SortLinesIgnoringCase,
     UniqueLines,
     TrimTrailing,
     UpperCase,
     LowerCase,
+    TitleCase,
+    CamelCase,
+    PascalCase,
+    SnakeCase,
+    KebabCase,
+    ConstantCase,
     Base64Encode,
     Base64Decode,
     UrlEncode,
@@ -201,7 +210,7 @@ pub enum MenuAction {
 }
 
 impl MenuAction {
-    pub const ALL: [MenuAction; 164] = [
+    pub const ALL: [MenuAction; 173] = [
         Self::New,
         Self::Open,
         Self::Save,
@@ -214,6 +223,7 @@ impl MenuAction {
         Self::Paste,
         Self::SelectAll,
         Self::DuplicateLine,
+        Self::JoinLines,
         Self::DeleteLine,
         Self::MoveLineUp,
         Self::MoveLineDown,
@@ -240,10 +250,18 @@ impl MenuAction {
         Self::JsonMinify,
         Self::SortLines,
         Self::SortLinesDesc,
+        Self::SortLinesNatural,
+        Self::SortLinesIgnoringCase,
         Self::UniqueLines,
         Self::TrimTrailing,
         Self::UpperCase,
         Self::LowerCase,
+        Self::TitleCase,
+        Self::CamelCase,
+        Self::PascalCase,
+        Self::SnakeCase,
+        Self::KebabCase,
+        Self::ConstantCase,
         Self::Base64Encode,
         Self::Base64Decode,
         Self::UrlEncode,
@@ -383,6 +401,7 @@ impl MenuAction {
             Self::Paste => "edit.paste",
             Self::SelectAll => "edit.select-all",
             Self::DuplicateLine => "edit.duplicate-line",
+            Self::JoinLines => "edit.join-lines",
             Self::DeleteLine => "edit.delete-line",
             Self::MoveLineUp => "edit.move-line-up",
             Self::MoveLineDown => "edit.move-line-down",
@@ -409,10 +428,18 @@ impl MenuAction {
             Self::JsonMinify => "tools.json-minify",
             Self::SortLines => "tools.sort-lines",
             Self::SortLinesDesc => "tools.sort-lines-desc",
+            Self::SortLinesNatural => "tools.sort-lines-natural",
+            Self::SortLinesIgnoringCase => "tools.sort-lines-ignoring-case",
             Self::UniqueLines => "tools.unique-lines",
             Self::TrimTrailing => "tools.trim-trailing",
             Self::UpperCase => "tools.upper-case",
             Self::LowerCase => "tools.lower-case",
+            Self::TitleCase => "tools.title-case",
+            Self::CamelCase => "tools.camel-case",
+            Self::PascalCase => "tools.pascal-case",
+            Self::SnakeCase => "tools.snake-case",
+            Self::KebabCase => "tools.kebab-case",
+            Self::ConstantCase => "tools.constant-case",
             Self::Base64Encode => "tools.base64-encode",
             Self::Base64Decode => "tools.base64-decode",
             Self::UrlEncode => "tools.url-encode",
@@ -569,6 +596,7 @@ impl MenuAction {
             Self::Paste => "edit-paste",
             Self::SelectAll => "edit-select-all",
             Self::DuplicateLine => "edit-duplicate-line",
+            Self::JoinLines => "edit-join-lines",
             Self::DeleteLine => "edit-delete-line",
             Self::MoveLineUp => "edit-move-line-up",
             Self::MoveLineDown => "edit-move-line-down",
@@ -595,10 +623,18 @@ impl MenuAction {
             Self::JsonMinify => "tools-json-minify",
             Self::SortLines => "tools-sort-lines",
             Self::SortLinesDesc => "tools-sort-lines-desc",
+            Self::SortLinesNatural => "tools-sort-lines-natural",
+            Self::SortLinesIgnoringCase => "tools-sort-lines-ignoring-case",
             Self::UniqueLines => "tools-unique-lines",
             Self::TrimTrailing => "tools-trim-trailing",
             Self::UpperCase => "tools-upper-case",
             Self::LowerCase => "tools-lower-case",
+            Self::TitleCase => "tools-title-case",
+            Self::CamelCase => "tools-camel-case",
+            Self::PascalCase => "tools-pascal-case",
+            Self::SnakeCase => "tools-snake-case",
+            Self::KebabCase => "tools-kebab-case",
+            Self::ConstantCase => "tools-constant-case",
             Self::Base64Encode => "tools-base64-encode",
             Self::Base64Decode => "tools-base64-decode",
             Self::UrlEncode => "tools-url-encode",
@@ -851,6 +887,15 @@ impl MenuAction {
             | Self::JsonMinify
             | Self::SortLines
             | Self::SortLinesDesc
+            | Self::SortLinesNatural
+            | Self::SortLinesIgnoringCase
+            | Self::TitleCase
+            | Self::CamelCase
+            | Self::PascalCase
+            | Self::SnakeCase
+            | Self::KebabCase
+            | Self::ConstantCase
+            | Self::JoinLines
             | Self::UniqueLines
             | Self::TrimTrailing
             | Self::UpperCase
@@ -1123,10 +1168,22 @@ const FORMAT_ITEMS: &[Item] = &[
 const CLEAN_ITEMS: &[Item] = &[
     A(MenuAction::SortLines),
     A(MenuAction::SortLinesDesc),
+    A(MenuAction::SortLinesNatural),
+    A(MenuAction::SortLinesIgnoringCase),
     A(MenuAction::UniqueLines),
     A(MenuAction::TrimTrailing),
 ];
-const CASE_ITEMS: &[Item] = &[A(MenuAction::UpperCase), A(MenuAction::LowerCase)];
+const CASE_ITEMS: &[Item] = &[
+    A(MenuAction::UpperCase),
+    A(MenuAction::LowerCase),
+    Sep,
+    A(MenuAction::TitleCase),
+    A(MenuAction::CamelCase),
+    A(MenuAction::PascalCase),
+    A(MenuAction::SnakeCase),
+    A(MenuAction::KebabCase),
+    A(MenuAction::ConstantCase),
+];
 const CONVERT_ITEMS: &[Item] = &[
     A(MenuAction::Base64Encode),
     A(MenuAction::Base64Decode),
@@ -1262,6 +1319,7 @@ const LINE_ITEMS: &[Item] = &[
     Sep,
     A(MenuAction::DuplicateLine),
     A(MenuAction::DeleteLine),
+    A(MenuAction::JoinLines),
     Sep,
     A(MenuAction::MoveLineUp),
     A(MenuAction::MoveLineDown),
@@ -1870,6 +1928,15 @@ mod native {
             | MenuAction::JsonMinify
             | MenuAction::SortLines
             | MenuAction::SortLinesDesc
+            | MenuAction::SortLinesNatural
+            | MenuAction::SortLinesIgnoringCase
+            | MenuAction::TitleCase
+            | MenuAction::CamelCase
+            | MenuAction::PascalCase
+            | MenuAction::SnakeCase
+            | MenuAction::KebabCase
+            | MenuAction::ConstantCase
+            | MenuAction::JoinLines
             | MenuAction::UniqueLines
             | MenuAction::TrimTrailing
             | MenuAction::UpperCase
@@ -2360,6 +2427,8 @@ mod tests {
         let bad: Vec<String> = ids
             .iter()
             .map(|id| l10n.get(id))
+            // Written in the style they name (#1134).
+            .filter(|l| !["camelCase", "snake_case", "kebab-case"].contains(&l.as_str()))
             .filter(|l| !title_case(l))
             .collect();
         assert!(bad.is_empty(), "not Title Case: {bad:?}");
@@ -2943,6 +3012,7 @@ mod in_window_tests {
                 MenuAction::ToggleComment,
                 MenuAction::DuplicateLine,
                 MenuAction::DeleteLine,
+                MenuAction::JoinLines,
                 MenuAction::MoveLineUp,
                 MenuAction::MoveLineDown,
             ]

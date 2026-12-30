@@ -6,6 +6,7 @@
 use text3_app::recipe_save::{self, EditError, Original};
 use text3_app::recipes;
 use text3_tools::Newline;
+use text3_tools::case::Style;
 use text3_tools::recipe::{MAX_NAME_CHARS, MAX_STEPS, Step};
 
 use super::recipe_preview::Preview;
@@ -59,12 +60,36 @@ const CHOICES: &[Choice] = {
         command("tools-json-minify", Step::JsonMinify, A::JsonMinify),
         command("tools-sort-lines", sort(false), A::SortLines),
         command("tools-sort-lines-desc", sort(true), A::SortLinesDesc),
+        command(
+            "tools-sort-lines-natural",
+            Step::SortLinesNatural,
+            A::SortLinesNatural,
+        ),
+        command(
+            "tools-sort-lines-ignoring-case",
+            Step::SortLinesIgnoringCase,
+            A::SortLinesIgnoringCase,
+        ),
         command("tools-unique-lines", Step::UniqueLines, A::UniqueLines),
         Choice("recipe-step-remove-empty", Step::RemoveEmptyLines, None),
         Choice("recipe-step-reverse", Step::ReverseLines, None),
         command("tools-trim-trailing", Step::TrimTrailing, A::TrimTrailing),
         command("tools-upper-case", Step::UpperCase, A::UpperCase),
         command("tools-lower-case", Step::LowerCase, A::LowerCase),
+        command("tools-title-case", Step::Case(Style::Title), A::TitleCase),
+        command("tools-camel-case", Step::Case(Style::Camel), A::CamelCase),
+        command(
+            "tools-pascal-case",
+            Step::Case(Style::Pascal),
+            A::PascalCase,
+        ),
+        command("tools-snake-case", Step::Case(Style::Snake), A::SnakeCase),
+        command("tools-kebab-case", Step::Case(Style::Kebab), A::KebabCase),
+        command(
+            "tools-constant-case",
+            Step::Case(Style::Constant),
+            A::ConstantCase,
+        ),
         command("tools-base64-encode", Step::Base64Encode, A::Base64Encode),
         command("tools-base64-decode", Step::Base64Decode, A::Base64Decode),
         command("tools-url-encode", Step::UrlEncode, A::UrlEncode),

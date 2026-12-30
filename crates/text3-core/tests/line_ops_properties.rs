@@ -5,7 +5,7 @@
 #![allow(clippy::unwrap_used)]
 
 use proptest::prelude::*;
-use text3_core::lines::{delete_lines, duplicate_lines, move_lines};
+use text3_core::lines::{delete_lines, duplicate_lines, join_lines, move_lines};
 use text3_core::{Document, Selection, Selections};
 
 fn contents(text: &str) -> Vec<String> {
@@ -20,11 +20,11 @@ fn contents(text: &str) -> Vec<String> {
 proptest! {
     #[test]
     fn line_ops_are_valid_and_undoable(
-        lines in prop::collection::vec("[a-c🙂]{0,3}", 1..8),
+        lines in prop::collection::vec("[a-c🙂 ]{0,3}", 1..8),
         crlf in any::<bool>(),
         trailing in any::<bool>(),
         picks in prop::collection::vec((any::<usize>(), any::<usize>()), 1..4),
-        op in 0u8..4,
+        op in 0u8..5,
     ) {
         let br = if crlf { "\r\n" } else { "\n" };
         let mut text = lines.join(br);
@@ -40,6 +40,7 @@ proptest! {
             0 => delete_lines(doc.rope(), &sels),
             1 => duplicate_lines(doc.rope(), &sels, br),
             2 => move_lines(doc.rope(), &sels, true),
+            4 => join_lines(doc.rope(), &sels),
             _ => move_lines(doc.rope(), &sels, false),
         };
         doc.apply(&tx).unwrap();
@@ -47,7 +48,16 @@ proptest! {
         for s in next.iter() {
             prop_assert!(s.head <= doc.len_chars() && s.anchor <= doc.len_chars());
         }
-        if op >= 2 {
+        if op == 4 {
+            // Only blanks and breaks go, never the break at the end.
+            let ink = |t: &str| t.split_whitespace().collect::<String>();
+            prop_assert_eq!(ink(&after), ink(&text));
+            // A last line of blanks only may be joined to an empty one.
+            let blank_end = !text.ends_with('\n') && ink(lines.last().unwrap()).is_empty();
+            if !blank_end {
+                prop_assert_eq!(after.ends_with('\n'), text.ends_with('\n'));
+            }
+        } else if op >= 2 {
             prop_assert_eq!(contents(&after), contents(&text));
         }
         if after != text {

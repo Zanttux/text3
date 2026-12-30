@@ -29,6 +29,7 @@ pub enum Command {
     DeleteWordForward,
     DeleteLine,
     DuplicateLine,
+    JoinLines,
     MoveLineUp,
     MoveLineDown,
     Right {
@@ -767,6 +768,10 @@ impl Editor {
                 let (tx, s) = lines::duplicate_lines(rope, &self.sels, self.newline());
                 (Some(tx), s)
             }
+            Command::JoinLines => {
+                let (tx, s) = lines::join_lines(rope, &self.sels);
+                (Some(tx), s)
+            }
             Command::MoveLineUp | Command::MoveLineDown => {
                 let (tx, s) = lines::move_lines(rope, &self.sels, cmd == Command::MoveLineDown);
                 (Some(tx), s)
@@ -1089,6 +1094,61 @@ impl Editor {
         }
         self.apply_each(&ranges, whole, after);
         Ok(true)
+    }
+
+    /// Put the names in every selection in a case style (#1134) as one
+    /// undoable edit, the results selected. With nothing selected, the
+    /// word at each caret, never the whole document. Returns whether the
+    /// text changed.
+    pub fn change_case(&mut self, style: text3_tools::case::Style) -> bool {
+        if self.doc.is_read_only() {
+            return false;
+        }
+        let at_carets = self.sels.iter().all(|s| s.is_empty());
+        let mut ranges: Vec<std::ops::Range<usize>> = if at_carets {
+            self.sels.iter().map(|s| self.name_at(s.head)).collect()
+        } else {
+            self.sels.iter().map(|s| s.range()).collect()
+        };
+        if at_carets {
+            ranges.retain(|r| !r.is_empty());
+            ranges.dedup();
+        }
+        let before: Vec<String> = ranges
+            .iter()
+            .map(|r| self.doc.rope().slice(r.clone()).into())
+            .collect();
+        let after: Vec<String> = before
+            .iter()
+            .map(|t| text3_tools::case::convert(t, style))
+            .collect();
+        if after == before {
+            return false;
+        }
+        if at_carets {
+            let items = ranges.iter().map(|r| Selection::new(r.start, r.end));
+            self.sels = Selections::new(items.collect(), 0, self.doc.len_chars());
+        }
+        self.apply_each(&ranges, false, after);
+        true
+    }
+
+    /// The letters, digits and `_` around `at`; empty when there are none.
+    fn name_at(&self, at: usize) -> std::ops::Range<usize> {
+        let rope = self.doc.rope();
+        let word = |r: &std::ops::Range<usize>| {
+            !r.is_empty() && text3_core::words::is_word_char(rope.char(r.start))
+        };
+        let after = sel::run_at_char(rope, at);
+        if word(&after) {
+            return after;
+        }
+        let before = sel::run_at_char(rope, at.saturating_sub(1));
+        if word(&before) && before.end == at {
+            before
+        } else {
+            at..at
+        }
     }
 
     /// What a recipe runs on (#956): every selection on its own, or the
@@ -2035,6 +2095,33 @@ fn keeps_lines(before: &ropey::Rope, after: &ropey::Rope, tx: &Transaction) -> b
 mod tests {
     use super::*;
     use std::fs;
+
+    #[test]
+    fn case_styles_change_each_selection_or_the_word_at_the_caret() {
+        use text3_tools::case::Style;
+        let mut ed = Editor::new();
+        ed.execute(Command::Insert("total_price = tax_rate;\nnet sum".into()));
+        // In the word, at its end; not the whole document.
+        ed.select(3..3);
+        assert!(ed.change_case(Style::Camel));
+        assert_eq!(ed.document().text(), "totalPrice = tax_rate;\nnet sum");
+        assert_eq!(ed.selections().primary().range(), 0..10);
+        ed.select(21..21);
+        assert!(ed.change_case(Style::Constant));
+        assert_eq!(ed.document().text(), "totalPrice = TAX_RATE;\nnet sum");
+        // Beside no word.
+        ed.select(12..12);
+        assert!(!ed.change_case(Style::Kebab));
+        // Two selections, one undo step, both still selected.
+        let two = vec![Selection::new(0, 10), Selection::new(23, 30)];
+        ed.sels = Selections::new(two, 0, ed.document().len_chars());
+        assert!(ed.change_case(Style::Snake));
+        assert_eq!(ed.document().text(), "total_price = TAX_RATE;\nnet_sum");
+        let ranges: Vec<_> = ed.selections().iter().map(|s| s.range()).collect();
+        assert_eq!(ranges, [0..11, 24..31]);
+        ed.execute(Command::Undo);
+        assert_eq!(ed.document().text(), "totalPrice = TAX_RATE;\nnet sum");
+    }
 
     #[test]
     fn vim_visual_selects_and_deletes_whole_graphemes_in_both_directions() {
