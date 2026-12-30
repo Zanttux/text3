@@ -426,11 +426,15 @@ fn main() -> eframe::Result {
             // SIGTERM/SIGHUP quit as an outside quit (Unix, #616).
             let wake = cc.egui_ctx.clone();
             text3_platform::on_terminate(move || wake.request_repaint());
+            if waited_for {
+                shell.set_waited_for();
+            }
             shell.init_recent();
             // Portable mode, benchmarks and runs with their own
             // configuration folder (scripts, test machines) leave no trace
             // in the system's recent documents (#722).
-            if text3_app::settings::portable_root().is_none()
+            if !waited_for
+                && text3_app::settings::portable_root().is_none()
                 && text3_app::benchprobe::config().is_none()
                 && text3_app::migrate::var_os("CONFIG_DIR").is_none()
             {
@@ -451,9 +455,7 @@ fn main() -> eframe::Result {
                 shell.open_input(std::io::stdin());
             }
             shell.install_menu(&cc.egui_ctx);
-            if waited_for {
-                shell.set_waited_for();
-            } else {
+            if !waited_for {
                 shell.auto_update_check(&cc.egui_ctx);
                 shell.offer_default_apps();
                 shell.offer_support_note();

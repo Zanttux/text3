@@ -44,8 +44,13 @@ fn read_all(input: impl Read, max: u64) -> Result<Snapshot, InputError> {
 pub(super) struct FromTerminal {
     /// `--wait`: some program waits for this process.
     pub waited_for: bool,
-    /// A file or the input has been open: with nothing left, quit.
-    had_text: bool,
+    /// The tabs the command line opened. The wait is over when they are
+    /// closed, whatever else was opened in the window since.
+    named: Vec<TabId>,
+    /// Every file named has its tab, or was answered for in a dialog.
+    all_named: bool,
+    /// The window was asked to close; who then chose to stay is left alone.
+    ended: bool,
     input: Option<Receiver<Result<Snapshot, InputError>>>,
 }
 
@@ -103,7 +108,7 @@ impl Shell {
                 match came {
                     Ok(text) => {
                         self.ws.open_unsaved(&text);
-                        self.terminal.had_text = true;
+                        self.terminal.named.push(self.ws.active().id);
                         self.focus_active();
                     }
                     Err(e) => {
@@ -122,16 +127,28 @@ impl Shell {
         if !self.terminal.waited_for {
             return;
         }
-        let tabs = self.ws.tabs();
-        self.terminal.had_text |= tabs.iter().any(|t| t.viewer || t.editor.file().is_some());
-        if self.terminal.had_text
-            && self.terminal.input.is_none()
-            && self.dialog.is_none()
-            && self.quit_wait.is_none()
-            && !self.allow_close
-            && self.ws.is_untouched()
+        // A dialog may still open or drop a named file (its encoding).
+        if self.terminal.input.is_some()
+            || self.dialog.is_some()
+            || self.encoding_pick.is_some()
+            || self.quit_wait.is_some()
         {
-            self.terminal.had_text = false;
+            return;
+        }
+        let tabs = self.ws.tabs();
+        let named = &mut self.terminal.named;
+        if !self.terminal.all_named {
+            for t in tabs {
+                if (t.viewer || t.editor.file().is_some()) && !named.contains(&t.id) {
+                    named.push(t.id);
+                }
+            }
+            // With none, wait for the first file opened by hand.
+            self.terminal.all_named = !named.is_empty();
+        }
+        let closed = !named.is_empty() && !tabs.iter().any(|t| named.contains(&t.id));
+        if closed && !self.terminal.ended && !self.allow_close {
+            self.terminal.ended = true;
             self.request_quit(ctx);
         }
     }
@@ -220,6 +237,40 @@ mod tests {
             assert!(!quits(&mut s), "one is still open");
             s.dispatch(MenuAction::CloseTab, &ctx);
             assert_eq!(quits(&mut s), waited_for);
+        }
+    }
+
+    #[test]
+    fn waiting_ends_with_the_named_files_whatever_else_is_open() {
+        let d = tempfile::tempdir().unwrap();
+        let (mut s, p) = shell(d.path(), &["a.txt"]);
+        let other = d.path().join("other.txt");
+        std::fs::write(&other, "x").unwrap();
+        s.set_waited_for();
+        assert!(!quits(&mut s));
+        s.open(&other);
+        s.ws.new_tab();
+        s.editor_mut().replace_range(0..0, "note");
+        let ctx = s.ctx.clone();
+        s.ws.activate(s.ws.position_of(&p[0]).unwrap());
+        s.dispatch(MenuAction::CloseTab, &ctx);
+        assert!(!quits(&mut s), "the note is asked about first");
+        assert!(matches!(s.dialog, Some(Dialog::Unsaved(Then::Quit))));
+        // Who cancels stays, and is not asked again.
+        s.dialog = None;
+        assert!(!quits(&mut s) && s.dialog.is_none());
+    }
+
+    #[test]
+    fn waited_for_files_are_not_remembered_as_recent() {
+        let d = tempfile::tempdir().unwrap();
+        for waited_for in [true, false] {
+            let (mut s, _) = shell(d.path(), &["a.txt"]);
+            if waited_for {
+                s.set_waited_for();
+            }
+            s.init_recent();
+            assert_eq!(s.recent.existing().is_empty(), waited_for);
         }
     }
 

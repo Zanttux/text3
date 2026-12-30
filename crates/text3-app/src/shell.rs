@@ -1171,6 +1171,10 @@ impl Shell {
 
     /// Remember a file in Open Recent. Returns its canonical path.
     fn remember_recent(&mut self, path: &Path) -> std::path::PathBuf {
+        // Commit messages and other programs' temporary files (#1131).
+        if self.terminal.waited_for {
+            return path.canonicalize().unwrap_or_else(|_| path.to_owned());
+        }
         let canonical = self.recent.push(path);
         if let Some(dir) = &self.settings_dir {
             let _ = self.recent.save(dir);
