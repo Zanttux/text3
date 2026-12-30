@@ -180,6 +180,15 @@ fn column_guide_setting_and_editorconfig() {
         shell.settings.column_guide = true;
         assert_eq!(shell.guide_of(id), guide, "{name}");
     }
+    // A saved change of the file counts at once.
+    let text_tab = shell.ws.active().id;
+    shell.open(&d.path().join(".editorconfig"));
+    shell
+        .editor_mut()
+        .execute(Command::Insert("[*]\nmax_line_length = 60\n".into()));
+    shell.dispatch(MenuAction::Save, &ctx);
+    shell.tab_indent(text_tab);
+    assert_eq!(shell.guide_of(text_tab), Some(60));
 }
 
 /// Settings › Editor › "Suggest words while typing in code" (#465):

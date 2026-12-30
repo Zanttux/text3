@@ -52,7 +52,7 @@ pub fn line_end(line_break: &str) -> &'static str {
     }
 }
 
-/// Draws the marks of one frame.
+/// Draws the marks of one frame, row by row.
 pub struct Marks<'a> {
     painter: &'a Painter,
     color: Color32,
@@ -60,7 +60,7 @@ pub struct Marks<'a> {
     size: f32,
     row_h: f32,
     stroke: Stroke,
-    /// The dots, in one mesh: there may be thousands.
+    /// The dots of the row, in one mesh: there may be thousands on screen.
     dots: egui::Mesh,
 }
 
@@ -131,12 +131,20 @@ impl<'a> Marks<'a> {
             .text(at, Align2::LEFT_CENTER, name, font, self.color);
     }
 
-    /// Hand over the dots.
-    pub fn finish(self) {
+    /// Draw the dots of a row, before what covers it (composed text).
+    pub fn end_row(&mut self) {
         if !self.dots.is_empty() {
-            self.painter.add(Shape::mesh(self.dots));
+            self.painter
+                .add(Shape::mesh(std::mem::take(&mut self.dots)));
         }
     }
+}
+
+/// Whether a joiner (U+200D) before `next` in the same cluster shows in
+/// the picture it makes. Before a mark or another joiner it does nothing.
+pub fn joins(next: char) -> bool {
+    !matches!(next, '\u{200D}' | '\u{300}'..='\u{36F}' | '\u{20D0}'..='\u{20FF}'
+        | '\u{FE00}'..='\u{FE0F}')
 }
 
 #[cfg(test)]
