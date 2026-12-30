@@ -456,6 +456,7 @@ settings-column-guide = Mostrar una guía de columna
 settings-guide-column = Columna de la guía
 settings-suggest-words = Sugerir palabras al escribir código
 settings-suggest-words-detail = A partir de la tercera letra, muestra las palabras de tus pestañas abiertas y las palabras clave del lenguaje que coinciden. En Markdown y texto sin formato, usa Completar palabra en el menú Edición.
+settings-mark-word = Marcar otras apariciones de la palabra seleccionada
 edit-go-to-line = Ir a la línea…
 edit-go-to-heading = Ir al encabezado…
 goto-line-hint = Línea o línea:columna

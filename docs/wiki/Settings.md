@@ -38,6 +38,7 @@ the store updates the app, and the system manages default apps.
 | Show a column guide | Off | A thin line in the text after a column, to see which lines are long. It does not wrap or change them. The same as **View › Show › Column Guide**. |
 | Guide column | 80 | Where the guide is, from 1 to 500. |
 | Suggest words while typing in code | On | After three letters in a code, configuration or data file, a short list suggests words from your open tabs and the language’s keywords: Tab accepts, Esc closes. In Markdown and plain text, use **Edit › Complete Word**. |
+| Mark other places of the selected word | On | Select a whole word, for example with a double-click: the same word is outlined where it is in view. Capital and small letters differ. Hidden while Find shows its matches; not with several cursors or on very long lines. |
 | Show the character and word count in the status bar | On | Click the count for character, word, line and byte counts. |
 | Spelling language | Automatic (your languages) | The languages spell check uses: by default the interface language, the system's languages and the regional format, at most three. See [[Spell check]]. |
 
@@ -49,6 +50,7 @@ The paths are **Settings › Editor › Tab width**,
 **Settings › Editor › Show a column guide**,
 **Settings › Editor › Guide column**,
 **Settings › Editor › Suggest words while typing in code**,
+**Settings › Editor › Mark other places of the selected word**,
 **Settings › Editor › Show the character and word count in the status bar**
 and **Settings › Editor › Spelling language**.
 

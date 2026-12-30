@@ -427,6 +427,13 @@ impl Shell {
                                             ui.label("");
                                             setting_check(
                                                 ui,
+                                                &mut s.mark_word,
+                                                l("settings-mark-word"),
+                                            );
+                                            ui.end_row();
+                                            ui.label("");
+                                            setting_check(
+                                                ui,
                                                 &mut s.show_counts,
                                                 l("settings-show-counts"),
                                             );

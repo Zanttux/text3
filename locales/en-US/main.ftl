@@ -472,6 +472,7 @@ settings-column-guide = Show a column guide
 settings-guide-column = Guide column
 settings-suggest-words = Suggest words while typing in code
 settings-suggest-words-detail = Shows matching words from your open tabs and the language’s keywords after three letters. In Markdown and plain text, use Complete Word in the Edit menu.
+settings-mark-word = Mark other places of the selected word
 edit-go-to-line = Go to Line…
 edit-go-to-heading = Go to Heading…
 goto-line-hint = Line or line:column
