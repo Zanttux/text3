@@ -4186,6 +4186,30 @@ mod tests {
         assert_eq!((found.len(), over), (1, false));
     }
 
+    #[test]
+    fn indent_guides_stand_where_the_caret_would() {
+        for (tab, step) in [(4, 4), (8, 8), (2, 2)] {
+            let mut p = Probe::new("edge\n\t\t\tb\n", false, SCREEN);
+            p.opts.tab_width = tab;
+            p.opts.indent_guides = Some(step);
+            let char_w = {
+                p.place(0, 0);
+                let left = p.caret_x();
+                p.place(0, 4);
+                (p.caret_x() - left) / 4.0
+            };
+            p.place(0, 0);
+            let left = p.caret_x();
+            let found = indent_guides(&mut p).0;
+            assert_eq!(found.len(), 3);
+            for (level, guide) in found.iter().enumerate() {
+                p.place(1, level);
+                let at = (p.caret_x() - left) / char_w;
+                assert!((guide.0 - at).abs() < 0.1, "tab {tab}, level {level}");
+            }
+        }
+    }
+
     /// What the marks of invisible characters drew: dots, line segments,
     /// rings, squares, triangles, and the small texts.
     fn invisible_marks(text: &str, on: bool) -> ([usize; 5], Vec<String>) {

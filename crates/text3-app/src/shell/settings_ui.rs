@@ -92,7 +92,7 @@ impl Shell {
                     // Section list: a tab list. Only the selected tab is a
                     // Tab stop; arrow keys move between the tabs, Tab goes on
                     // into the section.
-                    let mut list = |ui: &mut egui::Ui| {
+                    let list = |ui: &mut egui::Ui| {
                         // Left-aligned items, 8 px in from the selection
                         // fill, as wide as the longest translated name
                         // (#361); a longer one wraps. In a narrow main
@@ -191,18 +191,14 @@ impl Shell {
                             }
                         }
                     };
-                    // The smallest main window has no height for all of
-                    // them: the list scrolls there.
+                    // A low main window has no height for all of them:
+                    // the list scrolls there.
                     let height = ui.ctx().content_rect().height();
                     ui.vertical(|ui| {
-                        if height < 320.0 {
-                            egui::ScrollArea::vertical()
-                                .id_salt("settings-sections")
-                                .max_height(height - 80.0)
-                                .show(ui, list);
-                        } else {
-                            list(ui);
-                        }
+                        egui::ScrollArea::vertical()
+                            .id_salt("settings-sections")
+                            .max_height(height - 80.0)
+                            .show(ui, list);
                     });
                     ui.separator();
                     let section = SECTIONS

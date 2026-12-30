@@ -3,7 +3,7 @@
 Open Settings with **File › Settings…** on Windows and Linux, or
 **Text³ › Settings…** on macOS. The shortcut is Ctrl+, (Cmd+, on macOS).
 
-Settings has six sections. Changes take effect at once and are saved
+Settings has seven sections. Changes take effect at once and are saved
 right away; only a new interface language waits until Text³ restarts.
 
 ## General
@@ -80,7 +80,7 @@ What is shown in and around the text.
 |---|---|---|
 | Show minimap | Off | A small overview of the document at the right edge of each editor pane. The same as **View › Show › Minimap**. |
 | Show invisible characters | Off | Marks spaces, tabs, line ends and characters without a width in the text. See [[Getting started|Getting-started]]. The same as **View › Show › Invisible Characters**. |
-| Show indent guides | On | Thin lines at the start of indented lines show how deep each block is; the block the caret is in has a stronger line. In code, configuration and data files, not in Markdown and plain text. The same as **View › Show › Indent Guides**. |
+| Show indent guides | On | Thin lines at the start of indented lines show how deep each block is; the block the caret is in has a stronger line. The further rows of a wrapped line have none. In code, configuration and data files, not in Markdown and plain text. The same as **View › Show › Indent Guides**. |
 | Show a column guide | Off | A thin line in the text after a column, to see which lines are long. It does not wrap or change them. The same as **View › Show › Column Guide**. |
 | Guide column | 80 | Where the guide is, from 1 to 500. |
 | Mark changed lines in the gutter | On | Marks the lines changed since the last commit, in files of a Git work tree. See [[Change marks]]. |

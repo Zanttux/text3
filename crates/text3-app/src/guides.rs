@@ -34,21 +34,24 @@ impl Guides {
         // The nearest lines with text above and below the line at hand.
         let (mut above, mut below) = (Vec::new(), Vec::new());
         let first = lines.first().copied().unwrap_or(0);
-        let mut has_above = (first.saturating_sub(NEAR)..first)
+        let mut above_at = (first.saturating_sub(NEAR)..first)
             .rev()
-            .any(|l| read(l, &mut above));
-        let (mut has_below, mut below_until) = (false, 0);
+            .find(|&l| read(l, &mut above));
+        // Lines before `below_until` were looked at; it has text if it was
+        // found.
+        let (mut below_found, mut below_until) = (false, 0);
         let mut own = Vec::new();
         for &line in &lines {
             if read(line, &mut own) {
                 g.places.extend(&own);
                 std::mem::swap(&mut above, &mut own);
-                has_above = true;
+                above_at = Some(line);
             } else {
-                if below_until <= line {
+                if !below_found || below_until <= line {
                     let last = (line + 1 + NEAR).min(rope.len_lines());
-                    let found = (line + 1..last).find(|&l| read(l, &mut below));
-                    has_below = found.is_some();
+                    let from = below_until.max(line + 1);
+                    let found = (from..last).find(|&l| read(l, &mut below));
+                    below_found = found.is_some();
                     below_until = found.unwrap_or(last);
                 }
                 let (less, more) = if above.len() < below.len() {
@@ -57,7 +60,7 @@ impl Guides {
                     (below.len(), &above)
                 };
                 // None before the first text or after the last.
-                if has_above && has_below {
+                if below_found && above_at.is_some_and(|at| line - at <= NEAR) {
                     g.places.extend(more.iter().take(less + 1));
                 }
             }
@@ -182,6 +185,19 @@ mod tests {
         let far = format!("    a\n{}    b\n", "\n".repeat(1000));
         let g = Guides::new(&Rope::from_str(&far), vec![500], 4, 4, NONE);
         assert_eq!(g.of(500).count(), 0);
+    }
+
+    #[test]
+    fn a_long_blank_run_looks_the_same_from_every_place() {
+        // Lines 1 to 150 are blank, and near enough to both ends or not.
+        let rope = Rope::from_str(&format!("    a\n{}    b\n", "\n".repeat(150)));
+        for from in [0, 20, 30, 60, 90] {
+            let g = Guides::new(&rope, (from..from + 60).collect(), 4, 4, NONE);
+            for line in from.max(1)..from + 60 {
+                let near = (51..=100).contains(&line);
+                assert_eq!(g.of(line).count(), usize::from(near), "{line} from {from}");
+            }
+        }
     }
 
     #[test]

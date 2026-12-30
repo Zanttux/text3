@@ -165,7 +165,28 @@ fn indent_guides_setting_menu_and_files() {
         shell.settings.indent_guides = false;
         assert_eq!(shell.indent_guide_step(id, &indent, tab), None);
     }
+    // The editor draws them.
+    shell.settings_open = false;
+    shell.open(&d.path().join("a.py"));
+    let mut frame = eframe::Frame::_new_kittest();
+    let mut upright = |shell: &mut Shell| {
+        let mut drawn = 0;
+        for _ in 0..4 {
+            let mut out = ctx.run_ui(egui::RawInput::default(), |ui| {
+                eframe::App::ui(shell, ui, &mut frame)
+            });
+            out.textures_delta.clear();
+            let line = |c: &&egui::epaint::ClippedShape| {
+                matches!(&c.shape, egui::Shape::LineSegment { points, .. }
+                    if points[0].x == points[1].x)
+            };
+            drawn = out.shapes.iter().filter(line).count();
+        }
+        drawn
+    };
+    let without = upright(&mut shell);
     shell.settings.indent_guides = true;
+    assert_eq!(upright(&mut shell), without + 4);
     shell.dispatch(MenuAction::New, &ctx);
     let id = shell.ws.active().id;
     assert_eq!(shell.indent_guide_step(id, "\t", 4), None, "untitled");
@@ -1299,53 +1320,59 @@ fn settings_fits_a_narrow_main_window() {
     assert!(wrong.is_empty(), "outside: {wrong:#?}");
 }
 
-/// In the smallest main window the section list scrolls (#1157), and the
+/// In a low main window the section list scrolls (#1157), and the
 /// arrow keys bring the last section into view.
 #[test]
-fn the_last_section_is_reached_in_the_smallest_window() {
-    let size = egui::Vec2::from(text3_app::screenfit::MIN_INNER);
-    let ctx = egui::Context::default();
-    ctx.enable_accesskit();
-    let mut shell = localized_shell("el-GR");
-    shell.settings_open = true;
-    shell.settings_focus = true;
-    let show = |shell: &mut Shell, keys: &[egui::Key]| {
-        let key = |&key| egui::Event::Key {
-            key,
-            physical_key: None,
-            pressed: true,
-            repeat: false,
-            modifiers: egui::Modifiers::NONE,
+fn the_last_section_is_reached_in_a_low_window() {
+    let smallest = egui::Vec2::from(text3_app::screenfit::MIN_INNER);
+    for height in [smallest.y, 330.0, 360.0, 400.0] {
+        let size = egui::vec2(smallest.x, height);
+        let ctx = egui::Context::default();
+        ctx.enable_accesskit();
+        let mut shell = localized_shell("el-GR");
+        shell.settings_open = true;
+        shell.settings_focus = true;
+        let show = |shell: &mut Shell, keys: &[egui::Key]| {
+            let key = |&key| egui::Event::Key {
+                key,
+                physical_key: None,
+                pressed: true,
+                repeat: false,
+                modifiers: egui::Modifiers::NONE,
+            };
+            let input = egui::RawInput {
+                screen_rect: Some(egui::Rect::from_min_size(egui::Pos2::ZERO, size)),
+                events: keys.iter().map(key).collect(),
+                ..Default::default()
+            };
+            let mut out = ctx.run_ui(input, |ui| {
+                let ctx = ui.ctx().clone();
+                shell.settings_window(&ctx);
+            });
+            out.textures_delta.clear();
+            out.platform_output.accesskit_update.unwrap()
         };
-        let input = egui::RawInput {
-            screen_rect: Some(egui::Rect::from_min_size(egui::Pos2::ZERO, size)),
-            events: keys.iter().map(key).collect(),
-            ..Default::default()
-        };
-        let mut out = ctx.run_ui(input, |ui| {
-            let ctx = ui.ctx().clone();
-            shell.settings_window(&ctx);
-        });
-        out.textures_delta.clear();
-        out.platform_output.accesskit_update.unwrap()
-    };
-    for _ in 0..4 {
-        show(&mut shell, &[]);
+        for _ in 0..4 {
+            show(&mut shell, &[]);
+        }
+        show(&mut shell, &[egui::Key::End]);
+        assert_eq!(shell.settings_tab, SettingsTab::Extensions);
+        for _ in 0..30 {
+            show(&mut shell, &[]);
+        }
+        let update = show(&mut shell, &[]);
+        let last = update
+            .nodes
+            .iter()
+            .filter(|(_, n)| n.role() == egui::accesskit::Role::Tab)
+            .find(|(_, n)| n.is_selected() == Some(true))
+            .and_then(|(_, n)| n.bounds())
+            .unwrap();
+        assert!(
+            last.y0 >= 0.0 && last.y1 <= f64::from(size.y),
+            "{height}: {last:?}"
+        );
     }
-    show(&mut shell, &[egui::Key::End]);
-    assert_eq!(shell.settings_tab, SettingsTab::Extensions);
-    for _ in 0..30 {
-        show(&mut shell, &[]);
-    }
-    let update = show(&mut shell, &[]);
-    let last = update
-        .nodes
-        .iter()
-        .filter(|(_, n)| n.role() == egui::accesskit::Role::Tab)
-        .find(|(_, n)| n.is_selected() == Some(true))
-        .and_then(|(_, n)| n.bounds())
-        .unwrap();
-    assert!(last.y0 >= 0.0 && last.y1 <= f64::from(size.y), "{last:?}");
 }
 
 /// Dragged narrower in a wide main window, Settings stops at its
