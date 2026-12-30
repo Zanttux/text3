@@ -15,8 +15,9 @@ const MAX_BYTES: u64 = 256 * 1024;
 /// Patterns with wildcards kept from one file; those after are left out.
 const MAX_GLOBS: usize = 2000;
 const MAX_PATTERN: usize = 1024;
-/// Work for one pattern on one path; more counts as no match.
-const MAX_STEPS: u32 = 20_000;
+/// Work for one entry with all the patterns of a file; those that need
+/// more count as no match.
+const MAX_STEPS: u32 = 400_000;
 /// How far up the repository of a folder is looked for.
 const MAX_PARENTS: usize = 64;
 
@@ -138,6 +139,7 @@ impl Rules {
         let ending = ending.and_then(|e| named(&self.endings, e, is_dir));
         let name_is = named(&self.names, key, is_dir);
         let mut best = name_is.into_iter().chain(ending).max_by_key(|a| a.at);
+        let steps = Cell::new(MAX_STEPS);
         for g in self.globs.iter().rev() {
             if best.is_some_and(|b| b.at > g.answer.at) {
                 break;
@@ -152,7 +154,7 @@ impl Rules {
             if other && !b"*?[\\".contains(&first) {
                 continue;
             }
-            if glob(&g.pattern, text) {
+            if matches(&g.pattern, 0, text, &steps) {
                 best = Some(g.answer);
                 break;
             }
@@ -196,11 +198,29 @@ fn read_rules(file: &Path) -> Rules {
     Rules::parse(&text)
 }
 
+/// Whether `path`, which a file in `dir` names, is on a disk or where `dir`
+/// is. A share on another computer would be signed in to on Windows, only
+/// because a folder with such a file is searched.
+fn same_machine(dir: &Path, path: &Path) -> bool {
+    use std::path::{Component, Prefix};
+    let prefix = |p: &Path| match p.components().next() {
+        Some(Component::Prefix(p)) => Some(p.as_os_str().to_owned()),
+        _ => None,
+    };
+    match path.components().next() {
+        Some(Component::Prefix(p)) => {
+            matches!(p.kind(), Prefix::Disk(_) | Prefix::VerbatimDisk(_))
+                || prefix(dir) == prefix(path)
+        }
+        _ => true,
+    }
+}
+
 /// The repository's `info/exclude`. In another worktree `.git` is a file
 /// that names the folder.
 fn exclude_file(dir: &Path) -> Option<PathBuf> {
     let git = dir.join(".git");
-    if std::fs::symlink_metadata(&git).ok()?.is_dir() {
+    if std::fs::metadata(&git).ok()?.is_dir() {
         return Some(git.join("info/exclude"));
     }
     let short = |p: &Path| {
@@ -210,10 +230,16 @@ fn exclude_file(dir: &Path) -> Option<PathBuf> {
         Some(text)
     };
     let own = dir.join(short(&git)?.strip_prefix("gitdir:")?.trim());
+    if !same_machine(dir, &own) {
+        return None;
+    }
     let common = match short(&own.join("commondir")) {
         Some(c) => own.join(c.trim()),
         None => own,
     };
+    if !same_machine(dir, &common) {
+        return None;
+    }
     Some(common.join("info/exclude"))
 }
 
@@ -290,17 +316,19 @@ impl Ignores {
     }
 }
 
-fn glob(pattern: &[u8], text: &[u8]) -> bool {
-    matches(pattern, 0, text, &Cell::new(MAX_STEPS))
+/// Count one step; false when there are none left.
+fn step(steps: &Cell<u32>) -> bool {
+    let left = steps.get().checked_sub(1);
+    steps.set(left.unwrap_or_default());
+    left.is_some()
 }
 
 /// Whether `pattern` from `p` on matches the whole of `text`.
 fn matches(pattern: &[u8], mut p: usize, mut text: &[u8], steps: &Cell<u32>) -> bool {
     while let Some(&c) = pattern.get(p) {
-        let Some(left) = steps.get().checked_sub(1) else {
+        if !step(steps) {
             return false;
-        };
-        steps.set(left);
+        }
         if c == b'*' {
             let stars = pattern[p..].iter().take_while(|&&b| b == b'*').count();
             let next = p + stars;
@@ -332,7 +360,7 @@ fn matches(pattern: &[u8], mut p: usize, mut text: &[u8], steps: &Cell<u32>) -> 
         };
         let ok = match c {
             b'?' => t != b'/',
-            b'[' => match class(pattern, p + 1, t) {
+            b'[' => match class(pattern, p + 1, t, steps) {
                 Some((within, end)) => {
                     p = end;
                     within && t != b'/'
@@ -341,7 +369,8 @@ fn matches(pattern: &[u8], mut p: usize, mut text: &[u8], steps: &Cell<u32>) -> 
             },
             b'\\' => {
                 p += 1;
-                pattern.get(p).is_some_and(|&c| fold(c) == fold(t))
+                // As Git: a capital here matches no small letter.
+                pattern.get(p) == Some(&fold(t))
             }
             c => fold(c) == fold(t),
         };
@@ -356,7 +385,7 @@ fn matches(pattern: &[u8], mut p: usize, mut text: &[u8], steps: &Cell<u32>) -> 
 
 /// Whether `t` is in the bracket expression whose inside starts at `p`,
 /// and where its `]` is; `None` when it has none.
-fn class(pattern: &[u8], mut p: usize, t: u8) -> Option<(bool, usize)> {
+fn class(pattern: &[u8], mut p: usize, t: u8, steps: &Cell<u32>) -> Option<(bool, usize)> {
     let not = matches!(pattern.get(p), Some(b'!' | b'^'));
     p += usize::from(not);
     let first = p;
@@ -367,13 +396,18 @@ fn class(pattern: &[u8], mut p: usize, t: u8) -> Option<(bool, usize)> {
         [t, t]
     };
     loop {
+        if !step(steps) {
+            return None;
+        }
         let mut c = *pattern.get(p)?;
         if c == b']' && p > first {
             return Some((within != not, p));
         }
         if c == b'[' && pattern.get(p + 1) == Some(&b':') {
+            // Longer than any name of a class with its `:`: not one.
+            const LONGEST: usize = 16;
             let name = &pattern[p + 2..];
-            if let Some(end) = name.iter().position(|&b| b == b']')
+            if let Some(end) = name.iter().take(LONGEST).position(|&b| b == b']')
                 && end > 0
                 && name[end - 1] == b':'
             {
@@ -398,7 +432,9 @@ fn class(pattern: &[u8], mut p: usize, t: u8) -> Option<(bool, usize)> {
             }
             p += 1;
         }
-        within |= cases.iter().any(|t| (c..=to).contains(t));
+        // As Git: only a range has both cases of its letters, and its first
+        // character counts even when the range is upside down.
+        within |= c == cases[0] || to != c && cases.iter().any(|t| (c..=to).contains(t));
     }
 }
 
@@ -425,8 +461,15 @@ mod tests {
     use super::*;
     use std::process::{Command, Stdio};
 
-    /// A repository without the person's own settings; `None` without Git.
+    /// A repository without the person's own settings; `None` without Git,
+    /// which CI has.
     fn repository() -> Option<tempfile::TempDir> {
+        let made = make_repository();
+        assert!(made.is_some() || std::env::var_os("CI").is_none(), "no git");
+        made
+    }
+
+    fn make_repository() -> Option<tempfile::TempDir> {
         let dir = tempfile::tempdir().unwrap();
         let ok = git(dir.path()).args(["init", "-q"]).status();
         let fold = if FOLD { "true" } else { "false" };
@@ -602,15 +645,42 @@ mod tests {
             }
         }
         let pieces = [
-            "a", "b", "ab", ".", "/", "/", "*", "**", "/**/", "?", "[ab]", "[!a]", "[^b.]",
-            "[a-b]", "\\a", "[]a]", "[b-", "\\", "c",
+            "a",
+            "b",
+            "ab",
+            ".",
+            "/",
+            "/",
+            "*",
+            "**",
+            "/**/",
+            "?",
+            "[ab]",
+            "[!a]",
+            "[^b.]",
+            "[a-b]",
+            "\\a",
+            "[]a]",
+            "[b-",
+            "\\",
+            "c",
+            "A",
+            "[A]",
+            "\\B",
+            "[A-B]",
+            "[[:alpha:]]",
+            "[[:upper:]]",
+            "[[:x:]a]",
+            "[[:a]",
         ];
+        // More with TEXT3_IGNORE_ROUNDS, by hand.
+        let rounds = std::env::var("TEXT3_IGNORE_ROUNDS").map_or(250, |n| n.parse().unwrap());
         let mut seed = 7u32;
         let mut next = |n: usize| {
             seed = seed.wrapping_mul(1_103_515_245).wrapping_add(12_345);
             (seed >> 16) as usize % n
         };
-        for round in 0..150 {
+        for round in 0..rounds {
             let mut files = [String::new(), String::new()];
             for file in &mut files {
                 for _ in 0..1 + next(4) {
@@ -663,6 +733,37 @@ mod tests {
         assert!(Ignores::at(&root.join("w")).ignored("f", false));
     }
 
+    /// Searching a folder must not sign in to another computer because a
+    /// file in it names one.
+    #[cfg(windows)]
+    #[test]
+    fn a_git_file_does_not_lead_to_a_share() {
+        let dir = Path::new(r"C:\work");
+        for (path, ok) in [
+            (r"C:\other\.git", true),
+            (r"D:\x", true),
+            (r"\\?\C:\x", true),
+            (r"\\server\share\x", false),
+            (r"\\?\UNC\server\share\x", false),
+            (r"\\.\pipe\x", false),
+        ] {
+            assert_eq!(same_machine(dir, Path::new(path)), ok, "{path}");
+        }
+        let share = Path::new(r"\\server\share\work");
+        assert!(same_machine(share, Path::new(r"\\server\share\x")));
+        assert!(!same_machine(share, Path::new(r"\\other\share\x")));
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn a_linked_git_folder_counts() {
+        let dir = tempfile::tempdir().unwrap();
+        write(dir.path(), "real/info/exclude", "x\n");
+        std::fs::create_dir(dir.path().join("work")).unwrap();
+        std::os::unix::fs::symlink("../real", dir.path().join("work/.git")).unwrap();
+        assert!(Ignores::at(&dir.path().join("work")).ignored("x", false));
+    }
+
     #[test]
     fn huge_and_hostile_files_are_bounded() {
         let dir = tempfile::tempdir().unwrap();
@@ -679,6 +780,12 @@ mod tests {
         assert!(here.ignored("b.xy", false));
         assert!(start.elapsed() < std::time::Duration::from_secs(5));
         assert_eq!(here.level.unwrap().rules.globs.len(), MAX_GLOBS);
+        let classes = format!("*[{}\n", "[:".repeat(500));
+        write(root, ".gitignore", &classes.repeat(260));
+        let here = Ignores::at(root);
+        let start = std::time::Instant::now();
+        assert!(!here.ignored(&"a".repeat(250), false));
+        assert!(start.elapsed() < std::time::Duration::from_secs(1));
         // Cut at a line end: no half pattern.
         let long = "name\n".repeat(MAX_BYTES as usize / 5) + "whole\n";
         write(root, ".gitignore", &long);

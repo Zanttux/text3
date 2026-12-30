@@ -588,6 +588,58 @@ mod tests {
         d
     }
 
+    /// The choice made in Find in Folder is kept, searches again and holds
+    /// for this list, whose note tells what is left out (#1137).
+    #[test]
+    fn ignored_files_follow_the_choice_in_find_in_folder() {
+        let dir = tempfile::tempdir().unwrap();
+        let config = dir.path().join("config");
+        let root = dir.path().join("project");
+        std::fs::create_dir_all(&config).unwrap();
+        std::fs::create_dir(&root).unwrap();
+        for (name, text) in [
+            (".gitignore", "gone.txt\n"),
+            ("gone.txt", "x"),
+            ("here.txt", "x"),
+        ] {
+            std::fs::write(root.join(name), text).unwrap();
+        }
+        let mut h = Harness::new();
+        let ctx = h.ctx.clone();
+        h.shell.settings_dir = Some(config.clone());
+        h.shell.folder.root = Some(root);
+        h.shell.folder.query.pattern = "x".into();
+        h.shell.folder_search(&ctx);
+        for (on, files) in [(false, 1), (true, 2)] {
+            if on {
+                h.shell.set_search_ignored(true, &ctx);
+            }
+            let saved = Settings::load(&config);
+            assert_eq!(saved.search_ignored, on);
+            let start = std::time::Instant::now();
+            let t = |id: &str, _: Option<(&str, i64)>, _: Option<(&str, i64)>| id.to_owned();
+            while h.shell.folder.running() {
+                assert!(start.elapsed().as_secs() < 20);
+                let mut out = ctx.run_ui(egui::RawInput::default(), |ui| {
+                    h.shell.folder.ui(ui, &t);
+                });
+                out.textures_delta.clear();
+            }
+            assert_eq!(h.shell.folder.hit_count(), files);
+            h.shell.start_goto();
+            let scan = |h: &mut Harness| h.shell.goto.scan.as_mut().unwrap().poll();
+            while h.shell.goto.scan.as_ref().unwrap().end.is_none() {
+                assert!(start.elapsed().as_secs() < 20);
+                scan(&mut h);
+            }
+            let (_, note) = h.shell.goto_file_entries("");
+            let note = note.unwrap();
+            assert!(note.contains(&format!(": {files}")), "{note}");
+            assert_eq!(note.contains("Ignored items not listed: 1"), !on, "{note}");
+            h.shell.palette.open = false;
+        }
+    }
+
     #[test]
     fn lists_folder_files_and_opens_the_chosen_one_at_a_line() {
         let d = project();
