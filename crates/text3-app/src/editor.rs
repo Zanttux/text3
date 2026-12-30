@@ -1140,7 +1140,7 @@ impl Editor {
             self.line_context(&[range])
         } else {
             LineContext {
-                outside: LineEndingCounts::default(),
+                outside: Vec::new(),
                 default: self.newline,
             }
         };
