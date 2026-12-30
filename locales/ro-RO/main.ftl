@@ -628,10 +628,15 @@ compare-file-failed = Nu s-a putut compara cu { $name }: { $reason }
 cli-help =
     Utilizare:
       text3 [FIȘIER…]                 deschide fișiere
+      text3 FIȘIER:12:5               deschide un fișier la o linie și coloană
+      text3 --wait FIȘIER             așteaptă până când fișierele sunt închise
+      text3 -                         deschide ce scrie alt program
       text3 --diff STÂNGA DREAPTA     compară două fișiere unul lângă altul
       text3 --version                 afișează versiunea
       text3 --help                    afișează acest ajutor
     Folosiți -- înaintea numelor de fișiere care încep cu o cratimă.
+input-too-large = Intrarea depășește { $size } MB și nu a fost deschisă.
+input-unreadable = Intrarea nu a putut fi citită ca text UTF-8 sau UTF-16.
 cli-unknown-option = Opțiune necunoscută { $option }.
 cli-diff-needs-two = --diff necesită două fișiere: text3 --diff STÂNGA DREAPTA
 window-move-tab-left = Mută fila la stânga

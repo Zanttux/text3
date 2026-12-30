@@ -1,7 +1,8 @@
 //! Build glue for the packed grammars (#982, #984, ADR 0009 option b).
 //!
 //! A generated `parser.c` is mostly big pointer-free tables (C# 7 MB, C++
-//! 3.4 MB, TypeScript, TSX, Ruby and PHP 2 to 3 MB each). For every grammar
+//! 3.4 MB, TypeScript, TSX, Ruby and PHP 2 to 3 MB each, Shell, Rust,
+//! Markdown and C 0.2 to 1.2 MB, #976). For every grammar
 //! in [`GRAMMARS`] this script
 //!  1. finds the grammar crate's source through `cargo metadata` (no
 //!     registry globbing; `T3_GRAMMAR_SRC` overrides it);
@@ -11,7 +12,8 @@
 //!  4. writes `OUT_DIR/<id>/parser_packed.c`, `parser.c` with those
 //!     initialisers removed and the arrays moved into one zero-initialised
 //!     static struct, the language function renamed, plus two accessors, and
-//!     compiles it for the target together with the grammar's `scanner.c`;
+//!     compiles it for the target together with the grammar's `scanner.c`,
+//!     if it has one;
 //!  5. lists the grammars in `OUT_DIR/packed_list.rs` for `src/packed.rs`.
 //!
 //! The grammars are independent and processed on one thread each.
@@ -83,6 +85,41 @@ const GRAMMARS: &[Grammar] = &[
         krate: "tree-sitter-php",
         subdir: "php",
         symbol: "tree_sitter_php",
+        globals: &[],
+    },
+    Grammar {
+        id: "bash",
+        krate: "tree-sitter-bash",
+        subdir: "",
+        symbol: "tree_sitter_bash",
+        globals: &[],
+    },
+    Grammar {
+        id: "rust",
+        krate: "tree-sitter-rust",
+        subdir: "",
+        symbol: "tree_sitter_rust",
+        globals: &[],
+    },
+    Grammar {
+        id: "markdown",
+        krate: "tree-sitter-md",
+        subdir: "tree-sitter-markdown",
+        symbol: "tree_sitter_markdown",
+        globals: &[],
+    },
+    Grammar {
+        id: "markdown_inline",
+        krate: "tree-sitter-md",
+        subdir: "tree-sitter-markdown-inline",
+        symbol: "tree_sitter_markdown_inline",
+        globals: &[],
+    },
+    Grammar {
+        id: "c",
+        krate: "tree-sitter-c",
+        subdir: "",
+        symbol: "tree_sitter_c",
         globals: &[],
     },
 ];
@@ -236,6 +273,8 @@ fn pack(g: &Grammar, crate_dir: &Path, host: &str, out_root: &Path) -> usize {
     let src_dir = crate_dir.join(g.subdir).join("src");
     // The grammar's own sources (and, for some, a shared header next to them).
     println!("cargo:rerun-if-changed={}", src_dir.display());
+    // Only some grammars have a scanner of their own (C has none).
+    let scanner = Some(src_dir.join("scanner.c")).filter(|p| p.is_file());
     let parser = fs::read_to_string(src_dir.join("parser.c"))
         .unwrap_or_else(|e| panic!("{}: parser.c: {e}", g.id));
     let mut lines: Vec<&str> = parser.lines().collect();
@@ -320,14 +359,14 @@ fn pack(g: &Grammar, crate_dir: &Path, host: &str, out_root: &Path) -> usize {
             .arg(format!("/Fe{}", exe.display()))
             .arg(format!("/Fo{}\\", out.display()))
             .arg(out.join("harness.c"))
-            .arg(src_dir.join("scanner.c"));
+            .args(&scanner);
     } else {
         cmd.arg("-w")
             .arg(format!("-I{}", src_dir.display()))
             .arg("-o")
             .arg(&exe)
             .arg(out.join("harness.c"))
-            .arg(src_dir.join("scanner.c"));
+            .args(&scanner);
     }
     let st = cmd.status().expect("cannot run the host C compiler");
     assert!(st.success(), "{}: harness compile failed", g.id);
@@ -377,7 +416,7 @@ fn pack(g: &Grammar, crate_dir: &Path, host: &str, out_root: &Path) -> usize {
     let mut b = cc::Build::new();
     b.include(&src_dir)
         .file(out.join("parser_packed.c"))
-        .file(src_dir.join("scanner.c"))
+        .files(&scanner)
         .warnings(false);
     if b.get_compiler().is_like_msvc() {
         b.flag("/utf-8");

@@ -608,10 +608,15 @@ compare-file-failed = Nem sikerült összehasonlítani a(z) { $name } fájllal: 
 cli-help =
     Használat:
       text3 [FÁJL…]             fájlok megnyitása
+      text3 FÁJL:12:5           fájl megnyitása adott sorban és oszlopban
+      text3 --wait FÁJL         várakozás a fájlok bezárásáig
+      text3 -                   másik program kimenetének megnyitása
       text3 --diff BAL JOBB     két fájl összehasonlítása egymás mellett
       text3 --version           a verzió megjelenítése
       text3 --help              ennek a súgónak a megjelenítése
     Kötőjellel kezdődő fájlnevek előtt használja a -- jelet.
+input-too-large = A bemenet nagyobb, mint { $size } MB, ezért nem nyílt meg.
+input-unreadable = A bemenet nem olvasható UTF-8 vagy UTF-16 szövegként.
 cli-unknown-option = Ismeretlen kapcsoló: { $option }.
 cli-diff-needs-two = A --diff két fájlt igényel: text3 --diff BAL JOBB
 window-move-tab-left = Lap mozgatása balra

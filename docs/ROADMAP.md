@@ -46,6 +46,7 @@ What the beta (M6) still needs is in [BETA.md](BETA.md). No calendar promises. E
   - Done (2026-12-26): Stage Change and Discard Change at the caret (#929, #950; docs/wiki/Change-marks.md).
   - Done (2026-12-28): optional Vim key mode, off by default (#930; #958, #959, #960).
   - Done (2026-12-25): Smart Actions Base64, URL, UUID and timestamp (#926, PR #940). Open: reusable pipelines (#927).
+- (2026-12-30) Gaps from the feature survey (PRODUCT.md "Feature survey 2026-12-30"), in build order: #1131 terminal, #1133 and #1134 lines and case, #1130 invisible characters, #1136 column guide, #1135 selected word, #1132 closing brackets; then #1137 `.gitignore`, #1138 automatic save, #1139 settings export.
 
 ## Cross-cutting gates
 M0: name clearance/competition review, brand approval, i18n spike, repository governance approval. M1 onward: localized UI keys and regression tests on every slice. M6: launch locale review, GitHub ruleset verification, security and release dry run. M7: owner-approved name, license, actual funding accounts and verified release artifacts.
