@@ -110,6 +110,11 @@ pub(super) struct RecipeEditor {
     /// A name that another recipe has.
     taken: Option<String>,
     focus_name: bool,
+    /// The keyboard is the window's: it has the focus or was clicked last.
+    /// egui takes the focus from everything when a button is clicked.
+    held: bool,
+    /// What in the window had the focus last.
+    home: Option<egui::Id>,
 }
 
 impl RecipeEditor {
@@ -125,6 +130,8 @@ impl RecipeEditor {
             steps,
             original,
             taken: None,
+            held: false,
+            home: None,
         }
     }
 
@@ -220,8 +227,19 @@ fn number(
 }
 
 impl Shell {
+    pub(super) fn recipe_editor_dirty(&self) -> bool {
+        self.recipe_editor.as_ref().is_some_and(RecipeEditor::dirty)
+    }
+
     pub(super) fn recipe_editor_open(&self) -> bool {
         self.recipe_editor.as_ref().is_some_and(|e| e.open)
+    }
+
+    /// Whether the edited recipe can be saved as it is.
+    pub(super) fn recipe_can_be_saved(&self) -> bool {
+        self.recipe_editor
+            .as_ref()
+            .is_some_and(RecipeEditor::can_save)
     }
 
     /// The name shown for the edited recipe.
@@ -432,7 +450,7 @@ impl Shell {
         let keys = self.dialog.is_none();
         // The room between the title and the buttons.
         let most = (ctx.content_rect().height() - 128.0).max(ROOM_MIN);
-        let (_, shown) = crate::floating::window(
+        let (_, mut shown) = crate::floating::window(
             ctx,
             "text3-recipe-editor",
             &title,
@@ -449,6 +467,23 @@ impl Shell {
                 self.recipe_buttons(ui, &e, &mut event);
             },
         );
+        let focused = ctx.memory(|m| m.focused());
+        if shown.focused {
+            (e.held, e.home) = (true, focused);
+        } else if focused.is_some() {
+            e.held = false;
+        } else if !egui::Popup::is_any_open(ctx) {
+            e.held = shown.pressed.unwrap_or(e.held);
+        }
+        // The keys stay the window's after a click on a button or beside
+        // one: they would go to the document (Save, Undo, Close Tab).
+        if e.held && focused.is_none() {
+            shown.focused = true;
+            if free && !self.menu_open && !egui::Popup::is_any_open(ctx) {
+                let home = e.home.unwrap_or_else(itemlist::steps_id);
+                ctx.memory_mut(|m| m.request_focus(home));
+            }
+        }
         self.recipe_editor = Some(e);
         self.note_floating(Floating::RecipeEditor, shown);
         match event {

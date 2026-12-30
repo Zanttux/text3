@@ -176,6 +176,8 @@ fn write_new(dir: &Path, files: usize, name: &str, text: &str) -> Result<PathBuf
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Original {
     path: PathBuf,
+    /// The recipe's name in it.
+    name: String,
     bytes: Vec<u8>,
 }
 
@@ -205,8 +207,12 @@ pub fn open(path: &Path, packages: &Path) -> Result<(Recipe, Option<Original>), 
     let bytes = recipes::read_bytes(path)?;
     let recipe = recipes::parse_bytes(&bytes)?;
     let theirs = std::fs::canonicalize(path).is_ok_and(|t| in_package(&t, packages));
-    let path = path.to_owned();
-    Ok((recipe, (!theirs).then_some(Original { path, bytes })))
+    let original = (!theirs).then(|| Original {
+        path: path.to_owned(),
+        name: recipe.name.clone(),
+        bytes,
+    });
+    Ok((recipe, original))
 }
 
 /// Write an edited recipe into `dir`, atomically: over `original`, the
@@ -229,10 +235,11 @@ pub fn save_edited(
     let own = original.map(|o| o.path.as_path());
     // Names that look the same are the same.
     let shown = |n: &str| recipes::clean_label_within(n.trim(), recipe::MAX_NAME_CHARS);
-    let taken = files
-        .iter()
-        .filter(|p| Some(p.as_path()) != own)
-        .any(|p| recipes::read(p).is_ok_and(|r| shown(&r.name) == shown(name)));
+    // A name it had already is no news, also when a copy has it too.
+    let kept = original.is_some_and(|o| shown(&o.name) == shown(name));
+    let mut others = files.iter().filter(|p| Some(p.as_path()) != own);
+    let taken =
+        !kept && others.any(|p| recipes::read(p).is_ok_and(|r| shown(&r.name) == shown(name)));
     if taken {
         return Err(EditError::Taken);
     }
@@ -253,7 +260,8 @@ pub fn save_edited(
         None => write_new(dir, files.len(), name, &text)?,
     };
     let bytes = text.into_bytes();
-    Ok(Original { path, bytes })
+    let name = name.to_owned();
+    Ok(Original { path, name, bytes })
 }
 
 /// A file name stem for `name`: letters and digits in lower case, the rest
@@ -548,6 +556,11 @@ mod tests {
             (Step::UpperCase, Step::UpperCase)
         );
         assert_eq!(f.files(), 2);
+        // Two copies of an example have one name: each can still be edited.
+        let twin = f.put("a-2", "A");
+        f.save("A", f.open(&twin).1.as_ref(), false).unwrap();
+        assert_eq!(step_of(&a), Step::UpperCase);
+        assert_eq!(step_of(&twin), Step::LowerCase);
     }
 
     #[test]

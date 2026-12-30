@@ -726,6 +726,18 @@ impl Shell {
                     ],
                     0,
                 ),
+                // No name or no step yet: there is nothing to save.
+                Dialog::UnsavedRecipe(next) if !self.recipe_can_be_saved() => (
+                    vec![
+                        b(self.t("button-dont-save", &[]), Role::Destructive),
+                        cancel(),
+                    ],
+                    vec![
+                        Then::Close(Some(Action::DiscardRecipe(*next))),
+                        Then::Close(None),
+                    ],
+                    1,
+                ),
                 Dialog::UnsavedRecipe(next) => (
                     vec![
                         b(self.t("button-save", &[]), Role::Primary),

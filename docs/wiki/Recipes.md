@@ -46,10 +46,11 @@ Choose **Tools › Recipes › New Recipe…** or **Tools › Recipes › Edit R
   with Alt+Up and Alt+Down in the list. Delete removes the selected step.
 - Steps with widths, such as Format JSON, show them under the list.
 - Cmd+S (Ctrl+S) saves and keeps the window open. Closing the window or
-  quitting with unsaved changes asks first. Logging out, or quitting from the
-  Dock, does not ask: changes you have not saved are lost.
-- A new name for a recipe of yours keeps its file. Two of your recipes
-  cannot have the same name.
+  quitting with unsaved changes asks first. When the system ends Text³ (you
+  log out or shut down) or you quit it from the Dock, it cannot ask: changes
+  you have not saved are lost.
+- A new name for a recipe of yours keeps its file. The name must not be one
+  that another recipe of yours has.
 - An example or a recipe from an extension opens as a copy: Save puts it
   among your own.
 - A recipe file that is not valid opens as text, so you can put it right.

@@ -115,7 +115,7 @@ impl Shell {
                 recipes::sort(&mut list);
                 // After the user's and the packages' own.
                 let examples = self.example_entries();
-                self.palette.keep_tail(examples.len());
+                self.palette.keep_tail(self.recipe_tail());
                 list.extend(examples);
                 self.recipe_listing = None;
                 self.recipe_list = Some(list);
@@ -126,6 +126,15 @@ impl Shell {
             }
         }
         self.recipe_list.as_deref().unwrap_or_default()
+    }
+
+    /// How many examples the open list ends with.
+    pub(super) fn recipe_tail(&self) -> usize {
+        if self.palette.mode == crate::palette::Mode::RecipeEdit {
+            recipes::EXAMPLES.len()
+        } else {
+            self.example_entries().len()
+        }
     }
 
     /// The list is still being read.

@@ -84,6 +84,19 @@ impl App {
         self.settle();
     }
 
+    fn click(&mut self, pos: egui::Pos2) {
+        self.events(vec![egui::Event::PointerMoved(pos)]);
+        for pressed in [true, false] {
+            self.events(vec![egui::Event::PointerButton {
+                pos,
+                button: egui::PointerButton::Primary,
+                pressed,
+                modifiers: Modifiers::NONE,
+            }]);
+        }
+        self.settle();
+    }
+
     fn run(&mut self, action: MenuAction) {
         let ctx = self.ctx.clone();
         self.s.dispatch(action, &ctx);
@@ -440,6 +453,91 @@ fn the_buttons_are_in_view_in_a_small_window() {
             assert!(b.y0 >= 0.0 && b.y1 <= 240.0, "{locale} {name}: {b:?}");
         }
     }
+}
+
+/// A click in the window takes egui's focus from what had it: the keys
+/// stay the window's all the same, and never reach the document.
+#[test]
+fn after_a_click_the_keys_are_still_the_windows() {
+    let mut a = App::new();
+    a.put(
+        "one",
+        "One",
+        &[Step::UpperCase, Step::LowerCase, Step::JsonMinify],
+    );
+    a.edit("One");
+    for name in ["Move Down", "Remove", "Steps"] {
+        let b = match name {
+            // Not a control: the heading's text.
+            "Steps" => {
+                let nodes = &mut a.nodes().iter().map(|(_, n)| n);
+                let label = nodes.find(|n| n.role() == Role::Label && n.value() == Some(name));
+                label.unwrap().bounds().unwrap()
+            }
+            _ => a.node(Role::Button, name).bounds().unwrap(),
+        };
+        let pos = egui::pos2((b.x0 + b.x1) as f32 / 2.0, (b.y0 + b.y1) as f32 / 2.0);
+        a.click(pos);
+        assert!(a.focused().is_some(), "{name}");
+        a.run(MenuAction::Undo);
+        assert_eq!(a.text(), "b\na", "{name}");
+        a.run(MenuAction::Save);
+        assert!(
+            a.open() && a.s.status.as_ref().unwrap().0.contains("One"),
+            "{name}"
+        );
+    }
+    assert_eq!(a.saved("one").steps, [Step::LowerCase, Step::JsonMinify]);
+    a.run(MenuAction::CloseTab);
+    assert!(!a.open());
+    // A click in the document gives it the keys, the window open or not.
+    a.edit("One");
+    a.click(egui::pos2(300.0, 60.0));
+    a.type_text("x");
+    assert!(a.open() && a.text().contains('x'));
+}
+
+#[test]
+fn a_draft_that_cannot_be_saved_is_not_offered_save() {
+    let mut a = App::new();
+    a.run(MenuAction::NewRecipe);
+    a.type_text("No steps");
+    a.key(Key::Escape);
+    assert!(a.asks());
+    let saves = a.nodes().iter().filter(|(_, n)| n.label() == Some("Save"));
+    assert!(saves.count() <= 1, "only the window's own");
+    // Cancel is the default.
+    a.key(Key::Enter);
+    assert!(a.open() && !a.asks());
+}
+
+/// The rows after the user's own keep the highlight while those load, also
+/// when the examples are turned off elsewhere.
+#[test]
+fn an_example_stays_chosen_while_the_list_loads() {
+    let mut a = App::new();
+    a.s.settings.show_example_recipes = false;
+    a.put("one", "One", &[Step::UpperCase]);
+    let ctx = a.ctx.clone();
+    a.s.dispatch(MenuAction::EditRecipe, &ctx);
+    a.s.recipe_entries();
+    assert_eq!(a.s.recipe_tail(), 5);
+    a.s.palette.mode = Mode::Recipes;
+    assert_eq!(a.s.recipe_tail(), 0);
+}
+
+#[test]
+fn a_session_end_that_can_wait_asks_about_the_recipe() {
+    let mut a = App::new();
+    // A document without changes.
+    a.run(MenuAction::Undo);
+    assert!(a.s.may_close_unasked());
+    a.run(MenuAction::NewRecipe);
+    a.type_text("Draft");
+    assert!(!a.s.may_close_unasked());
+    a.key(Key::Escape);
+    a.press("Don’t Save");
+    assert!(a.s.may_close_unasked());
 }
 
 /// Pictures for review (G1): `TEXT3_SHOTS=folder`.
