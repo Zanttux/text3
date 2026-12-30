@@ -164,7 +164,7 @@ table.score { border-collapse: collapse; width: 100%; min-width: 44rem; font-siz
 /* Extensions (#1146) */
 .pkg > p { margin-top: var(--s2); }
 .pkg details { margin-top: var(--s2); }
-.pkg .sha { font: .8125rem/1.6 var(--mono); color: var(--muted); }
+.pkg .sha { font: .8125rem/1.6 var(--mono); color: var(--mute); }
 .notes { max-width: 40rem; margin-top: var(--s4); }
 .notes p + p { margin-top: var(--s2); }
 .pv { border: 1px solid; border-radius: 6px; overflow: hidden; font: .75rem/1.6 var(--mono); }

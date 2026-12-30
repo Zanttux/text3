@@ -949,16 +949,30 @@ mod tests {
             let ready = extinstall::prepare(&config, &zip, check_copy).unwrap();
             let shown: String = ready.hash.iter().map(|b| format!("{b:02x}")).collect();
             assert_eq!((ready.id.as_str(), shown.as_str()), (id, hash));
-            let counts = (ready.meta.languages, ready.meta.themes, ready.meta.recipes);
-            match id {
-                "server-config" => assert_eq!(counts, (3, 0, 0)),
-                "ledger-themes" => assert_eq!(counts, (0, 2, 0)),
-                "list-tools" => assert_eq!(counts, (0, 0, 5)),
-                _ => {}
-            }
             extinstall::commit(ready).unwrap();
             let l = load(&config.join(FOLDER));
             assert!(l.errors.is_empty(), "{id}: {:?}", l.errors);
+        }
+    }
+
+    /// The example packages install from their folders, on every system
+    /// (what each `.zip` holds is tested above).
+    #[test]
+    fn the_example_folders_install() {
+        let dir = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../examples/extensions");
+        for (id, counts) in [
+            ("api-and-cloud", (3, 0, 0)),
+            ("ledger-themes", (0, 2, 0)),
+            ("list-tools", (0, 0, 5)),
+            ("log-files", (1, 0, 0)),
+            ("server-config", (3, 0, 0)),
+        ] {
+            let t = tempfile::tempdir().unwrap();
+            let folder = extinstall::Source::Folder(dir.join(id));
+            let ready = extinstall::prepare(t.path(), &folder, check_copy).unwrap();
+            let m = &ready.meta;
+            assert_eq!((m.languages, m.themes, m.recipes), counts, "{id}");
+            assert_eq!(extinstall::hash_folder(&dir.join(id)), Some(ready.hash));
         }
     }
 

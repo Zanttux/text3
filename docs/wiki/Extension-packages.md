@@ -140,7 +140,7 @@ has each one as a `.zip`.
 | `server-config` | nginx, Apache and `.env` files |
 | `api-and-cloud` | Protocol Buffers, GraphQL and Terraform files |
 | `log-files` | `.log` files: levels, times and quoted text |
-| `list-tools` | five recipes for lists |
+| `list-tools` | four recipes for lists and one for JSON in a URL |
 | `ledger-themes` | a light and a dark theme |
 
 With `server-config`, files with other names, such as `sites-available/default`, stay plain until

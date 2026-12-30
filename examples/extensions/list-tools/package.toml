@@ -3,5 +3,5 @@
 format = 1
 name = List tools
 version = 1.0
-description = Five recipes that clean, sort and rename lists
+description = Recipes that clean, sort and rename lists, and one that makes JSON in a URL readable
 author = Text³ project

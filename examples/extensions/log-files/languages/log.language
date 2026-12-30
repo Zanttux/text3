@@ -4,7 +4,7 @@
 name = Log
 extensions = log
 string = " " backslash
-keywords = FATAL CRITICAL SEVERE PANIC EMERGENCY ALERT ERROR ERR fatal critical severe panic emergency alert error err Fatal Critical Severe Panic Emergency Alert Error
+keywords = FATAL CRITICAL SEVERE PANIC EMERGENCY ALERT ERROR ERR fatal critical severe panic emergency alert error err Fatal Critical Severe Panic Emergency Alert Error Err
 types = WARNING WARN warning warn Warning Warn
 functions = INFO NOTICE info notice Info Notice
 constants = DEBUG TRACE VERBOSE debug trace verbose Debug Trace Verbose true false null

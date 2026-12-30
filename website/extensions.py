@@ -13,6 +13,7 @@ import re
 import sys
 import unicodedata
 import zipfile
+import zlib
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 sys.path.insert(0, HERE)
@@ -23,11 +24,17 @@ PACKAGES = os.path.join(HERE, "..", "examples", "extensions")
 # The app's limits (docs/wiki/Extension-packages.md).
 MAX_FILES, MAX_FILE, MAX_MANIFEST = 64, 64 * 1024, 4 * 1024
 MAX_SHOWN = 8
+MAX_RATIO, MAX_RECIPE_NAME = 100, 100
 ID_RE = re.compile(r"[a-z0-9-]{1,32}", re.ASCII)
 DEVICE_RE = re.compile(r"con|prn|aux|nul|com[0-9]|lpt[0-9]")
 FILE_RE = re.compile(r"[a-z0-9]+(?:[-_][a-z0-9]+)*", re.ASCII)
 PARTS = {"languages": ".language", "themes": ".theme", "recipes": ".t3recipe.json"}
 KEYS = ("format", "name", "version", "description", "author")
+LANGUAGE_KEYS = (
+    "name", "extensions", "filenames", "case_sensitive", "line_comment", "line_comment_at", "block_comment",
+    "nested_comments", "string", "keywords", "types", "constants", "functions", "folds", "fold_open", "fold_close",
+    "word_chars",
+)
 # The last release that cannot install a package from a file.
 TOO_OLD = (0, 2, 7)
 
@@ -43,10 +50,16 @@ def text_of(path, data):
         text = data.decode("utf-8").replace("\r\n", "\n")
     except UnicodeDecodeError:
         raise Bad(f"{path}: not UTF-8 text") from None
-    for ch in text:
-        if unicodedata.category(ch)[0] in "CZ" and ch not in "\n\t " or ch in gallery.BLANK:
-            raise Bad(f"{path}: character U+{ord(ch):04X} is not allowed")
+    plain(path, text, "\n\t ")
     return text
+
+
+def plain(path, text, allowed=" "):
+    """Bad when `text` has control, surrogate, direction-changing, invisible
+    or blank characters other than `allowed`."""
+    for ch in text:
+        if unicodedata.category(ch)[0] in "CZ" and ch not in allowed or ch in gallery.BLANK:
+            raise Bad(f"{path}: character U+{ord(ch):04X} is not allowed")
 
 
 def pairs(path, text):
@@ -70,8 +83,12 @@ def manifest(text):
     if len(info) != len(values) or any(k not in KEYS for k in info):
         raise Bad("package.toml: a key is unknown or given twice")
     for key, value in info.items():
-        if len(value) > 1 and value[0] == value[-1] == '"':
-            info[key] = value[1:-1]
+        # As `parse_manifest` in the app: no quotes inside, no comment after.
+        quoted = len(value) > 1 and value[0] == value[-1] == '"'
+        inner = value[1:-1] if quoted else value
+        if any(c in inner for c in '"\\') or not quoted and (value[:1] in ("'", "[", "{") or re.search(r"[ \t]#", value)):
+            raise Bad(f"package.toml: {key} has quotes, brackets or a comment in it")
+        info[key] = inner
     if info.get("format") != "1":
         raise Bad("package.toml: format = 1 is needed")
     for key, most in (("name", 40), ("version", 20), ("description", 120), ("author", 60)):
@@ -129,22 +146,36 @@ def read(folder):
         text = text_of(path, data)
         if path.startswith("languages/"):
             v = dict(pairs(path, text)[0])
+            unknown = [k for k in v if k not in LANGUAGE_KEYS]
+            if unknown:
+                raise Bad(f"{path}: unknown key {unknown[0]!r}")
             if not 1 <= len(v.get("name", "")) <= 32:
                 raise Bad(f"{path}: name is needed")
-            p.languages.append((v["name"], v.get("filenames", "").split() + ["*." + x for x in v.get("extensions", "").split()]))
+            p.languages.append((v["name"], v.get("filenames", "").split() + ["*." + x.removeprefix(".") for x in v.get("extensions", "").split()]))
         elif path.startswith("themes/"):
             try:
                 p.themes.append(gallery.parse(path.split("/")[1], data))
             except Bad as err:
                 raise Bad(f"{path}: {err}") from None
         elif path.startswith("recipes/"):
-            try:
-                name = json.loads(text)["name"]
-                assert isinstance(name, str) and name.strip()
-            except Exception:  # noqa: BLE001 - whatever is wrong, it is no recipe
-                raise Bad(f"{path}: not a recipe with a name") from None
-            p.recipes.append(name)
+            p.recipes.append(recipe_name(path, text))
+        if len(data) > MAX_RATIO * 0.9 * len(zlib.compress(data)):
+            raise Bad(f"{path}: repeats too much to be packed in a .zip the app accepts")
     return p
+
+
+def recipe_name(path, text):
+    try:
+        recipe = json.loads(text)
+    except (ValueError, RecursionError):
+        recipe = None
+    if not isinstance(recipe, dict) or type(recipe.get("version")) is not int or recipe["version"] != 1 \
+            or not isinstance(recipe.get("steps"), list) or not isinstance(recipe.get("name"), str) \
+            or not recipe["name"].strip() or len(recipe["name"]) > MAX_RECIPE_NAME:
+        raise Bad(f"{path}: not a recipe with a name and steps")
+    # The file's own text is plain, but a JSON escape can spell anything.
+    plain(path, recipe["name"])
+    return recipe["name"]
 
 
 def sha256(files):
