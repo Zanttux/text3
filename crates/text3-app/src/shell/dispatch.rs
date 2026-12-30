@@ -1,5 +1,6 @@
 //! Menu and toolbar actions: which are enabled, and what each does (part of #772).
 
+use super::recipe_editor::Next;
 use super::*;
 use text3_app::recipe_save;
 
@@ -166,9 +167,10 @@ impl Shell {
                 MenuAction::RunRecipe => {
                     !self.editor().document().is_read_only() && self.recipe_job.is_none()
                 }
-                MenuAction::CopyExampleRecipe | MenuAction::OpenRecipesFolder => {
-                    self.settings_dir.is_some()
-                }
+                MenuAction::NewRecipe
+                | MenuAction::EditRecipe
+                | MenuAction::CopyExampleRecipe
+                | MenuAction::OpenRecipesFolder => self.settings_dir.is_some(),
                 MenuAction::SaveRecipe => {
                     !self.editor().document().is_read_only() && self.settings_dir.is_some()
                 }
@@ -206,13 +208,13 @@ impl Shell {
         if self.dialog.is_some() {
             return;
         }
-        // Settings › Toolbar's list has the focus: its keys are its own,
+        // A list of Settings › Toolbar's kind has the focus: its keys are its own,
         // also when a native menu's key equivalent brings them here (macOS
         // Option+Up would move a line in the document). Handed to the list.
-        if ctx.memory(|m| m.focused()) == Some(crate::toolbarview::list_id())
+        if crate::itemlist::focused(ctx)
             && let Some(s) = action
                 .shortcut(&self.settings.keymap)
-                .filter(|s| crate::toolbarview::is_list_key(s.logical_key))
+                .filter(|s| crate::itemlist::is_list_key(s.logical_key))
         {
             ctx.input_mut(|i| {
                 i.events.push(egui::Event::Key {
@@ -226,6 +228,13 @@ impl Shell {
             return;
         }
         if self.quit_wait.is_some() && !quit_wait::allowed_while_quitting(action) {
+            return;
+        }
+        // Save with the keyboard in the recipe editor: its recipe (#1030).
+        if action == MenuAction::Save
+            && self.floating_now.or(self.floating_last) == Some(Floating::RecipeEditor)
+        {
+            self.save_edited_recipe(Next::Stay, false, ctx);
             return;
         }
         if self.ws.active().viewer {
@@ -971,6 +980,14 @@ impl Shell {
             }
             MenuAction::RunRecipe => {
                 self.palette.open(crate::palette::Mode::Recipes);
+                return;
+            }
+            MenuAction::NewRecipe => {
+                self.leave_recipe(Next::New, ctx);
+                return;
+            }
+            MenuAction::EditRecipe => {
+                self.leave_recipe(Next::Pick, ctx);
                 return;
             }
             MenuAction::CopyExampleRecipe => {

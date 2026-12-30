@@ -146,6 +146,8 @@ pub enum MenuAction {
     PlaySavedMacro,
     DeleteSavedMacro,
     RunRecipe,
+    NewRecipe,
+    EditRecipe,
     CopyExampleRecipe,
     SaveRecipe,
     OpenRecipesFolder,
@@ -199,7 +201,7 @@ pub enum MenuAction {
 }
 
 impl MenuAction {
-    pub const ALL: [MenuAction; 162] = [
+    pub const ALL: [MenuAction; 164] = [
         Self::New,
         Self::Open,
         Self::Save,
@@ -317,6 +319,8 @@ impl MenuAction {
         Self::PlaySavedMacro,
         Self::DeleteSavedMacro,
         Self::RunRecipe,
+        Self::NewRecipe,
+        Self::EditRecipe,
         Self::CopyExampleRecipe,
         Self::SaveRecipe,
         Self::OpenRecipesFolder,
@@ -484,6 +488,8 @@ impl MenuAction {
             Self::PlaySavedMacro => "tools.play-saved-macro",
             Self::DeleteSavedMacro => "tools.delete-saved-macro",
             Self::RunRecipe => "tools.run-recipe",
+            Self::NewRecipe => "tools.new-recipe",
+            Self::EditRecipe => "tools.edit-recipe",
             Self::CopyExampleRecipe => "tools.copy-example-recipe",
             Self::SaveRecipe => "tools.save-recipe",
             Self::OpenRecipesFolder => "tools.open-recipes-folder",
@@ -668,6 +674,8 @@ impl MenuAction {
             Self::PlaySavedMacro => "tools-play-saved-macro",
             Self::DeleteSavedMacro => "tools-delete-saved-macro",
             Self::RunRecipe => "tools-run-recipe",
+            Self::NewRecipe => "tools-new-recipe",
+            Self::EditRecipe => "tools-edit-recipe",
             Self::CopyExampleRecipe => "tools-copy-example-recipe",
             Self::SaveRecipe => "tools-save-recipe",
             Self::OpenRecipesFolder => "tools-open-recipes-folder",
@@ -925,6 +933,8 @@ impl MenuAction {
             | Self::PlaySavedMacro
             | Self::DeleteSavedMacro
             | Self::RunRecipe
+            | Self::NewRecipe
+            | Self::EditRecipe
             | Self::CopyExampleRecipe
             | Self::SaveRecipe
             | Self::OpenRecipesFolder
@@ -1163,6 +1173,8 @@ const MACRO_ITEMS: &[Item] = &[
 ];
 const RECIPE_ITEMS: &[Item] = &[
     A(MenuAction::RunRecipe),
+    A(MenuAction::NewRecipe),
+    A(MenuAction::EditRecipe),
     A(MenuAction::CopyExampleRecipe),
     A(MenuAction::SaveRecipe),
     A(MenuAction::OpenRecipesFolder),
@@ -1942,6 +1954,8 @@ mod native {
             | MenuAction::PlaySavedMacro
             | MenuAction::DeleteSavedMacro
             | MenuAction::RunRecipe
+            | MenuAction::NewRecipe
+            | MenuAction::EditRecipe
             | MenuAction::CopyExampleRecipe
             | MenuAction::SaveRecipe
             | MenuAction::OpenRecipesFolder

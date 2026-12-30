@@ -84,6 +84,8 @@ pub struct Shown {
     /// Keyboard focus is inside the window: Close Tab (Cmd/Ctrl+W) closes
     /// the window instead of a tab (the shell checks this in `dispatch`).
     pub focused: bool,
+    /// The pointer was pressed this frame: in the window, or elsewhere.
+    pub pressed: Option<bool>,
 }
 
 /// Show a floating window while `*open`. `close_name` names the ×
@@ -105,6 +107,8 @@ pub fn window<R>(
         return (None, shown);
     }
     let mut close = false;
+    // Escape closes a drop-down while the body is drawn: ask before.
+    let popup = egui::Popup::is_any_open(ctx);
     let center = ctx.content_rect().center();
     let wid = egui::Id::unique(id);
     let place_id = wid.with("placement");
@@ -176,12 +180,17 @@ pub fn window<R>(
             })
         })
         .is_some_and(|l| l == layer);
+    shown.pressed = ctx
+        .input(|i| i.pointer.any_pressed().then(|| i.pointer.interact_pos()))
+        .flatten()
+        .map(|pos| ctx.layer_id_at(pos) == Some(layer));
     // Escape: the innermost transient UI first (an open drop-down), then
     // the window, when the focus is in it or nowhere.
     let held = ctx.data(|d| d.get_temp(held_id()).unwrap_or(false));
     if keys
         && !held
         && (shown.focused || focused.is_none())
+        && !popup
         && !egui::Popup::is_any_open(ctx)
         && ctx.input_mut(|i| i.consume_key(Modifiers::NONE, Key::Escape))
     {
