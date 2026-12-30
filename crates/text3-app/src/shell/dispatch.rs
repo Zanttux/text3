@@ -374,6 +374,12 @@ impl Shell {
                 self.choose_extension(action == MenuAction::InstallExtensionFolder);
                 return;
             }
+            MenuAction::ManageExtensions => {
+                self.settings_open = true;
+                self.settings_tab = SettingsTab::Extensions;
+                self.settings_focus = true;
+                return;
+            }
             MenuAction::OpenExtensionsFolder => {
                 if let Some(dir) = self.extensions_dir() {
                     self.open_settings_folder(&dir, "extensions-folder-failed");

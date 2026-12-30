@@ -5,6 +5,9 @@ impl Shell {
         let appearance = self.settings_open && self.settings_tab == SettingsTab::Appearance;
         self.appearance_shown(appearance);
         self.icon_packs_shown(appearance);
+        self.extension_page_shown(
+            self.settings_open && self.settings_tab == SettingsTab::Extensions,
+        );
         if !self.settings_open {
             return;
         }
@@ -16,6 +19,9 @@ impl Shell {
         } else {
             Vec::new()
         };
+        let ext_view = self.ext.page.then(|| self.extension_view());
+        let mut ext_focus = self.ext.focus.take();
+        let mut ext_event = None;
         let theme_list = self.themes.list.clone();
         let theme_contrast = self.theme_contrast_note();
         let mut theme_errors: Vec<String> = self
@@ -55,12 +61,13 @@ impl Shell {
         let toolbar_page = &mut self.toolbar_page;
         let mut add_to_toolbar = false;
         let close_l = l("window-close");
-        const SECTIONS: [(SettingsTab, &str); 5] = [
+        const SECTIONS: [(SettingsTab, &str); 6] = [
             (SettingsTab::General, "settings-tab-general"),
             (SettingsTab::Editor, "settings-tab-editor"),
             (SettingsTab::Appearance, "settings-tab-appearance"),
             (SettingsTab::Toolbar, "settings-tab-toolbar"),
             (SettingsTab::Shortcuts, "settings-shortcuts"),
+            (SettingsTab::Extensions, "menu-extensions"),
         ];
         let list_w = settings_list_width(ctx, SECTIONS.iter().map(|(_, id)| l(id)));
         let separator = settings_separator(&ctx.global_style());
@@ -715,6 +722,19 @@ impl Shell {
                                     }
                                 });
                             }
+                            SettingsTab::Extensions => {
+                                settings_page(ui, "settings-extensions", |ui| {
+                                    if let Some(view) = &ext_view {
+                                        ext_event = extension_page::show(
+                                            ui,
+                                            view,
+                                            &mut s.extensions_off,
+                                            &mut ext_focus,
+                                            &l,
+                                        );
+                                    }
+                                });
+                            }
                             SettingsTab::Shortcuts => {
                                 use text3_app::keymap::Preset;
                                 // The fields above the list keep the list's
@@ -1023,6 +1043,13 @@ impl Shell {
         }
         if self.settings != before {
             self.save_settings();
+        }
+        self.ext.focus = ext_focus;
+        if self.settings.extensions_off != before.extensions_off {
+            self.extensions_changed();
+        }
+        if let Some(event) = ext_event {
+            self.extension_page_event(event);
         }
         // Keep the native menu's shortcuts in step; clear them while
         // recording so the menu does not swallow the key press.
@@ -1350,7 +1377,7 @@ pub(super) fn detail_text_at(ui: &mut egui::Ui, text: &str, color: egui::Color32
 /// translation never widens Settings (#390). Only the check box wraps:
 /// a combo box would wrap its selected text too.
 /// The box stays on the label's first line (#438).
-fn setting_check(ui: &mut egui::Ui, checked: &mut bool, text: String) -> egui::Response {
+pub(super) fn setting_check(ui: &mut egui::Ui, checked: &mut bool, text: String) -> egui::Response {
     ui.vertical(|ui| {
         ui.set_max_width(ui.available_width().min(440.0));
         ui.style_mut().wrap_mode = Some(settings_wrap(ui));
@@ -1363,7 +1390,7 @@ fn setting_check(ui: &mut egui::Ui, checked: &mut bool, text: String) -> egui::R
 
 /// Scrolls a settings control into view when Tab brings the focus to it
 /// (#390): egui 0.37 scrolls only for a screen reader's request.
-fn reveal(r: &egui::Response) {
+pub(super) fn reveal(r: &egui::Response) {
     if r.gained_focus() {
         r.scroll_to_me(None);
     }

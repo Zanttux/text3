@@ -360,6 +360,35 @@ fn frame_with_text(
 }
 
 fn localized_shell(locale: &str) -> Shell {
+    let mut shell = localized_shell_bare(locale);
+    // Settings › Extensions (#945): a package with long names and an
+    // error, and a folder that is none.
+    shell.ext.packages = vec![crate::extensions::Package {
+        id: "long".into(),
+        manifest: crate::extensions::Manifest {
+            name: "Languages and colours for every day".into(),
+            version: "2026.12.30-beta.1".into(),
+            description: String::new(),
+            author: "The people who made these languages and colours".into(),
+        },
+        recipes: Vec::new(),
+        counts: [12, 34, 56],
+        hash: Some([0xab; 32]),
+    }];
+    shell.ext.broken = vec![crate::extensions::Broken {
+        package: "a-folder-with-a-name-of-32-chars".into(),
+        removable: true,
+    }];
+    for package in ["long", "a-folder-with-a-name-of-32-chars"] {
+        shell.ext.errors.push(crate::extensions::ExtError {
+            package: package.into(),
+            reason: crate::extensions::Reason::BadId,
+        });
+    }
+    shell
+}
+
+fn localized_shell_bare(locale: &str) -> Shell {
     Shell::new(
         Workspace::new(None),
         Localizer::new(&[locale]).unwrap(),
@@ -396,7 +425,7 @@ fn section_list_is_left_aligned_and_fits_its_names() {
                 (label, b)
             })
             .collect();
-        assert_eq!(tabs.len(), 5, "{locale}: five sections");
+        assert_eq!(tabs.len(), 6, "{locale}: six sections");
         for (label, b) in &tabs {
             assert!(
                 (b.x0 - tabs[0].1.x0).abs() < 0.5,
@@ -715,6 +744,7 @@ fn long_translations_do_not_widen_settings() {
         SettingsTab::Editor,
         SettingsTab::Appearance,
         SettingsTab::Toolbar,
+        SettingsTab::Extensions,
     ];
     // Settings opened on the first page, then each next page shown.
     let visit = |locale: &str, pages: &[SettingsTab]| {
@@ -1047,6 +1077,7 @@ fn settings_fits_a_narrow_main_window() {
                 SettingsTab::Appearance,
                 SettingsTab::Toolbar,
                 SettingsTab::Shortcuts,
+                SettingsTab::Extensions,
             ] {
                 let ctx = egui::Context::default();
                 ctx.enable_accesskit();

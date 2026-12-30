@@ -1115,3 +1115,44 @@ fn a_staging_folder_removed_meanwhile_is_made_again() {
     });
     assert!(failed.is_none(), "{failed:?}");
 }
+
+/// Remove (#945): the kept copy goes too and first; nothing else is touched.
+#[test]
+fn remove_takes_the_package_and_its_kept_copy_only() {
+    let t = tempfile::tempdir().unwrap();
+    let ext = t.path().join(FOLDER);
+    for id in ["demo", "demo.text3-kept", "other"] {
+        fs::create_dir_all(ext.join(id)).unwrap();
+    }
+    let gone = std::cell::RefCell::new(Vec::new());
+    let trash = |p: &Path| {
+        gone.borrow_mut()
+            .push(p.file_name().unwrap().to_str().unwrap().to_owned());
+        fs::remove_dir(p)
+    };
+    remove(t.path(), "demo", trash).unwrap();
+    assert_eq!(*gone.borrow(), ["demo.text3-kept", "demo"]);
+    for bad in ["..", "../config", "", "a/b", "demo.text3-kept"] {
+        assert!(remove(t.path(), bad, trash).is_err(), "{bad}");
+    }
+    assert!(ext.join("other").exists());
+    assert_eq!(gone.borrow().len(), 2);
+}
+
+#[cfg(unix)]
+#[test]
+fn remove_refuses_links() {
+    let t = tempfile::tempdir().unwrap();
+    let out = t.path().join("out/demo");
+    fs::create_dir_all(&out).unwrap();
+    let trash = |_: &Path| -> io::Result<()> { panic!("nothing goes to the trash") };
+    let config = t.path().join("a");
+    fs::create_dir_all(config.join(FOLDER)).unwrap();
+    std::os::unix::fs::symlink(&out, config.join(FOLDER).join("demo")).unwrap();
+    assert!(remove(&config, "demo", trash).is_err());
+    let config = t.path().join("b");
+    fs::create_dir_all(&config).unwrap();
+    std::os::unix::fs::symlink(t.path().join("out"), config.join(FOLDER)).unwrap();
+    assert!(remove(&config, "demo", trash).is_err());
+    assert!(out.exists());
+}
