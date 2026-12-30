@@ -1,0 +1,7 @@
+# An example extension package for Text³: data only, no code.
+# To make your own, copy this folder and change the files.
+format = 1
+name = Server configuration
+version = 1.0
+description = Colours for nginx, Apache and .env files
+author = Text³ project

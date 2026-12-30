@@ -61,6 +61,16 @@ pub(crate) enum Folds<'a> {
     Words(&'a [&'a str], &'a str),
 }
 
+/// Where a line comment may start, outside strings.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(crate) enum CommentAt {
+    Anywhere,
+    /// First on a line or after white space (`#` in a `.env` file).
+    Space,
+    /// Only spaces before it on its line (`#` in a Dockerfile).
+    Start,
+}
+
 /// One language's lexical rules: the bundled ones below are `'static`,
 /// a user's `.language` file borrows from its owner (crate::user). Word
 /// lists are sorted (byte order) and, for case-insensitive languages,
@@ -68,9 +78,7 @@ pub(crate) enum Folds<'a> {
 #[derive(Debug)]
 pub(crate) struct Spec<'a> {
     pub line_comments: &'a [&'a str],
-    /// Line comments only where nothing but spaces precede them (`#` in a
-    /// Dockerfile).
-    pub comment_at_line_start: bool,
+    pub comment_at: CommentAt,
     pub block_comments: &'a [(&'a str, &'a str)],
     pub nested_comments: bool,
     /// Longer openers first (`"""` before `"`).
@@ -106,7 +114,7 @@ pub(crate) struct Spec<'a> {
 impl Spec<'static> {
     pub(crate) const BASE: Spec<'static> = Spec {
         line_comments: &[],
-        comment_at_line_start: false,
+        comment_at: CommentAt::Anywhere,
         block_comments: &[],
         nested_comments: false,
         strings: &[],
@@ -296,7 +304,12 @@ impl Lexer<'_> {
                 return;
             }
         }
-        if !spec.comment_at_line_start || self.line_start {
+        let comment = match spec.comment_at {
+            CommentAt::Anywhere => true,
+            CommentAt::Space => self.pos == 0 || self.src[self.pos - 1].is_ascii_whitespace(),
+            CommentAt::Start => self.line_start,
+        };
+        if comment {
             for &lc in spec.line_comments {
                 if self.at(lc) {
                     let end = self.line_end();
@@ -1288,7 +1301,7 @@ pub(crate) static OBJECTIVE_C: Spec<'static> = Spec {
 
 pub(crate) static DOCKERFILE: Spec<'static> = Spec {
     line_comments: &["#"],
-    comment_at_line_start: true,
+    comment_at: CommentAt::Start,
     strings: &[
         s("\"", "\"", Escape::Backslash, false),
         s("'", "'", Escape::None, false),

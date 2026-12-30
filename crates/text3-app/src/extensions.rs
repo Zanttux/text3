@@ -809,6 +809,124 @@ mod tests {
     use std::fs;
     use text3_language::user::ErrorKind;
 
+    /// `examples/extensions/server-config` (#1013): the package people
+    /// copy passes the install check, and each kind of file gets its
+    /// language and colours. Other `.conf` files are left alone.
+    #[test]
+    fn the_example_package_colours_server_files() {
+        use text3_language::{Highlighter, Language, Style};
+        let dir = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../examples/extensions");
+        let info = check_copy(&dir, "server-config").unwrap();
+        assert_eq!((info.languages, info.themes, info.recipes), (3, 0, 0));
+        assert!(extinstall::hash_folder(&dir.join("server-config")).is_some());
+        let l = load(&dir);
+        let langs: Vec<_> = l.languages.iter().map(|p| p.language.clone()).collect();
+        let of = |name: &str| user::detect(&langs, Path::new(name)).map(|l| l.name());
+        for (name, lang) in [
+            ("etc/nginx/nginx.conf", Some("Nginx")),
+            ("site.nginx", Some("Nginx")),
+            (".htaccess", Some("Apache")),
+            ("httpd.conf", Some("Apache")),
+            ("apache2.conf", Some("Apache")),
+            (".env", Some("Dotenv")),
+            (".env.local", Some("Dotenv")),
+            (".env.example", Some("Dotenv")),
+            ("prod.env", Some("Dotenv")),
+            ("my.conf", None),
+            ("environment", None),
+        ] {
+            assert_eq!(of(name), lang, "{name}");
+        }
+        let analyze = |name: &str, text: &str| {
+            let lang = user::detect(&langs, Path::new(name)).unwrap().clone();
+            Highlighter::new()
+                .analyze(Language::User(lang), text.to_owned(), None, None)
+                .unwrap()
+        };
+        let nginx = "server {  # main\n  listen 80;\n  return 301 \"https://a\";\n  \
+                     set_real_ip_from $host;\n  gzip on;\n}\n";
+        for (file, text, styled) in [
+            (
+                "nginx.conf",
+                nginx,
+                &[
+                    ("server", Style::Keyword),
+                    ("# main", Style::Comment),
+                    ("listen", Style::Function),
+                    ("80", Style::Number),
+                    ("\"https://a\"", Style::String),
+                    ("host", Style::Type),
+                ][..],
+            ),
+            (
+                ".htaccess",
+                "# Site\n<IfModule mod_rewrite.c>\nrewriteengine On\nErrorDocument 404 \"no\"\n",
+                &[
+                    ("# Site", Style::Comment),
+                    ("IfModule", Style::Keyword),
+                    ("rewriteengine", Style::Function),
+                    ("\"no\"", Style::String),
+                ],
+            ),
+            (
+                ".env",
+                "# Keys\nexport NAME=\"a b\"\nOTHER='c'\n",
+                &[
+                    ("# Keys", Style::Comment),
+                    ("export", Style::Keyword),
+                    ("\"a b\"", Style::String),
+                    ("'c'", Style::String),
+                ],
+            ),
+        ] {
+            let syntax = analyze(file, text);
+            for (word, style) in styled {
+                assert!(
+                    syntax
+                        .spans()
+                        .iter()
+                        .any(|s| &text[s.range.clone()] == *word && s.style == *style),
+                    "{file}: {word}"
+                );
+            }
+        }
+        let styles = |file: &str, text: &str, word: &str| {
+            let syntax = analyze(file, text);
+            let spans = syntax.spans().iter();
+            spans
+                .filter(|s| text[s.range.clone()].contains(word))
+                .map(|s| s.style)
+                .collect::<Vec<_>>()
+        };
+        let name = "server_name a.example;\n";
+        assert_eq!(styles("nginx.conf", name, "server_name"), [Style::Function]);
+        let path = "include /etc/nginx/mime.types;\nroot /srv/user/http;\n";
+        for word in ["types", "user", "http"] {
+            assert_eq!(styles("nginx.conf", path, word), [], "{word} in a path");
+        }
+        let key = "KEY=\"-----BEGIN\nexport\n-----END\"\nexport A=1\n";
+        assert_eq!(styles(".env", key, "BEGIN\nexport"), [Style::String]);
+        assert_eq!(
+            styles(".env", key, "export"),
+            [Style::String, Style::Keyword]
+        );
+        assert_eq!(of(".env.prod"), Some("Dotenv"));
+        for (file, value) in [
+            (".env", "PASSWORD=abc#123\nCOLOR=#ff0000\n"),
+            (
+                ".htaccess",
+                "RewriteRule ^old$ /page#top [NE] # no comment\n",
+            ),
+            ("nginx.conf", "return 301 https://x.example/#/a;\n"),
+        ] {
+            let comment = analyze(file, value).spans().to_vec();
+            assert!(comment.iter().all(|s| s.style != Style::Comment), "{file}");
+        }
+        assert_eq!(styles(".env", "A=1 # why\n", "# why"), [Style::Comment]);
+        let folds = analyze("nginx.conf", nginx).folds().to_vec();
+        assert!(folds.len() == 1 && folds[0] == (0..5), "{folds:?}");
+    }
+
     /// The wiki's minimal package (#945) installs as written.
     #[test]
     fn the_wiki_example_is_a_valid_package() {
