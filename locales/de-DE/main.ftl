@@ -601,10 +601,15 @@ compare-file-failed = Vergleich mit { $name } nicht möglich: { $reason }
 cli-help =
     Verwendung:
       text3 [DATEI…]                Dateien öffnen
+      text3 DATEI:12:5              Datei an Zeile und Spalte öffnen
+      text3 --wait DATEI            warten, bis die Dateien geschlossen sind
+      text3 -                       Ausgabe eines anderen Programms öffnen
       text3 --diff LINKS RECHTS     zwei Dateien nebeneinander vergleichen
       text3 --version               Version anzeigen
       text3 --help                  diese Hilfe anzeigen
     Verwenden Sie -- vor Dateinamen, die mit einem Bindestrich beginnen.
+input-too-large = Die Eingabe ist größer als { $size } MB und wurde nicht geöffnet.
+input-unreadable = Die Eingabe konnte nicht als UTF-8- oder UTF-16-Text gelesen werden.
 cli-unknown-option = Unbekannte Option { $option }.
 cli-diff-needs-two = --diff benötigt zwei Dateien: text3 --diff LINKS RECHTS
 window-move-tab-left = Tab nach links verschieben

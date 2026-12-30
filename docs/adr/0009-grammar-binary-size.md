@@ -8,6 +8,9 @@
   measure. No production behaviour changes in the pull request that adds
   this file.
 - Issue: #333 (from #310, D39).
+- Update (2026-12-30): option (b) is built. The spike (#976) said go;
+  C#, C++, TypeScript, TSX, Ruby and PHP (#982, #984) and Shell, Rust,
+  Markdown and C (#976) are packed. Results: docs/performance/binary-size.md.
 
 ## Context
 Tree-sitter parse tables are the largest single part of the release

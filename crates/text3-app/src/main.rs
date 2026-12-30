@@ -48,7 +48,11 @@ use text3_io::recovery::RecoveryStore;
 fn main() -> eframe::Result {
     // TEXT3_MEASURE_STARTUP: start-up timings (text3_app::startprobe).
     text3_app::startprobe::start();
-    let parsed = text3_app::cli::parse(std::env::args_os().skip(1));
+    let mut parsed = text3_app::cli::parse(std::env::args_os().skip(1));
+    if let text3_app::cli::Parsed::Run(c) = &mut parsed {
+        c.find_places(std::path::Path::exists);
+    }
+    let parsed = parsed;
     match &parsed {
         text3_app::cli::Parsed::Version
         | text3_app::cli::Parsed::Help
@@ -70,6 +74,11 @@ fn main() -> eframe::Result {
         _ => None,
     };
     let diff = cli.and_then(|c| c.diff.clone());
+    let places = cli.map(|c| c.places.clone()).unwrap_or_default();
+    // Another program waits for this process (#1131): a window of its own,
+    // which neither takes nor leaves the session and the unsaved texts of
+    // the usual one.
+    let (waited_for, input) = cli.map_or((false, false), |c| (c.wait, c.input));
     let (large, mut paths): (Vec<PathBuf>, Vec<PathBuf>) = cli
         .map(|c| c.paths.clone())
         .unwrap_or_default()
@@ -254,6 +263,7 @@ fn main() -> eframe::Result {
     }
     let snapshots = store
         .as_ref()
+        .filter(|_| !waited_for)
         .and_then(|s| s.list().ok())
         .map(|l| l.into_iter().filter_map(Result::ok).collect())
         .unwrap_or_default();
@@ -274,6 +284,8 @@ fn main() -> eframe::Result {
     };
     let mut split = None;
     if paths.is_empty()
+        && !waited_for
+        && !input
         && let Some(session) = &session
     {
         split = workspace.restore_session(session, settings.restore_session);
@@ -388,7 +400,7 @@ fn main() -> eframe::Result {
                 l10n,
                 load_errors,
                 restored,
-                session_file,
+                session_file.filter(|_| !waited_for),
                 settings,
                 settings_dir,
             );
@@ -414,11 +426,15 @@ fn main() -> eframe::Result {
             // SIGTERM/SIGHUP quit as an outside quit (Unix, #616).
             let wake = cc.egui_ctx.clone();
             text3_platform::on_terminate(move || wake.request_repaint());
+            if waited_for {
+                shell.set_waited_for();
+            }
             shell.init_recent();
             // Portable mode, benchmarks and runs with their own
             // configuration folder (scripts, test machines) leave no trace
             // in the system's recent documents (#722).
-            if text3_app::settings::portable_root().is_none()
+            if !waited_for
+                && text3_app::settings::portable_root().is_none()
                 && text3_app::benchprobe::config().is_none()
                 && text3_app::migrate::var_os("CONFIG_DIR").is_none()
             {
@@ -434,10 +450,16 @@ fn main() -> eframe::Result {
             if let Some((l, r)) = &diff {
                 shell.compare_files(l, r);
             }
+            shell.go_to_named(&places);
+            if input {
+                shell.open_input(std::io::stdin());
+            }
             shell.install_menu(&cc.egui_ctx);
-            shell.auto_update_check(&cc.egui_ctx);
-            shell.offer_default_apps();
-            shell.offer_support_note();
+            if !waited_for {
+                shell.auto_update_check(&cc.egui_ctx);
+                shell.offer_default_apps();
+                shell.offer_support_note();
+            }
             text3_app::startprobe::mark("app");
             // On Windows also reachable at the end of the session (#603).
             Ok(shell::end_session::app(shell))
@@ -462,11 +484,18 @@ fn main() -> eframe::Result {
             let _ = std::fs::write(f, remembered(env!("CARGO_PKG_VERSION")));
         }
         let relaunched = std::env::current_exe().is_ok_and(|exe| {
-            std::process::Command::new(exe)
+            let child = std::process::Command::new(exe)
                 .args(std::env::args_os().skip(1))
                 .env("TEXT3_RENDERER", "wgpu")
-                .spawn()
-                .is_ok()
+                .spawn();
+            match child {
+                // The program that waits, waits for this process (#1131).
+                Ok(mut child) if waited_for => {
+                    let status = child.wait();
+                    std::process::exit(status.ok().and_then(|s| s.code()).unwrap_or(1));
+                }
+                child => child.is_ok(),
+            }
         });
         if relaunched {
             return Ok(());

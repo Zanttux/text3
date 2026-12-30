@@ -529,10 +529,7 @@ impl Lang {
     /// (C++ on C, TypeScript on JavaScript).
     fn grammar(self) -> Option<(tree_sitter::Language, std::borrow::Cow<'static, str>)> {
         let (l, q): (tree_sitter::Language, &'static str) = match self {
-            Lang::C => (
-                tree_sitter_c::LANGUAGE.into(),
-                tree_sitter_c::HIGHLIGHT_QUERY,
-            ),
+            Lang::C => (packed::c()?, tree_sitter_c::HIGHLIGHT_QUERY),
             Lang::Cpp => {
                 let q = format!(
                     "{}\n{}",
@@ -558,10 +555,7 @@ impl Lang {
                 tree_sitter_lua::LANGUAGE.into(),
                 tree_sitter_lua::HIGHLIGHTS_QUERY,
             ),
-            Lang::Markdown => (
-                tree_sitter_md::LANGUAGE.into(),
-                tree_sitter_md::HIGHLIGHT_QUERY_BLOCK,
-            ),
+            Lang::Markdown => (packed::markdown()?, tree_sitter_md::HIGHLIGHT_QUERY_BLOCK),
             Lang::Php => (packed::php()?, tree_sitter_php::HIGHLIGHTS_QUERY),
             Lang::Ruby => (packed::ruby()?, tree_sitter_ruby::HIGHLIGHTS_QUERY),
             Lang::TypeScript | Lang::Tsx => {
@@ -581,10 +575,7 @@ impl Lang {
                 tree_sitter_xml::LANGUAGE_XML.into(),
                 tree_sitter_xml::XML_HIGHLIGHT_QUERY,
             ),
-            Lang::Bash => (
-                tree_sitter_bash::LANGUAGE.into(),
-                tree_sitter_bash::HIGHLIGHT_QUERY,
-            ),
+            Lang::Bash => (packed::bash()?, tree_sitter_bash::HIGHLIGHT_QUERY),
             Lang::Css => (
                 tree_sitter_css::LANGUAGE.into(),
                 tree_sitter_css::HIGHLIGHTS_QUERY,
@@ -601,10 +592,7 @@ impl Lang {
                 tree_sitter_python::LANGUAGE.into(),
                 tree_sitter_python::HIGHLIGHTS_QUERY,
             ),
-            Lang::Rust => (
-                tree_sitter_rust::LANGUAGE.into(),
-                tree_sitter_rust::HIGHLIGHTS_QUERY,
-            ),
+            Lang::Rust => (packed::rust()?, tree_sitter_rust::HIGHLIGHTS_QUERY),
             Lang::Toml => (
                 tree_sitter_toml_ng::LANGUAGE.into(),
                 tree_sitter_toml_ng::HIGHLIGHTS_QUERY,
