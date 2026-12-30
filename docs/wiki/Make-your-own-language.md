@@ -74,6 +74,7 @@ palette.
 | `filenames` | list | Exact file names, for example `Jenkinsfile`, each up to 64 bytes. Up to 16. Case does not matter. |
 | `case_sensitive` | `true` or `false` | Whether `IF` and `if` are different words. Default `true`. |
 | `line_comment` | list | Markers that start a comment running to the end of the line, for example `//` or `--`. Up to 4. **Toggle Line Comment** uses the first one. |
+| `line_comment_at` | `anywhere`, `space` or `start` | Where a line comment may start. `space`: first on a line or after a space, so `abc#123` is no comment. `start`: only with nothing but spaces before it. Default `anywhere`. |
 | `block_comment` | `open close` | A comment that can span lines, for example `/* */`. Repeat the line for a second kind (up to 2). |
 | `nested_comments` | `true` or `false` | Whether block comments can contain block comments. Default `false`. Not allowed with a block comment whose opening and closing marks are the same, such as `%% %%`. |
 | `string` | `open close [backslash or doubled] [multiline]` | A string, for example `" " backslash`. `backslash` means `\"` does not end the string; `doubled` means `''` does not end it (as in SQL or Pascal); without either, the string ends at the first closing mark. `multiline` lets it span lines; otherwise it ends at the end of the line. Repeat the line for each kind (up to 4). |
