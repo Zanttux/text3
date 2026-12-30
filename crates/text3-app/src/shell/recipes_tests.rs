@@ -149,7 +149,7 @@ fn a_failing_step_changes_nothing_and_says_which() {
     let (msg, error) = s.status.clone().unwrap();
     assert!(error);
     assert!(
-        msg.starts_with("Step 1 (convert.base64_decode) could not run:"),
+        msg.starts_with("Step 1 (Base64 Decode) could not run:"),
         "{msg}"
     );
     assert!(msg.ends_with("Your text was not changed."), "{msg}");

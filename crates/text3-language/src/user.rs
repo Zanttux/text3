@@ -15,7 +15,7 @@
 use std::path::Path;
 use std::sync::Arc;
 
-use crate::lexer::{Escape, Folds, Spec, Str};
+use crate::lexer::{CommentAt, Escape, Folds, Spec, Str};
 use crate::{Lang, Style};
 
 /// Characters in a name.
@@ -37,12 +37,13 @@ const FILENAME_MAX: usize = 64;
 
 /// Every key a `.language` file may use, in the order the wiki lists
 /// them.
-pub const KEYS: [&str; 16] = [
+pub const KEYS: [&str; 17] = [
     "name",
     "extensions",
     "filenames",
     "case_sensitive",
     "line_comment",
+    "line_comment_at",
     "block_comment",
     "nested_comments",
     "string",
@@ -108,6 +109,7 @@ pub struct UserLanguage {
     filenames: Vec<String>,
     case_insensitive: bool,
     line_comments: Vec<String>,
+    comment_at: CommentAt,
     block_comments: Vec<(String, String)>,
     nested_comments: bool,
     /// Longer openers first.
@@ -210,6 +212,7 @@ impl UserLanguage {
         };
         let spec = Spec {
             line_comments: &line_comments,
+            comment_at: self.comment_at,
             block_comments: &block_comments,
             nested_comments: self.nested_comments,
             strings: &strings,
@@ -306,6 +309,7 @@ pub fn parse(text: &str) -> Result<UserLanguage, ParseError> {
         filenames: Vec::new(),
         case_insensitive: false,
         line_comments: Vec::new(),
+        comment_at: CommentAt::Anywhere,
         block_comments: Vec::new(),
         nested_comments: false,
         strings: Vec::new(),
@@ -395,6 +399,14 @@ pub fn parse(text: &str) -> Result<UserLanguage, ParseError> {
                     return Err(value());
                 }
                 lang.line_comments = words.iter().map(|w| (*w).to_owned()).collect();
+            }
+            "line_comment_at" => {
+                lang.comment_at = match v {
+                    "anywhere" => CommentAt::Anywhere,
+                    "space" => CommentAt::Space,
+                    "start" => CommentAt::Start,
+                    _ => return Err(value()),
+                };
             }
             "block_comment" => {
                 if lang.block_comments.len() == MAX_BLOCK_COMMENTS {
@@ -926,6 +938,31 @@ string = [[ ]] multiline",
         // A single-line string ends at the line end.
         let s = styled(&l, "s := 'open\nx");
         assert!(s.contains(&("'open".into(), Style::String)), "{s:?}");
+    }
+
+    /// `line_comment_at` (#1123): where a line comment may start.
+    #[test]
+    fn line_comments_only_where_the_language_allows_them() {
+        let src = "# a\n  # b\nP=x#1\nC=#f0 # c\nq=1\t# d\n";
+        let comments = |rule: &str| {
+            let l = parse(&with(&format!("line_comment = #\n{rule}"))).unwrap();
+            let s = styled(&l, src).into_iter();
+            s.filter(|(_, st)| *st == Style::Comment)
+                .map(|(t, _)| t)
+                .collect::<Vec<_>>()
+        };
+        let anywhere = ["# a", "# b", "#1", "#f0 # c", "# d"];
+        assert_eq!(comments(""), anywhere);
+        assert_eq!(comments("line_comment_at = anywhere"), anywhere);
+        assert_eq!(
+            comments("line_comment_at = space"),
+            ["# a", "# b", "# c", "# d"]
+        );
+        assert_eq!(comments("line_comment_at = start"), ["# a", "# b"]);
+        for bad in ["", "end", "start space"] {
+            let e = err(&with(&format!("line_comment_at = {bad}")));
+            assert_eq!(e.kind, ErrorKind::Value("line_comment_at".into()), "{bad}");
+        }
     }
 
     #[test]

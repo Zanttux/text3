@@ -361,6 +361,7 @@ fn wiki_menu_and_settings_paths_exist() {
         "settings-tab-appearance",
         "settings-tab-toolbar",
         "settings-shortcuts",
+        "menu-extensions",
     ]
     .map(t);
     // A setting's label: a `settings-…` message the Settings code uses.
@@ -462,4 +463,18 @@ fn wiki_never_names_the_previous_product() {
         let text = std::fs::read_to_string(&p).unwrap();
         assert!(!text.to_lowercase().contains(&old), "{}", p.display());
     }
+}
+
+/// The table of step ids on Recipes.md is what someone writing a recipe
+/// reads: it lists every step the app runs, in the same order.
+#[test]
+fn wiki_lists_every_recipe_step() {
+    let page = include_str!("../../../docs/wiki/Recipes.md");
+    let (_, table) = page.split_once("## Step ids").expect("the section exists");
+    let listed: Vec<&str> = table
+        .lines()
+        .take_while(|l| !l.starts_with("## "))
+        .filter_map(|l| l.strip_prefix("| `")?.split('`').next())
+        .collect();
+    assert_eq!(listed, text3_tools::recipe::STEP_IDS);
 }

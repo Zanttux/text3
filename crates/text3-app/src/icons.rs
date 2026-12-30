@@ -865,6 +865,12 @@ pub fn of(action: MenuAction) -> Option<&'static [Seg]> {
             Line(&[(8.0, 7.5), (8.0, 12.5)]),
             Line(&[(5.5, 10.0), (8.0, 12.5), (10.5, 10.0)]),
         ],
+        A::ManageExtensions => &[
+            Closed(&[(2.0, 3.0), (5.0, 3.0), (5.0, 6.0), (2.0, 6.0)]),
+            Line(&[(7.5, 4.5), (14.0, 4.5)]),
+            Closed(&[(2.0, 10.0), (5.0, 10.0), (5.0, 13.0), (2.0, 13.0)]),
+            Line(&[(7.5, 11.5), (14.0, 11.5)]),
+        ],
         A::InstallExtensionFile => &[
             Closed(&[(2.0, 7.0), (14.0, 7.0), (14.0, 14.0), (2.0, 14.0)]),
             Line(&[(6.0, 10.0), (10.0, 10.0)]),
@@ -1038,6 +1044,27 @@ pub fn of(action: MenuAction) -> Option<&'static [Seg]> {
             Line(&[(2.0, 8.0), (7.0, 8.0)]),
             Line(&[(2.0, 12.0), (9.0, 12.0)]),
             Line(&[(11.0, 5.0), (14.0, 8.0), (11.0, 11.0)]),
+        ],
+        // The recipe's lines, the last one still to be written: a plus.
+        A::NewRecipe => &[
+            Line(&[(2.0, 4.0), (14.0, 4.0)]),
+            Line(&[(2.0, 8.0), (14.0, 8.0)]),
+            Line(&[(2.0, 12.0), (8.0, 12.0)]),
+            Line(&[(10.0, 12.0), (15.0, 12.0)]),
+            Line(&[(12.5, 9.5), (12.5, 14.5)]),
+        ],
+        // The recipe's lines with a pencil.
+        A::EditRecipe => &[
+            Line(&[(2.0, 4.0), (9.0, 4.0)]),
+            Line(&[(2.0, 8.0), (7.0, 8.0)]),
+            Line(&[(2.0, 12.0), (5.0, 12.0)]),
+            Closed(&[
+                (7.0, 14.0),
+                (7.5, 11.5),
+                (13.0, 6.0),
+                (15.0, 8.0),
+                (9.5, 13.5),
+            ]),
         ],
         // The recipe's lines with a plus: one more of your own.
         A::CopyExampleRecipe => &[

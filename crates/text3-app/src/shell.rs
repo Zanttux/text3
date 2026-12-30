@@ -59,6 +59,8 @@ enum SettingsTab {
     /// The toolbar's items (#548).
     Toolbar,
     Shortcuts,
+    /// The installed extension packages (#945).
+    Extensions,
 }
 
 /// The toolbar's shown items and the setting they were worked out from.
@@ -103,6 +105,7 @@ mod dispatch;
 pub(crate) mod end_session;
 mod extension_install;
 mod extension_packages;
+mod extension_page;
 mod file_ops;
 mod floating_windows;
 mod fonts_glue;
@@ -124,6 +127,10 @@ mod preview_bench;
 mod preview_pane;
 mod print;
 mod quit_wait;
+mod recipe_editor;
+#[cfg(test)]
+mod recipe_editor_tests;
+mod recipe_preview;
 #[cfg(test)]
 mod recipe_save_tests;
 mod recipes_run;
@@ -315,6 +322,7 @@ enum Floating {
     ReplacePreview,
     DefaultApps,
     Support,
+    RecipeEditor,
 }
 
 /// How a Markdown tab is shown.
@@ -514,6 +522,9 @@ enum Action {
     Proceed(Then),
     SaveAs,
     Overwrite,
+    /// Save the edited recipe; over a changed file when told.
+    SaveRecipe(recipe_editor::Next, bool),
+    DiscardRecipe(recipe_editor::Next),
 }
 
 /// The privacy policy linked from About (App Review 5.1.1(i), #226); the
@@ -546,6 +557,10 @@ impl FoundUpdate {
 #[derive(Debug, Clone)]
 enum Dialog {
     Unsaved(Then),
+    /// The recipe editor has changes (#1030).
+    UnsavedRecipe(recipe_editor::Next),
+    /// The file of the edited recipe changed on disk.
+    ChangedRecipe(recipe_editor::Next),
     /// Confirm discarding unsaved changes to reload the file from disk.
     ConfirmRevert,
     Conflict,
@@ -563,6 +578,13 @@ enum Dialog {
     ConfirmTrash(std::path::PathBuf, usize),
     /// Confirm installing the extension package in `Shell::install`.
     ConfirmExtension,
+    /// Confirm moving an extension package to the trash (#945): its name as
+    /// shown and the items in its folder.
+    RemoveExtension {
+        id: String,
+        name: String,
+        count: usize,
+    },
 }
 
 /// The tab scroll arrows (#550) as last laid out: they come before the
@@ -768,6 +790,8 @@ pub struct Shell {
     /// (#957), and those the name field is asking about.
     action_runs: HashMap<TabId, text3_app::recipe_save::History>,
     recipe_draft: Vec<text3_app::recipe_save::Action>,
+    /// The recipe being edited (#1030); hidden while another window is open.
+    recipe_editor: Option<recipe_editor::RecipeEditor>,
     /// The status bar's caret position (tab, text revision, caret, line,
     /// column): counting the grapheme clusters before a caret deep in a
     /// long line is not free, so it is done when the caret or text moves,
@@ -1345,6 +1369,7 @@ impl Shell {
             indent_converts: HashMap::new(),
             action_runs: HashMap::new(),
             recipe_draft: Vec::new(),
+            recipe_editor: None,
             position: std::cell::Cell::new(None),
             split: None,
             window: WindowPlace::default(),
@@ -1648,6 +1673,9 @@ impl Shell {
             | A::OpenExtensionsFolder
             | A::InstallExtensionFolder
             | A::InstallExtensionFile
+            | A::ManageExtensions
+            | A::NewRecipe
+            | A::EditRecipe
             | A::ClearHistory
             | A::FocusNextRegion
             | A::FocusPrevRegion
@@ -2332,17 +2360,18 @@ impl eframe::App for Shell {
         // here; editing shortcuts arrive as key events in the view.
         if !self.has_native_menu() && self.dialog.is_none() && self.recording.is_none() {
             let text_field = self.text_field_focused(&ctx);
-            // Settings › Toolbar's list moves items with Alt+Up/Down (#548).
-            let toolbar_list = ctx.memory(|m| m.focused()) == Some(crate::toolbarview::list_id());
+            // Settings › Toolbar's list and a recipe's steps move items with
+            // Alt+Up/Down (#548, #1030).
+            let in_list = crate::itemlist::focused(&ctx);
             for a in MenuAction::ALL {
                 // Clipboard shortcuts arrive as clipboard events; editing
                 // commands belong to the focused text field if it is not
                 // the editor.
                 let skip = matches!(a, MenuAction::Cut | MenuAction::Copy | MenuAction::Paste)
                     || (text_field && a.edits_text())
-                    || (toolbar_list
+                    || (in_list
                         && a.shortcut(&self.settings.keymap)
-                            .is_some_and(|s| crate::toolbarview::is_list_key(s.logical_key)));
+                            .is_some_and(|s| crate::itemlist::is_list_key(s.logical_key)));
                 if skip {
                     continue;
                 }
@@ -2575,6 +2604,7 @@ impl eframe::App for Shell {
         self.history_window(&ctx);
         self.replace_preview_window(&ctx);
         self.recipe_frame(&ctx);
+        self.recipe_editor_window(&ctx);
         self.about_window(&ctx);
         self.support_window(&ctx);
         self.encoding_window(&ctx);

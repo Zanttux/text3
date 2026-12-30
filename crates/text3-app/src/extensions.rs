@@ -24,6 +24,7 @@ use text3_app::extinstall::{self, KEPT, MANIFEST, open_plain};
 pub use text3_app::extinstall::{FOLDER, MAX_PACKAGES, valid_id};
 use text3_app::languages::{self, FileError};
 use text3_app::recipes;
+use text3_app::settings::ExtensionsOff;
 use text3_language::user;
 use text3_language::{Lang, UserLanguage};
 
@@ -113,21 +114,43 @@ pub struct PackageLanguage {
     pub language: Arc<UserLanguage>,
 }
 
-/// A package that loaded. The manifest's details are kept for the settings
-/// page (#945); nothing shows them yet.
-#[allow(dead_code)]
+/// A package whose manifest is valid, turned off or not.
 #[derive(Debug, Clone)]
 pub struct Package {
     pub id: String,
     pub manifest: Manifest,
     /// Its recipes for the palette, invalid ones too: picking one says why.
     pub recipes: Vec<recipes::Entry>,
+    /// Its files by kind: languages, themes, recipes.
+    pub counts: [usize; 3],
+    /// Over the files, when [`Options::hash`] asked for it: `None` inside
+    /// when an install would not take the folder as it is.
+    pub hash: Option<Option<extinstall::Hash>>,
+}
+
+/// A folder that is no package Text³ can use (#945).
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Broken {
+    /// The folder's name.
+    pub package: String,
+    /// It is a plain folder with a valid id, so Remove can take it.
+    pub removable: bool,
+}
+
+/// How to read the packages.
+#[derive(Debug, Clone, Default)]
+pub struct Options {
+    /// Packages turned off: only the manifest is used.
+    pub off: ExtensionsOff,
+    /// Hash each package, for the settings page.
+    pub hash: bool,
 }
 
 /// The result of reading the folder.
 #[derive(Debug, Default)]
 pub struct Loaded {
     pub packages: Vec<Package>,
+    pub broken: Vec<Broken>,
     pub languages: Vec<PackageLanguage>,
     pub themes: Vec<ThemeEntry>,
     pub errors: Vec<ExtError>,
@@ -168,6 +191,7 @@ struct PackageScan {
 /// The folder as listed, before anything is read.
 #[derive(Default)]
 pub struct Scan {
+    dir: PathBuf,
     packages: Vec<PackageScan>,
     errors: Vec<ExtError>,
     stamp: Stamp,
@@ -208,7 +232,10 @@ fn sorted_entries(dir: &Path) -> (Vec<PathBuf>, bool) {
 /// Symbolic links are reported and skipped, as are folders deeper than
 /// two levels, past 32 packages and past 64 files in a package.
 pub fn scan(dir: &Path) -> Scan {
-    let mut out = Scan::default();
+    let mut out = Scan {
+        dir: dir.to_owned(),
+        ..Scan::default()
+    };
     match std::fs::symlink_metadata(dir) {
         Ok(meta) if meta.file_type().is_symlink() => {
             out.errors.push(ExtError {
@@ -455,7 +482,7 @@ fn read_manifest(path: &Path) -> Option<Manifest> {
 
 /// Read a scan: manifests, then the files of each valid package. A broken
 /// package or file never stops the others.
-pub fn read(scan: Scan) -> Loaded {
+pub fn read(scan: Scan, options: &Options) -> Loaded {
     let mut out = Loaded {
         errors: scan.errors,
         stamp: scan.stamp,
@@ -470,15 +497,39 @@ pub fn read(scan: Scan) -> Loaded {
             });
             continue;
         };
+        let counts = Kind::ALL.map(|(k, ..)| pkg.files.iter().filter(|f| f.kind == k).count());
+        let hash = pkg
+            .manifest
+            .parent()
+            .filter(|_| options.hash)
+            .map(extinstall::hash_folder);
         let mut found = Vec::new();
-        for f in pkg.files {
-            read_file(&pkg.id, f, &mut found, &mut recipe_bytes, &mut out);
+        if !options.off.has(&pkg.id) {
+            for f in pkg.files {
+                read_file(&pkg.id, f, &mut found, &mut recipe_bytes, &mut out);
+            }
         }
         out.packages.push(Package {
             id: pkg.id,
             manifest,
             recipes: found,
+            counts,
+            hash,
         });
+    }
+    for e in &out.errors {
+        let known = out.packages.iter().any(|p| p.id == e.package)
+            || out.broken.iter().any(|b| b.package == e.package);
+        if !known {
+            let removable = valid_id(&e.package)
+                && extinstall::folder_of(&scan.dir, &e.package)
+                    .and_then(|p| std::fs::symlink_metadata(p).ok())
+                    .is_some_and(|m| m.is_dir());
+            out.broken.push(Broken {
+                package: e.package.clone(),
+                removable,
+            });
+        }
     }
     out
 }
@@ -524,7 +575,7 @@ pub fn version_in(folder: &Path) -> Option<String> {
 
 /// List and read `dir`.
 pub fn load(dir: &Path) -> Loaded {
-    read(scan(dir))
+    read(scan(dir), &Options::default())
 }
 
 /// A theme entry for a package, unless its name could mislead.
@@ -704,6 +755,11 @@ fn read_file(
     out.errors.append(&mut errors);
 }
 
+/// The package of the theme id `ext:<package>/<stem>`.
+pub fn theme_package(id: &str) -> Option<&str> {
+    Some(id.strip_prefix("ext:")?.split_once('/')?.0)
+}
+
 /// The one theme file of the chosen id `ext:<package>/<stem>`, read
 /// before the first frame like a chosen user theme: only that file, and
 /// only when its package's manifest is valid. `None` for any other id.
@@ -752,6 +808,164 @@ mod tests {
     use super::*;
     use std::fs;
     use text3_language::user::ErrorKind;
+
+    /// `examples/extensions/server-config` (#1013): the package people
+    /// copy passes the install check, and each kind of file gets its
+    /// language and colours. Other `.conf` files are left alone.
+    #[test]
+    fn the_example_package_colours_server_files() {
+        use text3_language::{Highlighter, Language, Style};
+        let dir = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../examples/extensions");
+        let info = check_copy(&dir, "server-config").unwrap();
+        assert_eq!((info.languages, info.themes, info.recipes), (3, 0, 0));
+        assert!(extinstall::hash_folder(&dir.join("server-config")).is_some());
+        let l = load(&dir);
+        let langs: Vec<_> = l.languages.iter().map(|p| p.language.clone()).collect();
+        let of = |name: &str| user::detect(&langs, Path::new(name)).map(|l| l.name());
+        for (name, lang) in [
+            ("etc/nginx/nginx.conf", Some("Nginx")),
+            ("site.nginx", Some("Nginx")),
+            (".htaccess", Some("Apache")),
+            ("httpd.conf", Some("Apache")),
+            ("apache2.conf", Some("Apache")),
+            (".env", Some("Dotenv")),
+            (".env.local", Some("Dotenv")),
+            (".env.example", Some("Dotenv")),
+            ("prod.env", Some("Dotenv")),
+            ("my.conf", None),
+            ("environment", None),
+        ] {
+            assert_eq!(of(name), lang, "{name}");
+        }
+        let analyze = |name: &str, text: &str| {
+            let lang = user::detect(&langs, Path::new(name)).unwrap().clone();
+            Highlighter::new()
+                .analyze(Language::User(lang), text.to_owned(), None, None)
+                .unwrap()
+        };
+        let nginx = "server {  # main\n  listen 80;\n  return 301 \"https://a\";\n  \
+                     set_real_ip_from $host;\n  gzip on;\n}\n";
+        for (file, text, styled) in [
+            (
+                "nginx.conf",
+                nginx,
+                &[
+                    ("server", Style::Keyword),
+                    ("# main", Style::Comment),
+                    ("listen", Style::Function),
+                    ("80", Style::Number),
+                    ("\"https://a\"", Style::String),
+                    ("host", Style::Type),
+                ][..],
+            ),
+            (
+                ".htaccess",
+                "# Site\n<IfModule mod_rewrite.c>\nrewriteengine On\nErrorDocument 404 \"no\"\n",
+                &[
+                    ("# Site", Style::Comment),
+                    ("IfModule", Style::Keyword),
+                    ("rewriteengine", Style::Function),
+                    ("\"no\"", Style::String),
+                ],
+            ),
+            (
+                ".env",
+                "# Keys\nexport NAME=\"a b\"\nOTHER='c'\n",
+                &[
+                    ("# Keys", Style::Comment),
+                    ("export", Style::Keyword),
+                    ("\"a b\"", Style::String),
+                    ("'c'", Style::String),
+                ],
+            ),
+        ] {
+            let syntax = analyze(file, text);
+            for (word, style) in styled {
+                assert!(
+                    syntax
+                        .spans()
+                        .iter()
+                        .any(|s| &text[s.range.clone()] == *word && s.style == *style),
+                    "{file}: {word}"
+                );
+            }
+        }
+        let styles = |file: &str, text: &str, word: &str| {
+            let syntax = analyze(file, text);
+            let spans = syntax.spans().iter();
+            spans
+                .filter(|s| text[s.range.clone()].contains(word))
+                .map(|s| s.style)
+                .collect::<Vec<_>>()
+        };
+        let name = "server_name a.example;\n";
+        assert_eq!(styles("nginx.conf", name, "server_name"), [Style::Function]);
+        let path = "include /etc/nginx/mime.types;\nroot /srv/user/http;\n";
+        for word in ["types", "user", "http"] {
+            assert_eq!(styles("nginx.conf", path, word), [], "{word} in a path");
+        }
+        let key = "KEY=\"-----BEGIN\nexport\n-----END\"\nexport A=1\n";
+        assert_eq!(styles(".env", key, "BEGIN\nexport"), [Style::String]);
+        assert_eq!(
+            styles(".env", key, "export"),
+            [Style::String, Style::Keyword]
+        );
+        assert_eq!(of(".env.prod"), Some("Dotenv"));
+        for (file, value) in [
+            (".env", "PASSWORD=abc#123\nCOLOR=#ff0000\n"),
+            (
+                ".htaccess",
+                "RewriteRule ^old$ /page#top [NE] # no comment\n",
+            ),
+            ("nginx.conf", "return 301 https://x.example/#/a;\n"),
+        ] {
+            let comment = analyze(file, value).spans().to_vec();
+            assert!(comment.iter().all(|s| s.style != Style::Comment), "{file}");
+        }
+        assert_eq!(styles(".env", "A=1 # why\n", "# why"), [Style::Comment]);
+        let folds = analyze("nginx.conf", nginx).folds().to_vec();
+        assert!(folds.len() == 1 && folds[0] == (0..5), "{folds:?}");
+    }
+
+    /// The wiki's minimal package (#945) installs as written.
+    #[test]
+    fn the_wiki_example_is_a_valid_package() {
+        let page = include_str!("../../../docs/wiki/Extension-packages.md");
+        let section = page.split("## A minimal package").nth(1).unwrap();
+        let section = section.split("\n## ").next().unwrap();
+        let t = tempfile::tempdir().unwrap();
+        let folder = t.path().join("my-first-pack");
+        // "`path`:", then the file's text in a fence.
+        let parts: Vec<&str> = section.split("```").collect();
+        for [name, text] in parts.as_chunks().0 {
+            let name = name.trim_end().strip_suffix("`:").unwrap();
+            let file = folder.join(name.rsplit('`').next().unwrap());
+            fs::create_dir_all(file.parent().unwrap()).unwrap();
+            fs::write(file, text.trim_start()).unwrap();
+        }
+        let info = check_copy(t.path(), "my-first-pack").unwrap();
+        assert_eq!((info.languages, info.themes, info.recipes), (1, 1, 0));
+        assert_eq!(info.manifest.name, "My first pack");
+    }
+
+    /// A package that is off (#945): its files are counted, not read.
+    #[test]
+    fn a_package_that_is_off_has_only_its_manifest_read() {
+        let t = tempfile::tempdir().unwrap();
+        for id in ["on", "off"] {
+            let themes = pkg(t.path(), id).join("themes");
+            fs::create_dir(&themes).unwrap();
+            fs::write(themes.join("bad.theme"), "?").unwrap();
+        }
+        let mut options = Options::default();
+        options.off.ids.insert("off".into());
+        let l = read(scan(t.path()), &options);
+        assert_eq!(l.packages.len(), 2);
+        assert!(l.packages.iter().all(|p| p.counts == [0, 1, 0]));
+        let wrong: Vec<_> = l.errors.iter().map(|e| e.package.as_str()).collect();
+        assert_eq!(wrong, ["on"]);
+        assert!(l.broken.is_empty());
+    }
 
     const MANIFEST_OK: &str = "format = 1\nname = Demo\nversion = 1.0\n";
 
@@ -1050,7 +1264,7 @@ mod tests {
             let link = link.components().collect::<PathBuf>();
             fs::rename(&link, config.path().join("moved")).unwrap();
             symlink(outside.path().join(swapped), &link).unwrap();
-            let loaded = read(listed);
+            let loaded = read(listed, &Options::default());
             assert!(loaded.themes.is_empty(), "{swapped:?}");
             assert!(!loaded.errors.is_empty(), "{swapped:?}");
         }

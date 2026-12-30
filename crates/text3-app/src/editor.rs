@@ -1116,6 +1116,37 @@ impl Editor {
         })
     }
 
+    /// The first selection that is not empty.
+    pub fn first_selected(&self) -> Option<std::ops::Range<usize>> {
+        self.sels.iter().map(|s| s.range()).find(|r| !r.is_empty())
+    }
+
+    /// The text a recipe's preview runs on (#1030), `range` or the whole
+    /// document, and the line endings around it. `None` when it is longer
+    /// than `max` bytes: nothing is copied then. Those of a long document
+    /// around a selection are not counted, which would read all of it.
+    pub fn preview_input(
+        &self,
+        range: Option<std::ops::Range<usize>>,
+        max: usize,
+    ) -> Option<(String, LineContext)> {
+        let rope = self.doc.rope();
+        let range = range.unwrap_or(0..rope.len_chars());
+        let text = rope.slice(range.clone());
+        if text.len_bytes() > max {
+            return None;
+        }
+        let lines = if rope.len_bytes() <= max {
+            self.line_context(&[range])
+        } else {
+            LineContext {
+                outside: LineEndingCounts::default(),
+                default: self.newline,
+            }
+        };
+        Some((text.into(), lines))
+    }
+
     /// Put a recipe's results back as one undoable edit. Returns false and
     /// changes nothing when the text or selection changed since
     /// [`Self::recipe_input`], or the result equals the input.
