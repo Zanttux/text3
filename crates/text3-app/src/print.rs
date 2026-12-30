@@ -223,6 +223,19 @@ mod tests {
         assert_eq!(d.footer, "Page 1 of 3");
     }
 
+    #[test]
+    fn printed_tabs_follow_selected_width_after_text() {
+        for (tab, blanks) in [(1, 1), (2, 2), (3, 1), (4, 2), (8, 6)] {
+            let mut s = snap("ab\tZ\n");
+            s.tab = tab;
+            let mut src = Source::new(s);
+            src.layout(80, 60, PrintOptions::default(), false);
+            let rows = src.rows(0, PrintOptions::default());
+            let text: String = rows[0].iter().skip(1).map(|r| r.text.as_str()).collect();
+            assert_eq!(text, format!("ab{}Z", " ".repeat(blanks)), "tab {tab}");
+        }
+    }
+
     /// G1 built check (#540): a wrapped line's next rows start where its
     /// text starts, the number column left blank, with or without numbers.
     #[test]

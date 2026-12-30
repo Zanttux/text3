@@ -23,6 +23,7 @@ pub struct Labels {
 }
 
 /// Draw the comparison. Returns a hunk to apply, if one was clicked.
+#[allow(clippy::too_many_arguments)]
 pub fn show(
     ui: &mut egui::Ui,
     diff: &Diff,
@@ -30,6 +31,7 @@ pub fn show(
     right: &str,
     p: &Palette,
     font_size: f32,
+    tab_widths: (usize, usize),
     labels: &Labels,
 ) -> Option<ApplyDir> {
     let font = FontId::monospace(font_size);
@@ -97,6 +99,7 @@ pub fn show(
                 let side = |r: Rect,
                             line: Option<usize>,
                             lines: &[&str],
+                            tab: usize,
                             bg: Option<egui::Color32>,
                             mark: &str,
                             spans: &[Range<usize>],
@@ -121,21 +124,25 @@ pub fn show(
                             p.muted,
                         );
                         let raw = line_text(lines, Some(n));
-                        // Tabs are drawn as four spaces; map char indices.
-                        let shown = |idx: usize| -> usize {
-                            idx + 3 * raw.chars().take(idx).filter(|c| *c == '\t').count()
-                        };
-                        let galley = ui.fonts_mut(|f| {
-                            f.layout_no_wrap(raw.replace('\t', "    "), font.clone(), p.text)
-                        });
+                        let mut job = egui::text::LayoutJob::default();
+                        job.append(
+                            &raw,
+                            0.0,
+                            egui::text::TextFormat::simple(font.clone(), p.text),
+                        );
+                        let space_w = ui.fonts_mut(|f| f.glyph_width(&font, ' '));
+                        let galley = crate::view::layout_tabbed(
+                            ui,
+                            crate::view::tab_job(job, tab.max(1), 0, space_w),
+                        );
                         let origin = pos2(r.min.x + gutter, r.center().y - galley.size().y / 2.0);
                         for span in spans {
                             let x0 = galley
-                                .pos_from_cursor(egui::text::CCursor::new(shown(span.start)))
+                                .pos_from_cursor(egui::text::CCursor::new(span.start))
                                 .min
                                 .x;
                             let x1 = galley
-                                .pos_from_cursor(egui::text::CCursor::new(shown(span.end)))
+                                .pos_from_cursor(egui::text::CCursor::new(span.end))
                                 .min
                                 .x;
                             painter.rect_filled(
@@ -150,8 +157,26 @@ pub fn show(
                         painter.galley(origin, galley, p.text);
                     }
                 };
-                side(lrect, lline, &ll, lbg, lmark, &lspans, del_strong);
-                side(rrect, rline, &rl, rbg, rmark, &rspans, ins_strong);
+                side(
+                    lrect,
+                    lline,
+                    &ll,
+                    tab_widths.0,
+                    lbg,
+                    lmark,
+                    &lspans,
+                    del_strong,
+                );
+                side(
+                    rrect,
+                    rline,
+                    &rl,
+                    tab_widths.1,
+                    rbg,
+                    rmark,
+                    &rspans,
+                    ins_strong,
+                );
                 ui.painter().vline(
                     mrect.center().x,
                     mrect.y_range(),

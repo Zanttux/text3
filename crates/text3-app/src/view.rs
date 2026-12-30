@@ -5,7 +5,7 @@ use eframe::egui::{
     self, Align2, CursorIcon, Event, EventFilter, FontId, Galley, ImeEvent, Key, Pos2, Rect, Sense,
     Stroke, Ui, Vec2, pos2, text::CCursor, vec2,
 };
-use std::sync::Arc;
+use std::{cell::RefCell, rc::Rc, sync::Arc};
 use text3_app::syntax::CharSpan;
 use text3_app::{Command, Editor};
 use text3_core::selection::{LineAt, LineSpan, LineWalker, line_content_end};
@@ -319,6 +319,17 @@ fn suggestion_button(ui: &mut Ui, word: &str) -> egui::Response {
 /// vertices than the GPU accepts.
 pub(crate) const LONG_LINE: usize = 4096;
 
+type LongColumns = Rc<
+    RefCell<
+        Vec<(
+            text3_core::Revision,
+            usize,
+            usize,
+            text3_core::wrap::ColumnIndex,
+        )>,
+    >,
+>;
+
 /// A laid-out display row: chars `from..to` of the document, drawn
 /// `x` points right of the text origin (non-zero only for clipped long
 /// lines).
@@ -335,8 +346,16 @@ impl RowLayout {
     /// to the nearest caret boundary; shifting half a monospace cell left
     /// instead finds the character whose cell contains the pointer.
     fn character_at(&self, x: f32, char_w: f32, last: bool) -> usize {
+        let local_x = x - self.x;
+        if let Some(row) = self.galley.rows.first() {
+            for (i, glyph) in row.row.glyphs.iter().enumerate() {
+                if glyph.chr == '\t' && (glyph.pos.x..glyph.max_x()).contains(&local_x) {
+                    return (self.from + i).min(self.to);
+                }
+            }
+        }
         let cursor = self.galley.cursor_from_pos(vec2(
-            (x - self.x - char_w / 2.0).max(0.0),
+            (local_x - char_w / 2.0).max(0.0),
             self.galley.size().y / 2.0,
         ));
         // A wrapped row's end belongs to the next row. Empty rows remain
@@ -348,6 +367,39 @@ impl RowLayout {
         };
         (self.from + cursor.index.0).min(end)
     }
+}
+
+/// Correct egui's caret and hit-test cell for a tab after its layout
+/// section has moved the following text to the configured stop. The tab
+/// has no ink, so the existing text mesh remains in place.
+pub(crate) fn layout_tabbed(ui: &Ui, job: egui::text::LayoutJob) -> Arc<Galley> {
+    let tabs = job.text.contains('\t');
+    let leading_only = job.text.starts_with('\t') && !job.text[1..].contains('\t');
+    let mut galley = ui.fonts_mut(|f| f.layout_job(job));
+    if tabs {
+        if leading_only {
+            if let Some(first) = Arc::make_mut(&mut galley).rows.first_mut()
+                && let Some(tab) = Arc::make_mut(&mut first.row).glyphs.first_mut()
+            {
+                let end = tab.max_x();
+                tab.pos.x = 0.0;
+                tab.advance_width = end;
+            }
+            return galley;
+        }
+        for placed in &mut Arc::make_mut(&mut galley).rows {
+            let mut end = 0.0;
+            for glyph in &mut Arc::make_mut(&mut placed.row).glyphs {
+                if glyph.chr == '\t' {
+                    let next = glyph.max_x();
+                    glyph.pos.x = end;
+                    glyph.advance_width = next - end;
+                }
+                end = glyph.max_x();
+            }
+        }
+    }
+    galley
 }
 
 /// Wrapping a document afresh (first wrap, new width, folds toggled) runs
@@ -367,6 +419,7 @@ struct WrapState {
     rev: text3_core::Revision,
     folds: text3_core::folding::FoldMap,
     cols: usize,
+    tab: usize,
     map: Arc<text3_core::wrap::RowMap>,
 }
 
@@ -376,6 +429,7 @@ struct WrapJob {
     rev: text3_core::Revision,
     folds: text3_core::folding::FoldMap,
     cols: usize,
+    tab: usize,
     rx: std::sync::mpsc::Receiver<WrapState>,
     /// Set when the job is no longer wanted (replaced by one for another
     /// width or folds, or the view goes): its wrap stops within a line
@@ -420,6 +474,7 @@ const WINDOW_CHARS: usize = 1 << 18;
 struct Window {
     rev: text3_core::Revision,
     cols: usize,
+    tab: usize,
     folds: text3_core::folding::FoldMap,
     lines: usize,
     start: usize,
@@ -442,6 +497,7 @@ impl Window {
         rev: text3_core::Revision,
         folds: text3_core::folding::FoldMap,
         cols: usize,
+        tab: usize,
         anchor: usize,
         screen: usize,
     ) -> Option<Self> {
@@ -470,13 +526,14 @@ impl Window {
         {
             return None;
         }
-        let map = text3_core::wrap::RowMap::build_lines(rope, &folds, cols, start..end);
+        let map = text3_core::wrap::RowMap::build_lines_tab(rope, &folds, cols, tab, start..end);
         let base = folds.rows(start);
         let est = folds.rows(end) - base;
         let count = folds.rows(lines) - est + map.len();
         Some(Self {
             rev,
             cols,
+            tab,
             folds,
             lines,
             start,
@@ -649,6 +706,9 @@ pub struct EditorView {
     column_mode: Option<ColumnMode>,
     /// Widest line seen so far, for the horizontal scroll extent.
     max_width: f32,
+    display_tab: usize,
+    /// Sparse column maps for recently shown clipped lines.
+    long_columns: LongColumns,
     focus_requested: bool,
     reveal_requested: bool,
     /// The scroll offset a Page Up/Down (in the pass egui runs again at
@@ -750,7 +810,7 @@ enum Typed {
 }
 
 /// What the cached minimap mesh depends on.
-type MiniKey = (text3_core::Revision, usize, u32, usize, usize, usize);
+type MiniKey = (text3_core::Revision, usize, u32, usize, usize, usize, usize);
 
 /// Minimap strip width (points), its row pitch and block height.
 const MINI_W: f32 = 80.0;
@@ -920,7 +980,7 @@ impl EditorView {
         let current = self
             .wrap_cache
             .as_ref()
-            .is_some_and(|c| c.rev == rev && c.cols == cols && c.folds == folds);
+            .is_some_and(|c| c.rev == rev && c.cols == cols && c.tab == tab && c.folds == folds);
         if current {
             self.wrap_job = None;
             // Rows an edit left to wrap later: a part each frame without
@@ -940,16 +1000,22 @@ impl EditorView {
         } else if doc.len_chars() <= WRAP_SYNC_CHARS {
             self.wrap_job = None;
             self.wrap_cache = Some(WrapState {
-                map: Arc::new(text3_core::wrap::RowMap::build(doc.rope(), &folds, cols)),
+                map: Arc::new(text3_core::wrap::RowMap::build_tab(
+                    doc.rope(),
+                    &folds,
+                    cols,
+                    tab,
+                )),
                 rope: doc.rope().clone(),
                 rev,
                 folds: folds.clone(),
                 cols,
+                tab,
             });
         } else if !self
             .wrap_job
             .as_ref()
-            .is_some_and(|j| j.cols == cols && (j.folds == folds || j.rev != rev))
+            .is_some_and(|j| j.cols == cols && j.tab == tab && (j.folds == folds || j.rev != rev))
         {
             // Large: build on a thread; meanwhile the rows already there
             // (an older width) or plain lines are shown. A job for an
@@ -960,7 +1026,8 @@ impl EditorView {
             let cancel = Arc::new(std::sync::atomic::AtomicBool::new(false));
             let stop = cancel.clone();
             let work = move || {
-                let Some(map) = text3_core::wrap::RowMap::build_unless(&rope, &f, cols, &stop)
+                let Some(map) =
+                    text3_core::wrap::RowMap::build_unless_tab(&rope, &f, cols, tab, &stop)
                 else {
                     return;
                 };
@@ -971,6 +1038,7 @@ impl EditorView {
                         rev,
                         folds: f,
                         cols,
+                        tab,
                         map,
                     })
                     .is_ok()
@@ -997,6 +1065,7 @@ impl EditorView {
                 rev,
                 folds: folds.clone(),
                 cols,
+                tab,
                 rx,
                 cancel,
             });
@@ -1004,8 +1073,10 @@ impl EditorView {
         match &self.wrap_cache {
             // Rows for an older width are still right for this text and
             // these folds (edits are applied above), just not re-flowed yet.
-            Some(c) if c.rev == rev && c.folds == folds => Rows::Wrap(c.map.clone()),
-            _ => self.window(editor, folds, cols),
+            Some(c) if c.rev == rev && c.tab == tab && c.folds == folds => {
+                Rows::Wrap(c.map.clone())
+            }
+            _ => self.window(editor, folds, cols, tab),
         }
     }
 
@@ -1018,6 +1089,7 @@ impl EditorView {
         editor: &Editor,
         folds: text3_core::folding::FoldMap,
         cols: usize,
+        tab: usize,
     ) -> Rows {
         let doc = editor.document();
         let rev = doc.revision();
@@ -1026,13 +1098,14 @@ impl EditorView {
         let fits = |w: &Window| {
             w.rev == rev
                 && w.cols == cols
+                && w.tab == tab
                 && w.folds == folds
                 && (w.start == 0 || anchor >= w.start + screen)
                 && (w.end == w.lines || anchor + screen * 3 / 2 < w.end)
         };
         if !self.window.as_deref().is_some_and(fits) {
-            self.window =
-                Window::new(doc.rope(), rev, folds.clone(), cols, anchor, screen).map(Arc::new);
+            self.window = Window::new(doc.rope(), rev, folds.clone(), cols, tab, anchor, screen)
+                .map(Arc::new);
         }
         match &self.window {
             Some(w) => Rows::Partial(w.clone()),
@@ -1202,6 +1275,7 @@ impl EditorView {
             std::ptr::from_ref(palette) as usize,
             syntax.len(),
             total,
+            tab,
         );
         let mesh = match &self.minimap_cache {
             Some((k, m)) if *k == key => m.clone(),
@@ -1337,7 +1411,17 @@ impl EditorView {
         // edits.
         let spelling_rev = editor.document().revision();
         let font = FontId::monospace(opts.font_size);
-        let (row_h, char_w) = ui.fonts_mut(|f| (f.row_height(&font), f.glyph_width(&font, '0')));
+        if self.display_tab != opts.tab_width.max(1) {
+            self.max_width = 0.0;
+            self.display_tab = opts.tab_width.max(1);
+        }
+        let (row_h, char_w, space_w) = ui.fonts_mut(|f| {
+            (
+                f.row_height(&font),
+                f.glyph_width(&font, '0'),
+                f.glyph_width(&font, ' '),
+            )
+        });
         let palette = theme::palette(ui.ctx());
         let id = ui.make_persistent_id("text3-editor");
         self.widget_id = Some(id);
@@ -1483,13 +1567,20 @@ impl EditorView {
                 let start = rope.line_to_char(line);
                 let end = line_content_end(rope, line);
                 let text = rope.slice(start..end).to_string();
-                let job = line_job(text, start, syntax, &font, palette);
-                ui.fonts_mut(|f| f.layout_job(job))
+                let job = tab_job(
+                    line_job(text, start, syntax, &font, palette),
+                    tab,
+                    0,
+                    space_w,
+                );
+                layout_tabbed(ui, job)
             };
             // Columns in view, for clipping very long unwrapped lines.
             let view_col0 = (((viewport.min.x - gutter_w) / char_w).floor().max(0.0) as usize)
                 .saturating_sub(8);
             let view_cols = (viewport.width() / char_w).ceil() as usize + 16;
+            let long_columns = Rc::clone(&self.long_columns);
+            let revision = editor.document().revision();
             // One display row of the line at `span`, clipped to the
             // visible columns when the (unwrapped) line is very long.
             let layout_line = |ui: &Ui, seg: Seg, at: LineAt| -> RowLayout {
@@ -1502,16 +1593,42 @@ impl EditorView {
                     .map_or(content_end, |e| (start + e).min(content_end));
                 let clipped = seg.end.is_none() && to - from > LONG_LINE;
                 let mut x = 0.0;
+                let mut initial_col = 0;
                 if clipped {
-                    let c0 = view_col0.min(to - start);
+                    let mut cache = long_columns.borrow_mut();
+                    let slot = cache.iter().position(|(r, line, width, _)| {
+                        *r == revision && *line == seg.line && *width == tab
+                    });
+                    let index = if let Some(slot) = slot {
+                        &cache[slot].3
+                    } else {
+                        cache.retain(|(r, _, width, _)| *r == revision && *width == tab);
+                        if cache.len() == 8 {
+                            cache.remove(0);
+                        }
+                        cache.push((
+                            revision,
+                            seg.line,
+                            tab,
+                            text3_core::wrap::ColumnIndex::new(at.text.slice(..to - start), tab),
+                        ));
+                        &cache.last().expect("inserted long line").3
+                    };
+                    let (c0, col) = index.prefix_at(at.text.slice(..to - start), view_col0, tab);
                     from = start + c0;
                     to = (from + view_cols).min(content_end);
-                    x = c0 as f32 * char_w;
+                    initial_col = col;
+                    x = col as f32 * char_w;
                 }
                 let text = at.text.slice(from - start..to - start).to_string();
-                let job = line_job(text, from, syntax, &font, palette);
+                let job = tab_job(
+                    line_job(text, from, syntax, &font, palette),
+                    tab,
+                    initial_col,
+                    space_w,
+                );
                 RowLayout {
-                    galley: ui.fonts_mut(|f| f.layout_job(job)),
+                    galley: layout_tabbed(ui, job),
                     from,
                     to,
                     x,
@@ -2351,7 +2468,13 @@ impl EditorView {
                     }
                 }
                 self.max_width = self.max_width.max(if clipped {
-                    (content_end - line_start) as f32 * char_w
+                    long_columns
+                        .borrow()
+                        .iter()
+                        .find(|(r, l, w, _)| *r == revision && *l == line && *w == tab)
+                        .map_or(dx + galley.size().x, |(_, _, _, i)| {
+                            i.width() as f32 * char_w
+                        })
                 } else {
                     galley.size().x
                 });
@@ -2809,7 +2932,20 @@ impl EditorView {
                     layout(ui, line, editor)
                 } else {
                     let text = rope.slice(start..end).to_string();
-                    ui.fonts_mut(|f| f.layout_job(line_job(text, start, syntax, &font, palette)))
+                    let col = text3_core::wrap::columns_after(
+                        &rope.slice(line_start..start).to_string(),
+                        0,
+                        tab,
+                    );
+                    layout_tabbed(
+                        ui,
+                        tab_job(
+                            line_job(text, start, syntax, &font, palette),
+                            tab,
+                            col,
+                            space_w,
+                        ),
+                    )
                 };
                 let col = sel.head.clamp(start, end) - start;
                 let head = CCursor::new(col.min(end - start));
@@ -3363,9 +3499,156 @@ fn line_job(
     job
 }
 
+/// egui gives every tab four spaces. A section's leading space adjusts
+/// that invisible glyph's advance while keeping one glyph per document
+/// character, so caret, hit testing, selection and AccessKit share it.
+pub(crate) fn tab_job(
+    mut job: egui::text::LayoutJob,
+    tab: usize,
+    mut col: usize,
+    space_w: f32,
+) -> egui::text::LayoutJob {
+    let tab = tab.max(1);
+    if !job.text.contains('\t') {
+        return job;
+    }
+    if job.text.starts_with('\t') && !job.text[1..].contains('\t') {
+        if let Some(first) = job.sections.first_mut() {
+            first.leading_space += ((tab - col % tab) as f32 - 4.0) * space_w;
+        }
+        return job;
+    }
+    let mut out = egui::text::LayoutJob::default();
+    for section in &job.sections {
+        let text = &job.text[section.byte_range.start.0..section.byte_range.end.0];
+        let mut rest = text;
+        let mut leading = section.leading_space;
+        while let Some(at) = rest.find('\t') {
+            let before = &rest[..at];
+            if !before.is_empty() {
+                out.append(before, leading, section.format.clone());
+                leading = 0.0;
+                col = text3_core::wrap::columns_after(before, col, tab);
+            }
+            let width = tab - col % tab;
+            out.append(
+                "\t",
+                leading + (width as f32 - 4.0) * space_w,
+                section.format.clone(),
+            );
+            leading = 0.0;
+            col += width;
+            rest = &rest[at + 1..];
+        }
+        if !rest.is_empty() || out.sections.is_empty() {
+            out.append(rest, leading, section.format.clone());
+            col = text3_core::wrap::columns_after(rest, col, tab);
+        }
+    }
+    out
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn tab_width_controls_view_carets_and_pointer_after_text() {
+        let ctx = egui::Context::default();
+        let mut out = ctx.run_ui(egui::RawInput::default(), |ui| {
+            let font = FontId::monospace(16.0);
+            let cell = ui.fonts_mut(|f| f.glyph_width(&font, '0'));
+            let space = ui.fonts_mut(|f| f.glyph_width(&font, ' '));
+            for (tab, first, second) in [(1, 3, 5), (2, 4, 6), (3, 3, 6), (4, 4, 8), (8, 8, 16)] {
+                let job = line_job("ab\tc\tz".into(), 0, &[], &font, &theme::DARK);
+                let galley = layout_tabbed(ui, tab_job(job, tab, 0, space));
+                assert_eq!(galley.text(), "ab\tc\tz", "tab {tab}");
+                let x = |i| galley.pos_from_cursor(CCursor::new(i)).min.x;
+                assert!(
+                    (x(2) - 2.0 * cell).abs() < 0.75,
+                    "tab {tab}: before first {} vs {}",
+                    x(2),
+                    2.0 * cell
+                );
+                assert!(
+                    (x(3) - first as f32 * cell).abs() < 0.7,
+                    "tab {tab}: after first"
+                );
+                assert!((x(4) - (first + 1) as f32 * cell).abs() < 0.7);
+                assert!(
+                    (x(5) - second as f32 * cell).abs() < 0.8,
+                    "tab {tab}: after second"
+                );
+                let tab_middle = (x(2) + x(3)) / 2.0;
+                let row = RowLayout {
+                    galley,
+                    from: 0,
+                    to: 6,
+                    x: 0.0,
+                    clipped: false,
+                };
+                assert_eq!(row.character_at(tab_middle, cell, true), 2);
+                let job = line_job("\txyz".into(), 0, &[], &font, &theme::DARK);
+                let leading = layout_tabbed(ui, tab_job(job, tab, 0, space));
+                let after = leading.pos_from_cursor(CCursor::new(1)).min.x;
+                assert!((after - tab as f32 * cell).abs() < 0.8, "leading tab {tab}");
+            }
+        });
+        out.textures_delta.clear();
+    }
+
+    #[test]
+    fn clipped_tab_row_keeps_its_original_stop() {
+        let text = format!("{}\txy", "a".repeat(LONG_LINE));
+        let rope = ropey::Rope::from_str(&text);
+        let (from, col) = text3_core::wrap::prefix_at_column(rope.slice(..), LONG_LINE, 3);
+        assert_eq!((from, col), (LONG_LINE, LONG_LINE));
+        let ctx = egui::Context::default();
+        let mut out = ctx.run_ui(egui::RawInput::default(), |ui| {
+            let font = FontId::monospace(16.0);
+            let space = ui.fonts_mut(|f| f.glyph_width(&font, ' '));
+            let job = line_job(text[from..].to_owned(), from, &[], &font, &theme::DARK);
+            let galley = layout_tabbed(ui, tab_job(job, 3, col, space));
+            let after = galley.pos_from_cursor(CCursor::new(1)).min.x;
+            let expected = (3 - LONG_LINE % 3) as f32 * space;
+            assert!((after - expected).abs() < 0.4, "{after} vs {expected}");
+        });
+        out.textures_delta.clear();
+    }
+
+    #[test]
+    fn clipped_tab_line_exposes_its_full_horizontal_extent() {
+        let mut p = Probe::new(&"\t".repeat(LONG_LINE + 1), false, SCREEN);
+        p.opts.tab_width = 8;
+        p.frame(Vec::new());
+        let cell = p
+            .ctx
+            .fonts_mut(|f| f.glyph_width(&FontId::monospace(16.0), '0'));
+        assert!(p.view.max_width >= (LONG_LINE + 1) as f32 * 8.0 * cell);
+    }
+
+    #[test]
+    fn editor_view_caret_reaches_configured_tab_stops_with_wrap_on_or_off() {
+        for wrap in [false, true] {
+            for (tab, stop) in [(1, 3), (2, 4), (3, 3), (4, 4), (8, 8)] {
+                let mut p = Probe::new("ab\tc\tz\n", wrap, SCREEN);
+                p.opts.tab_width = tab;
+                p.place(0, 2);
+                let before = p.caret_x();
+                p.place(0, 3);
+                let after = p.caret_x();
+                let cell = p
+                    .ctx
+                    .fonts_mut(|f| f.glyph_width(&FontId::monospace(16.0), '0'));
+                let expected = (stop - 2) as f32 * cell;
+                assert!(
+                    ((after - before) - expected).abs() < 0.8,
+                    "wrap {wrap}, tab {tab}: {} vs {expected}",
+                    after - before
+                );
+            }
+        }
+    }
 
     /// The bookmark dot touches neither the change bar nor the line
     /// number (#899), also in the narrowest font at the smallest size
@@ -4784,7 +5067,7 @@ mod tests {
         ] {
             let full = text3_core::wrap::RowMap::build(&rope, &folds, 7);
             for anchor in [0, 2, 30, 45, 50, 60, 72, 119, 120] {
-                let Some(w) = Window::new(&rope, rev, folds.clone(), 7, anchor, 5) else {
+                let Some(w) = Window::new(&rope, rev, folds.clone(), 7, 4, anchor, 5) else {
                     panic!("no window at {anchor}");
                 };
                 assert!(!folds.is_hidden(w.start), "starts on a visible line");

@@ -395,6 +395,29 @@ fn pagedown_frame_times() {
     );
 }
 
+/// Headless frame cost while drawing tabs in ordinary indented lines (#1141).
+#[test]
+#[ignore = "measurement; run with --release --ignored --nocapture"]
+fn tab_indented_frame_times() {
+    let mut contents = String::new();
+    while contents.len() < 1 << 20 {
+        contents.push_str("\t\tlet value\t= item + count;\n");
+    }
+    let settings = Settings {
+        tab_width: 8,
+        ..Settings::default()
+    };
+    let mut h = Harness::with_file("indented.rs", &contents, settings);
+    report(
+        "tab-indented Page Down ui",
+        (0..100).map(|_| h.key(Key::PageDown).ui).collect(),
+    );
+    report(
+        "tab-indented pointer move ui",
+        (0..100).map(|i| h.pointer_move(i).ui).collect(),
+    );
+}
+
 /// One very long line, unwrapped: every frame draws only the columns in
 /// view (`LONG_LINE` clipping), so a frame must not cost time in the
 /// line's length (#311 review). 10 MB and 100 MB, 200 pointer moves and
