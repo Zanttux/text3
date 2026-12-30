@@ -3,8 +3,8 @@
 extensions' .zip files (English only, owner decision #105).
 Brand: docs/BRAND.md (neutral white/gray surfaces, ink text, ochre only for
 the mark, the one download button and rank-1 discs, green only in links,
-system fonts, no slogans). Design: #918. No JavaScript and no request to
-any other site (PRIVACY.md); scripts/test_website_build.py checks both.
+system fonts, no slogans). Design: #918. No JavaScript but gallery.js on the
+themes page, which is whole without it, and no request to any other site (PRIVACY.md); scripts/test_website_build.py checks both.
 Run: python3 website/build.py"""
 import html
 import json
@@ -83,6 +83,50 @@ def has_files(tag):
         if err.code == 404:
             return False
         raise
+
+
+def graphql(query, variables):
+    """GitHub's answer to a GraphQL query; needs GITHUB_TOKEN."""
+    req = urllib.request.Request(
+        "https://api.github.com/graphql", json.dumps({"query": query, "variables": variables}).encode(),
+        {"User-Agent": USER_AGENT, "Authorization": "Bearer " + os.environ["GITHUB_TOKEN"]})
+    with urllib.request.urlopen(req, timeout=30) as r:
+        return json.load(r)["data"]
+
+
+LIKES = """query($n: Int!, $after: String) { repository(owner: "Zanttux", name: "text3") { discussion(number: $n) {
+comments(first: 100, after: $after) { pageInfo { hasNextPage endCursor }
+nodes { databaseId reactionGroups { content reactors { totalCount } } } } } } }"""
+
+
+def likes(discussion, comments):
+    """{comment: its thumbs-up} for the `comments` of a discussion, or {}
+    when GitHub does not answer: the page is built without counts then."""
+    found, after = {}, None
+    try:
+        while True:
+            page = graphql(LIKES, {"n": discussion, "after": after})["repository"]["discussion"]["comments"]
+            for c in page["nodes"]:
+                if c["databaseId"] in comments:
+                    found[c["databaseId"]] = sum(
+                        g["reactors"]["totalCount"] for g in c["reactionGroups"] if g["content"] == "THUMBS_UP")
+            after = page["pageInfo"]["endCursor"]
+            if not page["pageInfo"]["hasNextPage"]:
+                return found
+    except (OSError, KeyError, TypeError, ValueError) as err:
+        print(f"website/build.py: no likes from GitHub ({type(err).__name__})", file=sys.stderr)
+        return {}
+
+
+def add_likes(themes):
+    """Each theme's comment link and likes, from themes.json and GitHub."""
+    about = gallery.data()
+    ids = {t: about["themes"].get(t.file, {}).get("comment") for t in themes}
+    counts = likes(about["discussion"], set(filter(None, ids.values()))) if any(ids.values()) else {}
+    for t, id in ids.items():
+        if id:
+            t.comment = f"{REPO}/discussions/{int(about['discussion'])}#discussioncomment-{int(id)}"
+            t.likes = counts.get(id, 0)
 
 
 def git(*args):
@@ -678,6 +722,7 @@ def main():
         print(f"website/build.py: {tag} lacks a file of DL_FILES; the cards link the release page",
               file=sys.stderr)
     themes = usable_themes()
+    add_likes(themes)
     packages = usable_extensions()
     sizes = extensions.pack(packages, os.path.join(HERE, "extensions"))
     for out, text in (("index.html", page(T["en"], tag, direct=direct)),

@@ -117,12 +117,19 @@ class Page(unittest.TestCase):
         for t in themes:
             self.assertIn(f'href="themes/{t.file}" download', page)
         self.assertEqual(page.count("<h1>"), 1)
-        self.assertNotIn("<script", page)
+        # One script, ours; the page is whole without it (#1154).
+        self.assertEqual(re.findall(r"<script[^>]*>", page), ['<script src="gallery.js" defer>'])
+        for other in (build.page(build.T["en"], "v1.2.3"), build.extensions_page(build.T["en"], [], {}, "v1.2.3")):
+            self.assertNotIn("<script", other)
+        self.assertNotRegex(page, r'(?:src|action)="(?:https?:)?//')
         self.assertNotIn("url(", page)
         self.assertIn('href="./#speed"', page)
-        # The themes come first (#1148): only the title and a link before them.
-        top = page[page.index("<h1>"):page.index('<ul class="themes">')]
-        self.assertEqual(re.sub(r"<[^>]*>", " ", top).split(), ["Themes", "How", "to", "install"])
+        # A theme comes first (#1148), and what needs the script starts hidden.
+        self.assertLess(page.index('class="stage"'), page.index('<ul class="wall"'))
+        self.assertLess(page.index('<ul class="wall"'), page.index('id="install"'))
+        for part in ('<div class="tools" hidden>', '<div class="steer" hidden>'):
+            self.assertIn(part, page)
+        self.assertEqual(page.count('<button type="button" class="try" hidden'), len(themes))
         self.assertIn('<section id="install">', page)
         self.assertIn('<link rel="canonical" href="https://text3.app/themes.html">', page)
         self.assertIn('href="themes.html"', build.page(build.T["en"], "v1.2.3"))
@@ -130,7 +137,8 @@ class Page(unittest.TestCase):
     def test_the_preview(self):
         t = parse(GOOD.replace("keyword = #d3a1f5", "keyword = #d3a1f5 bold italic"))
         out = gallery.preview(t)
-        self.assertIn('class="p-keyword bold italic"', out)
+        self.assertIn("--w-keyword:700;--i-keyword:italic", out)
+        self.assertNotIn("--u-keyword", out)
         # Every syntax colour is in the code, and style.css draws it.
         with open(os.path.join(ROOT, "website", "style.css"), encoding="utf-8") as f:
             css = f.read()
@@ -141,7 +149,7 @@ class Page(unittest.TestCase):
             self.assertIn(key, gallery.PREVIEW)
         # Only checked colours and the lengths of our own words.
         for style in re.findall(r'style="([^"]*)"', out):
-            self.assertRegex(style, r"\A(--p-[a-z-]+:#[0-9a-f]{6}(;|\Z))+\Z|\Awidth:[0-9]+px\Z")
+            self.assertRegex(style, r"\A(--p-[a-z-]+:#[0-9a-f]{6}(;|\Z)|--[wiu]-[a-z]+:(700|italic|underline)(;|\Z))+\Z|\Awidth:[0-9]+px\Z")
         # As in the app, marks between words are muted; words are not.
         plain = re.sub(r"<span class=.*?</span>", "", re.search(r'<div class="pv-code">(.*?)</div>', out)[1])
         self.assertNotRegex(re.sub(r"<[^>]*>|&[a-z#0-9]+;", "", plain), r"[^\w\s]")
@@ -153,7 +161,7 @@ class Page(unittest.TestCase):
         light = GOOD.replace("dark = true", "dark = false")
         def kinds(some):
             return "".join("D" if t.dark else "L" for t in gallery.arranged([parse(x) for x in some]))
-        self.assertEqual(kinds([GOOD] * 3 + [light] * 3), "LDDLLD")
+        self.assertEqual(kinds([GOOD] * 3 + [light] * 3), "LDLDLD")
         self.assertEqual(kinds([GOOD] * 3 + [light]), "LDDD")
         self.assertEqual(kinds([]), "")
 
@@ -167,17 +175,63 @@ class Page(unittest.TestCase):
 
     def test_names_are_escaped(self):
         t = parse(GOOD.replace("Plum Dusk", "<b>&\"'").replace("Text³ project", "<script>x</script>"))
-        out = gallery.card(t)
+        out = gallery.card(t) + gallery.stage(t)
         self.assertNotIn("<b>", out)
         self.assertNotIn("<script", out)
         self.assertIn("&lt;b&gt;&amp;&quot;&#x27;", out)
+
+    def test_likes_and_dates(self):
+        t = parse(GOOD)
+        self.assertNotIn("Like", gallery.card(t))  # No comment to like yet.
+        t.comment = "https://github.com/Zanttux/text3/discussions/1#discussioncomment-2"
+        self.assertRegex(gallery.card(t), r'#discussioncomment-2">Like<span class="gh-word"> on GitHub</span><span class="vh">, Plum Dusk</span>')
+        t.likes = 1
+        self.assertIn('Like<span class="gh-word"> on GitHub</span> · 1<span class="vh"> like, Plum Dusk</span>', gallery.card(t))
+        t.likes = 3
+        self.assertIn('Like<span class="gh-word"> on GitHub</span> · 3<span class="vh"> likes, Plum Dusk</span>', gallery.card(t))
+        # A sort is offered only when it sorts.
+        def sorts(*themes):
+            return re.findall(r"<option value=\"(\w+)\"", gallery.content(list(themes), "r"))
+        a, b = parse(GOOD), parse(GOOD.replace("Plum Dusk", "Other"), "y.theme")
+        a.added = b.added = "2026-12-30"
+        self.assertEqual(sorts(a, b), ["mixed", "name"])
+        b.added = "2026-12-31"
+        self.assertEqual(sorts(a, b), ["mixed", "name", "newest"])
+        b.likes = 1
+        self.assertEqual(sorts(a, b), ["mixed", "name", "newest", "liked"])
+
+    def test_the_data_file(self):
+        themes = gallery.checked()
+        self.assertEqual(sorted(gallery.data()["themes"]), sorted(t.file for t in themes))
+        self.assertIn(gallery.data()["lead"], [t.file for t in themes])
+        for t in themes:
+            self.assertRegex(t.added, r"\A20\d\d-\d\d-\d\d\Z")
+        ids = [t["comment"] for t in gallery.data()["themes"].values()]
+        self.assertEqual(len(set(ids)), len(themes))
+        self.assertTrue(all(type(id) is int and id > 0 for id in ids))
+
+    def test_only_thumbs_up_on_our_comments_count(self):
+        answers = [{"nodes": [{"databaseId": 7, "reactionGroups": [
+                        {"content": "THUMBS_UP", "reactors": {"totalCount": 3}},
+                        {"content": "HEART", "reactors": {"totalCount": 9}}]}],
+                    "pageInfo": {"hasNextPage": True, "endCursor": "x"}},
+                   {"nodes": [{"databaseId": 8, "reactionGroups": []}, {"databaseId": 9, "reactionGroups": [
+                        {"content": "THUMBS_UP", "reactors": {"totalCount": 5}}]}],
+                    "pageInfo": {"hasNextPage": False, "endCursor": None}}]
+        with mock.patch.object(build, "graphql", side_effect=[
+                {"repository": {"discussion": {"comments": c}}} for c in answers]) as asked:
+            self.assertEqual(build.likes(5, {7, 8}), {7: 3, 8: 0})
+        self.assertEqual(asked.call_count, 2)
+        # No answer: no counts, and the site is still built.
+        with mock.patch.object(build, "graphql", side_effect=OSError("down")), mock.patch("sys.stderr"):
+            self.assertEqual(build.likes(5, {7}), {})
 
     def test_published_and_the_form_offers_the_licences(self):
         def read(*path):
             with open(os.path.join(ROOT, *path), encoding="utf-8") as f:
                 return f.read()
         workflow = read(".github", "workflows", "pages.yml")
-        for text in ("- themes/**", "website/themes.html", "cp themes/*.theme _site/themes/"):
+        for text in ("- themes/**", "website/themes.html", "website/gallery.js", "cp themes/*.theme _site/themes/", "schedule:", "discussions: read"):
             self.assertIn(text, workflow)
         form = read(".github", "ISSUE_TEMPLATE", "share-theme.yml")
         self.assertEqual(re.findall(r"^        - ([A-Z][\w.-]+)$", form, re.M), list(gallery.LICENCES))
