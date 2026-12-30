@@ -1,0 +1,113 @@
+//! The keys after a mouse click in a floating window.
+
+use super::*;
+
+struct App {
+    _d: tempfile::TempDir,
+    s: Shell,
+    ctx: egui::Context,
+    frame: eframe::Frame,
+}
+
+impl App {
+    fn new() -> Self {
+        let d = tempfile::tempdir().unwrap();
+        let mut s = Shell::new(
+            Workspace::new(None),
+            Localizer::new(&["en-US"]).unwrap(),
+            Vec::new(),
+            0,
+            None,
+            Settings::default(),
+            Some(d.path().to_owned()),
+        );
+        s.editor_mut().replace_range(0..0, "text");
+        let ctx = egui::Context::default();
+        crate::theme::install(&ctx);
+        App {
+            _d: d,
+            s,
+            ctx,
+            frame: eframe::Frame::_new_kittest(),
+        }
+    }
+
+    fn events(&mut self, events: Vec<egui::Event>) {
+        let input = egui::RawInput {
+            screen_rect: Some(egui::Rect::from_min_size(
+                egui::Pos2::ZERO,
+                egui::vec2(900.0, 700.0),
+            )),
+            events,
+            ..Default::default()
+        };
+        let (s, frame) = (&mut self.s, &mut self.frame);
+        let mut out = self.ctx.run_ui(input, |ui| eframe::App::ui(s, ui, frame));
+        out.textures_delta.clear();
+    }
+
+    fn settle(&mut self) {
+        for _ in 0..4 {
+            self.events(Vec::new());
+        }
+    }
+
+    fn click(&mut self, pos: egui::Pos2) {
+        self.events(vec![egui::Event::PointerMoved(pos)]);
+        for pressed in [true, false] {
+            self.events(vec![egui::Event::PointerButton {
+                pos,
+                button: egui::PointerButton::Primary,
+                pressed,
+                modifiers: egui::Modifiers::NONE,
+            }]);
+        }
+        self.settle();
+    }
+
+    fn run(&mut self, action: MenuAction) {
+        let ctx = self.ctx.clone();
+        self.s.dispatch(action, &ctx);
+        self.settle();
+    }
+}
+
+#[test]
+fn after_a_click_in_a_window_the_keys_are_the_windows() {
+    // The Recipe Editor has tests of its own.
+    for open in [MenuAction::Settings, MenuAction::About] {
+        let mut a = App::new();
+        a.run(open);
+        // The middle of the window, which is in the middle.
+        a.click(egui::pos2(450.0, 350.0));
+        a.events(vec![egui::Event::Text("typed".into())]);
+        a.settle();
+        a.run(MenuAction::Undo);
+        assert_eq!(a.s.editor().document().text(), "text", "{open:?}");
+        a.run(MenuAction::CloseTab);
+        assert_eq!(a.s.editor().document().text(), "text", "{open:?}");
+        assert!(a.s.open_floating().is_empty(), "{open:?}");
+        // The window is gone: the keys are the document's.
+        a.run(MenuAction::Undo);
+        assert_eq!(a.s.editor().document().text(), "", "{open:?}");
+    }
+}
+
+#[test]
+fn a_click_in_the_document_gives_it_the_keys() {
+    let mut a = App::new();
+    a.run(MenuAction::Settings);
+    a.click(egui::pos2(450.0, 350.0));
+    // Left of the window, in the text.
+    a.click(egui::pos2(80.0, 64.0));
+    assert_eq!(a.s.open_floating().len(), 1);
+    a.events(vec![egui::Event::Text("x".into())]);
+    a.settle();
+    assert_eq!(a.s.editor().document().text().len(), 5);
+    a.run(MenuAction::Undo);
+    assert_eq!(a.s.editor().document().text(), "text");
+    // Closing goes to the tab, not to the window behind.
+    a.run(MenuAction::CloseTab);
+    assert_eq!(a.s.open_floating().len(), 1);
+    assert!(a.s.dialog.is_some());
+}

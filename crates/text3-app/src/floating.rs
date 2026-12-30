@@ -84,8 +84,9 @@ pub struct Shown {
     /// Keyboard focus is inside the window: Close Tab (Cmd/Ctrl+W) closes
     /// the window instead of a tab (the shell checks this in `dispatch`).
     pub focused: bool,
-    /// The pointer was pressed this frame: in the window, or elsewhere.
-    pub pressed: Option<bool>,
+    /// The widget in the window that has it. `None` with `focused`: a click
+    /// in the window took the focus from everything, or it just opened.
+    pub at: Option<egui::Id>,
 }
 
 /// Show a floating window while `*open`. `close_name` names the ×
@@ -172,18 +173,33 @@ pub fn window<R>(
     let focused = ctx.memory(|m| m.focused());
     // Not `read_response`: that takes the focus from a widget that got it in
     // the frame of a click elsewhere (Find, chosen from a menu; #1116).
-    shown.focused = focused
-        .and_then(|f| {
-            ctx.viewport(|v| {
-                let widget = v.this_pass.widgets.get(f);
-                widget.or(v.prev_pass.widgets.get(f)).map(|w| w.layer_id)
-            })
+    let on = focused.and_then(|f| {
+        ctx.viewport(|v| {
+            let widget = v.this_pass.widgets.get(f);
+            widget.or(v.prev_pass.widgets.get(f)).map(|w| w.layer_id)
         })
-        .is_some_and(|l| l == layer);
-    shown.pressed = ctx
-        .input(|i| i.pointer.any_pressed().then(|| i.pointer.interact_pos()))
-        .flatten()
-        .map(|pos| ctx.layer_id_at(pos) == Some(layer));
+    });
+    // Whose keys they are when nothing has the focus, or what had it is
+    // gone: the window's from when it opens until something else gets the
+    // focus or is clicked. egui takes the focus from everything on a
+    // click, but only when the button is released: until then it is still
+    // where it was, and says nothing of what was pressed.
+    let (mine_id, pass) = (wid.with("mine"), ctx.cumulative_pass_nr());
+    let last: Option<(bool, u64)> = ctx.data(|d| d.get_temp(mine_id));
+    let mut mine = last.is_none_or(|(mine, then)| mine || pass > then + 1);
+    let (pressed, busy) = ctx.input(|i| {
+        let p = &i.pointer;
+        let at = p.any_pressed().then(|| p.interact_pos()).flatten();
+        (at, p.any_down() || p.any_released())
+    });
+    if let Some(pos) = pressed.filter(|_| !popup) {
+        mine = ctx.layer_id_at(pos) == Some(layer);
+    } else if let Some(on) = on.filter(|_| !busy) {
+        mine = on == layer;
+    }
+    ctx.data_mut(|d| d.insert_temp(mine_id, (mine, pass)));
+    shown.focused = on.map_or(mine, |on| on == layer);
+    shown.at = focused.filter(|_| on == Some(layer));
     // Escape: the innermost transient UI first (an open drop-down), then
     // the window, when the focus is in it or nowhere.
     let held = ctx.data(|d| d.get_temp(held_id()).unwrap_or(false));
