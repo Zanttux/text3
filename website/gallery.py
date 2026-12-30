@@ -40,6 +40,9 @@ WARNING = {True: "#f6c66d", False: "#8a5200"}
 # Letters and spaces that show nothing or pass for a plain space.
 BLANK = "\u115f\u1160\u2800\u3164\uffa0"
 SYNTAX = ("keyword", "string", "escape", "comment", "number", "function", "type", "tag", "attribute")
+# What the preview draws with.
+PREVIEW = SYNTAX + ("canvas", "surface", "text", "muted", "border", "tab-active", "tab-inactive", "tab-accent", "gutter",
+                    "line-number-active", "current-line", "selection", "match", "sidebar", "statusbar", "minimap")
 REQUIRED = ("canvas", "surface", "text", "muted", "accent", "border") + SYNTAX
 
 
@@ -85,6 +88,7 @@ def shown(theme):
     c.setdefault("gutter", c["canvas"])
     c.setdefault("current-line", c["canvas"])
     c.setdefault("selection", mix(c["accent"], c["canvas"], 0.3))
+    c.setdefault("minimap", c["surface"])
     c.setdefault("match", mix(c.get("warning", WARNING[theme.dark]), c["canvas"], 0.35))
     return c
 
@@ -95,6 +99,7 @@ def check_contrast(theme):
         "canvas", "surface", "selection", "match", "current-line", "tab-active", "sidebar", "statusbar")]
     pairs += [("muted", "gutter", 3.0), ("muted", "tab-inactive", 3.0), ("line-number-active", "gutter", 3.0)]
     pairs += [(key, "canvas", 3.0) for key in ("muted", "line-number-active") + SYNTAX]
+    pairs += [(key, "current-line", 3.0) for key in ("muted", "line-number-active") + SYNTAX]
     if "control" in theme.colours:
         pairs += [("control", on, 3.0) for on in ("canvas", "surface")]
     for key, on, needed in pairs:
@@ -192,68 +197,109 @@ def e(s):
     return html.escape(s, quote=True)
 
 
+# The preview's code, our own: tokens as (colour key, text); in a plain string
+# words have the text colour and marks the muted one, as in the app. Every syntax key is used; at most 34 characters a line.
+CODE = (
+    (("comment", "// Packing list for the weekend"),),
+    (("keyword", "import"), " { ", "sum", " } ", ("keyword", "from"), " ", ("string", '"./sum"')),
+    (),
+    (("keyword", "type"), " ", ("type", "Item"), " = { name: ", ("type", "string"), " }"),
+    (),
+    (("keyword", "function"), " ", ("function", "Packing"), "(items: ", ("type", "Item"), "[]) {"),
+    ("  ", ("keyword", "const"), " ", ("match", "left"), " = ", ("number", "12"), " - ", ("function", "sum"), "(",
+     ("selection", "items"), ")"),
+    ("  ", ("keyword", "return"), " ", ("tag", "<ul"), " ", ("attribute", "id"), "=", ("string", '"list"'), ("tag", ">")),
+    ("    ", ("tag", "<li>"), "{", ("match", "left"), "} to go", ("tag", "</li>")),
+    ("    ", ("tag", "<li>"), "{", ("string", '"Tea'), ("escape", "\\n"), ("string", 'Map"'), "}", ("tag", "</li>")),
+    ("  ", ("tag", "</ul>")),
+    ("}",),
+)
+CURRENT = 7
+FILES = ("list.tsx", "notes.md", "style.css", "sum.ts")
+
+
+def tokens(line):
+    """The (colour key, text) tokens of a line of `CODE`."""
+    for t in line:
+        if isinstance(t, tuple):
+            yield t
+        else:
+            for text in re.findall(r"[^\w\s]+|\w+|\s+", t):
+                yield ("text" if text.isspace() or text[0].isalnum() else "muted"), text
+
+
 def preview(theme):
-    """A small editor in the theme's colours. Hidden from screen readers:
-    the card's text says the name, author, licence and light or dark."""
+    """A small Text³ window in the theme's colours, which style.css takes
+    from variables: only checked #RRGGBB values get here. Hidden from screen
+    readers: the text below it says the same."""
     c = shown(theme)
+    variables = ";".join(f"--p-{k}:{c[k]}" for k in PREVIEW)
 
-    def t(key, text):
-        css = {"bold": "font-weight:700", "italic": "font-style:italic", "underline": "text-decoration:underline"}
-        style = ";".join([f"color:{c[key]}"] + [css[s] for s in theme.styles.get(key, [])])
-        return f'<span style="{style}">{e(text)}</span>'
+    def token(key, text):
+        if key == "text":
+            return e(text)
+        flags = "".join(" " + s for s in theme.styles.get(key, []))
+        return f'<span class="p-{key}{flags}">{e(text)}</span>'
 
-    def bg(key, inner):
-        return f'<span style="background:{c[key]}">{inner}</span>'
-
-    lines = [
-        t("comment", "# Weekend list"),
-        t("keyword", "def") + " " + t("function", "total") + t("muted", "(") + "items" + t("muted", ": ")
-        + t("type", "List") + t("muted", "):"),
-        "  " + t("keyword", "return") + " " + t("string", '"sum') + t("escape", "\\n") + t("string", '"')
-        + t("muted", ", ") + t("number", "42"),
-        t("tag", "<a") + " " + bg("match", t("attribute", "href")) + t("muted", "=") + t("string", '"#"')
-        + t("tag", ">") + bg("selection", "more") + t("tag", "</a>"),
-    ]
-    rows = "".join(
-        f'<span class="ln"{" style=" + chr(34) + "background:" + c["current-line"] + chr(34) if n == 3 else ""}>'
-        f'<i style="background:{c["gutter"]};color:{c["line-number-active" if n == 3 else "muted"]}">{n}</i>'
-        f"{line}</span>"
-        for n, line in enumerate(lines, 1))
+    rows, small = "", ""
+    for n, line in enumerate(CODE, 1):
+        here = ' class="now"' if n == CURRENT else ""
+        rows += f"<p{here}><i>{n}</i>{''.join(token(*t) for t in tokens(line))}</p>"
+        # The minimap: each word a bar as wide as it is long.
+        bars = ""
+        for key, text in tokens(line):
+            key = "text" if key in ("match", "selection") else key
+            blank = "" if text.strip() else " blank"
+            bars += f'<b class="p-{key}{blank}" style="width:{len(text)}px"></b>'
+        small += f"<p>{bars}</p>"
+    files = "".join(f"<p{' class=' + chr(34) + 'now' + chr(34) if f == FILES[0] else ''}>{f}</p>" for f in FILES)
     return (
-        f'<div class="pv" aria-hidden="true" style="background:{c["canvas"]};color:{c["text"]};border-color:{c["border"]}">'
-        f'<p class="pv-tabs" style="background:{c["surface"]}">'
-        f'<span style="background:{c["tab-active"]};border-top-color:{c["tab-accent"]}">notes.py</span>'
-        f'<span style="background:{c["tab-inactive"]};color:{c["muted"]}">page.html</span></p>'
-        f'<p class="pv-code">{rows}</p>'
-        f'<p class="pv-status" style="background:{c["statusbar"]};border-top-color:{c["border"]}">'
-        f"Ln 3, Col 5 · UTF-8</p></div>")
+        f'<div class="pv" aria-hidden="true" style="{variables}">'
+        f'<div class="pv-tabs"><span class="now">{FILES[0]}</span><span>{FILES[1]}</span></div>'
+        f'<div class="pv-main"><div class="pv-side">{files}</div><div class="pv-code">{rows}</div>'
+        f'<div class="pv-map">{small}</div></div>'
+        f'<div class="pv-status"><span>Ln {CURRENT}, Col 26</span><span class="pv-more">UTF-8</span>'
+        f'<span class="pv-more">LF</span><span>TSX</span></div></div>')
+
+
+def caption(name, details, href):
+    """The row below a preview: what it is, and the page's only button for it.
+    `name` and `details` are escaped."""
+    return (f'<div class="cap"><div><h2>{name}</h2><p class="sys">{details}</p></div>'
+            f'<a class="btn" href="{href}" download>Download<span class="vh"> {name}</span></a></div>')
 
 
 def card(theme):
-    kind = "Dark" if theme.dark else "Light"
-    return (
-        f'<li class="theme">{preview(theme)}<h3>{e(theme.name)}</h3>'
-        f'<p class="sys">by {e(theme.author)} · <a href="{LICENCES[theme.licence]}">{theme.licence}</a> · {kind}</p>'
-        f'<a class="btn" href="themes/{theme.file}" download>Download<span class="vh"> {e(theme.name)}</span></a></li>')
+    details = (f'{"Dark" if theme.dark else "Light"} · {e(theme.author)} · '
+               f'<a href="{LICENCES[theme.licence]}">{theme.licence}</a>')
+    return f'<li class="theme">{preview(theme)}{caption(e(theme.name), details, "themes/" + theme.file)}</li>'
+
+
+def arranged(themes):
+    """Light and dark in turns, so that two columns make a checkerboard:
+    light dark, dark light. What is left of one kind comes last."""
+    light, dark = ([t for t in themes if t.dark == d] for d in (False, True))
+    both = min(len(light), len(dark))
+    out = []
+    for n in range(both):
+        out += [light[n], dark[n]] if n % 2 == 0 else [dark[n], light[n]]
+    return out + light[both:] + dark[both:]
 
 
 def content(themes, repo):
-    """What the page has between the header and the footer."""
-    sections = ""
-    for dark, title in ((False, "Light themes"), (True, "Dark themes")):
-        some = [t for t in themes if t.dark == dark]
-        if some:
-            sections += (f'<section class="sec"><h2>{title} ({len(some)})</h2>'
-                         f'<ul class="themes">{"".join(map(card, some))}</ul></section>\n')
+    """What the page has between the header and the footer (#1148): the
+    themes first, how to install and share them at the end."""
     return f"""<div class="wrap page">
-<h1>Themes</h1>
-<p class="lead">A theme is a small text file of colours. It cannot run code.</p>
-<section class="sec"><h2>Use a theme</h2>
+<div class="page-top"><h1>Themes</h1><a href="#install">How to install</a></div>
+<ul class="themes">{"".join(map(card, arranged(themes)))}</ul>
+<div class="pair sec">
+<section id="install"><h2>Install a theme</h2>
 <ol class="steps"><li>Download a theme file.</li>
 <li>In Text³, open Settings › Appearance, click Open Themes Folder, put the file there and choose it under Theme.</li></ol></section>
-{sections}<section class="sec"><h2>Share a theme</h2>
+<section><h2>Share a theme</h2>
 <p class="intro">Made a theme? Send it to us and we will look at it before it is added.</p>
 <p class="actions"><a class="btn" href="{repo}/issues/new?template=share-theme.yml">Share a theme</a> <a class="btn" href="{repo}/wiki/Make-your-own-theme">Make your own theme</a></p></section>
+</div>
 </div>"""
 
 
