@@ -3,6 +3,7 @@
 - When a recipe cannot run, the message names the step as the menus do, for example "Base64 Decode" (#1030).
 
 ### Fixed
+- Escape closes an open drop-down list in Settings and the other windows, and no longer the window with it (#1030).
 - The recipe guide lists the steps `lines.remove_empty` and `lines.reverse` (#1030).
 
 ## Status

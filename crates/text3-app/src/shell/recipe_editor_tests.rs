@@ -497,6 +497,84 @@ fn after_a_click_the_keys_are_still_the_windows() {
     assert!(a.open() && a.text().contains('x'));
 }
 
+impl App {
+    /// The middle of the control `name`, for the pointer.
+    fn at(&self, role: Role, name: &str) -> egui::Pos2 {
+        let b = self.node(role, name).bounds().unwrap();
+        egui::pos2((b.x0 + b.x1) as f32 / 2.0, (b.y0 + b.y1) as f32 / 2.0)
+    }
+}
+
+/// Remove takes the drop-down that had the focus with the step.
+#[test]
+fn the_keys_stay_when_what_had_them_is_gone() {
+    let mut a = App::new();
+    a.put(
+        "one",
+        "One",
+        &[
+            Step::JsonFormat {
+                indent: 2,
+                tabs: false,
+            },
+            Step::UpperCase,
+        ],
+    );
+    a.edit("One");
+    let combo = a.find(Role::ComboBox, "Format JSON").unwrap().0;
+    a.events(vec![egui::Event::AccessKitActionRequest(
+        egui::accesskit::ActionRequest {
+            action: egui::accesskit::Action::Focus,
+            target_tree: egui::accesskit::TreeId::ROOT,
+            target_node: combo,
+            data: None,
+        },
+    )]);
+    a.settle();
+    assert_eq!(a.focused().map(|f| f.accesskit_id()), Some(combo));
+    a.click(a.at(Role::Button, "Remove"));
+    assert_eq!(a.focused(), Some(crate::itemlist::steps_id()));
+    a.run(MenuAction::Undo);
+    assert_eq!(a.text(), "b\na");
+    a.run(MenuAction::Save);
+    assert_eq!(a.saved("one").steps, [Step::UpperCase]);
+}
+
+#[test]
+fn escape_closes_an_open_drop_down_first() {
+    let mut a = App::new();
+    a.put(
+        "one",
+        "One",
+        &[Step::JsonFormat {
+            indent: 2,
+            tabs: false,
+        }],
+    );
+    a.edit("One");
+    a.click(a.at(Role::ComboBox, "Format JSON"));
+    assert!(egui::Popup::is_any_open(&a.ctx));
+    a.key(Key::Escape);
+    assert!(a.open() && !egui::Popup::is_any_open(&a.ctx));
+    a.key(Key::Escape);
+    assert!(!a.open());
+}
+
+/// Nothing is said of a text that is not there (also a log's tab).
+#[test]
+fn an_empty_text_has_no_preview() {
+    let mut a = App::new();
+    a.run(MenuAction::Undo);
+    assert_eq!(a.text(), "");
+    a.put("one", "One", &[Step::JsonMinify]);
+    a.edit("One");
+    let shown = a.preview();
+    assert!(
+        !shown.contains(&"Nothing to change".to_owned()),
+        "{shown:?}"
+    );
+}
+
 #[test]
 fn a_draft_that_cannot_be_saved_is_not_offered_save() {
     let mut a = App::new();

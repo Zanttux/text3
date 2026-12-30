@@ -107,6 +107,8 @@ pub fn window<R>(
         return (None, shown);
     }
     let mut close = false;
+    // Escape closes a drop-down while the body is drawn: ask before.
+    let popup = egui::Popup::is_any_open(ctx);
     let center = ctx.content_rect().center();
     let wid = egui::Id::unique(id);
     let place_id = wid.with("placement");
@@ -188,6 +190,7 @@ pub fn window<R>(
     if keys
         && !held
         && (shown.focused || focused.is_none())
+        && !popup
         && !egui::Popup::is_any_open(ctx)
         && ctx.input_mut(|i| i.consume_key(Modifiers::NONE, Key::Escape))
     {

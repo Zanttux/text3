@@ -482,7 +482,11 @@ impl Shell {
                 self.recipe_buttons(ui, &e, &mut event);
             },
         );
-        let focused = ctx.memory(|m| m.focused());
+        let mut focused = ctx.memory(|m| m.focused());
+        // What had it went with the click (a removed step's drop-down).
+        if !shown.focused && focused.is_some() && focused == e.home {
+            (focused, e.home) = (None, None);
+        }
         if shown.focused {
             (e.held, e.home) = (true, focused);
         } else if focused.is_some() {

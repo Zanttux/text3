@@ -33,7 +33,7 @@ struct Of {
 
 #[derive(Default)]
 pub(super) enum Shown {
-    /// No result yet, or no steps.
+    /// No result yet, no steps or no text.
     #[default]
     Nothing,
     /// The first lines, and whether there are more.
@@ -138,6 +138,8 @@ impl Shell {
             p.due = None;
             match tab.editor.preview_input(selected, MAX_INPUT) {
                 None => p.shown = Shown::TooLarge,
+                // Nothing runs on it, so there is nothing to say.
+                Some((text, _)) if text.is_empty() => p.shown = Shown::Nothing,
                 Some((text, lines)) => {
                     let recipe = Recipe {
                         name: String::new(),
