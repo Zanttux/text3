@@ -40,6 +40,10 @@ pub enum Mode {
     Recipes,
     /// Pick an example recipe to copy (#1028).
     CopyExample,
+    /// Pick a recipe to edit (#1030).
+    RecipeEdit,
+    /// Pick a step to add to the recipe being edited (#1030).
+    RecipeStep,
     /// Name for saving the last actions as a recipe (#957).
     RecipeSave,
 }

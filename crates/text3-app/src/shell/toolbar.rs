@@ -183,7 +183,7 @@ impl Shell {
             );
             self.save_settings();
         } else if !self.palette.open {
-            self.toolbar_page.focus_list = true;
+            self.toolbar_page.list.focus_list = true;
         }
     }
 
