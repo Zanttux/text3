@@ -289,6 +289,21 @@ impl Workspace {
             && !ed.document().can_undo()
     }
 
+    /// Nothing is open but one untitled tab nobody has touched.
+    pub fn is_untouched(&self) -> bool {
+        self.tabs.len() == 1 && self.is_blank(0)
+    }
+
+    /// Open a text that has no file as an unsaved tab (#1131).
+    pub fn open_unsaved(&mut self, text: &text3_io::recovery::Snapshot) -> usize {
+        self.add(Editor::restore(text), None)
+    }
+
+    /// The tab `path` is open in.
+    pub fn position_of(&self, path: &Path) -> Option<usize> {
+        self.find(path)
+    }
+
     pub fn new_tab(&mut self) -> usize {
         self.active = self.push(Editor::new(), None);
         self.active
