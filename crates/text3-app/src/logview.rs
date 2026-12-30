@@ -3,7 +3,7 @@
 //! and following a file as it grows.
 
 use eframe::egui;
-use std::fs::File;
+use std::fs::{File, Metadata};
 use std::io::{self, Read, Seek, SeekFrom};
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
@@ -25,6 +25,20 @@ fn open_regular(path: &Path) -> io::Result<File> {
         Ok(file)
     } else {
         Err(io::Error::other("not a file"))
+    }
+}
+
+/// A growing file keeps its identity; a replacement needs fresh offsets.
+fn same_file(opened: &Metadata, path: &Metadata) -> bool {
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::MetadataExt;
+        opened.dev() == path.dev() && opened.ino() == path.ino()
+    }
+    #[cfg(windows)]
+    {
+        use std::os::windows::fs::MetadataExt;
+        opened.creation_time() == path.creation_time()
     }
 }
 
@@ -414,6 +428,7 @@ impl LogView {
                         && self.indexing.as_ref().is_some_and(|c| Arc::ptr_eq(c, &job)) =>
                 {
                     self.indexing = None;
+                    self.file_stale = true;
                     self.error = Some(error);
                 }
                 Msg::FilterError { epoch, job, error } if epoch == self.epoch => {
@@ -432,18 +447,16 @@ impl LogView {
         if self.last_poll.elapsed() >= POLL {
             self.last_poll = Instant::now();
             if let Ok(meta) = std::fs::metadata(&self.path) {
-                if meta.is_file()
-                    && (self.file_stale
+                if meta.is_file() {
+                    if self.file_stale
                         || self
                             .file
                             .metadata()
-                            .is_ok_and(|opened| opened.len() != meta.len()))
-                    && let Ok(f) = open_regular(&self.path)
-                {
-                    self.file = f;
-                    self.file_stale = false;
-                }
-                if !meta.is_file() {
+                            .is_ok_and(|opened| !same_file(&opened, &meta))
+                    {
+                        self.reset();
+                    }
+                } else {
                     self.file_stale = true;
                 }
                 if meta.is_file()
@@ -602,6 +615,32 @@ mod special_file_tests {
     }
 
     #[test]
+    fn longer_replacement_reindexes_lines_and_filter() {
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("app.log");
+        std::fs::write(&path, b"a\nb\n").unwrap();
+        let mut view = LogView::open(&path, &egui::Context::default()).unwrap();
+        wait_for(&mut view, |v| v.indexed() && v.line_count() == 2);
+        view.query = "z".into();
+        view.set_query();
+        wait_for(&mut view, LogView::filter_finished);
+        assert_eq!(view.matches(), Some((0, false)));
+
+        let replacement = dir.path().join("replacement");
+        std::fs::write(&replacement, b"abcdef\nz\n").unwrap();
+        std::fs::rename(replacement, &path).unwrap();
+        view.last_poll = Instant::now() - POLL;
+        wait_for(&mut view, |v| {
+            v.indexed() && v.line_count() == 2 && v.filter_finished()
+        });
+        assert_eq!(view.row_lines(0..1)[0].1, "z");
+        view.query.clear();
+        view.set_query();
+        assert_eq!(view.row_lines(0..2)[0].1, "abcdef");
+        assert_eq!(view.row_lines(0..2)[1].1, "z");
+    }
+
+    #[test]
     fn indexing_recovers_after_regular_file_becomes_fifo_then_regular_file() {
         let dir = tempfile::tempdir().unwrap();
         let path = dir.path().join("app.log");
@@ -680,10 +719,45 @@ mod special_file_tests {
         ));
         view.tx.send(worker_msg).unwrap();
         view.last_poll = Instant::now() - POLL;
-        view.tick();
-        assert!(view.indexed());
+        wait_for(&mut view, |v| v.indexed() && v.index.end() == 9);
         assert_eq!(view.index.end(), 9);
         assert_eq!(view.row_lines(0..1)[0].1, "restored");
+    }
+
+    #[test]
+    fn index_error_reopens_equal_length_restoration_before_next_poll() {
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("app.log");
+        std::fs::write(&path, b"old\n").unwrap();
+        let mut view = LogView::open(&path, &egui::Context::default()).unwrap();
+        wait_for(&mut view, |v| v.indexed() && v.line_count() == 1);
+
+        std::fs::remove_file(&path).unwrap();
+        make_fifo(&path);
+        view.indexing = Some(spawn_index(
+            path.clone(),
+            view.index.end(),
+            view.epoch,
+            view.encoding,
+            view.tx.clone(),
+            view.ctx.clone(),
+        ));
+        let worker_msg = view
+            .rx
+            .recv_timeout(Duration::from_secs(5))
+            .expect("index worker did not reject the FIFO");
+        assert!(matches!(worker_msg, Msg::IndexError { .. }));
+        std::fs::remove_file(&path).unwrap();
+        std::fs::write(&path, b"new\n").unwrap();
+        view.tx.send(worker_msg).unwrap();
+        view.last_poll = Instant::now();
+        view.tick();
+        assert!(view.file_stale);
+
+        view.last_poll = Instant::now() - POLL;
+        wait_for(&mut view, |v| v.indexed() && !v.file_stale);
+        assert_eq!(view.index.end(), 4);
+        assert_eq!(view.row_lines(0..1)[0].1, "new");
     }
 
     #[test]

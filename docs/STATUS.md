@@ -1,6 +1,6 @@
 # Status
 
-Updated 2026-12-30. Version 0.2.7 (pre-alpha; released 2026-12-28;
+Updated 2026-12-29. Version 0.2.7 (pre-alpha; released 2026-12-28;
 published in the Microsoft Store by 2026-12-29). `nightly`
 pre-release published automatically from main (D23); its macOS build is
 signed and notarized, Windows and Linux builds are not signed.
@@ -58,33 +58,6 @@ verification and the public launch.
   available to the account); the loop falls back to Claude.
 
 ## Done
-- #1083 review correction: an initially empty log now refreshes its display
-  handle when a FIFO is observed or the restored file has a different length,
-  even if the index worker finishes before the next poll. Unix regressions cover
-  both poll orders. The change reads no extra file content and adds no strings
-  or dependencies. Focused log viewer tests and G6 review pass. `scripts/check.sh`
-  passes all steps except cargo-deny, which reports RUSTSEC-2026-0740 and
-  RUSTSEC-2026-0741 in unchanged locked dependencies. Locked workspace tests
-  pass the app and core suites, then stop at the documented sandbox-only
-  `text3-io` 4755 mode assertion. No benchmark, GUI or platform runtime checks
-  were run.
-- #1083 review follow-up: log index and filter errors now clear only their
-  active worker; a failed filter waits for the path to be a regular file before
-  retrying. After a FIFO replacement, the viewer reopens the restored file
-  handle before showing lines. Unix regressions cover regular → FIFO → regular
-  for indexing and filtering. No UI strings or dependencies added. Focused
-  tests pass; the G6 security review passed. `scripts/check.sh` passed its
-  format, Clippy, benchmark-script and locale checks, but cargo-deny reports
-  RUSTSEC-2026-0740 in unchanged locked zbus 5.19.1. Locked workspace tests
-  passed both new regressions and stopped at the known sandbox-only `text3-io`
-  4755 mode assertion. No GUI or Windows/Linux runtime check was made.
-- #1083: Reopen with Encoding and Open in Log Viewer now use the shared
-  nonblocking, handle-checked open. FIFO timeout regressions cover both
-  entry points; regular files still open. No UI string or dependency added.
-  Focused tests and the 110 bench-script tests passed; independent G6/G8
-  review found no issues. `scripts/check.sh` passed except cargo-deny, which
-  reports RUSTSEC-2026-0740 in unchanged locked zbus 5.19.1. The workspace
-  suite stopped at the known sandbox-only `write_atomic 4755` mode assertion.
 - #1085 review fix: personal dictionary additions now append under a file lock
   or create exclusively, preserving existing bytes, hard links and symlinks;
   read-only, unreadable and invalid text is refused. Regressions cover external
