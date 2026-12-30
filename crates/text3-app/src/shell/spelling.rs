@@ -90,6 +90,10 @@ pub(super) struct SpellState {
     more: HashMap<String, More>,
     /// Languages of `order` whose engine could not be made.
     given_up: Vec<String>,
+    /// A word of this pass waits for a dictionary being read.
+    waits: bool,
+    /// Time spent waiting for a dictionary in an explicit search.
+    waited: Duration,
     cache: Cache,
     personal: Option<Personal>,
     /// Ignore in This Document (this session only).
@@ -411,6 +415,7 @@ impl Shell {
             self.spell_engine_changed();
             self.spell.more.clear();
             self.spell.given_up.clear();
+            self.spell.failed = None;
         }
         order
     }
@@ -480,13 +485,19 @@ impl Shell {
         if let More::Loading(rx) = state {
             use std::sync::mpsc::TryRecvError;
             let got = if wait {
-                rx.recv().map_err(|_| TryRecvError::Disconnected)
+                let from = Instant::now();
+                let got = rx.recv().map_err(|_| TryRecvError::Disconnected);
+                self.spell.waited += from.elapsed();
+                got
             } else {
                 rx.try_recv()
             };
             *state = match got {
                 Ok((_, Ok(engine))) => More::Ready(engine),
-                Err(TryRecvError::Empty) => return None,
+                Err(TryRecvError::Empty) => {
+                    self.spell.waits = true;
+                    return None;
+                }
                 Ok((_, Err(_))) | Err(TryRecvError::Disconnected) => More::Failed,
             };
         }
@@ -955,6 +966,7 @@ impl Shell {
         let deadline = Instant::now() + budget;
         let mut out = Vec::new();
         let mut pending = false;
+        self.spell.waits = false;
         // Lines checked at this revision are reused: after a Page Down only
         // the lines that came into view are read and checked (#311).
         let markdown = Self::is_markdown(&self.ws.tabs()[i].editor);
@@ -1062,9 +1074,10 @@ impl Shell {
         if self.spell.lines.len() > text3_app::panes::MAX_PANES {
             self.spell.lines.remove(0);
         }
-        // A dictionary being read asks for the next frame itself.
-        let reading = |m: &More| matches!(m, More::Loading(_));
-        if pending && !self.spell.more.values().any(reading) {
+        // Words past the engine time go on in the next frame; for those that
+        // only wait for a dictionary its reader asks for one.
+        let late = Instant::now() > deadline;
+        if pending && (late || !self.spell.waits) {
             ctx.request_repaint();
         }
         let at_caret = out
@@ -1229,6 +1242,7 @@ impl Shell {
             .or(self.spell.budget)
             .unwrap_or(NEXT_LIMIT);
         let deadline = Instant::now() + limit;
+        self.spell.waited = Duration::ZERO;
         // Lines in search order, starting with the caret's line.
         let order: Box<dyn Iterator<Item = usize>> = if forward {
             Box::new((caret_line..n_lines).chain(0..=caret_line))
@@ -1278,7 +1292,7 @@ impl Shell {
             for unit in units {
                 // Out of time: say so and remember where (at least one line
                 // or block a press, so pressing again goes on).
-                if read_any && Instant::now() > deadline {
+                if read_any && Instant::now() > deadline + self.spell.waited {
                     self.spell.next_resume = Some(NextResume {
                         id,
                         rev,
@@ -2278,6 +2292,97 @@ mod tests {
         }
         assert!(s.spell_unavailable());
         assert_eq!(s.spell.made.len(), 2);
+    }
+
+    /// Review of #1118: the failure of before did not go with the choice it
+    /// belonged to, and nothing was checked any more.
+    #[test]
+    fn a_broken_first_language_is_passed_over_again_after_a_choice() {
+        let (mut s, ctx) = automatic("this teksti", &["fi-FI"]);
+        s.spell.fakes.insert("en_US".into(), None);
+        let id = s.ws.active().id;
+        s.spell_view(&ctx, id, 0..3);
+        assert_eq!(wrong(&mut s, &ctx), ["this"]);
+        s.settings.spelling_language = Some("fi_FI".into());
+        assert_eq!(wrong(&mut s, &ctx), ["this"]);
+        s.settings.spelling_language = None;
+        s.spell_view(&ctx, id, 0..3);
+        assert_eq!(wrong(&mut s, &ctx), ["this"]);
+    }
+
+    /// Whether `spell_view` asks for the next frame at once.
+    fn asks_again(s: &mut Shell, ctx: &egui::Context) -> bool {
+        let id = s.ws.active().id;
+        // The frames egui asks for on its own.
+        for _ in 0..3 {
+            let mut out = ctx.run_ui(egui::RawInput::default(), |_| {});
+            out.textures_delta.clear();
+        }
+        let mut out = ctx.run_ui(egui::RawInput::default(), |_| {
+            s.spell_view(ctx, id, 0..3);
+        });
+        out.textures_delta.clear();
+        out.viewport_output
+            .values()
+            .any(|v| v.repaint_delay.is_zero())
+    }
+
+    /// A dictionary read in the background (Linux): the word waits unmarked
+    /// without a frame after frame, and is answered once it is there.
+    #[test]
+    fn a_word_waits_for_the_other_languages_dictionary() {
+        for loads in [true, false] {
+            let (mut s, ctx) = automatic("this teksti wrold", &["fi-FI"]);
+            let (tx, rx) = std::sync::mpsc::channel();
+            s.spell_order();
+            s.spell.more.insert("fi_FI".into(), More::Loading(rx));
+            let id = s.ws.active().id;
+            let (marks, _) = s.spell_view(&ctx, id, 0..3);
+            assert!(marks.is_empty(), "not known yet");
+            assert!(!asks_again(&mut s, &ctx), "the reader wakes the window");
+            if loads {
+                let fi: Box<dyn Engine + Send> = Box::new(Words(vec!["teksti"]));
+                tx.send(("fi_FI".into(), Ok(fi))).unwrap();
+                assert_eq!(wrong(&mut s, &ctx), ["wrold"]);
+            } else {
+                drop(tx); // the thread died
+                assert_eq!(wrong(&mut s, &ctx), ["teksti", "wrold"]);
+            }
+        }
+    }
+
+    /// Words past the frame's engine time ask for the next frame, also
+    /// while a dictionary no word waits for is being read.
+    #[test]
+    fn a_dictionary_being_read_does_not_stop_the_checking() {
+        let (mut s, ctx) = automatic("this is text", &["fi-FI"]);
+        let (_tx, rx) = std::sync::mpsc::channel();
+        s.spell_order();
+        s.spell.more.insert("fi_FI".into(), More::Loading(rx));
+        assert!(wrong(&mut s, &ctx).is_empty());
+        s.spell.budget = Some(Duration::ZERO);
+        s.editor_mut().replace_range(0..0, "near house\n");
+        s.editor_mut().select(0..0);
+        assert!(asks_again(&mut s, &ctx));
+    }
+
+    /// Next Spelling Error waits for the dictionary, and that time is not
+    /// taken from the search's.
+    #[test]
+    fn next_error_waits_for_the_other_language() {
+        let (mut s, ctx) = automatic("this\nteksti\nis\nwrold", &["fi-FI"]);
+        let (tx, rx) = std::sync::mpsc::channel();
+        s.spell_order();
+        s.spell.more.insert("fi_FI".into(), More::Loading(rx));
+        s.spell.next_budget = Some(Duration::from_secs(2));
+        let slow = std::thread::spawn(move || {
+            std::thread::sleep(Duration::from_millis(2500));
+            let fi: Box<dyn Engine + Send> = Box::new(Words(vec!["teksti"]));
+            let _ = tx.send(("fi_FI".into(), Ok(fi)));
+        });
+        s.next_spelling_error(&ctx, true);
+        slow.join().unwrap();
+        assert_eq!(s.editor().selections().primary().range(), 15..20);
     }
 
     #[test]
