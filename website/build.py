@@ -7,6 +7,7 @@ system fonts, no slogans). Design: #918. No JavaScript but gallery.js on the
 themes page, which is whole without it, and no request to any other site (PRIVACY.md); scripts/test_website_build.py checks both.
 Run: python3 website/build.py"""
 import html
+import http.client
 import json
 import os
 import re
@@ -113,8 +114,8 @@ def likes(discussion, comments):
             after = page["pageInfo"]["endCursor"]
             if not page["pageInfo"]["hasNextPage"]:
                 return found
-    except (OSError, KeyError, TypeError, ValueError) as err:
-        print(f"website/build.py: no likes from GitHub ({type(err).__name__})", file=sys.stderr)
+    except (OSError, http.client.HTTPException, KeyError, TypeError, ValueError) as err:
+        print(f"::warning::website/build.py: no likes from GitHub ({type(err).__name__})")
         return {}
 
 

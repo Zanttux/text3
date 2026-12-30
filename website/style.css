@@ -273,7 +273,7 @@ table.score { border-collapse: collapse; width: 100%; min-width: 44rem; font-siz
 /* The button is the whole tile; the links lie on top of it. */
 .try { position: absolute; inset: 0; z-index: 1; border: 0; background: none; cursor: pointer; }
 .try:focus-visible { outline: 3px solid var(--p-text); outline-offset: -6px; }
-.try[aria-pressed="true"]::before { content: ""; position: absolute; inset: 0 0 auto; height: 6px; background: var(--p-tab-accent); }
+.try[aria-pressed="true"]::before { content: ""; position: absolute; inset: 0 0 auto; height: 6px; background: var(--p-text); }
 .tile a { position: relative; z-index: 2; }
 
 .pair { display: grid; grid-template-columns: 1fr 1fr; gap: var(--s12) 1.5rem; }
@@ -315,7 +315,6 @@ footer .links a { display: inline-flex; align-items: center; min-height: 2rem; }
   .stats li + li { border-top: 1px solid var(--line); padding-top: var(--s8); }
 }
 
-/* Motion: the caret blinks four times then stays; bars grow once into view. */
 @media (max-width: 47.99rem) {
   .stage-in { grid-template-columns: minmax(0, 1fr); min-height: 0; }
   .on-show { padding-inline-end: var(--pad); padding-bottom: 0; }
@@ -328,12 +327,15 @@ footer .links a { display: inline-flex; align-items: center; min-height: 2rem; }
   .bar-row > a { margin-inline-start: 0; }
   .tile { min-height: 17rem; }
 }
+
+/* Motion: the caret blinks four times then stays; bars grow once into view. */
 @media (prefers-reduced-motion: no-preference) {
   .tile h3 { transition: transform .16s ease-out; }
   .tile:hover h3 { transform: translateY(-6px); }
   :root { view-transition-name: none; }
+  ::view-transition { pointer-events: none; }
   ::view-transition-old(stage) { animation: none; }
-  ::view-transition-new(stage) { animation: spread .6s cubic-bezier(.3, 0, .1, 1); mix-blend-mode: normal; }
+  ::view-transition-new(stage) { animation: spread .5s cubic-bezier(.3, 0, .1, 1); mix-blend-mode: normal; }
   @keyframes spread { from { clip-path: circle(0 at var(--x) var(--y)); } to { clip-path: circle(var(--r) at var(--x) var(--y)); } }
   .caret { animation: blink 1.06s steps(1) 4; }
   .btn, header nav a, .gh { transition: background-color .12s, border-color .12s; }
@@ -348,6 +350,7 @@ footer .links a { display: inline-flex; align-items: center; min-height: 2rem; }
   .bar i, .caret, .rank.r1 { forced-color-adjust: none; background: CanvasText; color: Canvas; }
   .rank, .card, .btn, .hero-shot, .feat img { border: 1px solid CanvasText; }
   .pv { forced-color-adjust: none; outline-color: CanvasText; }
+  .try[aria-pressed="true"]::before { forced-color-adjust: none; background: Highlight; }
   .bit, .colours { forced-color-adjust: none; }
   .bit { background: var(--p-canvas); color: var(--p-text); }
   .tile, .stage, .get-it { border: 1px solid CanvasText; }

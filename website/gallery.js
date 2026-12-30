@@ -15,7 +15,7 @@
   };
   const calm = matchMedia("(prefers-reduced-motion: reduce)");
   const lead = tiles.find(t => $(".get", t).getAttribute("href") === $(".get-it").getAttribute("href"));
-  let on = lead || tiles[0];
+  let on = lead || tiles[0], wanted = on;
 
   const show = () => shows.find(r => r.checked).value;
   const seen = () => [...wall.children].filter(t => !t.hidden);
@@ -26,7 +26,7 @@
     if (on !== lead) q.set("theme", id(on));
     if (show() !== "all") q.set("show", show());
     if (sort.value !== "mixed") q.set("sort", sort.value);
-    history.replaceState(null, "", (q.size ? "?" + q : location.pathname) + location.hash);
+    history.replaceState(null, "", (String(q) ? "?" + q : location.pathname) + location.hash);
   }
 
   function arrange() {
@@ -48,7 +48,8 @@
     head.textContent = first;
     tail.textContent = rest.join(" ");
     name.replaceChildren(head, ...(rest.length ? [" ", tail] : []));
-    name.style.setProperty("--n", Math.max(...tile.dataset.name.split(" ").map(w => [...w].length)));
+    const letters = text => [...text].length;
+    name.style.setProperty("--n", Math.max(letters(first), ...rest.map(letters), Math.ceil(letters(tile.dataset.name) / 3)));
     $(".meta", stage).replaceChildren(...$(".meta", tile).cloneNode(true).childNodes);
     const get = $(".get-it", stage);
     get.href = $(".get", tile).getAttribute("href");
@@ -58,17 +59,20 @@
     for (const t of tiles) $(".try", t).setAttribute("aria-pressed", t === tile);
   }
 
-  // The new colours spread over the stage from `x`, `y` in the window.
-  function wear(tile, x, y) {
+  // Puts `tile` on the stage. With a `from` in the window, its colours
+  // spread from there; the stage takes no clicks meanwhile.
+  function wear(tile, from) {
+    wanted = tile;
     const list = seen(), place = list.indexOf(tile) + 1;
     const change = () => {
+      if (wanted !== tile) return;
       dress(tile);
       address();
       said.textContent = `${tile.dataset.name}, ${tile.dataset.kind}` + (place ? `, ${place} of ${list.length}` : "");
     };
-    if (calm.matches || !document.startViewTransition) return change();
+    if (!from || calm.matches || !document.startViewTransition) return change();
     const box = stage.getBoundingClientRect(), root = document.documentElement.style;
-    const cx = Math.min(Math.max(x - box.left, 0), box.width), cy = Math.min(Math.max(y - box.top, 0), box.height);
+    const cx = Math.min(Math.max(from.x - box.left, 0), box.width), cy = Math.min(Math.max(from.y - box.top, 0), box.height);
     root.setProperty("--x", cx + "px");
     root.setProperty("--y", cy + "px");
     root.setProperty("--r", Math.hypot(Math.max(cx, box.width - cx), Math.max(cy, box.height - cy)) + "px");
@@ -82,8 +86,12 @@
       const box = tile.getBoundingClientRect();
       const x = ev.clientX || box.left + box.width / 2, y = ev.clientY || box.top;
       // Enough of the stage must be in the window to see it change.
-      if (stage.getBoundingClientRect().bottom < innerHeight / 2) stage.scrollIntoView({ behavior: "instant" });
-      wear(tile, x, y);
+      if (stage.getBoundingClientRect().bottom < innerHeight / 2) {
+        stage.scrollIntoView({ behavior: "instant" });
+        // From the keyboard, the focus goes where the window went.
+        if (!ev.detail) $(".name", stage).focus({ preventScroll: true });
+      }
+      wear(tile, { x, y });
     });
   }
   const steer = $(".steer", stage);
@@ -91,9 +99,9 @@
   steer.addEventListener("click", ev => {
     const button = ev.target.closest("button"), list = seen();
     if (!button || !list.length) return;
-    const step = Number(button.dataset.step), at = list.indexOf(on), box = button.getBoundingClientRect();
+    const step = Number(button.dataset.step), at = list.indexOf(wanted);
     const next = at < 0 ? (step > 0 ? 0 : list.length - 1) : (at + step + list.length) % list.length;
-    wear(list[next], box.left + box.width / 2, box.top + box.height / 2);
+    wear(list[next]);
   });
   tools.addEventListener("change", () => { arrange(); address(); count(); });
 
@@ -102,5 +110,6 @@
   if (kind) kind.checked = true;
   if ([...sort.options].some(o => o.value === order)) sort.value = order;
   arrange();
-  dress(tiles.find(t => id(t) === asked.get("theme")) || on);
+  wanted = tiles.find(t => id(t) === asked.get("theme")) || (on.hidden && seen()[0]) || on;
+  dress(wanted);
 })();

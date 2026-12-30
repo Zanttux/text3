@@ -64,7 +64,7 @@ class Browser(unittest.TestCase):
         name = self.id().rsplit(".", 1)[1] + ".html"
         with open(os.path.join(self.dir, name), "w", encoding="utf-8") as f:
             f.write(self.page.replace("</body>", PROBE.replace("ACTS", "[" + ",".join(acts) + "]") + "</body>"))
-        with tempfile.TemporaryDirectory() as profile:
+        with tempfile.TemporaryDirectory(ignore_cleanup_errors=True) as profile:
             dom = subprocess.run(
                 [CHROME, "--headless=new", "--disable-gpu", "--no-sandbox",
                  *(["--force-prefers-reduced-motion"] if calm else []), f"--user-data-dir={profile}", "--virtual-time-budget=3000", "--dump-dom",
@@ -109,6 +109,25 @@ class Browser(unittest.TestCase):
         self.assertEqual(following["on"], order[(order.index("Ember") + 1) % len(order)])
         self.assertEqual((home["on"], home["pressed"]), ("Ember", 1))
 
+    def test_quick_steps_are_all_taken(self):
+        # A change still on its way does not undo later ones (#1154, G8).
+        start, last = self.run_page(calm=False, acts=["""$ => {
+              const late = []; document.startViewTransition = change => { late.push(change); };
+              $(".tile[data-file=apricot\\\\.theme] .try").click();
+              for (let i = 0; i < 4; i++) $(".steer [data-step='1']").click();
+              late.forEach(change => change());
+            }"""])
+        order = start["seen"]
+        self.assertEqual(last["on"], order[(order.index("Apricot") + 4) % len(order)])
+
+    def test_the_keyboard_follows_to_the_stage(self):
+        _, end = self.run_page(acts=["""$ => {
+              document.body.style.paddingBottom = "3000px"; scrollTo(0, 1500);
+              const b = $(".tile:last-child .try"); b.focus({preventScroll: true}); b.click();
+              $(".said").textContent = document.activeElement.className + " " + (scrollY < 200);
+            }"""])
+        self.assertEqual(end["said"], "name true")
+
     def test_the_colours_spread(self):
         start, tried = self.run_page(calm=False, acts=[
             # Headless Chrome draws no transition; what the page asks of it is checked.
@@ -125,6 +144,9 @@ class Browser(unittest.TestCase):
         state, = self.run_page("?theme=apricot&show=light&sort=%3Cb%3E")
         self.assertEqual((state["on"], state["pressed"]), ("Apricot", 1))
         self.assertEqual(len(state["seen"]), sum(not t.dark for t in self.themes))
+        # The theme on the stage is one of those shown.
+        state, = self.run_page("?show=light")
+        self.assertEqual(state["on"], state["seen"][0])
         state, = self.run_page("?theme=../x&show=none")
         self.assertEqual(len(state["seen"]), len(self.themes))
 

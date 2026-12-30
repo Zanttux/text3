@@ -285,8 +285,12 @@ def words(name):
     return f"<span>{e(first)}</span>" + (f" <b>{e(rest)}</b>" if rest else "")
 
 
-def longest(name):
-    return max(map(len, name.split()))
+def width(name):
+    """How many letters wide the stage must hold: the longest word, or a
+    third of the name, so that many short words stay on a few lines.
+    gallery.js does the same."""
+    name = " ".join(name.split())
+    return max(*map(len, name.split()), -(-len(name) // 3))
 
 
 def meta(theme):
@@ -312,7 +316,7 @@ def stage(theme):
 <div class="stage-in">
 <div class="on-show">
 <h1>Themes</h1>
-<h2 class="name" style="--n:{longest(theme.name)}">{words(theme.name)}</h2>
+<h2 class="name" tabindex="-1" style="--n:{width(theme.name)}">{words(theme.name)}</h2>
 <p class="meta">{meta(theme)}</p>
 <p class="acts"><a class="get-it" href="themes/{theme.file}" download>Download<span class="vh"> {e(theme.name)}</span></a><span class="like-it">{like(theme)}</span></p>
 <div class="steer" hidden><button type="button" data-step="-1">Previous</button><button type="button" data-step="1">Next</button></div>

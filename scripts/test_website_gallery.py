@@ -2,6 +2,7 @@
 """Tests of the theme gallery, website/gallery.py (#1015):
 python3 -m unittest discover -s scripts -p 'test_*.py'."""
 
+import http.client
 import os
 import re
 import sys
@@ -180,6 +181,9 @@ class Page(unittest.TestCase):
         self.assertNotIn("<script", out)
         self.assertIn("&lt;b&gt;&amp;&quot;&#x27;", out)
 
+    def test_the_size_of_a_name(self):
+        self.assertEqual([gallery.width(n) for n in ("Ember", "Night Ferry", "a " * 20 + "b")], [5, 5, 14])
+
     def test_likes_and_dates(self):
         t = parse(GOOD)
         self.assertNotIn("Like", gallery.card(t))  # No comment to like yet.
@@ -202,12 +206,14 @@ class Page(unittest.TestCase):
 
     def test_the_data_file(self):
         themes = gallery.checked()
-        self.assertEqual(sorted(gallery.data()["themes"]), sorted(t.file for t in themes))
+        # A pull request may add only a theme: it has no Like until a
+        # maintainer has made its comment.
+        self.assertLessEqual(set(gallery.data()["themes"]), {t.file for t in themes})
         self.assertIn(gallery.data()["lead"], [t.file for t in themes])
         for t in themes:
-            self.assertRegex(t.added, r"\A20\d\d-\d\d-\d\d\Z")
+            self.assertRegex(t.added, r"\A(20\d\d-\d\d-\d\d)?\Z")
         ids = [t["comment"] for t in gallery.data()["themes"].values()]
-        self.assertEqual(len(set(ids)), len(themes))
+        self.assertEqual(len(set(ids)), len(ids))
         self.assertTrue(all(type(id) is int and id > 0 for id in ids))
 
     def test_only_thumbs_up_on_our_comments_count(self):
@@ -223,8 +229,10 @@ class Page(unittest.TestCase):
             self.assertEqual(build.likes(5, {7, 8}), {7: 3, 8: 0})
         self.assertEqual(asked.call_count, 2)
         # No answer: no counts, and the site is still built.
-        with mock.patch.object(build, "graphql", side_effect=OSError("down")), mock.patch("sys.stderr"):
-            self.assertEqual(build.likes(5, {7}), {})
+        for err in (OSError("down"), http.client.IncompleteRead(b""), KeyError("GITHUB_TOKEN"), TypeError()):
+            with mock.patch.object(build, "graphql", side_effect=err), mock.patch("builtins.print") as said:
+                self.assertEqual(build.likes(5, {7}), {})
+            self.assertTrue(said.call_args[0][0].startswith("::warning::"))
 
     def test_published_and_the_form_offers_the_licences(self):
         def read(*path):
