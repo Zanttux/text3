@@ -39,11 +39,22 @@ struct Glob {
     path: bool,
 }
 
+/// The last pattern for each text: for any entry and for folders only.
+type Named = HashMap<Vec<u8>, [Option<Answer>; 2]>;
+
+fn named(map: &Named, key: &[u8], is_dir: bool) -> Option<Answer> {
+    let [any, dir] = map.get(key)?;
+    let dir = dir.filter(|_| is_dir);
+    [*any, dir].into_iter().flatten().max_by_key(|a| a.at)
+}
+
 /// The patterns of one file.
 #[derive(Debug, Default)]
 struct Rules {
-    /// Plain names, the most common kind: for any entry and for folders.
-    names: HashMap<Vec<u8>, [Option<Answer>; 2]>,
+    /// Plain names, the most common kind.
+    names: Named,
+    /// `*.ending`, the next: by what follows the last dot.
+    endings: Named,
     globs: Vec<Glob>,
 }
 
@@ -88,9 +99,15 @@ impl Rules {
             let path = line.contains(&b'/');
             let line = line.strip_prefix(b"/").unwrap_or(line);
             let pattern: Vec<u8> = line.to_vec();
-            if !path && !line.iter().any(|b| b"*?[\\".contains(b)) {
-                let name = pattern.iter().map(|&b| fold(b)).collect();
-                rules.names.entry(name).or_default()[usize::from(dir_only)] = Some(answer);
+            let plain = |t: &[u8]| !path && !t.iter().any(|b| b"*?[\\".contains(b));
+            let folded = |t: &[u8]| t.iter().map(|&b| fold(b)).collect();
+            let ending = line.strip_prefix(b"*.");
+            if plain(line) {
+                let of = rules.names.entry(folded(line)).or_default();
+                of[usize::from(dir_only)] = Some(answer);
+            } else if let Some(end) = ending.filter(|e| plain(e) && !e.contains(&b'.')) {
+                let of = rules.endings.entry(folded(end)).or_default();
+                of[usize::from(dir_only)] = Some(answer);
             } else if rules.globs.len() < MAX_GLOBS {
                 rules.globs.push(Glob {
                     pattern,
@@ -104,7 +121,7 @@ impl Rules {
     }
 
     fn is_empty(&self) -> bool {
-        self.names.is_empty() && self.globs.is_empty()
+        self.names.is_empty() && self.endings.is_empty() && self.globs.is_empty()
     }
 
     /// Whether the last pattern that names the entry ignores it; `None`
@@ -117,15 +134,25 @@ impl Rules {
         } else {
             name
         };
-        let mut best = self.names.get(key).and_then(|[any, dir]| {
-            let dir = dir.filter(|_| is_dir);
-            [*any, dir].into_iter().flatten().max_by_key(|a| a.at)
-        });
+        let ending = key.iter().rposition(|&b| b == b'.').map(|i| &key[i + 1..]);
+        let ending = ending.and_then(|e| named(&self.endings, e, is_dir));
+        let name_is = named(&self.names, key, is_dir);
+        let mut best = name_is.into_iter().chain(ending).max_by_key(|a| a.at);
         for g in self.globs.iter().rev() {
             if best.is_some_and(|b| b.at > g.answer.at) {
                 break;
             }
-            if (!g.dir_only || is_dir) && glob(&g.pattern, if g.path { path } else { name }) {
+            if g.dir_only && !is_dir {
+                continue;
+            }
+            let text = if g.path { path } else { name };
+            // Most differ in the first character.
+            let first = g.pattern.first().copied().unwrap_or_default();
+            let other = text.first().is_none_or(|&t| fold(t) != fold(first));
+            if other && !b"*?[\\".contains(&first) {
+                continue;
+            }
+            if glob(&g.pattern, text) {
                 best = Some(g.answer);
                 break;
             }
@@ -351,7 +378,7 @@ fn class(pattern: &[u8], mut p: usize, t: u8) -> Option<(bool, usize)> {
                 && name[end - 1] == b':'
             {
                 let holds = named_class(&name[..end - 1])?;
-                within |= cases.iter().any(|c| holds(c));
+                within |= cases.iter().any(holds);
                 p += end + 3;
                 continue;
             }
@@ -644,12 +671,12 @@ mod tests {
         write(
             root,
             ".gitignore",
-            &(star.repeat(100) + &"*.x\n".repeat(200_000)),
+            &(star.repeat(100) + &"*.x*\n".repeat(200_000)),
         );
         let start = std::time::Instant::now();
         let here = Ignores::at(root);
         assert!(!here.ignored(&("a".repeat(250) + "b"), false));
-        assert!(here.ignored("b.x", false));
+        assert!(here.ignored("b.xy", false));
         assert!(start.elapsed() < std::time::Duration::from_secs(5));
         assert_eq!(here.level.unwrap().rules.globs.len(), MAX_GLOBS);
         // Cut at a line end: no half pattern.
