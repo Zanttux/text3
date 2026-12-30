@@ -119,9 +119,10 @@ class Page(unittest.TestCase):
             self.assertIn(f'href="themes/{t.file}" download', page)
         self.assertEqual(page.count("<h1>"), 1)
         # One script, ours; the page is whole without it (#1154).
-        self.assertEqual(re.findall(r"<script[^>]*>", page), ['<script src="gallery.js" defer>'])
+        self.assertEqual(page.lower().count("<script"), 1)
+        self.assertIn('<script src="gallery.js" defer></script>', page)
         for other in (build.page(build.T["en"], "v1.2.3"), build.extensions_page(build.T["en"], [], {}, "v1.2.3")):
-            self.assertNotIn("<script", other)
+            self.assertNotIn("<script", other.lower())
         self.assertNotRegex(page, r'(?:src|action)="(?:https?:)?//')
         self.assertNotIn("url(", page)
         self.assertIn('href="./#speed"', page)
@@ -178,7 +179,7 @@ class Page(unittest.TestCase):
         t = parse(GOOD.replace("Plum Dusk", "<b>&\"'").replace("Text³ project", "<script>x</script>"))
         out = gallery.card(t) + gallery.stage(t)
         self.assertNotIn("<b>", out)
-        self.assertNotIn("<script", out)
+        self.assertNotIn("<script", out.lower())
         self.assertIn("&lt;b&gt;&amp;&quot;&#x27;", out)
 
     def test_the_size_of_a_name(self):
