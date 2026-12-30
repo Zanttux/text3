@@ -1,0 +1,27 @@
+# author: Text³ project
+# licence: CC0-1.0
+# source: made for Text³, not based on another theme
+name = Graphite
+dark = true
+
+canvas = #18191b
+surface = #222427
+text = #e4e5e7
+muted = #9a9ea4
+accent = #c3c8cf
+border = #383b40
+control = #7d8188
+error = #f09a94
+warning = #dcc07a
+keyword = #f2f3f5 bold
+string = #b9c7a8
+escape = #d8b48a
+comment = #8e9299 italic
+number = #c8b6d6
+function = #a9c4de
+type = #a8ccc6
+tag = #dcaaa4
+attribute = #cfc59a
+selection = #3d4249
+match = #55491f
+current-line = #1f2123

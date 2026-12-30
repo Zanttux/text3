@@ -1,0 +1,27 @@
+# author: Text³ project
+# licence: CC0-1.0
+# source: made for Text³, not based on another theme
+name = Pine Forest
+dark = true
+
+canvas = #14201a
+surface = #1c2b23
+text = #dce8dd
+muted = #8fa396
+accent = #7fc98f
+border = #30443a
+control = #72887b
+error = #ff9a8c
+warning = #e8c36c
+keyword = #8fd694
+string = #e3cf86
+escape = #f2a56b
+comment = #87998d
+number = #f0a8a0
+function = #8fd0e8
+type = #c9b8f5
+tag = #f59c86
+attribute = #d6d98a
+selection = #2c5040
+match = #57491a
+current-line = #1a2921

@@ -1,0 +1,27 @@
+# author: Text³ project
+# licence: CC0-1.0
+# source: made for Text³, not based on another theme
+name = Apricot
+dark = false
+
+canvas = #fff8f1
+surface = #fbeadb
+text = #38271c
+muted = #7a6353
+accent = #b8501f
+border = #e6cfbb
+control = #957c6a
+error = #b3261e
+warning = #865200
+keyword = #a83f12
+string = #4d6b1c
+escape = #8a3f7a
+comment = #7d6857 italic
+number = #9c2f5c
+function = #28598c
+type = #17695f
+tag = #b0302e
+attribute = #77580a
+selection = #f9d5bb
+match = #f6e08f
+current-line = #fdf1e5
