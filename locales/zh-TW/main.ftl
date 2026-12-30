@@ -138,6 +138,8 @@ settings-theme-dark = 深色
 settings-restore-session = 重新打開上次工作階段中的檔案
 settings-hot-exit = 結束時記住未儲存的變更
 settings-hot-exit-detail = 結束時不再逐一詢問未儲存的標籤頁。即使關閉了「重新打開上次工作階段中的檔案」，未儲存和未命名的標籤頁也會在下次啟動時連同文字一起回來。單獨關閉某個標籤頁時仍會詢問。
+settings-auto-save = 自動儲存檔案
+settings-auto-save-detail = 離開分頁或視窗時，以及輸入短暫停頓後，儲存已有名稱的檔案。絕不會取代磁碟上已變更的檔案。
 settings-language = 語言
 settings-language-system = 跟隨系統
 settings-language-note = 語言變更將在重新啟動 Text³ 後生效。
@@ -490,6 +492,13 @@ compare-clipboard-empty = 剪貼簿中沒有可比較的文字。
 error-save-disk-full = 未儲存 { $name }：磁碟已滿。磁碟上的檔案未變更，你的文字仍在這裡。請釋放一些空間，或使用「另存新檔」將其儲存到其他位置。
 error-save-permission = 未儲存 { $name }：你沒有在該位置寫入的權限。磁碟上的檔案未變更。請使用「另存新檔」將其儲存到其他位置。
 error-save-read-only-volume = 未儲存 { $name }：磁碟為唯讀。磁碟上的檔案未變更。請使用「另存新檔」將其儲存到其他位置。
+auto-save-refused = 未自動儲存：{ $reason }
+auto-save-changed = 磁碟上的檔案已變更
+auto-save-read-only = 唯讀
+auto-save-disk-full = 磁碟已滿
+auto-save-permission = 沒有寫入權限
+auto-save-missing = 已不在磁碟上
+auto-save-encoding = 有字元不在 { $encoding } 中
 replace-preview-title = { $count ->
    *[other] 取代 { $count } 個符合項目？
     }

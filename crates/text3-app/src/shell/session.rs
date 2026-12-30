@@ -21,6 +21,9 @@ impl Shell {
             self.quit_again(ctx);
             return;
         }
+        // Quitting leaves every tab (#1138). What is refused goes on as
+        // without this.
+        self.auto_save_all(ctx);
         // Keep unsaved tabs on every step of the flow (a tab already on
         // disk at its revision is not written again). The writes are sent
         // and the window keeps drawing while they finish (#604). The

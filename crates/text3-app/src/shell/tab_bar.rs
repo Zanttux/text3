@@ -173,6 +173,7 @@ impl Shell {
                                 let is_active = i == active;
                                 let dirty = tab.editor.document().is_dirty();
                                 let name = self.tab_title(tab);
+                                let refused = self.auto_save_refused(tab.id);
                                 let missing = tab.editor.is_missing();
                                 let is_log = self.logs.contains_key(&tab.id);
                                 let mut ax_name = if let Some(c) = self.compares.get(&tab.id) {
@@ -268,16 +269,21 @@ impl Shell {
                                         }
                                         // Unsaved marker doubles as the close button,
                                         // as in most native editors.
-                                        let glyph = if dirty { "●" } else { "×" };
+                                        // "!": it was not saved automatically.
+                                        let (glyph, colour, tip) = match &refused {
+                                            Some(why) => ("!", p.warning, why.as_str()),
+                                            None if dirty => ("●", p.muted, close_tab_l.as_str()),
+                                            None => ("×", p.muted, close_tab_l.as_str()),
+                                        };
                                         let btn = ui
                                             .add(
                                                 egui::Button::new(
-                                                    egui::RichText::new(glyph).color(p.muted),
+                                                    egui::RichText::new(glyph).color(colour),
                                                 )
                                                 .frame(false)
                                                 .min_size(egui::vec2(24.0, 24.0)),
                                             )
-                                            .on_hover_text(close_tab_l.as_str());
+                                            .on_hover_text(tip);
                                         if btn.hovered() {
                                             crate::barwidgets::paint_hover(
                                                 ui.painter(),
@@ -352,6 +358,9 @@ impl Shell {
                                 ui.ctx().accesskit_node_builder(r.id, |n| {
                                     n.set_role(egui::accesskit::Role::Tab);
                                     n.set_label(ax_name.as_str());
+                                    if let Some(why) = &refused {
+                                        n.set_description(why.as_str());
+                                    }
                                     n.set_selected(is_active);
                                     n.add_action(egui::accesskit::Action::Click);
                                 });

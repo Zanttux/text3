@@ -146,6 +146,8 @@ settings-theme-dark = Escuro
 settings-restore-session = Reabrir arquivos da última sessão
 settings-hot-exit = Lembrar alterações não salvas ao sair
 settings-hot-exit-detail = Sair sem perguntar sobre cada aba não salva. Abas não salvas e sem título voltam com o texto na próxima inicialização, mesmo com a reabertura dos arquivos da última sessão desativada. Fechar uma única aba continua perguntando.
+settings-auto-save = Salvar arquivos automaticamente
+settings-auto-save-detail = Salva um arquivo que já tem nome quando você sai da aba dele ou da janela e após uma breve pausa na digitação. Um arquivo alterado no disco nunca é substituído.
 settings-language = Idioma
 settings-language-system = Seguir o sistema
 settings-language-note = As alterações de idioma serão aplicadas após reiniciar o Text³.
@@ -521,6 +523,13 @@ compare-clipboard-empty = A área de transferência não contém texto para comp
 error-save-disk-full = { $name } não foi salvo: o disco está cheio. O arquivo no disco não foi alterado e seu texto continua aqui. Libere espaço ou use Salvar como para salvá-lo em outro local.
 error-save-permission = { $name } não foi salvo: você não tem permissão para gravar nesse local. O arquivo no disco não foi alterado. Use Salvar como para salvá-lo em outro local.
 error-save-read-only-volume = { $name } não foi salvo: o disco é somente leitura. O arquivo no disco não foi alterado. Use Salvar como para salvá-lo em outro local.
+auto-save-refused = Não salvo automaticamente: { $reason }
+auto-save-changed = alterado no disco
+auto-save-read-only = somente leitura
+auto-save-disk-full = disco cheio
+auto-save-permission = sem permissão de gravação
+auto-save-missing = não está mais no disco
+auto-save-encoding = um caractere não existe em { $encoding }
 replace-preview-title = { $count ->
     [one] Substituir { $count } ocorrência?
     [many] Substituir { $count } ocorrências?

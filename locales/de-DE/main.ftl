@@ -142,6 +142,8 @@ settings-theme-dark = Dunkel
 settings-restore-session = Dateien der letzten Sitzung erneut öffnen
 settings-hot-exit = Ungespeicherte Änderungen beim Beenden behalten
 settings-hot-exit-detail = Beenden, ohne zu jedem ungespeicherten Tab gefragt zu werden. Ungespeicherte und unbenannte Tabs kommen beim nächsten Start mit ihrem Text zurück, auch wenn das erneute Öffnen der Dateien der letzten Sitzung ausgeschaltet ist. Beim Schließen eines einzelnen Tabs wird weiterhin gefragt.
+settings-auto-save = Dateien automatisch sichern
+settings-auto-save-detail = Sichert eine Datei, die bereits einen Namen hat, wenn Sie ihren Tab oder das Fenster verlassen und nach einer kurzen Schreibpause. Eine auf dem Datenträger geänderte Datei wird nie ersetzt.
 settings-language = Sprache
 settings-language-system = Wie System
 settings-language-note = Sprachänderungen werden nach einem Neustart von Text³ wirksam.
@@ -506,6 +508,13 @@ compare-clipboard-empty = Die Zwischenablage enthält keinen Text zum Vergleiche
 error-save-disk-full = { $name } wurde nicht gesichert: Der Datenträger ist voll. Die Datei auf dem Datenträger ist unverändert, und Ihr Text ist noch hier. Geben Sie Speicherplatz frei, oder verwenden Sie „Sichern unter“, um sie an einem anderen Ort zu sichern.
 error-save-permission = { $name } wurde nicht gesichert: Sie haben keine Berechtigung, an diesem Ort zu schreiben. Die Datei auf dem Datenträger ist unverändert. Verwenden Sie „Sichern unter“, um sie an einem anderen Ort zu sichern.
 error-save-read-only-volume = { $name } wurde nicht gesichert: Der Datenträger ist schreibgeschützt. Die Datei auf dem Datenträger ist unverändert. Verwenden Sie „Sichern unter“, um sie an einem anderen Ort zu sichern.
+auto-save-refused = Nicht automatisch gesichert: { $reason }
+auto-save-changed = auf dem Datenträger geändert
+auto-save-read-only = schreibgeschützt
+auto-save-disk-full = Datenträger voll
+auto-save-permission = keine Schreibberechtigung
+auto-save-missing = nicht mehr auf dem Datenträger
+auto-save-encoding = ein Zeichen fehlt in { $encoding }
 replace-preview-title = { $count ->
     [one] 1 Treffer ersetzen?
    *[other] { $count } Treffer ersetzen?

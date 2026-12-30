@@ -142,6 +142,8 @@ settings-theme-dark = Koyu
 settings-restore-session = Önceki oturumdaki dosyaları yeniden aç
 settings-hot-exit = Çıkışta kaydedilmemiş değişiklikleri hatırla
 settings-hot-exit-detail = Kaydedilmemiş her sekme için sorulmadan çıkın. Kaydedilmemiş ve adsız sekmeler, önceki oturumdaki dosyaları yeniden açma kapalı olsa bile bir sonraki başlatmada metinleriyle birlikte geri gelir. Tek bir sekmeyi kapatmak yine sorar.
+settings-auto-save = Dosyaları otomatik kaydet
+settings-auto-save-detail = Zaten adı olan bir dosyayı, sekmesinden veya pencereden ayrıldığınızda ve yazmaya kısa bir ara verdiğinizde kaydeder. Diskte değişen bir dosyanın yerine asla yazılmaz.
 settings-language = Dil
 settings-language-system = Sistemle aynı
 settings-language-note = Dil değişiklikleri Text³ yeniden başlatıldıktan sonra uygulanır.
@@ -506,6 +508,13 @@ compare-clipboard-empty = Panoda karşılaştırılacak metin yok.
 error-save-disk-full = { $name } kaydedilmedi: disk dolu. Diskteki dosya değişmedi ve metniniz hâlâ burada. Biraz yer açın veya başka bir yere kaydetmek için Farklı Kaydet'i kullanın.
 error-save-permission = { $name } kaydedilmedi: oraya yazma izniniz yok. Diskteki dosya değişmedi. Başka bir yere kaydetmek için Farklı Kaydet'i kullanın.
 error-save-read-only-volume = { $name } kaydedilmedi: disk salt okunur. Diskteki dosya değişmedi. Başka bir yere kaydetmek için Farklı Kaydet'i kullanın.
+auto-save-refused = Otomatik kaydedilmedi: { $reason }
+auto-save-changed = diskte değişti
+auto-save-read-only = salt okunur
+auto-save-disk-full = disk dolu
+auto-save-permission = yazma izni yok
+auto-save-missing = artık diskte değil
+auto-save-encoding = bir karakter { $encoding } içinde yok
 replace-preview-title = { $count ->
     [one] 1 eşleşme değiştirilsin mi?
    *[other] { $count } eşleşme değiştirilsin mi?

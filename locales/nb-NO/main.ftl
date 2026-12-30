@@ -142,6 +142,8 @@ settings-theme-dark = Mørkt
 settings-restore-session = Åpne filer fra forrige økt på nytt
 settings-hot-exit = Husk ulagrede endringer ved avslutning
 settings-hot-exit-detail = Avslutt uten å bli spurt om hver ulagrede fane. Ulagrede faner og faner uten navn kommer tilbake med teksten sin ved neste oppstart, også når åpning av filer fra forrige økt er slått av. Lukking av én enkelt fane spør fortsatt.
+settings-auto-save = Lagre filer automatisk
+settings-auto-save-detail = Lagrer en fil som allerede har et navn, når du forlater fanen eller vinduet, og etter en kort pause i skrivingen. En fil som er endret på disken, erstattes aldri.
 settings-language = Språk
 settings-language-system = Følg systemet
 settings-language-note = Språkendringer trer i kraft når Text³ startes på nytt.
@@ -506,6 +508,13 @@ compare-clipboard-empty = Utklippstavlen inneholder ingen tekst å sammenligne.
 error-save-disk-full = { $name } ble ikke lagret: disken er full. Filen på disken er uendret, og teksten din er fortsatt her. Frigjør plass, eller bruk Lagre som for å lagre den et annet sted.
 error-save-permission = { $name } ble ikke lagret: du har ikke tillatelse til å skrive der. Filen på disken er uendret. Bruk Lagre som for å lagre den et annet sted.
 error-save-read-only-volume = { $name } ble ikke lagret: disken er skrivebeskyttet. Filen på disken er uendret. Bruk Lagre som for å lagre den et annet sted.
+auto-save-refused = Ikke lagret automatisk: { $reason }
+auto-save-changed = endret på disken
+auto-save-read-only = skrivebeskyttet
+auto-save-disk-full = disken er full
+auto-save-permission = ingen skrivetillatelse
+auto-save-missing = finnes ikke lenger på disken
+auto-save-encoding = et tegn finnes ikke i { $encoding }
 replace-preview-title = { $count ->
     [one] Erstatte 1 treff?
    *[other] Erstatte { $count } treff?

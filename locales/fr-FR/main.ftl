@@ -146,6 +146,8 @@ settings-theme-dark = Sombre
 settings-restore-session = Rouvrir les fichiers de la dernière session
 settings-hot-exit = Conserver les modifications non enregistrées à la fermeture
 settings-hot-exit-detail = Quitter sans question pour chaque onglet non enregistré. Les onglets non enregistrés et sans titre reviennent avec leur texte au prochain démarrage, même si la réouverture des fichiers de la dernière session est désactivée. La fermeture d’un seul onglet demande toujours confirmation.
+settings-auto-save = Enregistrer les fichiers automatiquement
+settings-auto-save-detail = Enregistre un fichier qui a déjà un nom lorsque vous quittez son onglet ou la fenêtre, et après une courte pause dans la saisie. Un fichier modifié sur le disque n’est jamais remplacé.
 settings-language = Langue
 settings-language-system = Selon le système
 settings-language-note = Le changement de langue prend effet au redémarrage de Text³.
@@ -521,6 +523,13 @@ compare-clipboard-empty = Le presse-papiers ne contient aucun texte à comparer.
 error-save-disk-full = { $name } n’a pas été enregistré : le disque est plein. Le fichier sur le disque n’a pas changé et votre texte est toujours là. Libérez de l’espace ou utilisez Enregistrer sous pour l’enregistrer ailleurs.
 error-save-permission = { $name } n’a pas été enregistré : vous n’avez pas l’autorisation d’écrire à cet emplacement. Le fichier sur le disque n’a pas changé. Utilisez Enregistrer sous pour l’enregistrer ailleurs.
 error-save-read-only-volume = { $name } n’a pas été enregistré : le disque est en lecture seule. Le fichier sur le disque n’a pas changé. Utilisez Enregistrer sous pour l’enregistrer ailleurs.
+auto-save-refused = Non enregistré automatiquement : { $reason }
+auto-save-changed = modifié sur le disque
+auto-save-read-only = lecture seule
+auto-save-disk-full = disque plein
+auto-save-permission = pas d’autorisation d’écriture
+auto-save-missing = n’est plus sur le disque
+auto-save-encoding = un caractère n’existe pas en { $encoding }
 replace-preview-title = { $count ->
     [one] Remplacer { $count } occurrence ?
     [many] Remplacer { $count } occurrences ?

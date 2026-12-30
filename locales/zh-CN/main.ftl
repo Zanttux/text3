@@ -138,6 +138,8 @@ settings-theme-dark = 深色
 settings-restore-session = 重新打开上次会话中的文件
 settings-hot-exit = 退出时记住未保存的更改
 settings-hot-exit-detail = 退出时不再逐个询问未保存的标签页。即使关闭了“重新打开上次会话中的文件”，未保存和无标题的标签页也会在下次启动时连同文本一起恢复。单独关闭某个标签页时仍会询问。
+settings-auto-save = 自动存储文件
+settings-auto-save-detail = 离开标签页或窗口时，以及输入短暂停顿后，存储已有名称的文件。绝不会替换磁盘上已被更改的文件。
 settings-language = 语言
 settings-language-system = 跟随系统
 settings-language-note = 语言更改将在重新启动 Text³ 后生效。
@@ -490,6 +492,13 @@ compare-clipboard-empty = 剪贴板中没有可比较的文本。
 error-save-disk-full = 未保存 { $name }：磁盘已满。磁盘上的文件未被更改，你的文本仍在这里。请释放一些空间，或使用“存储为”将其保存到其他位置。
 error-save-permission = 未保存 { $name }：你没有在该位置写入的权限。磁盘上的文件未被更改。请使用“存储为”将其保存到其他位置。
 error-save-read-only-volume = 未保存 { $name }：磁盘为只读。磁盘上的文件未被更改。请使用“存储为”将其保存到其他位置。
+auto-save-refused = 未自动存储：{ $reason }
+auto-save-changed = 磁盘上的文件已更改
+auto-save-read-only = 只读
+auto-save-disk-full = 磁盘已满
+auto-save-permission = 没有写入权限
+auto-save-missing = 已不在磁盘上
+auto-save-encoding = 有字符不在 { $encoding } 中
 replace-preview-title = { $count ->
    *[other] 替换 { $count } 个匹配项？
     }

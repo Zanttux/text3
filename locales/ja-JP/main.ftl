@@ -138,6 +138,8 @@ settings-theme-dark = ダーク
 settings-restore-session = 前回のセッションのファイルを再度開く
 settings-hot-exit = 終了時に未保存の変更を記憶する
 settings-hot-exit-detail = 未保存のタブごとに確認せずに終了します。未保存のタブと無題のタブは、前回のセッションのファイルを再度開く設定がオフでも、次回の起動時にテキストごと戻ります。タブを個別に閉じるときは引き続き確認します。
+settings-auto-save = ファイルを自動的に保存
+settings-auto-save-detail = 名前の付いたファイルを、タブやウインドウを離れたときと、入力が少し止まったときに保存します。ディスク上で変更されたファイルを置き換えることはありません。
 settings-language = 言語
 settings-language-system = システムに合わせる
 settings-language-note = 言語の変更は Text³ の再起動後に反映されます。
@@ -490,6 +492,13 @@ compare-clipboard-empty = クリップボードに比較するテキストがあ
 error-save-disk-full = { $name } を保存できませんでした: ディスクがいっぱいです。ディスク上のファイルは変更されておらず、テキストはこのまま残っています。空き容量を確保するか、「別名で保存」で別の場所に保存してください。
 error-save-permission = { $name } を保存できませんでした: その場所に書き込む権限がありません。ディスク上のファイルは変更されていません。「別名で保存」で別の場所に保存してください。
 error-save-read-only-volume = { $name } を保存できませんでした: ディスクは読み取り専用です。ディスク上のファイルは変更されていません。「別名で保存」で別の場所に保存してください。
+auto-save-refused = 自動保存されませんでした: { $reason }
+auto-save-changed = ディスク上で変更されています
+auto-save-read-only = 読み取り専用です
+auto-save-disk-full = ディスクに空きがありません
+auto-save-permission = 書き込み権限がありません
+auto-save-missing = ディスク上にありません
+auto-save-encoding = { $encoding } で表せない文字があります
 replace-preview-title = { $count ->
    *[other] { $count } 件を置換しますか？
     }

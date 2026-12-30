@@ -150,6 +150,8 @@ settings-theme-dark = Dark
 settings-restore-session = Reopen files from the last session
 settings-hot-exit = Remember unsaved changes on exit
 settings-hot-exit-detail = Quit without being asked about each unsaved tab. Unsaved and untitled tabs come back with their text at the next start, even when reopening the last session’s files is off. Closing a single tab still asks.
+settings-auto-save = Save files automatically
+settings-auto-save-detail = Saves a file that already has a name when you leave its tab or the window, and after a short pause in typing. A file that changed on disk is never replaced.
 settings-language = Language
 settings-language-system = Match system
 settings-language-note = Language changes apply after restarting Text³.
@@ -522,6 +524,13 @@ compare-clipboard-empty = The clipboard has no text to compare.
 error-save-disk-full = { $name } was not saved: the disk is full. The file on disk is unchanged and your text is still here. Free some space, or use Save As to save it elsewhere.
 error-save-permission = { $name } was not saved: you do not have permission to write it there. The file on disk is unchanged. Use Save As to save it elsewhere.
 error-save-read-only-volume = { $name } was not saved: the disk is read-only. The file on disk is unchanged. Use Save As to save it elsewhere.
+auto-save-refused = Not saved automatically: { $reason }
+auto-save-changed = changed on disk
+auto-save-read-only = read-only
+auto-save-disk-full = disk full
+auto-save-permission = no permission to write
+auto-save-missing = no longer on disk
+auto-save-encoding = a character is not in { $encoding }
 replace-preview-title = { $count ->
     [one] Replace 1 match?
    *[other] Replace { $count } matches?

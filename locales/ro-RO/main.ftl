@@ -146,6 +146,8 @@ settings-theme-dark = Întunecat
 settings-restore-session = Redeschide fișierele din sesiunea anterioară
 settings-hot-exit = Păstrează modificările nesalvate la ieșire
 settings-hot-exit-detail = Ieșire fără întrebări pentru fiecare filă nesalvată. Filele nesalvate și cele fără titlu revin cu textul lor la următoarea pornire, chiar dacă redeschiderea fișierelor din sesiunea anterioară este dezactivată. Închiderea unei singure file cere în continuare confirmare.
+settings-auto-save = Salvează fișierele automat
+settings-auto-save-detail = Salvează un fișier care are deja un nume când părăsiți fila lui sau fereastra și după o scurtă pauză în tastare. Un fișier modificat pe disc nu este înlocuit niciodată.
 settings-language = Limbă
 settings-language-system = Ca sistemul
 settings-language-note = Schimbarea limbii se aplică după repornirea Text³.
@@ -521,6 +523,13 @@ compare-clipboard-empty = Clipboardul nu conține text de comparat.
 error-save-disk-full = { $name } nu a fost salvat: discul este plin. Fișierul de pe disc nu s-a modificat, iar textul dvs. este încă aici. Eliberați spațiu sau folosiți Salvează ca pentru a-l salva în altă parte.
 error-save-permission = { $name } nu a fost salvat: nu aveți permisiunea de a scrie în acea locație. Fișierul de pe disc nu s-a modificat. Folosiți Salvează ca pentru a-l salva în altă parte.
 error-save-read-only-volume = { $name } nu a fost salvat: discul este doar în citire. Fișierul de pe disc nu s-a modificat. Folosiți Salvează ca pentru a-l salva în altă parte.
+auto-save-refused = Nesalvat automat: { $reason }
+auto-save-changed = modificat pe disc
+auto-save-read-only = doar în citire
+auto-save-disk-full = disc plin
+auto-save-permission = fără permisiune de scriere
+auto-save-missing = nu mai este pe disc
+auto-save-encoding = un caracter nu există în { $encoding }
 replace-preview-title = { $count ->
     [one] Se înlocuiește 1 potrivire?
     [few] Se înlocuiesc { $count } potriviri?

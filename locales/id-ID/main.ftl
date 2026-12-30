@@ -138,6 +138,8 @@ settings-theme-dark = Gelap
 settings-restore-session = Buka ulang berkas dari sesi terakhir
 settings-hot-exit = Ingat perubahan yang belum disimpan saat keluar
 settings-hot-exit-detail = Keluar tanpa ditanya tentang setiap tab yang belum disimpan. Tab yang belum disimpan dan tab tanpa judul kembali beserta teksnya saat mulai berikutnya, meskipun membuka ulang berkas dari sesi terakhir dimatikan. Menutup satu tab tetap akan bertanya.
+settings-auto-save = Simpan berkas secara otomatis
+settings-auto-save-detail = Menyimpan berkas yang sudah bernama saat Anda meninggalkan tab atau jendelanya, dan setelah jeda singkat saat mengetik. Berkas yang berubah di disk tidak pernah diganti.
 settings-language = Bahasa
 settings-language-system = Ikuti sistem
 settings-language-note = Perubahan bahasa berlaku setelah Text³ dimulai ulang.
@@ -490,6 +492,13 @@ compare-clipboard-empty = Papan klip tidak berisi teks untuk dibandingkan.
 error-save-disk-full = { $name } tidak disimpan: disk penuh. Berkas di disk tidak berubah dan teks Anda masih ada di sini. Kosongkan sebagian ruang, atau gunakan Simpan Sebagai untuk menyimpannya di tempat lain.
 error-save-permission = { $name } tidak disimpan: Anda tidak memiliki izin untuk menulis di lokasi tersebut. Berkas di disk tidak berubah. Gunakan Simpan Sebagai untuk menyimpannya di tempat lain.
 error-save-read-only-volume = { $name } tidak disimpan: disk hanya-baca. Berkas di disk tidak berubah. Gunakan Simpan Sebagai untuk menyimpannya di tempat lain.
+auto-save-refused = Tidak disimpan otomatis: { $reason }
+auto-save-changed = berubah di disk
+auto-save-read-only = hanya-baca
+auto-save-disk-full = disk penuh
+auto-save-permission = tidak ada izin menulis
+auto-save-missing = tidak ada lagi di disk
+auto-save-encoding = ada karakter yang tidak tersedia di { $encoding }
 replace-preview-title = { $count ->
    *[other] Ganti { $count } kecocokan?
     }
