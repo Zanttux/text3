@@ -243,7 +243,7 @@ def checksum(path):
         for chunk in iter(lambda: f.read(1 << 20), b""):
             digest.update(chunk)
     base = os.path.basename(path)
-    with open(path + ".sha256", "w", encoding="utf-8") as f:
+    with open(path + ".sha256", "w", encoding="utf-8", newline="\n") as f:
         f.write(f"{digest.hexdigest()}  {base}\n")
     print(path)
 
