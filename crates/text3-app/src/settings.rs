@@ -171,6 +171,11 @@ pub struct Settings {
     pub word_wrap: bool,
     /// A minimap at the right edge of each editor pane.
     pub minimap: bool,
+    /// Spaces, tabs and line ends are shown in the text (#1130).
+    pub invisibles: bool,
+    /// A thin line after a column (#1136), and which: 1 to 500.
+    pub column_guide: bool,
+    pub guide_column: u16,
     /// Key mode Vim (#959; off = Standard, the default): the modal key
     /// layer of `text3_core::vim`, in the editor only.
     pub vim_keys: bool,
@@ -247,6 +252,9 @@ impl Default for Settings {
             last_update_check: 0,
             local_history: true,
             word_wrap: true,
+            invisibles: false,
+            column_guide: false,
+            guide_column: 80,
             minimap: false,
             vim_keys: false,
             change_marks: true,
@@ -363,6 +371,15 @@ impl Settings {
         }
         if self.minimap {
             out.push_str("minimap=true\n");
+        }
+        if self.invisibles {
+            out.push_str("invisible_characters=true\n");
+        }
+        if self.column_guide {
+            out.push_str("column_guide=true\n");
+        }
+        if self.guide_column != 80 {
+            out.push_str(&format!("guide_column={}\n", self.guide_column));
         }
         if self.vim_keys {
             out.push_str("key_mode=vim\n");
@@ -500,6 +517,11 @@ impl Settings {
                 "local_history" => s.local_history = v.parse().unwrap_or(true),
                 "word_wrap" => s.word_wrap = v.parse().unwrap_or(true),
                 "minimap" => s.minimap = v.parse().unwrap_or(false),
+                "column_guide" => s.column_guide = v.parse().unwrap_or(false),
+                "guide_column" => {
+                    s.guide_column = v.parse().map_or(80, |n: u16| n.clamp(1, 500));
+                }
+                "invisible_characters" => s.invisibles = v.parse().unwrap_or(false),
                 "key_mode" => s.vim_keys = v == "vim",
                 "change_marks" => s.change_marks = v.parse().unwrap_or(true),
                 "suggest_words" => s.suggest_words = v.parse().unwrap_or(true),
@@ -774,6 +796,9 @@ mod tests {
             local_history: false,
             word_wrap: false,
             minimap: false,
+            invisibles: true,
+            column_guide: true,
+            guide_column: 100,
             vim_keys: true,
             change_marks: false,
             suggest_words: false,

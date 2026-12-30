@@ -10,6 +10,7 @@ use text3_app::syntax::CharSpan;
 use text3_app::{Command, Editor};
 use text3_core::selection::{LineAt, LineSpan, LineWalker, line_content_end};
 
+use crate::invisibles::{Marks, joins, line_end as end_name, mark_of};
 use crate::theme;
 use crate::wordlist::{ListKey, WordList};
 
@@ -36,6 +37,10 @@ pub struct ViewOptions {
     pub current_match: Option<usize>,
     /// The minimap strip at the right edge (View › Minimap).
     pub minimap: bool,
+    /// Spaces, tabs, line ends and characters without a width are shown.
+    pub invisibles: bool,
+    /// The column a thin line is drawn after.
+    pub guide: Option<usize>,
     /// Misspelled words (absolute char ranges, ascending), underlined.
     pub spelling: Vec<std::ops::Range<usize>>,
     /// The misspelled word at the caret with its suggestions, for the
@@ -2245,9 +2250,23 @@ impl EditorView {
                     c,
                 );
             }
+            // The column guide (#1136), behind the text and the selection.
+            // Its place counts cells, so it moves with zoom and scrolling.
+            let guide = opts.guide.map(|n| text_x + n as f32 * char_w);
+            let guide_line = |y: egui::Rangef| {
+                if let Some(x) = guide {
+                    painter.vline(x, y, Stroke::new(1.0, palette.control));
+                }
+            };
+            guide_line(ui.clip_rect().y_range());
             self.long_parts.clear();
             // The rows' lines, read top to bottom (#311).
             let mut lines = LineWalker::new(rope);
+            let mut marks = opts
+                .invisibles
+                .then(|| Marks::new(&painter, palette.muted, font.size, row_h));
+            // The columns in view: marks outside them are not drawn.
+            let seen = ui.clip_rect().x_range();
             let match_outline = palette.find_match_outline();
             // Opaque, so that a selected match does not mix two fills.
             let selection_fill = palette.text_selection();
@@ -2307,6 +2326,7 @@ impl EditorView {
                         0.0,
                         c,
                     );
+                    guide_line(egui::Rangef::new(y, y + row_h));
                 }
                 // Find matches: fills under the selection, cues over it.
                 let first_hit = highlights.partition_point(|h| h.end <= start);
@@ -2483,6 +2503,31 @@ impl EditorView {
                     galley.clone()
                 };
                 painter.galley(pos2(gx, y), shown, palette.text);
+                if let Some(marks) = &mut marks {
+                    for (i, c) in rope.chars_at(start).take(seg_end - start).enumerate() {
+                        let Some(mark) = mark_of(c) else { continue };
+                        let i = start + i;
+                        let x0 = x_of(i);
+                        if x0 > seen.max {
+                            break;
+                        }
+                        let x1 = x_of(i + 1);
+                        // The joiner inside an emoji shows in the emoji.
+                        let inside = c == '\u{200D}'
+                            && !text3_core::grapheme::is_boundary(rope, i + 1)
+                            && rope.get_char(i + 1).is_some_and(joins);
+                        if x1 >= seen.min && !inside {
+                            marks.character(mark, x0, x1, y);
+                        }
+                    }
+                    if seg.last && seg_end == content_end {
+                        // After the sign of a folded part.
+                        let fold = if folded { 4.0 * char_w } else { 0.0 };
+                        let line_break: String = rope.slice(content_end..line_end).into();
+                        marks.line_end(end_name(&line_break), x_of(seg_end) + fold, y);
+                    }
+                    marks.end_row();
+                }
                 // Misspelled words: a wavy line under the text, after the
                 // selection so it shows on selected text too.
                 let first_sp = spelling.partition_point(|r| r.end <= start);
@@ -3628,6 +3673,8 @@ mod tests {
                 spelling: Vec::new(),
                 spell_menu: None,
                 minimap: false,
+                invisibles: false,
+                guide: None,
                 words: Default::default(),
                 vim: None,
             };
@@ -3697,6 +3744,8 @@ mod tests {
                 spelling: Vec::new(),
                 spell_menu: None,
                 minimap: false,
+                invisibles: false,
+                guide: None,
                 words: Default::default(),
                 vim: None,
             };
@@ -3738,6 +3787,166 @@ mod tests {
         }
     }
 
+    #[test]
+    fn marks_of_a_clipped_long_line_stand_at_its_characters() {
+        let mut p = Probe::new(&("abc ".repeat(2000) + "\nx"), false, SCREEN);
+        p.opts.invisibles = true;
+        p.place(0, 8000);
+        let caret = p.caret_x();
+        let out = p.settle();
+        let char_w = p
+            .ctx
+            .fonts_mut(|f| f.glyph_width(&FontId::monospace(16.0), 'a'));
+        let mut dots: Vec<f32> = Vec::new();
+        for c in &out.shapes {
+            if let egui::Shape::Mesh(m) = &c.shape
+                && m.vertices[0].color == crate::theme::palette(&p.ctx).muted
+            {
+                let quads = m.vertices.chunks(4);
+                dots.extend(quads.map(|q| (q[0].pos.x + q[3].pos.x) / 2.0));
+            }
+        }
+        // The last space ends at the caret; the others stand four apart.
+        let last = dots.last().unwrap();
+        assert!(
+            (last - (caret - char_w / 2.0)).abs() < 1.0,
+            "{last} {caret}"
+        );
+        for w in dots.windows(2) {
+            assert!((w[1] - w[0] - 4.0 * char_w).abs() < 1.1, "{w:?}");
+        }
+        assert!((8..40).contains(&dots.len()));
+        assert_eq!(drawn_rows(&out).iter().filter(|t| *t == "LF").count(), 1);
+    }
+
+    #[test]
+    fn composed_text_covers_the_marks_under_it() {
+        let mut p = Probe::new("ab      cd", false, SCREEN);
+        p.opts.invisibles = true;
+        p.place(0, 2);
+        p.view.preedit = "abc".into();
+        let out = p.settle();
+        let last = |f: &dyn Fn(&egui::Shape) -> bool| out.shapes.iter().rposition(|c| f(&c.shape));
+        let dots = last(&|s| matches!(s, egui::Shape::Mesh(_)));
+        let composed = last(&|s| matches!(s, egui::Shape::Text(t) if t.galley.text() == "abc"));
+        assert!(dots.unwrap() < composed.unwrap());
+    }
+
+    #[test]
+    fn the_column_guide_stands_after_its_column_in_every_view() {
+        let guides = |p: &mut Probe| -> Vec<(f32, bool)> {
+            let out = p.settle();
+            let control = crate::theme::palette(&p.ctx).control;
+            let mut found = Vec::new();
+            let mut text_before = false;
+            for c in &out.shapes {
+                match &c.shape {
+                    egui::Shape::LineSegment { points, stroke }
+                        if stroke.color == control && points[0].x == points[1].x =>
+                    {
+                        found.push((points[0].x, text_before))
+                    }
+                    egui::Shape::Text(_) => text_before = true,
+                    _ => {}
+                }
+            }
+            found
+        };
+        for wrap in [false, true] {
+            // Ten wide characters and tabs: the guide counts cells.
+            let mut p = Probe::new("0123456789\n\t日本\n", wrap, SCREEN);
+            assert_eq!(guides(&mut p), []);
+            p.place(0, 10);
+            let at_ten = p.caret_x();
+            p.opts.guide = Some(10);
+            let found = guides(&mut p);
+            assert_eq!(found.len(), 1);
+            assert!((found[0].0 - at_ten).abs() < 0.5, "{found:?} {at_ten}");
+            assert!(!found[0].1, "behind the text");
+        }
+    }
+
+    /// What the marks of invisible characters drew: dots, line segments,
+    /// rings, squares, triangles, and the small texts.
+    fn invisible_marks(text: &str, on: bool) -> ([usize; 5], Vec<String>) {
+        let mut p = Probe::new(text, false, SCREEN);
+        p.opts.gutter = false;
+        let count = |out: &egui::FullOutput| {
+            let mut n = [0; 5];
+            let mut names = Vec::new();
+            for c in &out.shapes {
+                match &c.shape {
+                    egui::Shape::Mesh(m) => n[0] += m.vertices.len() / 4,
+                    egui::Shape::LineSegment { .. } => n[1] += 1,
+                    egui::Shape::Circle(_) => n[2] += 1,
+                    egui::Shape::Rect(r) if r.fill == egui::Color32::TRANSPARENT => n[3] += 1,
+                    egui::Shape::Path(p) if p.points.len() == 3 => n[4] += 1,
+                    egui::Shape::Text(t) if t.galley.job.sections[0].format.font_id.size < 16.0 => {
+                        names.push(t.galley.text().to_owned())
+                    }
+                    _ => {}
+                }
+            }
+            (n, names)
+        };
+        let before = p.settle();
+        let (base, _) = count(&before);
+        p.opts.invisibles = on;
+        let out = p.settle();
+        let (mut n, names) = count(&out);
+        for (n, b) in n.iter_mut().zip(base) {
+            *n -= b;
+        }
+        let rows = |out: &egui::FullOutput| -> Vec<(String, Pos2)> {
+            let texts = out.shapes.iter().filter_map(|c| match &c.shape {
+                egui::Shape::Text(t) if t.galley.job.sections[0].format.font_id.size == 16.0 => {
+                    Some((t.galley.text().to_owned(), t.pos))
+                }
+                _ => None,
+            });
+            texts.collect()
+        };
+        assert_eq!(rows(&before), rows(&out), "the text does not move");
+        (n, names)
+    }
+
+    #[test]
+    fn invisible_characters_show_their_marks_and_line_ends() {
+        let text = "a b  \r\n\tx\n\u{A0}\u{3000}\u{200B}\r\u{2028}end";
+        let (n, names) = invisible_marks(text, true);
+        // Three dots; an arrow of three lines and one tick; a ring; a
+        // square; a triangle.
+        assert_eq!(n, [3, 4, 1, 1, 1]);
+        assert_eq!(names, ["CRLF", "LF", "CR", "LS"], "none at the end");
+        assert_eq!(invisible_marks(text, false), ([0; 5], Vec::new()));
+        // The joiner of an emoji is part of it, one alone is not.
+        let (n, _) = invisible_marks("👩\u{200D}💻 x\u{200D}", true);
+        assert_eq!((n[0], n[4]), (1, 1));
+    }
+
+    #[test]
+    fn a_wrapped_line_names_its_end_once_and_a_long_one_only_in_view() {
+        let mut p = Probe::new(&"ab ".repeat(100), true, SCREEN);
+        p.opts.invisibles = true;
+        p.editor.execute(Command::DocumentEnd { extend: false });
+        p.editor.execute(Command::Insert("\n".into()));
+        let ends = |out: &egui::FullOutput| drawn_rows(out).iter().filter(|t| *t == "LF").count();
+        let out = p.settle();
+        assert_eq!(ends(&out), 1);
+        p.opts.wrap = false;
+        p.place(0, 0);
+        let out = p.settle();
+        let dots: usize = out
+            .shapes
+            .iter()
+            .map(|c| match &c.shape {
+                egui::Shape::Mesh(m) => m.vertices.len() / 4,
+                _ => 0,
+            })
+            .sum();
+        assert!((10..40).contains(&dots), "{dots}");
+    }
+
     /// Change marks (#466 G1): a solid accent bar for an added line, a
     /// striped one for a changed line, a triangle in the error colour for
     /// deleted lines, all at the gutter's left edge; nothing without marks.
@@ -3762,6 +3971,8 @@ mod tests {
                 spelling: Vec::new(),
                 spell_menu: None,
                 minimap: false,
+                invisibles: false,
+                guide: None,
                 words: Default::default(),
                 vim: None,
             };
@@ -4008,6 +4219,8 @@ mod tests {
                     spelling: Vec::new(),
                     spell_menu: None,
                     minimap: false,
+                    invisibles: false,
+                    guide: None,
                     words: Default::default(),
                     vim: None,
                 },
@@ -4067,6 +4280,16 @@ mod tests {
 
         fn line_col(&self) -> (usize, usize) {
             text3_core::selection::line_col(self.editor.document().rope(), self.head())
+        }
+
+        fn caret_x(&mut self) -> f32 {
+            let out = self.settle();
+            let text = crate::theme::palette(&self.ctx).text;
+            let caret = out.shapes.iter().find_map(|c| match &c.shape {
+                egui::Shape::Rect(r) if r.fill == text && r.rect.width() == 2.0 => Some(r.rect),
+                _ => None,
+            });
+            caret.unwrap().left()
         }
 
         fn caret_y(&mut self) -> f32 {

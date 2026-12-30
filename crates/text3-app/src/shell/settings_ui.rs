@@ -387,6 +387,30 @@ impl Shell {
                                             ui.label("");
                                             setting_check(
                                                 ui,
+                                                &mut s.invisibles,
+                                                l("settings-invisibles"),
+                                            );
+                                            ui.end_row();
+                                            ui.label("");
+                                            setting_check(
+                                                ui,
+                                                &mut s.column_guide,
+                                                l("settings-column-guide"),
+                                            );
+                                            ui.end_row();
+                                            let name = ui.label(l("settings-guide-column"));
+                                            let r = ui
+                                                .add_enabled(
+                                                    s.column_guide,
+                                                    egui::DragValue::new(&mut s.guide_column)
+                                                        .range(1..=500),
+                                                )
+                                                .labelled_by(name.id);
+                                            reveal(&r);
+                                            ui.end_row();
+                                            ui.label("");
+                                            setting_check(
+                                                ui,
                                                 &mut s.change_marks,
                                                 l("settings-change-marks"),
                                             );

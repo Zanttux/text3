@@ -90,7 +90,8 @@ against these before it is built.
    palette. Settings hold persistent preferences only. Toggles show a
    checkmark, exclusive modes are radio items. At most about 15 items per
    menu level; group the rest into submenus (View: 15 since #548, with
-   Show holding the window's parts and Panes the focus commands). No
+   Show holding the window's parts and what is marked in the text, and
+   Panes the focus commands). No
    feature toolbars; the one compact toolbar (rule 2) holds any menu
    command the user puts there.
 4. **Dialogs only for real decisions** (data could be lost, or leaving
