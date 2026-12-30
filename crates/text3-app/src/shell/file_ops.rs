@@ -49,7 +49,7 @@ impl Shell {
         let name = self.display_name();
         match outcome {
             SaveOutcome::Saved => {
-                self.record_history(self.ws.active_index(), None);
+                self.record_history(self.ws.active_index(), false);
                 // A commit may have happened since: read HEAD again.
                 self.changes.refresh();
                 let path = self.editor().file().map(|f| f.path.clone());

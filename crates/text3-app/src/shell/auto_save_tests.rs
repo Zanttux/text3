@@ -207,6 +207,53 @@ fn untitled_tabs_stay_as_they_are() {
     h.pass(0.0);
     assert!(h.dirty() && h.shell.dialog.is_none());
     assert!(h.said("Not saved automatically").is_empty());
+    // Nothing is left to wake the window for.
+    let out = h.pass(5.0);
+    let wait = out.viewport_output[&egui::ViewportId::ROOT].repaint_delay;
+    assert!(wait.as_secs_f64() > 0.3, "{wait:?}");
+}
+
+/// Left while an input method composes, or under a dialog: saved after it,
+/// also what no pause saves.
+#[test]
+fn a_leave_that_has_to_wait_is_not_forgotten() {
+    let mut h = H::new();
+    h.shell.settings.auto_save = false;
+    h.open("a.txt", "a");
+    h.type_in("x");
+    h.shell.settings.auto_save = true;
+    h.pass(0.0);
+    let ime = egui::ImeEvent::Preedit {
+        text: "ka".into(),
+        active_range_chars: None,
+    };
+    h.step(vec![egui::Event::Ime(ime)]);
+    h.focused = false;
+    h.pass(0.0);
+    assert_eq!(h.disk("a.txt"), "a");
+    h.focused = true;
+    h.step(vec![egui::Event::Ime(egui::ImeEvent::Commit("".into()))]);
+    h.pass(0.0);
+    assert_eq!(h.disk("a.txt"), "xa");
+}
+
+/// With the status bar hidden the reason shows as a message.
+#[test]
+fn distraction_free_mode_tells_why_once() {
+    let mut h = H::new();
+    h.open("a.txt", "a");
+    h.shell.focus_mode = Some(false);
+    h.shell.focus_active();
+    h.pass(0.0);
+    std::fs::write(h.path("a.txt"), "other").unwrap();
+    h.type_in("x");
+    h.pass(PAUSE + 0.1);
+    assert!(h.dirty());
+    let told = h.shell.status.take().unwrap();
+    assert_eq!(told.0, "Not saved automatically: changed on disk");
+    h.type_in("y");
+    h.pass(PAUSE + 0.1);
+    assert!(h.shell.status.is_none());
 }
 
 #[test]
@@ -442,7 +489,9 @@ fn local_history_is_not_filled() {
     type_and_wait(&mut h, "5");
     h.pass(HISTORY_PAUSE);
     type_and_wait(&mut h, "6");
-    assert_eq!(list(&mut h), ["0", "10", "12340", "1234560"]);
+    // The text that was there all that time is kept too.
+    let all = ["0", "10", "12340", "123450", "1234560"];
+    assert_eq!(list(&mut h), all);
     // Another program's text that an automatic save replaces is kept.
     std::fs::write(h.path("a.txt"), "other").unwrap();
     h.shell.revert();

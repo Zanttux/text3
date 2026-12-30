@@ -69,6 +69,7 @@ struct Watch {
 struct Written {
     /// Its bytes, hashed.
     text: u64,
+    at: f64,
     /// When local history last kept an automatic version.
     kept: f64,
 }
@@ -88,9 +89,10 @@ fn hash(bytes: &[u8]) -> u64 {
 }
 
 impl AutoSave {
-    /// What local history keeps of a save of `path`: not the text of an
-    /// automatic save as the one that was replaced, and seldom an
-    /// automatic save itself. Any other replaced text always is.
+    /// What local history keeps of a save of `path`: of automatic saves
+    /// only one in [`HISTORY_PAUSE`], and also the last one of a row of
+    /// them, once it has stayed on the disk that long. Any other text that
+    /// was replaced always is.
     pub(super) fn thin_history(
         &mut self,
         path: &Path,
@@ -103,6 +105,7 @@ impl AutoSave {
             return;
         }
         if let (Some(last), Some(before)) = (last, &saved.before)
+            && now - last.at < HISTORY_PAUSE
             && last.text == hash(before)
         {
             saved.before = None;
@@ -118,7 +121,14 @@ impl AutoSave {
             saved.after = None;
         }
         let kept = recent.unwrap_or(now);
-        self.written.insert(path.to_owned(), Written { text, kept });
+        self.written.insert(
+            path.to_owned(),
+            Written {
+                text,
+                at: now,
+                kept,
+            },
+        );
     }
 }
 
@@ -147,7 +157,9 @@ impl Shell {
             });
             if w.seen != seen {
                 w.seen = seen;
-                w.due = (doc.rope().len_bytes() <= IDLE_BYTES).then_some(now + PAUSE);
+                if doc.rope().len_bytes() <= IDLE_BYTES {
+                    w.due = Some(now + PAUSE);
+                }
             }
             if !doc.is_dirty() {
                 w.due = None;
@@ -157,21 +169,32 @@ impl Shell {
         let active = self.ws.active().id;
         let left_tab = state.active.replace(active).filter(|&t| t != active);
         let left_window = std::mem::replace(&mut state.focused, focused) && !focused;
+        for (&id, w) in &mut state.tabs {
+            if left_window || left_tab == Some(id) {
+                w.due = Some(now);
+            }
+        }
         if self.dialog.is_some()
             || self.quit_wait.is_some()
             || !self.open_floating().is_empty()
             || self.active_view(active).composing()
         {
+            // What is due is saved after it.
             return;
         }
         let ids: Vec<TabId> = self.ws.tabs().iter().map(|t| t.id).collect();
         for id in ids {
-            let due = self.auto_save.tabs[&id].due.is_some_and(|at| at <= now);
-            if (due || left_window || left_tab == Some(id))
+            // Tried or not (a tab without a file): not due in every frame.
+            let due = self
+                .auto_save
+                .tabs
+                .get_mut(&id)
+                .is_some_and(|w| w.due.take_if(|at| *at <= now).is_some());
+            if due
                 && let Some(i) = self.ws.position(id)
                 && self.ws.tabs()[i].editor.document().is_dirty()
             {
-                self.auto_save_tab(i, ctx);
+                self.auto_save_tab(i);
                 // The tab's mark was drawn before this.
                 ctx.request_repaint();
             }
@@ -184,15 +207,15 @@ impl Shell {
     }
 
     /// The window is being closed: save every changed file that can be.
-    pub(super) fn auto_save_all(&mut self, ctx: &egui::Context) {
+    pub(super) fn auto_save_all(&mut self) {
         for i in 0..self.ws.tabs().len() {
-            self.auto_save_tab(i, ctx);
+            self.auto_save_tab(i);
         }
     }
 
     /// Save the changed file of tab `i` if that needs no question. False:
     /// it is unsaved still.
-    pub(super) fn auto_save_tab(&mut self, i: usize, ctx: &egui::Context) -> bool {
+    pub(super) fn auto_save_tab(&mut self, i: usize) -> bool {
         let Some(tab) = self.ws.tab_mut(i) else {
             return false;
         };
@@ -224,7 +247,8 @@ impl Shell {
             match ed.save() {
                 SaveOutcome::Saved => {
                     watch.refused = None;
-                    self.record_history(i, Some(ctx.input(|i| i.time)));
+                    self.record_history(i, true);
+                    self.changes.refresh();
                     self.user_language_saved(&file.0, false);
                     self.theme_file_saved(&file.0, false);
                     return true;
@@ -238,7 +262,12 @@ impl Shell {
                 SaveOutcome::Failed(e) => Reason::of(&e, ed.encoding()),
             }
         };
+        let new = watch.refused.as_ref().is_none_or(|r| r.why != why);
         watch.refused = Some(Refusal { why, file });
+        // Without the status bar it is told once.
+        if new && self.focus_mode.is_some() && self.ws.active().id == id {
+            self.status = self.auto_save_refused(id).map(|why| (why, true));
+        }
         false
     }
 

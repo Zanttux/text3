@@ -7,9 +7,9 @@ impl Shell {
     /// thread, after the bytes the save replaced: the first save of a file
     /// keeps the version it had when opened, later saves add one version
     /// each. Each thread waits for the previous one, so versions are
-    /// stored in save order. `automatic` is the time of an automatic save
-    /// of tab `i` (#1138): few of those are kept.
-    pub(super) fn record_history(&mut self, i: usize, automatic: Option<f64>) {
+    /// stored in save order. Few `automatic` saves of a tab (#1138) are
+    /// kept.
+    pub(super) fn record_history(&mut self, i: usize, automatic: bool) {
         // Always taken, so the bytes are not kept in memory.
         let saved = self.ws.tab_mut(i).and_then(|t| t.editor.take_saved_bytes());
         let file = self.ws.tabs()[i].editor.file();
@@ -31,12 +31,9 @@ impl Shell {
         // is there: when the thread runs, the next save may be replacing it,
         // and on Windows it cannot be asked for then (#1072).
         let path = path.canonicalize().unwrap_or(path);
-        self.auto_save.thin_history(
-            &path,
-            &mut saved,
-            automatic.is_some(),
-            automatic.unwrap_or_default(),
-        );
+        let now = self.ctx.input(|i| i.time);
+        self.auto_save
+            .thin_history(&path, &mut saved, automatic, now);
         if saved.before.is_none() && saved.after.is_none() {
             return;
         }
