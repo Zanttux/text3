@@ -585,6 +585,20 @@ impl Shell {
                     self.t("dialog-conflict-title", &[("name", name.clone().into())]),
                     self.t("dialog-conflict-body", &[]),
                 ),
+                Dialog::UnsavedRecipe(_) => (
+                    self.t(
+                        "dialog-unsaved-title",
+                        &[("name", self.edited_recipe_name().into())],
+                    ),
+                    self.t("dialog-unsaved-body", &[]),
+                ),
+                Dialog::ChangedRecipe(_) => (
+                    self.t(
+                        "dialog-conflict-title",
+                        &[("name", self.edited_recipe_name().into())],
+                    ),
+                    self.t("dialog-conflict-body", &[]),
+                ),
                 Dialog::ReadOnly => (
                     self.t("dialog-readonly-title", &[("name", name.clone().into())]),
                     self.t("dialog-readonly-body", &[]),
@@ -711,6 +725,30 @@ impl Shell {
                         Then::Close(None),
                     ],
                     0,
+                ),
+                Dialog::UnsavedRecipe(next) => (
+                    vec![
+                        b(self.t("button-save", &[]), Role::Primary),
+                        b(self.t("button-dont-save", &[]), Role::Destructive),
+                        cancel(),
+                    ],
+                    vec![
+                        Then::Close(Some(Action::SaveRecipe(*next, false))),
+                        Then::Close(Some(Action::DiscardRecipe(*next))),
+                        Then::Close(None),
+                    ],
+                    0,
+                ),
+                Dialog::ChangedRecipe(next) => (
+                    vec![
+                        b(self.t("button-overwrite", &[]), Role::Destructive),
+                        cancel(),
+                    ],
+                    vec![
+                        Then::Close(Some(Action::SaveRecipe(*next, true))),
+                        Then::Close(None),
+                    ],
+                    1,
                 ),
                 Dialog::ReadOnly => (
                     vec![b(self.t("button-save-as", &[]), Role::Primary), cancel()],
@@ -857,6 +895,10 @@ impl Shell {
                     }
                 }
                 Some(Action::Proceed(then)) => self.proceed(then, ctx),
+                Some(Action::SaveRecipe(next, overwrite)) => {
+                    self.save_edited_recipe(next, overwrite, ctx);
+                }
+                Some(Action::DiscardRecipe(next)) => self.go_on_from_recipe(next, ctx),
                 Some(Action::SaveAs) => {
                     self.save_as();
                 }

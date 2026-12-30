@@ -483,7 +483,7 @@ fn settings_list_edits_and_persists() {
     let undo = options_node(&u, "Undo");
     h.click(center(&undo), egui::PointerButton::Primary);
     let list_id = h.focused().expect("the list is focused");
-    assert_eq!(list_id, crate::toolbarview::list_id());
+    assert_eq!(list_id, crate::itemlist::toolbar_id());
     let text = h.shell.editor().document().rope().to_string();
     h.key(Key::ArrowUp, Modifiers::ALT);
     let u = h.frame(Vec::new());
@@ -635,7 +635,7 @@ fn menu_shortcuts_on_list_keys_go_to_the_focused_list() {
     let u = h.frame(Vec::new());
     let undo = options_node(&u, "Undo");
     h.click(center(&undo), egui::PointerButton::Primary);
-    assert_eq!(h.focused(), Some(crate::toolbarview::list_id()));
+    assert_eq!(h.focused(), Some(crate::itemlist::toolbar_id()));
     // As the native menu does: dispatch inside the frame.
     h.t += 0.05;
     let input = egui::RawInput {
@@ -682,7 +682,7 @@ fn the_page_scrolls_while_the_list_is_focused() {
         .min_by(|a, b| a.bounds().unwrap().y0.total_cmp(&b.bounds().unwrap().y0))
         .unwrap();
     h.click(center(&first), egui::PointerButton::Primary);
-    assert_eq!(h.focused(), Some(crate::toolbarview::list_id()));
+    assert_eq!(h.focused(), Some(crate::itemlist::toolbar_id()));
     let top = |u: &TreeUpdate| {
         u.nodes
             .iter()
@@ -705,7 +705,7 @@ fn the_page_scrolls_while_the_list_is_focused() {
     }
     let after = top(&h.frame(Vec::new()));
     assert!(after < before - 100.0, "scrolled: {before} → {after}");
-    assert_eq!(h.focused(), Some(crate::toolbarview::list_id()));
+    assert_eq!(h.focused(), Some(crate::itemlist::toolbar_id()));
     // A key that changes the selection brings it back into view.
     h.key(Key::Home, Modifiers::NONE);
     h.frame(Vec::new());
@@ -986,7 +986,7 @@ fn toolbar_appearance_controls_persist_and_reset_by_keyboard() {
     focus(&mut h, "Large");
     h.key(Key::Space, Modifiers::NONE);
     assert!(Settings::load(h.dir.path()).toolbar_appearance.large);
-    h.shell.toolbar_page.selected = Some(0);
+    h.shell.toolbar_page.list.selected = Some(0);
     h.frame(Vec::new());
     focus(&mut h, "Change Icon…");
     h.key(Key::Enter, Modifiers::NONE);

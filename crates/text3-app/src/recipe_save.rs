@@ -6,7 +6,7 @@
 use std::path::{Path, PathBuf};
 
 use text3_core::Document;
-use text3_tools::recipe::{self, Step};
+use text3_tools::recipe::{self, Recipe, RecipeError, Step};
 
 use crate::recipes::{self, MAX_FILES, SUFFIX};
 
@@ -118,6 +118,17 @@ impl From<std::io::Error> for SaveError {
 /// [`SaveError::Full`], or the I/O error; no file is changed then.
 pub fn save(dir: &Path, packages: &Path, name: &str, steps: &[Step]) -> Result<PathBuf, SaveError> {
     let text = recipe::file_text(name, steps);
+    let files = recipe_files(dir)?;
+    for path in &files {
+        if recipes::read(path).is_ok_and(|r| r.name == name) && replace(path, packages, &text)? {
+            return Ok(path.clone());
+        }
+    }
+    write_new(dir, files.len(), name, &text)
+}
+
+/// The recipe files in `dir` (made when missing), by name.
+fn recipe_files(dir: &Path) -> std::io::Result<Vec<PathBuf>> {
     std::fs::create_dir_all(dir)?;
     let mut files: Vec<PathBuf> = std::fs::read_dir(dir)?
         .filter_map(Result::ok)
@@ -125,24 +136,32 @@ pub fn save(dir: &Path, packages: &Path, name: &str, steps: &[Step]) -> Result<P
         .filter(|p| p.to_str().is_some_and(|p| p.ends_with(SUFFIX)))
         .collect();
     files.sort();
-    let packages = std::fs::canonicalize(packages).ok();
-    for path in &files {
-        if !recipes::read(path).is_ok_and(|r| r.name == name) {
-            continue;
-        }
-        // Through a link to the file it names, as Save does.
-        let target = std::fs::canonicalize(path)?;
-        if packages.as_ref().is_some_and(|p| target.starts_with(p)) {
-            continue;
-        }
-        let permissions = std::fs::metadata(&target)?.permissions();
-        if permissions.readonly() {
-            return Err(std::io::Error::from(std::io::ErrorKind::PermissionDenied).into());
-        }
-        text3_io::write_atomic(&target, text.as_bytes(), Some(permissions))?;
-        return Ok(path.clone());
+    Ok(files)
+}
+
+/// Whether `target`, a path without links, is a file of a package.
+fn in_package(target: &Path, packages: &Path) -> bool {
+    std::fs::canonicalize(packages).is_ok_and(|p| target.starts_with(p))
+}
+
+/// Write over the recipe at `path`; `false` when it is a package's.
+fn replace(path: &Path, packages: &Path, text: &str) -> std::io::Result<bool> {
+    // Through a link to the file it names, as Save does.
+    let target = std::fs::canonicalize(path)?;
+    if in_package(&target, packages) {
+        return Ok(false);
     }
-    if files.len() >= MAX_FILES {
+    let permissions = std::fs::metadata(&target)?.permissions();
+    if permissions.readonly() {
+        return Err(std::io::ErrorKind::PermissionDenied.into());
+    }
+    text3_io::write_atomic(&target, text.as_bytes(), Some(permissions))?;
+    Ok(true)
+}
+
+/// Write a new file named after the recipe; no existing one is touched.
+fn write_new(dir: &Path, files: usize, name: &str, text: &str) -> Result<PathBuf, SaveError> {
+    if files >= MAX_FILES {
         return Err(SaveError::Full);
     }
     let slug = slug(name);
@@ -151,6 +170,90 @@ pub fn save(dir: &Path, packages: &Path, name: &str, steps: &[Step]) -> Result<P
         _ => dir.join(format!("{slug}-{n}{SUFFIX}")),
     });
     Ok(text3_io::write_new(dir, text.as_bytes(), None, names)?)
+}
+
+/// A recipe file of the user's as it was read for editing (#1030).
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Original {
+    path: PathBuf,
+    bytes: Vec<u8>,
+}
+
+/// Why an edited recipe was not written.
+#[derive(Debug)]
+pub enum EditError {
+    /// Another recipe of the user's has the name.
+    Taken,
+    /// The file is not as it was read.
+    Changed,
+    Save(SaveError),
+}
+
+impl<E: Into<SaveError>> From<E> for EditError {
+    fn from(e: E) -> Self {
+        EditError::Save(e.into())
+    }
+}
+
+/// Read the recipe at `path` for editing. Without an [`Original`] it is a
+/// package's behind a link: what is saved is a copy.
+///
+/// # Errors
+///
+/// Why the file is no recipe.
+pub fn open(path: &Path, packages: &Path) -> Result<(Recipe, Option<Original>), RecipeError> {
+    let bytes = recipes::read_bytes(path)?;
+    let recipe = recipes::parse_bytes(&bytes)?;
+    let theirs = std::fs::canonicalize(path).is_ok_and(|t| in_package(&t, packages));
+    let path = path.to_owned();
+    Ok((recipe, (!theirs).then_some(Original { path, bytes })))
+}
+
+/// Write an edited recipe into `dir`, atomically: over `original`, the
+/// file it was read from, or as a new file. No other recipe is touched, and
+/// a file changed since then is only replaced with `overwrite`.
+///
+/// # Errors
+///
+/// [`EditError`]; no file is changed then.
+pub fn save_edited(
+    dir: &Path,
+    packages: &Path,
+    name: &str,
+    steps: &[Step],
+    original: Option<&Original>,
+    overwrite: bool,
+) -> Result<Original, EditError> {
+    let text = recipe::file_text(name, steps);
+    let files = recipe_files(dir)?;
+    let own = original.map(|o| o.path.as_path());
+    // Names that look the same are the same.
+    let shown = |n: &str| recipes::clean_label_within(n.trim(), recipe::MAX_NAME_CHARS);
+    let taken = files
+        .iter()
+        .filter(|p| Some(p.as_path()) != own)
+        .any(|p| recipes::read(p).is_ok_and(|r| shown(&r.name) == shown(name)));
+    if taken {
+        return Err(EditError::Taken);
+    }
+    let path = match original {
+        Some(o) if std::fs::symlink_metadata(&o.path).is_ok() => {
+            if !overwrite && recipes::read_bytes(&o.path).ok().as_ref() != Some(&o.bytes) {
+                return Err(EditError::Changed);
+            }
+            if !replace(&o.path, packages, &text)? {
+                return Err(std::io::Error::from(std::io::ErrorKind::PermissionDenied).into());
+            }
+            o.path.clone()
+        }
+        // Deleted meanwhile: the same file again.
+        Some(o) => {
+            text3_io::write_new(dir, text.as_bytes(), None, std::iter::once(o.path.clone()))?
+        }
+        None => write_new(dir, files.len(), name, &text)?,
+    };
+    let bytes = text.into_bytes();
+    Ok(Original { path, bytes })
 }
 
 /// A file name stem for `name`: letters and digits in lower case, the rest
@@ -364,5 +467,135 @@ mod tests {
             save(&dir, &packages, "Mine", &[Step::LowerCase]).unwrap(),
             mine
         );
+    }
+
+    struct Folders {
+        _d: tempfile::TempDir,
+        dir: PathBuf,
+        packages: PathBuf,
+    }
+
+    impl Folders {
+        fn new() -> Self {
+            let d = tempfile::tempdir().unwrap();
+            let (dir, packages) = (d.path().join("recipes"), d.path().join("extensions"));
+            std::fs::create_dir_all(&dir).unwrap();
+            std::fs::create_dir_all(&packages).unwrap();
+            Folders {
+                _d: d,
+                dir,
+                packages,
+            }
+        }
+
+        fn put(&self, file: &str, name: &str) -> PathBuf {
+            let path = self.dir.join(format!("{file}{SUFFIX}"));
+            std::fs::write(&path, recipe::file_text(name, &[Step::UpperCase])).unwrap();
+            path
+        }
+
+        fn open(&self, path: &Path) -> (Recipe, Option<Original>) {
+            open(path, &self.packages).unwrap()
+        }
+
+        fn save(
+            &self,
+            name: &str,
+            original: Option<&Original>,
+            overwrite: bool,
+        ) -> Result<Original, EditError> {
+            let steps = [Step::LowerCase];
+            save_edited(&self.dir, &self.packages, name, &steps, original, overwrite)
+        }
+
+        fn files(&self) -> usize {
+            std::fs::read_dir(&self.dir).unwrap().count()
+        }
+    }
+
+    fn step_of(path: &Path) -> Step {
+        recipes::read(path).unwrap().steps.remove(0)
+    }
+
+    #[test]
+    fn an_edited_recipe_keeps_its_file_also_when_renamed() {
+        let f = Folders::new();
+        let path = f.put("mine", "Mine");
+        let (r, original) = f.open(&path);
+        assert_eq!((r.name.as_str(), r.steps.len()), ("Mine", 1));
+        let again = f.save("Other", original.as_ref(), false).unwrap();
+        assert_eq!(recipes::read(&path).unwrap().name, "Other");
+        assert_eq!((step_of(&path), f.files()), (Step::LowerCase, 1));
+        // What was written is what the next save compares with.
+        f.save("Mine", Some(&again), false).unwrap();
+        // A new one gets a file of its own.
+        let new = f.save("New", None, false).unwrap();
+        assert!(new.path.ends_with("new.t3recipe.json"));
+        assert_eq!(f.files(), 2);
+    }
+
+    #[test]
+    fn a_taken_name_writes_nothing() {
+        let f = Folders::new();
+        let (a, b) = (f.put("a", "A"), f.put("b", " B "));
+        let original = f.open(&a).1;
+        for (original, overwrite) in [(original.as_ref(), true), (None, false)] {
+            let r = f.save("B", original, overwrite);
+            assert!(matches!(r, Err(EditError::Taken)), "{r:?}");
+        }
+        assert_eq!(
+            (step_of(&a), step_of(&b)),
+            (Step::UpperCase, Step::UpperCase)
+        );
+        assert_eq!(f.files(), 2);
+    }
+
+    #[test]
+    fn a_file_changed_meanwhile_is_replaced_only_when_told() {
+        let f = Folders::new();
+        let path = f.put("a", "A");
+        let original = f.open(&path).1;
+        for other in ["not a recipe", &"x".repeat(recipe::MAX_FILE_BYTES + 1)] {
+            std::fs::write(&path, other).unwrap();
+            let r = f.save("A", original.as_ref(), false);
+            assert!(matches!(r, Err(EditError::Changed)), "{r:?}");
+            assert_eq!(std::fs::read_to_string(&path).unwrap(), other);
+        }
+        f.save("A", original.as_ref(), true).unwrap();
+        assert_eq!(step_of(&path), Step::LowerCase);
+        // Deleted: there is nothing to lose.
+        std::fs::remove_file(&path).unwrap();
+        f.save("A", original.as_ref(), false).unwrap();
+        assert_eq!(step_of(&path), Step::LowerCase);
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn links_are_followed_but_never_into_a_package() {
+        use std::os::unix::fs::symlink;
+        let f = Folders::new();
+        let text = recipe::file_text("P", &[Step::UpperCase]);
+        let theirs = f.packages.join("p.t3recipe.json");
+        std::fs::write(&theirs, &text).unwrap();
+        let link = f.dir.join("p.t3recipe.json");
+        symlink(&theirs, &link).unwrap();
+        assert!(f.open(&link).1.is_none(), "a copy");
+        // A link put there after the file was read.
+        let path = f.put("a", "A");
+        let original = f.open(&path).1;
+        std::fs::remove_file(&path).unwrap();
+        symlink(&theirs, &path).unwrap();
+        std::fs::remove_file(&link).unwrap();
+        assert!(f.save("A", original.as_ref(), true).is_err());
+        assert_eq!(std::fs::read_to_string(&theirs).unwrap(), text);
+        // A link to a file of the user's own stays a link.
+        let real = f.dir.join("real.json");
+        std::fs::write(&real, recipe::file_text("R", &[Step::UpperCase])).unwrap();
+        let link = f.dir.join("r.t3recipe.json");
+        symlink(&real, &link).unwrap();
+        let original = f.open(&link).1;
+        f.save("R", original.as_ref(), false).unwrap();
+        assert_eq!(step_of(&real), Step::LowerCase);
+        assert!(std::fs::symlink_metadata(&link).unwrap().is_symlink());
     }
 }

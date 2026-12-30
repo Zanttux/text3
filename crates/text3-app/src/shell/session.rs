@@ -7,6 +7,11 @@ impl Shell {
     /// without asking; any that cannot be kept (and all of them with hot
     /// exit off) are asked about in turn.
     pub(super) fn request_quit(&mut self, ctx: &egui::Context) {
+        // A recipe being edited is asked about first (#1030).
+        if self.recipe_editor.is_some() {
+            self.leave_recipe(super::recipe_editor::Next::Quit, ctx);
+            return;
+        }
         // A print job still running goes first; quitting goes on after it.
         if self.quit_waits_for_print() {
             return;

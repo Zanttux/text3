@@ -70,6 +70,11 @@ impl Shell {
         if !self.settings.show_example_recipes {
             return Vec::new();
         }
+        self.all_examples()
+    }
+
+    /// The built-in examples, also when they are turned off.
+    pub(super) fn all_examples(&self) -> Vec<RecipeEntry> {
         recipes::EXAMPLES
             .iter()
             .map(|x| x.entry(&self.t(x.name_id, &[])))
@@ -124,7 +129,7 @@ impl Shell {
     }
 
     /// The list is still being read.
-    fn recipe_loading(&self) -> bool {
+    pub(super) fn recipe_loading(&self) -> bool {
         self.recipe_listing.is_some()
     }
 
@@ -348,22 +353,42 @@ impl Shell {
             name,
             &steps,
         );
-        self.status = Some(match saved {
-            Ok(_) => {
-                // Read again, with the new one.
-                self.recipe_list = None;
-                self.recipe_listing = None;
-                (self.t("recipe-saved", &[("name", name.into())]), false)
-            }
-            Err(SaveError::Full) => {
+        match saved {
+            Ok(_) => self.recipe_was_saved(name),
+            Err(e) => self.status = Some((self.save_error_words(&e), true)),
+        }
+    }
+
+    /// Say so, and read the list again with the new one.
+    pub(super) fn recipe_was_saved(&mut self, name: &str) {
+        self.recipe_list = None;
+        self.recipe_listing = None;
+        let name = ("name", recipes::clean_label(name).into());
+        self.status = Some((self.t("recipe-saved", &[name]), false));
+    }
+
+    pub(super) fn save_error_words(&self, e: &SaveError) -> String {
+        match e {
+            SaveError::Full => {
                 let max = ("max", (recipes::MAX_FILES as i64).into());
-                (self.t("recipe-save-full", &[max]), true)
+                self.t("recipe-save-full", &[max])
             }
-            Err(SaveError::Io(e)) => {
+            SaveError::Io(e) => {
                 let reason = ("reason", e.to_string().into());
-                (self.t("recipe-save-failed", &[reason]), true)
+                self.t("recipe-save-failed", &[reason])
             }
-        });
+        }
+    }
+
+    /// Why a recipe file is no recipe.
+    pub(super) fn recipe_error_words(&self, e: &RecipeError) -> String {
+        let args: Vec<(&str, FluentValue<'_>)> = match e {
+            RecipeError::UnknownStep { id, .. } => {
+                vec![("id", recipes::clean_label(id).into())]
+            }
+            _ => Vec::new(),
+        };
+        self.t(e.code(), &args)
     }
 
     /// Run `entry` on the selections, or the whole document.
@@ -374,14 +399,7 @@ impl Shell {
         let recipe = match &entry.recipe {
             Ok(r) => r.clone(),
             Err(e) => {
-                let id = e.code();
-                let args: Vec<(&str, FluentValue<'_>)> = match e {
-                    RecipeError::UnknownStep { id, .. } => {
-                        vec![("id", recipes::clean_label(id).into())]
-                    }
-                    _ => Vec::new(),
-                };
-                self.status = Some((self.t(id, &args), true));
+                self.status = Some((self.recipe_error_words(e), true));
                 return;
             }
         };

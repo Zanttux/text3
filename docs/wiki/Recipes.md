@@ -1,8 +1,8 @@
 # Recipes
 
 A recipe is a named chain of Smart Actions that turns text into text, for
-example "decode Base64, format the JSON, sort the lines". You write it
-once as a small file and run it on any text.
+example "decode Base64, format the JSON, sort the lines". You make it once
+and run it on any text.
 
 A recipe is data, never code: it cannot run scripts, read files, use the
 network or evaluate expressions. It is also not a macro. A macro replays
@@ -32,6 +32,27 @@ the status bar says which step failed and why.
 Nothing is read until you open the palette or **Run Recipe…**, so recipes
 cost nothing at start-up. There is no default shortcut; bind one in
 **Settings › Keyboard shortcuts** if you want.
+
+## Make or change a recipe
+
+Choose **Tools › Recipes › New Recipe…** or **Tools › Recipes › Edit Recipe…**
+(also in the command palette). In the Recipe Editor:
+
+1. Type a name.
+2. Click **Add Step…** and choose a step. It goes after the selected one.
+3. Click **Save**.
+
+- Put the steps in order with **Move Up** and **Move Down**, by dragging, or
+  with Alt+Up and Alt+Down in the list. Delete removes the selected step.
+- Steps with widths, such as Format JSON, show them under the list.
+- Cmd+S (Ctrl+S) saves and keeps the window open. Closing the window or
+  quitting with unsaved changes asks first. Logging out, or quitting from the
+  Dock, does not ask: changes you have not saved are lost.
+- A new name for a recipe of yours keeps its file. Two of your recipes
+  cannot have the same name.
+- An example or a recipe from an extension opens as a copy: Save puts it
+  among your own.
+- A recipe file that is not valid opens as text, so you can put it right.
 
 ## Example recipes
 
@@ -138,6 +159,8 @@ file that does not load is still listed, and choosing it says what is wrong.
 | `json.minify` | Remove spaces in JSON | none |
 | `lines.sort` | Sort lines | `descending` true or false |
 | `lines.unique` | Remove duplicate lines | none |
+| `lines.remove_empty` | Remove lines that are empty or have only spaces and tabs | none |
+| `lines.reverse` | Reverse the order of lines | none |
 | `lines.trim_trailing` | Trim trailing spaces | none |
 | `lines.convert_newlines` | Change line endings | `to`: `lf` or `crlf` (required) |
 | `text.upper_case` | UPPER CASE | none |
