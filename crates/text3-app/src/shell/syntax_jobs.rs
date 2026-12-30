@@ -99,7 +99,7 @@ impl Shell {
                 let have = self
                     .spans
                     .contains_key(&id)
-                    .then(|| self.span_ids.get(&id).copied())
+                    .then(|| self.span_ids.get(&id).map(|s| s.0))
                     .flatten()
                     .map(|r| (r, self.ws.tabs()[i].editor.syntax_folds_held()));
                 let worker = self.syntax.get_or_insert_with(|| {
@@ -146,7 +146,7 @@ impl Shell {
             return;
         }
         if let Some(patch) = h.patch {
-            let base = self.span_ids.get(&h.tab) == Some(&patch.base);
+            let base = self.span_ids.get(&h.tab).map(|s| s.0) == Some(patch.base);
             let held = self.spans.get_mut(&h.tab).filter(|_| base);
             let applied = held.is_some_and(|(seq, spans)| {
                 let done = patch.apply(spans, h.spans);
@@ -167,7 +167,7 @@ impl Shell {
         } else {
             self.spans.insert(h.tab, (h.seq, h.spans));
         }
-        self.span_ids.insert(h.tab, h.id);
+        self.span_ids.insert(h.tab, (h.id, h.revision));
         let Some(t) = self.ws.position(h.tab).and_then(|i| self.ws.tab_mut(i)) else {
             return;
         };

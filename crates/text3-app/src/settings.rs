@@ -185,6 +185,9 @@ pub struct Settings {
     /// Word suggestions open by themselves while typing in code,
     /// configuration and data files (#465).
     pub suggest_words: bool,
+    /// Typing a bracket or quote in code closes it, or puts it around the
+    /// selection (#1132).
+    pub close_pairs: bool,
     /// Other places of a selected word are outlined (#1135).
     pub mark_word: bool,
     /// Editor font family; `None` uses the built-in monospace font.
@@ -261,6 +264,7 @@ impl Default for Settings {
             vim_keys: false,
             change_marks: true,
             suggest_words: true,
+            close_pairs: true,
             mark_word: true,
             editor_font: None,
             color_theme: None,
@@ -392,6 +396,9 @@ impl Settings {
         }
         if !self.change_marks {
             out.push_str("change_marks=false\n");
+        }
+        if !self.close_pairs {
+            out.push_str("close_pairs=false\n");
         }
         if !self.suggest_words {
             out.push_str("suggest_words=false\n");
@@ -531,6 +538,7 @@ impl Settings {
                 "invisible_characters" => s.invisibles = v.parse().unwrap_or(false),
                 "key_mode" => s.vim_keys = v == "vim",
                 "change_marks" => s.change_marks = v.parse().unwrap_or(true),
+                "close_pairs" => s.close_pairs = v.parse().unwrap_or(true),
                 "suggest_words" => s.suggest_words = v.parse().unwrap_or(true),
                 "hot_exit" => s.hot_exit = v.parse().unwrap_or(true),
                 "show_counts" => s.show_counts = v.parse().unwrap_or(true),
@@ -809,6 +817,7 @@ mod tests {
             vim_keys: true,
             change_marks: false,
             suggest_words: false,
+            close_pairs: false,
             mark_word: false,
             editor_font: Some("JetBrains Mono".into()),
             color_theme: Some("nord".into()),

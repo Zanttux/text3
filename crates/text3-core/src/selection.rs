@@ -181,6 +181,26 @@ pub fn insert(sels: &Selections, text: &str) -> (Transaction, Selections) {
     replace_each(sels, |s| (s.range(), text.to_owned()))
 }
 
+/// Put `open` before and `close` after each selection, which stays selected;
+/// a cursor ends up between them.
+pub fn surround(sels: &Selections, open: char, close: char) -> (Transaction, Selections) {
+    let all: Vec<Selection> = sels.iter().copied().collect();
+    let mut tx = Transaction::new();
+    for s in all.iter().rev() {
+        let r = s.range();
+        tx.push(Change::insert(r.end, close));
+        tx.push(Change::insert(r.start, open));
+    }
+    let moved = all.iter().enumerate().map(|(k, s)| {
+        let by = 2 * k + 1;
+        Selection::new(s.anchor + by, s.head + by)
+    });
+    (
+        tx,
+        Selections::new(moved.collect(), sels.primary, usize::MAX),
+    )
+}
+
 /// Replace selection `k` (in document order) with `texts[k]`; selections
 /// beyond the texts get the last one (Insert Text or Numbers).
 pub fn insert_each(sels: &Selections, texts: &[String]) -> (Transaction, Selections) {

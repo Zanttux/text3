@@ -203,8 +203,6 @@ fn suggest_words_check_box_is_on_and_described() {
     shell.settings_tab = SettingsTab::Editor;
     frame(&ctx, &mut shell, None);
     let update = frame(&ctx, &mut shell, None);
-    let name = shell.t("settings-suggest-words", &[]);
-    let detail = shell.t("settings-suggest-words-detail", &[]);
     let find = |label: &str| {
         update
             .nodes
@@ -212,13 +210,17 @@ fn suggest_words_check_box_is_on_and_described() {
             .find(|(_, n)| n.label() == Some(label))
             .map(|(_, n)| n.clone())
     };
-    let node = find(&name).expect("the check box");
-    assert_eq!(node.role(), egui::accesskit::Role::CheckBox);
-    assert_eq!(node.toggled(), Some(egui::accesskit::Toggled::True));
-    assert_eq!(node.description(), Some(detail.as_str()));
     let minimap = find(&shell.t("settings-minimap", &[])).expect("Show minimap");
-    let (b, m) = (node.bounds().unwrap(), minimap.bounds().unwrap());
-    assert!(b.y0 > m.y0, "after Show minimap");
+    // So is "Close brackets and quotes automatically" (#1132).
+    for key in ["settings-suggest-words", "settings-close-pairs"] {
+        let node = find(&shell.t(key, &[])).expect("the check box");
+        assert_eq!(node.role(), egui::accesskit::Role::CheckBox);
+        assert_eq!(node.toggled(), Some(egui::accesskit::Toggled::True));
+        let detail = shell.t(&format!("{key}-detail"), &[]);
+        assert_eq!(node.description(), Some(detail.as_str()));
+        let (b, m) = (node.bounds().unwrap(), minimap.bounds().unwrap());
+        assert!(b.y0 > m.y0, "after Show minimap");
+    }
 }
 
 /// Settings › Editor › "Mark changed lines in the gutter" (#466): a
@@ -283,6 +285,7 @@ fn wrapped_details_push_the_next_row_down() {
         (SettingsTab::General, "settings-local-history-detail"),
         (SettingsTab::General, "settings-check-updates-detail"),
         (SettingsTab::Editor, "settings-suggest-words-detail"),
+        (SettingsTab::Editor, "settings-close-pairs-detail"),
         (SettingsTab::Appearance, "settings-theme-system-detail"),
         (SettingsTab::Appearance, "settings-tab-scroll-arrows-detail"),
     ];
@@ -1005,9 +1008,10 @@ fn tab_scrolls_the_focused_setting_into_view() {
     let mut run = |shell: &mut Shell, events: Vec<egui::Event>| {
         time += 0.5;
         let input = egui::RawInput {
+            // Lower than the window opens, so that the page scrolls.
             screen_rect: Some(egui::Rect::from_min_size(
                 egui::Pos2::ZERO,
-                egui::vec2(900.0, 700.0),
+                egui::vec2(900.0, 500.0),
             )),
             time: Some(time),
             events,

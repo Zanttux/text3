@@ -425,6 +425,15 @@ impl Shell {
                                             let detail = l("settings-suggest-words-detail");
                                             setting_detail(ui, &r, &detail);
                                             ui.label("");
+                                            let r = setting_check(
+                                                ui,
+                                                &mut s.close_pairs,
+                                                l("settings-close-pairs"),
+                                            );
+                                            ui.end_row();
+                                            let detail = l("settings-close-pairs-detail");
+                                            setting_detail(ui, &r, &detail);
+                                            ui.label("");
                                             setting_check(
                                                 ui,
                                                 &mut s.mark_word,
