@@ -112,6 +112,7 @@ mod floating_windows;
 mod fonts_glue;
 #[cfg(test)]
 mod frame_bench;
+mod from_terminal;
 mod goto_anything;
 mod goto_palette;
 mod history_ui;
@@ -160,6 +161,8 @@ mod updates;
 mod user_languages;
 mod user_themes;
 mod vim_line;
+#[cfg(test)]
+mod window_key_tests;
 mod window_place;
 mod words;
 
@@ -659,6 +662,8 @@ fn paint_chevron(painter: &egui::Painter, c: egui::Pos2, right: bool, stroke: eg
 
 pub struct Shell {
     ws: Workspace,
+    /// What the command line asked for (#1131).
+    terminal: from_terminal::FromTerminal,
     views: HashMap<TabId, EditorView>,
     l10n: Localizer,
     dialog: Option<Dialog>,
@@ -1186,6 +1191,10 @@ impl Shell {
 
     /// Remember a file in Open Recent. Returns its canonical path.
     fn remember_recent(&mut self, path: &Path) -> std::path::PathBuf {
+        // Commit messages and other programs' temporary files (#1131).
+        if self.terminal.waited_for {
+            return path.canonicalize().unwrap_or_else(|_| path.to_owned());
+        }
         let canonical = self.recent.push(path);
         if let Some(dir) = &self.settings_dir {
             let _ = self.recent.save(dir);
@@ -1465,6 +1474,7 @@ impl Shell {
             native_window: Default::default(),
             terminating: false,
             deferred_opens: Vec::new(),
+            terminal: Default::default(),
             hot_exited: Vec::new(),
             owner: None,
             tab_in_view: None,
@@ -2372,6 +2382,7 @@ impl eframe::App for Shell {
         // open (a cancelled Save As, a save that hit a conflict, …) is
         // over: the next attempt starts afresh.
         self.end_unfinished_quit();
+        self.poll_terminal(&ctx);
         // A close a signal asked for (#616) is not stopped either: unlike
         // `allow_close`, on_exit still records the session then.
         if ctx.input(|i| i.viewport().close_requested()) && !self.allow_close && !self.terminating {

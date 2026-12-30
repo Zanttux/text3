@@ -1,0 +1,27 @@
+# author: Text³ project
+# licence: CC0-1.0
+# source: made for Text³, not based on another theme
+name = Ember
+dark = true
+
+canvas = #211816
+surface = #2d211e
+text = #f0e2da
+muted = #b09a90
+accent = #f08a5d
+border = #4a3731
+control = #8f786e
+error = #ff8a80
+warning = #f2c25e
+keyword = #ff9f6e
+string = #d8d07c
+escape = #7fd0c0
+comment = #a48f86 italic
+number = #f7b0c8
+function = #ffd08a
+type = #a8c8f0
+tag = #ff8f85
+attribute = #c9dc93
+selection = #5a3428
+match = #5c4a14
+current-line = #2a1e1b

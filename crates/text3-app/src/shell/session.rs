@@ -30,7 +30,9 @@ impl Shell {
         // session is recorded once per attempt, before the flow starts
         // closing tabs; an attempt that ends without quitting is reset in
         // `ui`.
-        if self.settings.hot_exit {
+        // Not while another program waits for the files (#1131): it would
+        // go on without the unsaved text, so that is asked about.
+        if self.settings.hot_exit && !self.terminal.waited_for {
             let deadline = std::time::Instant::now() + HOT_EXIT_WAIT;
             let pending = self
                 .ws

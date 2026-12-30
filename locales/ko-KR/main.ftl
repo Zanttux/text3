@@ -603,10 +603,15 @@ compare-file-failed = { $name }와(과) 비교할 수 없습니다: { $reason }
 cli-help =
     사용법:
       text3 [파일…]                파일 열기
+      text3 파일:12:5              파일을 지정한 줄과 열에서 열기
+      text3 --wait 파일            파일이 닫힐 때까지 기다리기
+      text3 -                      다른 프로그램의 출력 열기
       text3 --diff 왼쪽 오른쪽     두 파일을 나란히 비교
       text3 --version              버전 표시
       text3 --help                 이 도움말 표시
     대시로 시작하는 파일 이름 앞에는 --를 사용하세요.
+input-too-large = 입력이 { $size }MB보다 커서 열지 않았습니다.
+input-unreadable = 입력을 UTF-8 또는 UTF-16 텍스트로 읽을 수 없습니다.
 cli-unknown-option = 알 수 없는 옵션 { $option }.
 cli-diff-needs-two = --diff에는 두 파일이 필요합니다: text3 --diff 왼쪽 오른쪽
 window-move-tab-left = 탭을 왼쪽으로 이동

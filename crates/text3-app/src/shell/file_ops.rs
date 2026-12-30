@@ -187,8 +187,8 @@ impl Shell {
         use std::io::Read;
         const GUESS_LIMIT: u64 = 16 * 1024 * 1024;
         let mut bytes = Vec::new();
-        let read =
-            std::fs::File::open(path).and_then(|f| f.take(GUESS_LIMIT + 1).read_to_end(&mut bytes));
+        let read = text3_io::open_loadable(path)
+            .and_then(|f| f.take(GUESS_LIMIT + 1).read_to_end(&mut bytes));
         if let Err(e) = read {
             self.dialog = Some(Dialog::Error(e.to_string()));
             return;
@@ -345,5 +345,62 @@ impl Shell {
             self.t("status-saved-all", &[("count", saved.into())]),
             false,
         ));
+    }
+}
+
+#[cfg(all(test, unix))]
+mod special_file_tests {
+    use super::*;
+    use std::sync::mpsc;
+    use std::time::Duration;
+
+    #[test]
+    fn reopen_refuses_fifo_promptly_and_opens_regular_file() {
+        let dir = tempfile::tempdir().unwrap();
+        let fifo = dir.path().join("pipe");
+        assert!(
+            std::process::Command::new("/usr/bin/mkfifo")
+                .arg(&fifo)
+                .status()
+                .unwrap()
+                .success()
+        );
+        let (tx, rx) = mpsc::channel();
+        std::thread::spawn(move || {
+            let mut shell = Shell::new(
+                Workspace::new(None),
+                Localizer::new(&["en-US"]).unwrap(),
+                Vec::new(),
+                0,
+                None,
+                Settings::default(),
+                None,
+            );
+            shell.start_reopen(&fifo);
+            let _ = tx.send(matches!(shell.dialog, Some(Dialog::Error(_))));
+        });
+        assert!(
+            rx.recv_timeout(Duration::from_secs(5))
+                .expect("start_reopen waited on a FIFO")
+        );
+
+        let regular = dir.path().join("legacy.txt");
+        std::fs::write(&regular, b"caf\xe9\n").unwrap();
+        let mut shell = Shell::new(
+            Workspace::new(None),
+            Localizer::new(&["en-US"]).unwrap(),
+            Vec::new(),
+            0,
+            None,
+            Settings::default(),
+            None,
+        );
+        shell.start_reopen(&regular);
+        assert!(shell.dialog.is_none());
+        match shell.encoding_pick.as_ref() {
+            Some(EncodingPick::Reopen { head, .. }) => assert_eq!(head, b"caf\xe9\n"),
+            None => assert_eq!(shell.editor().file().unwrap().path, regular),
+            _ => panic!("expected a reopen choice or an opened file"),
+        }
     }
 }

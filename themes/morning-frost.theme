@@ -1,0 +1,27 @@
+# author: Text³ project
+# licence: CC0-1.0
+# source: made for Text³, not based on another theme
+name = Morning Frost
+dark = false
+
+canvas = #f6f9fd
+surface = #e7eef7
+text = #1f2a3a
+muted = #5a6a7e
+accent = #2a63b8
+border = #c6d2e1
+control = #728297
+error = #b3261e
+warning = #7d5800
+keyword = #2456a8
+string = #2c6e49
+escape = #9a4a12
+comment = #66758a
+number = #a3326b
+function = #6a45b0
+type = #0f6c78
+tag = #b03a3a
+attribute = #7a5a00
+selection = #c9dcf7
+match = #f7e3a1
+current-line = #edf3fa

@@ -24,6 +24,7 @@ import shutil
 import subprocess
 import sys
 import tarfile
+import tempfile
 import time
 import zipfile
 
@@ -204,13 +205,45 @@ def add_tree(zf, src, arc):
                 zf.writestr(info, f.read(), compresslevel=9)
 
 
+def zip_with_7zip(tool, src, arc, archive):
+    """The same zip as `add_tree` makes, packed harder by 7-Zip (#1150).
+    Deflate still, so that Windows Explorer opens it. The result is read
+    back: the same files with the same content, or it is an error."""
+    parent = tempfile.mkdtemp(dir=os.path.dirname(archive))
+    try:
+        shutil.copytree(src, os.path.join(parent, arc))
+        # 7-Zip adds to a zip that is there already.
+        if os.path.exists(archive):
+            os.remove(archive)
+        subprocess.run(
+            [tool, "a", "-tzip", "-mm=Deflate", "-mx=9", "-mfb=258", "-mpass=15", "-bd", archive, arc],
+            check=True, cwd=parent)
+    finally:
+        shutil.rmtree(parent)
+    wanted = {}
+    for dirpath, _, files in os.walk(src):
+        for name in files:
+            path = os.path.join(dirpath, name)
+            wanted[os.path.join(arc, os.path.relpath(path, src)).replace(os.sep, "/")] = path
+    with zipfile.ZipFile(archive) as zf:
+        entries = [i for i in zf.infolist() if not i.is_dir()]
+        if sorted(i.filename for i in entries) != sorted(wanted):
+            raise SystemExit("7-Zip packed other files than the package has")
+        for entry in entries:
+            if entry.compress_type not in (zipfile.ZIP_DEFLATED, zipfile.ZIP_STORED):
+                raise SystemExit(f"{entry.filename}: packed in a way Windows Explorer cannot open")
+            with open(wanted[entry.filename], "rb") as f:
+                if f.read() != zf.read(entry):
+                    raise SystemExit(f"{entry.filename}: differs from the package's file")
+
+
 def checksum(path):
     digest = hashlib.sha256()
     with open(path, "rb") as f:
         for chunk in iter(lambda: f.read(1 << 20), b""):
             digest.update(chunk)
     base = os.path.basename(path)
-    with open(path + ".sha256", "w", encoding="utf-8") as f:
+    with open(path + ".sha256", "w", encoding="utf-8", newline="\n") as f:
         f.write(f"{digest.hexdigest()}  {base}\n")
     print(path)
 
@@ -614,8 +647,12 @@ def main():
             tf.add(stage, arcname=portable)
     else:
         archive = os.path.join(dist, portable + ".zip")
-        with zipfile.ZipFile(archive, "w") as zf:
-            add_tree(zf, stage, portable)
+        seven = shutil.which("7z") if system == "windows" else None
+        if seven:
+            zip_with_7zip(seven, stage, portable, archive)
+        else:
+            with zipfile.ZipFile(archive, "w") as zf:
+                add_tree(zf, stage, portable)
     checksum(archive)
     shutil.rmtree(stage)
     return 0

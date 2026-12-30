@@ -1,0 +1,14 @@
+# Terraform configuration: .tf and .tfvars files, and other .hcl files.
+# Words from the public Terraform language documentation.
+name = Terraform
+extensions = tf tfvars hcl
+line_comment = # //
+block_comment = /* */
+string = " " backslash
+# Keeps a name such as my-bucket one word
+word_chars = -
+keywords = terraform provider resource data module variable output locals moved import removed check backend required_providers required_version provisioner connection lifecycle dynamic content for in if else endif endfor count for_each depends_on
+types = string number bool list set map object tuple any
+constants = true false null
+functions = abs ceil floor max min join split lower upper trimspace replace format length concat contains distinct flatten keys values lookup merge element slice sort tolist tomap toset tostring tonumber file fileexists templatefile jsonencode jsondecode yamlencode yamldecode base64encode base64decode cidrsubnet coalesce try can
+folds = braces

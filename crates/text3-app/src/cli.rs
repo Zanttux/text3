@@ -1,4 +1,5 @@
-//! Command line: `text3 [--diff LEFT RIGHT] [FILE…]`, `--version`, `--help`.
+//! Command line: `text3 [--wait] [--diff LEFT RIGHT] [FILE[:LINE[:COLUMN]]…]`,
+//! `text3 -` (standard input), `--version`, `--help`.
 //! Paths are taken literally (no shell interpolation); `--` ends options so
 //! a file whose name starts with `--` can still be opened.
 //!
@@ -9,7 +10,7 @@
 //! `-AppleLanguages` also chooses the interface language for that run.
 
 use std::ffi::OsString;
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
 
 #[derive(Debug, Default, PartialEq, Eq)]
 pub struct Cli {
@@ -20,6 +21,50 @@ pub struct Cli {
     /// macOS `-AppleLanguages (fi, en)`: interface languages for this
     /// run, ahead of the setting, which is left as it is.
     pub languages: Vec<String>,
+    /// `--wait`: another program waits for this process, which ends when
+    /// the files are closed (#1131).
+    pub wait: bool,
+    /// `-`: open what comes from standard input.
+    pub input: bool,
+    /// Lines and columns (from 0) of files named `FILE:LINE[:COLUMN]`,
+    /// filled by [`Cli::find_places`].
+    pub places: Vec<(PathBuf, usize, usize)>,
+}
+
+impl Cli {
+    /// Take the line and column off the paths that have them. A path that
+    /// `exists` as it was written is that file.
+    pub fn find_places(&mut self, exists: impl Fn(&Path) -> bool) {
+        for path in &mut self.paths {
+            if exists(path) {
+                continue;
+            }
+            let Some((file, line, column)) = places(path).into_iter().find(|p| exists(&p.0)) else {
+                continue;
+            };
+            path.clone_from(&file);
+            self.places.push((file, line, column));
+        }
+    }
+}
+
+/// What `FILE:LINE` or `FILE:LINE:COLUMN`, both counted from 1, may mean,
+/// as (file, line, column) from 0; the longest file name first.
+fn places(path: &Path) -> Vec<(PathBuf, usize, usize)> {
+    let split = |s: &str| {
+        let (rest, n) = s.rsplit_once(':')?;
+        let digits = !n.is_empty() && n.bytes().all(|b| b.is_ascii_digit());
+        let n = digits.then(|| n.parse::<usize>().unwrap_or(usize::MAX).saturating_sub(1))?;
+        Some((rest.to_owned(), n))
+    };
+    let mut found = Vec::new();
+    if let Some((rest, last)) = path.to_str().and_then(split) {
+        found.push((PathBuf::from(&rest), last, 0));
+        if let Some((file, line)) = split(&rest) {
+            found.push((file.into(), line, last));
+        }
+    }
+    found
 }
 
 #[derive(Debug, PartialEq, Eq)]
@@ -111,6 +156,14 @@ fn parse_for(args: impl IntoIterator<Item = OsString>, cocoa: bool) -> Parsed {
                 s if s.starts_with("--default-apps=") => {
                     return Parsed::DefaultApps(Some(s["--default-apps=".len()..].to_owned()));
                 }
+                "--wait" | "-w" => {
+                    cli.wait = true;
+                    continue;
+                }
+                "-" => {
+                    cli.input = true;
+                    continue;
+                }
                 "--diff" | "-d" => {
                     let (Some(l), Some(r)) = (args.next(), args.next()) else {
                         return Parsed::DiffNeedsTwo;
@@ -187,6 +240,57 @@ mod tests {
         );
     }
 
+    fn run(args: &[&str]) -> Cli {
+        match p(args) {
+            Parsed::Run(c) => c,
+            other => panic!("{other:?}"),
+        }
+    }
+
+    #[test]
+    fn wait_and_standard_input() {
+        let c = run(&["--wait", "a.txt"]);
+        assert!(c.wait && !c.input && c.paths == [PathBuf::from("a.txt")]);
+        let c = run(&["-w", "-"]);
+        assert!(c.wait && c.input && c.paths.is_empty());
+        // After `--` both are files.
+        let c = run(&["--", "-", "--wait"]);
+        assert!(!c.wait && !c.input && c.paths.len() == 2);
+    }
+
+    #[test]
+    fn places_are_taken_off_files_that_exist_without_them() {
+        let places = |args: &[&str], files: &[&str]| {
+            let mut c = run(args);
+            c.find_places(|p| files.iter().any(|f| p == Path::new(f)));
+            let paths: Vec<_> = c
+                .paths
+                .iter()
+                .map(|p| p.to_str().unwrap().to_owned())
+                .collect();
+            let at: Vec<_> = c.places.iter().map(|(_, l, c)| (*l, *c)).collect();
+            (paths.join(" "), at)
+        };
+        assert_eq!(places(&["a:12"], &["a"]), ("a".into(), vec![(11, 0)]));
+        assert_eq!(
+            places(&["a:12:5", "b"], &["a", "b"]),
+            ("a b".into(), vec![(11, 4)])
+        );
+        assert_eq!(
+            places(&["C:\\a.txt:3"], &["C:\\a.txt"]),
+            ("C:\\a.txt".into(), vec![(2, 0)])
+        );
+        // A file of that very name wins, also over one without the end.
+        assert_eq!(places(&["a:12"], &["a:12", "a"]), ("a:12".into(), vec![]));
+        assert_eq!(places(&["a:1:2"], &["a:1"]), ("a:1".into(), vec![(1, 0)]));
+        // Nothing there, or no number: as written.
+        for odd in ["no:12", "a:", "a:x", "a:-1", "a:1:x", "a:+1"] {
+            assert_eq!(places(&[odd], &["a"]), (odd.into(), vec![]), "{odd}");
+        }
+        let huge = places(&["a:0:0", "a:99999999999999999999999"], &["a"]).1;
+        assert_eq!(huge, [(0, 0), (usize::MAX - 1, 0)]);
+    }
+
     fn cocoa(args: &[&str], on: bool) -> Parsed {
         parse_for(args.iter().map(OsString::from), on)
     }
@@ -201,6 +305,7 @@ mod tests {
                 paths: paths.iter().map(PathBuf::from).collect(),
                 diff: None,
                 languages: languages.iter().map(|l| (*l).to_owned()).collect(),
+                ..Cli::default()
             })
         };
         assert_eq!(cocoa(&["-AppleLanguages", "(fi)"], true), run(&[], &["fi"]));

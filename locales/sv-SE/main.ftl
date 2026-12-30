@@ -624,10 +624,15 @@ compare-file-failed = Det gick inte att jämföra med { $name }: { $reason }
 cli-help =
     Användning:
       text3 [FIL…]                   öppna filer
+      text3 FIL:12:5                 öppna en fil på en rad och kolumn
+      text3 --wait FIL               vänta tills filerna är stängda
+      text3 -                        öppna det ett annat program skriver ut
       text3 --diff VÄNSTER HÖGER     jämför två filer sida vid sida
       text3 --version                visa versionen
       text3 --help                   visa den här hjälpen
     Använd -- före filnamn som börjar med bindestreck.
+input-too-large = Indata är större än { $size } MB och öppnades inte.
+input-unreadable = Indata kunde inte läsas som UTF-8- eller UTF-16-text.
 cli-unknown-option = Okänt alternativ { $option }.
 cli-diff-needs-two = --diff behöver två filer: text3 --diff VÄNSTER HÖGER
 window-move-tab-left = Flytta flik åt vänster

@@ -1,0 +1,8 @@
+{
+  "version": 1,
+  "name": "Readable JSON from a URL",
+  "steps": [
+    { "id": "convert.url_decode" },
+    { "id": "json.format", "args": { "indent": 2 } }
+  ]
+}

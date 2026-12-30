@@ -1,0 +1,7 @@
+# An example extension package for Text³: data only, no code.
+# licence: CC0-1.0
+format = 1
+name = API and cloud files
+version = 1.0
+description = Colours for Protocol Buffers, GraphQL and Terraform files
+author = Text³ project
