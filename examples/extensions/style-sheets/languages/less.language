@@ -1,0 +1,23 @@
+# Less. Words from the documentation at lesscss.org.
+name = Less
+extensions = less
+line_comment = //
+# Not inside an address, as in url(https://a.example/b.png). A comment with
+# no space before it, as in "top: 0;// note", is not coloured.
+line_comment_at = space
+block_comment = /* */
+string = " " backslash
+string = ' ' backslash
+# Keeps margin-top one word
+word_chars = -
+
+# The words after @ and !, and those used with them
+keywords = import plugin reference inline less css once multiple optional when and or not default extend all charset container font-face keyframes layer media namespace page property supports important
+
+# Common properties. They are coloured in selectors too, as in .content
+types = align-content align-items align-self animation animation-delay animation-duration animation-name appearance aspect-ratio background background-color background-image background-position background-repeat background-size border border-bottom border-collapse border-color border-left border-radius border-right border-spacing border-style border-top border-width bottom box-shadow box-sizing clear clip-path color column-gap columns content cursor direction display fill flex flex-basis flex-direction flex-flow flex-grow flex-shrink flex-wrap float font font-family font-size font-style font-variant font-weight gap grid grid-area grid-auto-flow grid-column grid-row grid-template grid-template-areas grid-template-columns grid-template-rows height inset justify-content justify-items justify-self left letter-spacing line-height list-style list-style-type margin margin-block margin-bottom margin-inline margin-left margin-right margin-top max-height max-width min-height min-width object-fit object-position opacity order outline outline-color outline-offset overflow overflow-x overflow-y padding padding-block padding-bottom padding-inline padding-left padding-right padding-top place-content place-items pointer-events position resize right row-gap scroll-behavior stroke table-layout text-align text-decoration text-indent text-overflow text-shadow text-transform top transform transform-origin transition transition-delay transition-duration transition-property user-select vertical-align visibility white-space width will-change word-break word-spacing z-index
+
+constants = true false
+
+functions = if boolean escape replace length extract range each ceil floor percentage round sqrt abs sin asin cos acos tan atan pi pow mod min max isnumber isstring iscolor iskeyword isurl ispixel isem ispercentage isunit isruleset isdefined image-size image-width image-height convert data-uri unit get-unit svg-gradient rgb rgba argb hsl hsla hsv hsva hue saturation lightness hsvhue hsvsaturation hsvvalue red green blue alpha luma luminance saturate desaturate lighten darken fadein fadeout fade spin mix tint shade greyscale contrast multiply screen overlay softlight hardlight difference exclusion average negation calc var
+folds = braces

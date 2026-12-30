@@ -1,0 +1,27 @@
+# Sass, in both of its forms: .scss and the indented .sass.
+# Words from the documentation at sass-lang.com. The functions of modules
+# are listed without the module, so the "div" of math.div is coloured.
+# lighten, darken, saturate and desaturate are older names still in use.
+# The indented form has no braces, so it does not fold.
+name = Sass
+extensions = scss sass
+line_comment = //
+# Not inside an address, as in url(https://a.example/b.png). A comment with
+# no space before it, as in "top: 0;// note", is not coloured.
+line_comment_at = space
+block_comment = /* */
+string = " " backslash
+string = ' ' backslash
+# Keeps margin-top one word
+word_chars = -
+
+# The words after @ and !, and those used with them
+keywords = use forward import mixin include function return extend at-root error warn debug if else each for while from through to in with without as show hide using and or not default global optional charset container font-face keyframes layer media namespace page property supports important
+
+# Common properties. They are coloured in selectors too, as in .content
+types = align-content align-items align-self animation animation-delay animation-duration animation-name appearance aspect-ratio background background-color background-image background-position background-repeat background-size border border-bottom border-collapse border-color border-left border-radius border-right border-spacing border-style border-top border-width bottom box-shadow box-sizing clear clip-path color column-gap columns content cursor direction display fill flex flex-basis flex-direction flex-flow flex-grow flex-shrink flex-wrap float font font-family font-size font-style font-variant font-weight gap grid grid-area grid-auto-flow grid-column grid-row grid-template grid-template-areas grid-template-columns grid-template-rows height inset justify-content justify-items justify-self left letter-spacing line-height list-style list-style-type margin margin-block margin-bottom margin-inline margin-left margin-right margin-top max-height max-width min-height min-width object-fit object-position opacity order outline outline-color outline-offset overflow overflow-x overflow-y padding padding-block padding-bottom padding-inline padding-left padding-right padding-top place-content place-items pointer-events position resize right row-gap scroll-behavior stroke table-layout text-align text-decoration text-indent text-overflow text-shadow text-transform top transform transform-origin transition transition-delay transition-duration transition-property user-select vertical-align visibility white-space width will-change word-break word-spacing z-index
+
+constants = true false null
+
+functions = adjust change channel complement grayscale ie-hex-str invert is-legacy is-missing is-powerless mix same scale space to-gamut to-space adjust-color change-color scale-color hsl hsla hwb lab lch oklab oklch rgb rgba lighten darken saturate desaturate append index is-bracketed join length separator nth set-nth slash zip list-separator deep-merge deep-remove get has-key keys merge remove set values map-get map-has-key map-keys map-merge map-remove map-values ceil clamp floor max min round abs hypot log pow sqrt cos sin tan acos asin atan atan2 compatible is-unitless unit div percentage random comparable unitless apply load-css accepts-content calc-args calc-name call content-exists function-exists get-function get-mixin get-module global-variable-exists inspect keywords mixin-exists module-functions module-mixins module-variables type-of variable-exists is-superselector nest parse replace unify simple-selectors selector-append selector-extend selector-nest selector-parse selector-replace selector-unify quote insert split to-upper-case to-lower-case unique-id unquote str-index str-insert str-length str-slice calc var
+folds = braces

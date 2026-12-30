@@ -141,6 +141,7 @@ has each one as a `.zip`.
 | `api-and-cloud` | Protocol Buffers, GraphQL and Terraform files |
 | `log-files` | `.log` files: levels, times and quoted text |
 | `list-tools` | four recipes for lists and one for JSON in a URL |
+| `style-sheets` | Sass (`.scss`, `.sass`) and Less files |
 | `ledger-themes` | a light and a dark theme |
 
 With `server-config`, files with other names, such as `sites-available/default`, stay plain until

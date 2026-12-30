@@ -1,0 +1,7 @@
+# An example extension package for Text³: data only, no code.
+# licence: CC0-1.0
+format = 1
+name = Sass and Less
+version = 1.0
+description = Colours for Sass (.scss and .sass) and Less style sheets
+author = Text³ project
