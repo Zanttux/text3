@@ -149,6 +149,25 @@ table.score { border-collapse: collapse; width: 100%; min-width: 44rem; font-siz
 .sign { align-self: start; padding-top: var(--s3); border-top: 1px solid var(--line); }
 .dl-notes { max-width: 48rem; margin-top: var(--s8); font-size: .9375rem; }
 
+/* Theme gallery (#1015): the preview's colours are the theme's own. */
+.page { padding-top: clamp(2rem, 1rem + 3vw, 4rem); }
+.page h1 { font-size: clamp(2.5rem, 1.2rem + 4vw, 4rem); font-weight: 800; letter-spacing: -.035em; line-height: 1.05; margin-bottom: var(--s4); }
+.page .sec { margin-top: var(--s16); }
+.steps { max-width: 40rem; padding-inline-start: 1.5rem; }
+.steps li + li { margin-top: var(--s2); }
+.page .intro { margin-bottom: var(--s6); }
+.themes { list-style: none; padding: 0; display: grid; grid-template-columns: repeat(auto-fill, minmax(min(100%, 18rem), 1fr)); gap: var(--s12) var(--s8); }
+.theme { min-width: 0; overflow-wrap: anywhere; content-visibility: auto; contain-intrinsic-size: auto 20rem; }
+.theme h3 { margin-top: var(--s4); }
+.theme .btn { margin-top: var(--s3); }
+.pv { border: 1px solid; border-radius: 6px; overflow: hidden; font: .75rem/1.6 var(--mono); }
+.pv-tabs { display: flex; }
+.pv-tabs span { padding: var(--s1) var(--s3); border-top: 2px solid transparent; }
+.pv-code { padding-block: var(--s2); }
+.ln { display: block; white-space: pre; }
+.ln i { display: inline-block; width: 3ch; margin-inline-end: 1ch; text-align: right; font-style: normal; }
+.pv-status { padding: 2px var(--s3); border-top: 1px solid; }
+
 /* Privacy, about, support. */
 .pair { display: grid; grid-template-columns: 1fr 1fr; gap: var(--s12) 1.5rem; }
 .pair section { max-width: 34rem; }
@@ -203,4 +222,5 @@ footer .links a { display: inline-flex; align-items: center; min-height: 2rem; }
 @media (forced-colors: active) {
   .bar i, .caret, .rank.r1 { forced-color-adjust: none; background: CanvasText; color: Canvas; }
   .rank, .card, .btn, .hero-shot, .feat img { border: 1px solid CanvasText; }
+  .pv { forced-color-adjust: none; outline: 1px solid CanvasText; }
 }
