@@ -7,6 +7,7 @@ import re
 import sys
 import tempfile
 import unittest
+from unittest import mock
 
 ROOT = os.path.join(os.path.dirname(os.path.abspath(__file__)), "..")
 sys.path.insert(0, os.path.join(ROOT, "website"))
@@ -55,6 +56,39 @@ class Rules(unittest.TestCase):
     def test_hidden_characters(self):
         for ch in "\u202e\u200b\u2066\x07\u2028\ue000":
             self.refused(GOOD.replace("Plum", "Pl" + ch + "um"), "is not allowed")
+
+    def test_what_the_app_would_read_differently(self):
+        # The app ends a line only at \n: this canvas is a comment there.
+        self.refused(GOOD.replace("canvas = ", "# note\rcanvas = "), "is not allowed")
+        self.assertEqual(parse(GOOD.replace("\n", "\r\n")).name, "Plum Dusk")
+        self.refused(GOOD + "backgrund = #000000\n", "unknown key backgrund")
+        with open(os.path.join(ROOT, "crates", "text3-app", "src", "themes.rs"), encoding="utf-8") as f:
+            keys = re.search(r"COLOUR_KEY_ORDER: [^=]*= \[(.*?)\]", f.read(), re.S)[1]
+        self.assertEqual(re.findall(r'"([a-z-]+)"', keys), list(gallery.KEYS))
+        # Without a warning colour the app tints matches with its own.
+        bare = re.sub(r"(match|warning) = .*\n", "", GOOD)
+        self.refused(bare.replace("#e8e2ee", "#c8c0d0"), "text on match")
+
+    def test_every_text_is_readable_on_its_background(self):
+        for line, why in (("gutter = #a99fb6", "muted on gutter"), ("statusbar = #e8e2ee", "text on statusbar"),
+                          ("sidebar = #e8e2ee", "text on sidebar"), ("tab-active = #e8e2ee", "text on tab-active"),
+                          ("tab-inactive = #a99fb6", "muted on tab-inactive")):
+            self.refused(GOOD + line + "\n", why)
+
+    def test_a_name_must_be_visible(self):
+        self.refused(GOOD.replace("Plum Dusk", "…"), "the name must")
+        self.refused(GOOD.replace("Plum Dusk", "Plum\u3164"), "is not allowed")
+
+    def test_the_site_is_built_without_a_bad_theme(self):
+        with tempfile.TemporaryDirectory() as d:
+            for file, text in (("a.theme", GOOD), ("b.theme", "?"), (".DS_Store", "x")):
+                with open(os.path.join(d, file), "w", encoding="utf-8") as f:
+                    f.write(text)
+            themes, errors = gallery.load(d)
+            self.assertEqual(([t.file for t in themes], len(errors)), (["a.theme"], 1))
+            with mock.patch("sys.stderr") as err:
+                self.assertEqual([t.file for t in build.usable_themes(d)], ["a.theme"])
+            self.assertIn("::warning::themes/b.theme", "".join(c.args[0] for c in err.write.call_args_list))
 
     def test_file_names(self):
         for file in ("X.theme", "a b.theme", "a.txt", "-a.theme", "a--b.theme", "../a.theme", "con.theme", "a.theme\n", "ä.theme"):

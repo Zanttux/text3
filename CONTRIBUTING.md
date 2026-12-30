@@ -3,7 +3,8 @@
 Thank you for helping. Bug reports, testing, translations, documentation
 and code are all welcome. Contributions are accepted under the project
 licence, MPL-2.0: what you contribute is licensed to everyone under the
-same terms as the rest of Text³. There is no CLA. Contributions
+same terms as the rest of Text³. There is no CLA.
+A theme in `themes/` has the licence named at the top of its file instead. Contributions
 from people and AI-assisted contributors go through the same review.
 
 - Questions and ideas: [GitHub Discussions](https://github.com/Zanttux/text3/discussions).

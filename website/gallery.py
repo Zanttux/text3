@@ -27,6 +27,18 @@ DEVICE_RE = re.compile(r"(?:con|prn|aux|nul|com[0-9]|lpt[0-9])\.theme")
 HEX_RE = re.compile(r"#[0-9a-fA-F]{6}", re.ASCII)
 HEADER_RE = re.compile(r"#\s*(author|licence|source)\s*:\s*(.*)")
 STYLES = ("bold", "italic", "underline")
+# Every colour key, as COLOUR_KEY_ORDER in themes.rs (a test compares them).
+KEYS = (
+    "canvas", "surface", "text", "muted", "accent", "border", "control", "error", "warning", "keyword",
+    "string", "escape", "comment", "number", "function", "type", "tag", "attribute", "tab-active",
+    "tab-inactive", "tab-hover", "tab-accent", "gutter", "line-number-active", "current-line", "selection",
+    "match", "match-current", "bracket-match", "sidebar", "toolbar", "statusbar", "minimap", "minimap-view",
+    "diff-add", "diff-remove", "git-new", "git-modified", "git-deleted", "focus",
+)
+# The app's own warning colours: a theme without one gets these.
+WARNING = {True: "#f6c66d", False: "#8a5200"}
+# Letters and spaces that show nothing or pass for a plain space.
+BLANK = "\u115f\u1160\u2800\u3164\uffa0"
 SYNTAX = ("keyword", "string", "escape", "comment", "number", "function", "type", "tag", "attribute")
 REQUIRED = ("canvas", "surface", "text", "muted", "accent", "border") + SYNTAX
 
@@ -67,18 +79,21 @@ def shown(theme):
     c.setdefault("tab-active", c["canvas"])
     c.setdefault("tab-inactive", c["surface"])
     c.setdefault("statusbar", c["surface"])
+    c.setdefault("sidebar", c["surface"])
     c.setdefault("tab-accent", c["accent"])
     c.setdefault("line-number-active", c["text"])
     c.setdefault("gutter", c["canvas"])
     c.setdefault("current-line", c["canvas"])
     c.setdefault("selection", mix(c["accent"], c["canvas"], 0.3))
-    c.setdefault("match", mix(c.get("warning", c["accent"]), c["canvas"], 0.35))
+    c.setdefault("match", mix(c.get("warning", WARNING[theme.dark]), c["canvas"], 0.35))
     return c
 
 
 def check_contrast(theme):
     c = shown(theme)
-    pairs = [("text", on, 4.5) for on in ("canvas", "surface", "selection", "match", "current-line")]
+    pairs = [("text", on, 4.5) for on in (
+        "canvas", "surface", "selection", "match", "current-line", "tab-active", "sidebar", "statusbar")]
+    pairs += [("muted", "gutter", 3.0), ("muted", "tab-inactive", 3.0), ("line-number-active", "gutter", 3.0)]
     pairs += [(key, "canvas", 3.0) for key in ("muted", "line-number-active") + SYNTAX]
     if "control" in theme.colours:
         pairs += [("control", on, 3.0) for on in ("canvas", "surface")]
@@ -98,12 +113,16 @@ def parse(file, data):
         text = data.decode("utf-8")
     except UnicodeDecodeError:
         raise Bad("not UTF-8 text") from None
+    # The app ends a line at \n or \r\n only: a \r of its own is refused, so
+    # both read the same lines.
+    text = text.replace("\r\n", "\n")
     for ch in text:
-        # Control, format (bidirectional, invisible), private and unassigned.
-        if unicodedata.category(ch)[0] == "C" and ch not in "\n\r\t" or ch in "\u2028\u2029\u2800":
+        # Control, format (bidirectional, invisible), private and unassigned
+        # characters, and separators other than the plain space.
+        if unicodedata.category(ch)[0] in "CZ" and ch not in "\n\t " or ch in BLANK:
             raise Bad(f"character U+{ord(ch):04X} is not allowed")
     head, values, styles = {}, {}, {}
-    for n, line in enumerate(text.splitlines(), 1):
+    for n, line in enumerate(text.split("\n"), 1):
         line = line.strip()
         if line.startswith("#"):
             m = HEADER_RE.fullmatch(line)
@@ -121,6 +140,8 @@ def parse(file, data):
         if key in values:
             raise Bad(f"line {n}: {key} is given twice")
         if key not in ("name", "dark"):
+            if key not in KEYS:
+                raise Bad(f"line {n}: unknown key {key}")
             colour, *more = value.split() or [""]
             if not HEX_RE.fullmatch(colour):
                 raise Bad(f"line {n}: {key} needs a colour such as #1b2430")
@@ -129,8 +150,8 @@ def parse(file, data):
             value, styles[key] = colour.lower(), more
         values[key] = value
     name, author = values.pop("name", ""), head.get("author", "")
-    if not 1 <= len(name) <= MAX_NAME:
-        raise Bad(f"the name must have 1 to {MAX_NAME} characters")
+    if len(name) > MAX_NAME or not any(ch.isalnum() for ch in name):
+        raise Bad(f"the name must have 1 to {MAX_NAME} characters, with a letter or digit")
     if not 1 <= len(author) <= MAX_AUTHOR:
         raise Bad(f"a line “# author: …” with 1 to {MAX_AUTHOR} characters is needed")
     if head.get("licence") not in LICENCES:
@@ -150,7 +171,7 @@ def load(folder=THEMES):
     """(themes by name, errors) of the folder."""
     themes, errors, names = [], [], {}
     for file in sorted(os.listdir(folder)):
-        if file == "README.md":
+        if file == "README.md" or file.startswith("."):
             continue
         path = os.path.join(folder, file)
         try:

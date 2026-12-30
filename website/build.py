@@ -508,6 +508,16 @@ def footer(t):
 """
 
 
+def usable_themes(folder=gallery.THEMES):
+    """The gallery's themes. CI refuses a bad file; one that is on main all
+    the same (two pull requests with one name) is left out with a warning, so
+    it does not stop the download links from being updated."""
+    themes, errors = gallery.load(folder)
+    for err in errors:
+        print(f"::warning::{err}", file=sys.stderr)
+    return themes
+
+
 def themes_page(t, themes):
     """The theme gallery (#1015), from the files of themes/."""
     top = head(t, f"{t['themes']} · Text³", t["themes_desc"], SITE + THEMES_PAGE, nav_links(t, "./"))
@@ -634,7 +644,7 @@ def main():
     if not direct:
         print(f"website/build.py: {tag} lacks a file of DL_FILES; the cards link the release page",
               file=sys.stderr)
-    themes = gallery.checked()
+    themes = usable_themes()
     for out, text in (("index.html", page(T["en"], tag, direct=direct)),
                       (THEMES_PAGE, themes_page(T["en"], themes))):
         path = os.path.join(HERE, out)

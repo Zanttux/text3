@@ -289,8 +289,11 @@ author asks. The file must have:
 - `name`, `dark`, `canvas`, `surface`, `text`, `muted`, `accent`, `border` and
   the nine code colours from `keyword` to `attribute`
 - readable colours: `text` at least 4.5:1 on `canvas`, `surface`,
-  `selection`, `match` and `current-line`; `muted` and the code colours at
-  least 3:1 on `canvas`
+  `selection`, `match`, `current-line`, `tab-active`, `sidebar` and
+  `statusbar`; `muted` at least 3:1 on `canvas`, `gutter` and
+  `tab-inactive`; `line-number-active` at least 3:1 on `canvas` and
+  `gutter`; the code colours at least 3:1 on `canvas`; and `control`, if you
+  set it, at least 3:1 on `canvas` and `surface`
 - a name no other theme has, and at most 8 KB
 
 Send only a theme you made yourself. Colours copied from another app or
