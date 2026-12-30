@@ -5629,6 +5629,17 @@ mod tests {
         type_str(&mut p, "3i(");
         p.frame(vec![key_event(Key::Escape, NONE)]);
         assert_eq!(p.editor.document().text().trim_end(), "(((");
+        // Typed over in another Insert session: still one step.
+        let mut p = pairing(vim_probe(""));
+        type_str(&mut p, "if(a");
+        p.frame(vec![key_event(Key::Escape, NONE)]);
+        type_str(&mut p, "a)");
+        assert_eq!(at_caret(&p), "f(a)|");
+        p.frame(vec![key_event(Key::Escape, NONE)]);
+        type_str(&mut p, "u");
+        assert_eq!(p.editor.document().text(), "f(a)");
+        type_str(&mut p, "u");
+        assert_eq!(p.editor.document().text(), "");
     }
 
     #[test]

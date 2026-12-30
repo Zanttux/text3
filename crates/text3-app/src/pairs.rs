@@ -11,6 +11,9 @@ use crate::syntax::CharSpan;
 
 /// With more carets than this, brackets are typed as they are.
 const MAX_CARETS: usize = 1000;
+/// The same while the highlighting is behind the text: each place in it is
+/// then looked up through the edits since.
+const MAX_CARETS_BEHIND: usize = 50;
 /// How far into its line a line comment's prefix is looked for.
 const MAX_INDENT: usize = 200;
 
@@ -99,10 +102,18 @@ fn in_text(doc: &Document, since: Revision, spans: &[CharSpan], at: usize) -> bo
         // At the end of a line a line comment goes on, a block comment that
         // is closed does not.
         _ if style == Style::Comment => {
-            let last: String = rope.slice(at.saturating_sub(3).max(range.start)..at).into();
-            !["*/", "-->", "-}", "#>", "*)", "|#", "]]"]
-                .iter()
-                .any(|end| last.ends_with(end))
+            let text: String = rope.slice(range.start..at).into();
+            ![
+                ("/*", "*/"),
+                ("<!--", "-->"),
+                ("{-", "-}"),
+                ("<#", "#>"),
+                ("(*", "*)"),
+                ("#|", "|#"),
+                ("--[", "]"),
+            ]
+            .iter()
+            .any(|(open, end)| text.starts_with(open) && text.ends_with(end))
         }
         _ => look(at).is_some(),
     }
@@ -174,7 +185,12 @@ impl Editor {
                 Typing::Around(close)
             };
         }
-        let closes = self.selections().len() <= MAX_CARETS
+        let most = if rules.spans_at == Some(self.document().revision()) {
+            MAX_CARETS
+        } else {
+            MAX_CARETS_BEHIND
+        };
+        let closes = self.selections().len() <= most
             && (!is_quote(c) || rules.language.quotes_with(c))
             && self
                 .selections()
@@ -256,8 +272,9 @@ impl Editor {
             return false;
         }
         let mark = self.document().undo_mark();
-        self.execute(Command::Delete);
+        // In this order, undo puts the caret between the two again.
         self.execute(Command::Backspace);
+        self.execute(Command::Delete);
         self.merge_undo_since(mark);
         true
     }
@@ -448,6 +465,17 @@ mod tests {
         ] {
             assert_eq!(typed(Lang::JavaScript, marked, &key.to_string()), shown);
         }
+        // A line comment ends with its line, whatever is last in it.
+        for (lang, line) in [
+            (Lang::Python, "x = 1  # a[b[0]]|"),
+            (Lang::JavaScript, "a(); // x[y[0]]|"),
+            (Lang::JavaScript, "a(); // b */|"),
+            (Lang::Sql, "select 1 -- [[a]]|"),
+            (Lang::Bash, "ls # ${x:-}|"),
+            (Lang::Yaml, "a: b # [[c]]|"),
+        ] {
+            assert_eq!(typed(lang, line, "("), line.replace('|', "(|"));
+        }
         // A key of a JSON object is a string, whatever its colour.
         assert_eq!(typed(Lang::Json, "{\"a |\": 1}", "("), "{\"a (|\": 1}");
     }
@@ -520,7 +548,7 @@ mod tests {
         t.keys("([").back();
         assert_eq!(t.shown(), "a (|)");
         t.run(Command::Undo);
-        assert_eq!(t.ed.document().text(), "a ([])");
+        assert_eq!(t.shown(), "a ([|])", "undone in one step");
         let mut t = Typist::new(Lang::C, "|");
         t.keys("(x").back();
         assert_eq!(t.shown(), "(|)");
@@ -566,6 +594,19 @@ mod tests {
         assert_eq!(typed(Lang::C, "a |\nb |c", "("), "a (|\nb (|c");
         let mut t = Typist::new(Lang::C, "a|\nb|");
         assert_eq!(t.keys("(").back().shown(), "a|\nb|");
+    }
+
+    #[test]
+    fn many_carets_wait_for_the_highlighting() {
+        let mut t = Typist::new(Lang::C, &"|\n".repeat(60));
+        t.stale = Some(t.spans());
+        t.key('(');
+        assert_eq!(t.ed.document().text(), "()\n".repeat(60));
+        t.key('(');
+        assert_eq!(t.ed.document().text(), "(()\n".repeat(60));
+        t.stale = None;
+        t.key('(');
+        assert_eq!(t.ed.document().text(), "((())\n".repeat(60));
     }
 
     #[test]
