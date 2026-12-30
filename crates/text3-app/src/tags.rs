@@ -23,6 +23,17 @@ enum Kind {
     Php,
     Xml,
     Jsx,
+    Tsx,
+}
+
+impl Kind {
+    fn jsx(self) -> bool {
+        matches!(self, Self::Jsx | Self::Tsx)
+    }
+
+    fn any_case(self) -> bool {
+        matches!(self, Self::Html | Self::Php)
+    }
 }
 
 /// How a tag goes on after its name.
@@ -30,8 +41,8 @@ enum Kind {
 enum End {
     /// The text ends inside it, where `>` would end it.
     Open,
-    /// At a `>`, or at a `/>` when it has no content.
-    Closed { empty: bool },
+    /// At the `>` at `at`; `empty` for a `/>`, which has no content.
+    Closed { empty: bool, at: usize },
     /// Not a tag, or the text ends inside a value.
     Not,
 }
@@ -43,7 +54,8 @@ pub(crate) fn closing_tag(rope: &Rope, at: usize, lang: Lang) -> Option<(usize, 
         Lang::Html => Kind::Html,
         Lang::Php => Kind::Php,
         Lang::Xml => Kind::Xml,
-        Lang::JavaScript | Lang::Tsx => Kind::Jsx,
+        Lang::JavaScript => Kind::Jsx,
+        Lang::Tsx => Kind::Tsx,
         _ => return None,
     };
     let from = at.saturating_sub(TAG);
@@ -53,18 +65,30 @@ pub(crate) fn closing_tag(rope: &Rope, at: usize, lang: Lang) -> Option<(usize, 
         .take(TRIES)
         .find_map(|i| Some((i, open_tag(&text, i, kind)?)))?;
     let open = from + open;
-    let markup = matches!(kind, Kind::Html | Kind::Php);
-    if markup && VOID.iter().any(|v| name.eq_ignore_ascii_case(v)) {
+    let void = |v: &str| name == v || kind.any_case() && name.eq_ignore_ascii_case(v);
+    if kind != Kind::Xml && VOID.iter().any(|v| void(v)) {
         return None;
     }
     let before = rope.slice(open.saturating_sub(AROUND)..open);
     let before: Vec<char> = before.chars().collect();
     let after = rope.slice(at..(at + AROUND).min(rope.len_chars()));
     let after: Vec<char> = after.chars().collect();
-    if in_code(&before, kind) || closed(&before, &after, &name, kind) {
-        return None;
-    }
-    Some((open, format!("</{name}>")))
+    // How many of that name are open here, and how many end after it.
+    let mut opened = 0usize;
+    let markup = tags(&before, &name, kind, |closing| {
+        opened = if closing {
+            opened.saturating_sub(1)
+        } else {
+            opened + 1
+        };
+    });
+    let (mut inner, mut ended) = (0usize, 0usize);
+    tags(&after, &name, kind, |closing| match (closing, inner) {
+        (false, _) => inner += 1,
+        (true, 0) => ended += 1,
+        (true, _) => inner -= 1,
+    });
+    (markup && ended <= opened).then(|| (open, format!("</{name}>")))
 }
 
 /// The name of the tag that starts at `i` and that a `>` at the end of
@@ -72,17 +96,16 @@ pub(crate) fn closing_tag(rope: &Rope, at: usize, lang: Lang) -> Option<(usize, 
 fn open_tag(text: &[char], i: usize, kind: Kind) -> Option<String> {
     let name: String = text[i + 1..].iter().take_while(|c| in_name(**c)).collect();
     let rest = &text[i + 1 + name.chars().count()..];
-    if kind == Kind::Jsx {
-        // `f<T`, `a[0]<b`: type arguments or a comparison.
-        let operand = |c: &char| c.is_alphanumeric() || matches!(c, '_' | '$' | ')' | ']');
-        if text[..i].last().is_some_and(operand) {
+    if kind.jsx() {
+        if text[..i].last().is_some_and(is_operand) || kind == Kind::Tsx && in_type(text, i, &name)
+        {
             return None;
         }
         if name.is_empty() {
             let before: String = text[i.saturating_sub(100)..i].iter().collect();
             let before = before.trim_end();
-            let value =
-                before.ends_with("return") || !before.chars().last().is_some_and(|c| operand(&c));
+            let value = before.ends_with("return")
+                || !before.chars().last().is_some_and(|c| is_operand(&c));
             return (rest.is_empty() && value).then_some(name);
         }
         let word: String = rest
@@ -99,6 +122,27 @@ fn open_tag(text: &[char], i: usize, kind: Kind) -> Option<String> {
         .then_some(name)
 }
 
+/// Before a `<`: `f<T`, `a[0]<b` are type arguments or a comparison.
+fn is_operand(c: &char) -> bool {
+    c.is_alphanumeric() || matches!(c, '_' | '$' | ')' | ']')
+}
+
+/// Whether the `<name` at `i` is the parameter of a type: named with one
+/// capital letter, or on the line of a `type` or an `interface`.
+fn in_type(text: &[char], i: usize, name: &str) -> bool {
+    let line = text[..i]
+        .iter()
+        .rposition(|&c| c == '\n')
+        .map_or(0, |n| n + 1);
+    let line: String = text[line..i].iter().take(200).collect();
+    let mut words = line
+        .split_whitespace()
+        .skip_while(|w| matches!(*w, "export" | "declare"));
+    let mut letters = name.chars();
+    letters.next().is_some_and(char::is_uppercase) && letters.next().is_none()
+        || matches!(words.next(), Some("type" | "interface"))
+}
+
 fn in_name(c: char) -> bool {
     c.is_alphanumeric() || matches!(c, '-' | '_' | ':' | '.')
 }
@@ -112,20 +156,25 @@ fn tag_end(text: &[char], kind: Kind) -> End {
         return End::Not;
     }
     let (mut i, mut last) = (0, ' ');
+    // In a value without quotes a `/` is part of it.
+    let mut value = false;
     while let Some(&c) = text.get(i) {
         let end = match c {
-            '>' => return End::Closed { empty: last == '/' },
+            '>' => {
+                let empty = last == '/' && !value;
+                return End::Closed { empty, at: i };
+            }
             '"' | '\'' => text[i + 1..]
                 .iter()
                 .position(|&q| q == c)
                 .map(|n| i + n + 1),
-            '{' if kind == Kind::Jsx => braces_end(text, i),
+            '{' if kind.jsx() => braces_end(text, i),
             '<' if kind == Kind::Php && text.get(i + 1) == Some(&'?') => {
                 find(&text[i..], "?>").map(|n| i + n + 1)
             }
             '<' => None,
             // A name, or `=` before a value in quotes or braces.
-            _ if kind == Kind::Jsx && !c.is_whitespace() => {
+            _ if kind.jsx() && !c.is_whitespace() => {
                 let part = in_name(c) && last != '=' || matches!(c, '$' | '=' | '/');
                 part.then_some(i)
             }
@@ -134,12 +183,15 @@ fn tag_end(text: &[char], kind: Kind) -> End {
         let Some(end) = end else {
             return End::Not;
         };
-        if !c.is_whitespace() {
+        if c.is_whitespace() {
+            value = false;
+        } else {
+            value |= last == '=' && end == i;
             last = c;
         }
         i = end + 1;
     }
-    if last == '/' || kind == Kind::Jsx && last == '=' {
+    if last == '/' && !value || kind.jsx() && last == '=' {
         End::Not
     } else {
         End::Open
@@ -186,101 +238,85 @@ fn find(text: &[char], what: &str) -> Option<usize> {
         .position(|w| w.iter().copied().eq(what.chars()))
 }
 
-/// The last place of `what`, in any case of ASCII letters.
-fn find_last(text: &[char], what: &str) -> Option<usize> {
-    let n = what.chars().count();
-    let same = |w: &[char]| {
-        w.iter()
-            .zip(what.chars())
-            .all(|(a, b)| a.eq_ignore_ascii_case(&b))
-    };
-    text.windows(n).rposition(same)
-}
-
-/// Whether the end of `before` is no markup: a comment, a script or a style
-/// sheet, PHP code, or character data.
-fn in_code(before: &[char], kind: Kind) -> bool {
-    let inside = |(open, close): &(&str, &str)| {
-        find_last(before, open).is_some_and(|o| find_last(before, close).is_none_or(|c| c < o))
-    };
-    let regions: &[(&str, &str)] = match kind {
-        Kind::Html => &[
-            ("<!--", "-->"),
-            ("<script", "</script"),
-            ("<style", "</style"),
-        ],
-        Kind::Php => &[
-            ("<?", "?>"),
-            ("<!--", "-->"),
-            ("<script", "</script"),
-            ("<style", "</style"),
-        ],
-        Kind::Xml => &[("<!--", "-->"), ("<![CDATA[", "]]>")],
-        // The highlighting tells comments and strings.
-        Kind::Jsx => &[],
-    };
-    regions.iter().any(inside)
-}
-
-/// Whether the tag between `before` and `after` has its closing tag: more
-/// of them come after it than tags of that name are open before it.
-fn closed(before: &[char], after: &[char], name: &str, kind: Kind) -> bool {
-    let mut open = 0usize;
-    tags(before, name, kind, |closing| {
-        open = if closing {
-            open.saturating_sub(1)
-        } else {
-            open + 1
-        };
-    });
-    let (mut inner, mut left) = (0usize, 0usize);
-    tags(after, name, kind, |closing| match (closing, inner) {
-        (false, _) => inner += 1,
-        (true, 0) => left += 1,
-        (true, _) => inner -= 1,
-    });
-    left > open
-}
-
-/// Calls `each` for every tag called `name` in `text`, with whether it is a
-/// closing one. Tags without content and those in comments are left out.
-fn tags(text: &[char], name: &str, kind: Kind, mut each: impl FnMut(bool)) {
-    let any_case = matches!(kind, Kind::Html | Kind::Php);
+/// Reads the markup `text` and calls `each` for every tag called `name`,
+/// with whether it is a closing one. Tags without content are left out, and
+/// those in comments, scripts, style sheets, PHP code and character data.
+/// Returns whether the text ends outside of all these. In JSX the
+/// highlighting tells comments and strings.
+fn tags(text: &[char], name: &str, kind: Kind, mut each: impl FnMut(bool)) -> bool {
     let len = name.chars().count();
     let named = |at: &[char]| {
-        let same = at.len() >= len
-            && at
-                .iter()
-                .zip(name.chars())
-                .all(|(&a, b)| a == b || any_case && a.eq_ignore_ascii_case(&b));
-        same && match at.get(len) {
-            Some(&c) if len == 0 => c == '>',
-            Some(&c) => !in_name(c),
-            None => false,
-        }
+        starts_with(at, name, kind.any_case())
+            && match at.get(len) {
+                Some(&c) if len == 0 => c == '>',
+                Some(&c) => !in_name(c),
+                None => false,
+            }
+    };
+    let regions: &[(&str, &str)] = match kind {
+        Kind::Html => &[("<!--", "-->")],
+        Kind::Php => &[("<?", "?>"), ("<!--", "-->")],
+        Kind::Xml => &[("<!--", "-->"), ("<![CDATA[", "]]>")],
+        Kind::Jsx | Kind::Tsx => &[],
     };
     let mut i = 0;
     while i < text.len() {
         let rest = &text[i..];
-        i += 1;
         if rest[0] != '<' {
+            i += 1;
             continue;
         }
-        if rest.starts_with(&['<', '!', '-', '-']) {
-            i += find(rest, "-->").unwrap_or(rest.len());
-        } else if rest.get(1) == Some(&'/') {
+        if let Some((open, close)) = regions.iter().find(|r| starts_with(rest, r.0, false)) {
+            let Some(end) = find(&rest[open.len()..], close) else {
+                return false;
+            };
+            i += open.len() + end + close.len();
+            continue;
+        }
+        if rest.get(1) == Some(&'/') {
             if named(&rest[2..]) {
                 each(true);
             }
-        } else if named(&rest[1..])
-            && matches!(
-                tag_end(&rest[1 + len..], kind),
-                End::Closed { empty: false }
-            )
-        {
+            i += 2;
+            continue;
+        }
+        let own = rest[1..].iter().take_while(|c| in_name(**c)).count();
+        let type_argument = kind.jsx() && text[..i].last().is_some_and(is_operand);
+        i += 1;
+        if type_argument || own == 0 && len > 0 {
+            continue;
+        }
+        let End::Closed { empty, at } = tag_end(&rest[1 + own..], kind) else {
+            continue;
+        };
+        if !empty && named(&rest[1..]) {
             each(false);
         }
+        // On after the tag; an element may be in the braces of a JSX one.
+        if !kind.jsx() {
+            i += own + at + 1;
+        }
+        let raw = ["script", "style"]
+            .into_iter()
+            .find(|raw| kind.any_case() && own == raw.len() && starts_with(&rest[1..], raw, true));
+        if let Some(raw) = raw.filter(|_| !empty) {
+            let closing = format!("</{raw}");
+            let end = (i..text.len()).find(|&k| starts_with(&text[k..], &closing, true));
+            let Some(end) = end else {
+                return false;
+            };
+            i = end;
+        }
     }
+    true
+}
+
+fn starts_with(text: &[char], what: &str, any_case: bool) -> bool {
+    let mut at = text.iter();
+    what.chars().all(|b| {
+        at.next()
+            .is_some_and(|a| *a == b || any_case && a.eq_ignore_ascii_case(&b))
+    })
 }
 
 #[cfg(test)]
@@ -328,6 +364,14 @@ mod tests {
                 ("<script>if (a <b |", ""),
                 ("<STYLE>a <b|", ""),
                 ("<script>x</script><b|", "</b>"),
+                // Only a tag starts it, not a comment or a value.
+                ("<!-- load <script> later -->\n<div|", "</div>"),
+                ("<a title=\"<script>\"></a><div|", "</div>"),
+                ("<div title=\"<!--\"><b|", "</b>"),
+                ("<scripts><b|", "</b>"),
+                ("<script src='a'></script><style>a</style><b|", "</b>"),
+                ("<a href=/path/|", "</a>"),
+                ("<a hidden/|", ""),
             ],
         );
     }
@@ -379,9 +423,9 @@ mod tests {
                         "(<Menu.Item key=\"a\" {...rest} on={() => a > b}|",
                         "</Menu.Item>",
                     ),
-                    ("<A x={<B|", "</B>"),
-                    ("<A x={<B/>}|", "</A>"),
-                    ("<A x={\"}\"}|", "</A>"),
+                    ("<Ab x={<Bc|", "</Bc>"),
+                    ("<Ab x={<Bc/>}|", "</Ab>"),
+                    ("<Ab x={\"}\"}|", "</Ab>"),
                     ("x = <|", "</>"),
                     // Not a tag.
                     ("<A x={() =|", ""),
@@ -399,6 +443,21 @@ mod tests {
                 ],
             );
         }
+        // A type argument is no tag that is open.
+        check(
+            Lang::Tsx,
+            &[
+                ("const x: Array<Item> = [];\nreturn <Item|</Item>;", ""),
+                ("<br|", ""),
+                ("<Link|", "</Link>"),
+                // Type parameters.
+                ("type F = <T|(a: T) => T;", ""),
+                ("{ <T|(a: T): T }", ""),
+                ("x: Foo <T|", ""),
+                ("export type F = <Item|", ""),
+                ("  interface F { <Item|", ""),
+            ],
+        );
         check(Lang::TypeScript, &[("x = <div|", "")]);
         check(Lang::Markdown, &[("<div|", "")]);
     }

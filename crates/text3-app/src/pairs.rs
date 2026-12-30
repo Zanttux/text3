@@ -703,7 +703,7 @@ mod tests {
             shown(Lang::Xml, "<a>\n  <b|\n</a>"),
             "<a>\n  <b>|</b>\n</a>"
         );
-        assert_eq!(shown(Lang::Tsx, "const a = <B|;"), "const a = <B>|</B>;");
+        assert_eq!(shown(Lang::Tsx, "const a = <Bc|;"), "const a = <Bc>|</Bc>;");
         assert_eq!(
             shown(Lang::Php, "<h1|\n<?php a();"),
             "<h1>|</h1>\n<?php a();"
@@ -767,7 +767,10 @@ mod tests {
     fn a_read_only_text_is_left_alone() {
         let mut t = Typist::new(Lang::C, "|");
         t.ed.set_read_only(true);
-        assert_eq!(t.keys("()<b>").shown(), "|");
+        assert_eq!(t.keys("()").shown(), "|");
         assert!(t.ed.closers.pairs.is_empty());
+        let mut t = Typist::new(Lang::Html, "<b|");
+        t.ed.set_read_only(true);
+        assert_eq!(t.keys(">").shown(), "<b|");
     }
 }
