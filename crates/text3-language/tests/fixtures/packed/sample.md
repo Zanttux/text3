@@ -1,7 +1,7 @@
 # Heading *one*
 
 A paragraph with **strong**, *emphasis*, `code` and a
-[link](https://example.org "title"), ![image](a.png) and <b>html</b>.
+[link](https://example.org "title"), ![image](https://example.org/a.png) and <b>html</b>.
 
 Setext heading
 --------------
