@@ -617,6 +617,23 @@ impl Settings {
         Some(s)
     }
 
+    /// Take from `own` what belongs to one computer or one installation
+    /// and does not travel in an exported settings file (#1139): paths,
+    /// what was asked and shown, and the packages and icons installed.
+    pub fn keep_own(&mut self, own: &Self) {
+        self.last_update_check = own.last_update_check;
+        self.default_apps_asked = own.default_apps_asked;
+        self.updates_asked = own.updates_asked;
+        self.support_note_seen_version = own.support_note_seen_version.clone();
+        self.support_note_off = own.support_note_off;
+        self.project_folder = own.project_folder.clone();
+        self.sidebar_open = own.sidebar_open;
+        self.icon_pack = own.icon_pack.clone();
+        self.extensions_off = own.extensions_off.clone();
+        self.goto_moved_notice = own.goto_moved_notice;
+        self.print.preview = own.print.preview;
+    }
+
     /// Load from `dir/settings`; defaults if missing or unreadable.
     pub fn load(dir: &Path) -> Self {
         fs::read_to_string(dir.join("settings"))

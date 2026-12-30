@@ -147,6 +147,25 @@ Lists the installed extension packages with what each adds and its
 SHA-256. Turn one or all of them off, or remove one. See
 [[Extension packages]].
 
+## Move settings to another computer
+
+1. On the old computer, choose **Tools › Export Settings…** and save
+   `text3-settings.zip`.
+2. On the new one, choose **Tools › Import Settings…** and that file.
+3. Check the list of what changes, and choose **Import**.
+
+- The file holds the settings on these pages, your shortcuts, themes,
+  languages, recipes and macros. Macros include the text typed while
+  recording them.
+- It does not hold recent files, the project folder, open files, unsaved
+  text, your spell check words, extension packages or icon packs.
+- Importing adds and replaces, and deletes nothing. The settings you have
+  are first saved in the settings folder as `settings-before-import.zip`.
+  To go back, import that file; what was added stays.
+- A file has at most 256 parts and 8 MB. If your settings folder holds
+  more, nothing is exported and Text³ says why. The same goes for a file
+  whose name is not allowed on every system, such as `a:b.theme`: rename it.
+
 ## Where settings are stored
 
 Settings are a small text file called `settings` in your settings

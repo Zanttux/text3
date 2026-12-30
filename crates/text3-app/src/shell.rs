@@ -139,6 +139,7 @@ mod recipes_run;
 #[cfg(test)]
 mod recipes_tests;
 mod session;
+mod settings_transfer;
 mod sidebar;
 mod sidebar_ops;
 mod spelling;
@@ -519,6 +520,7 @@ enum Then {
 enum Action {
     PurgeHistory,
     InstallExtension,
+    ImportSettings,
     TrashFolder,
     ReplaceInFiles,
     Revert,
@@ -582,6 +584,8 @@ enum Dialog {
     ConfirmTrash(std::path::PathBuf, usize),
     /// Confirm installing the extension package in `Shell::install`.
     ConfirmExtension,
+    /// Confirm importing the settings in `Shell::settings_import`.
+    ImportSettings,
     /// Confirm moving an extension package to the trash (#945): its name as
     /// shown and the items in its folder.
     RemoveExtension {
@@ -812,6 +816,8 @@ pub struct Shell {
     /// Display state of split panes in slots 1 and up, per tab (slot 0
     /// uses `views`, like the single area).
     pane_views: HashMap<(usize, TabId), EditorView>,
+    /// The settings file waiting for [`Dialog::ImportSettings`] (#1139).
+    settings_import: Option<Box<settings_transfer::Import>>,
     /// Save files automatically (#1138).
     auto_save: auto_save::AutoSave,
     /// Log viewer tabs (#187), by their tab.
@@ -1412,6 +1418,7 @@ impl Shell {
             split: None,
             window: WindowPlace::default(),
             pane_views: HashMap::new(),
+            settings_import: None,
             auto_save: auto_save::AutoSave::default(),
             logs: HashMap::new(),
             ctx: egui::Context::default(),
@@ -1714,6 +1721,8 @@ impl Shell {
             | A::InstallExtensionFolder
             | A::InstallExtensionFile
             | A::ManageExtensions
+            | A::ExportSettings
+            | A::ImportSettings
             | A::NewRecipe
             | A::EditRecipe
             | A::ClearHistory
@@ -3061,6 +3070,9 @@ mod tests {
 
 #[cfg(test)]
 mod auto_save_tests;
+
+#[cfg(test)]
+mod settings_transfer_tests;
 
 #[cfg(test)]
 mod tab_strip_tests;

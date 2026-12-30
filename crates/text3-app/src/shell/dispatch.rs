@@ -1066,6 +1066,14 @@ impl Shell {
                 self.save_settings();
                 return;
             }
+            MenuAction::ExportSettings => {
+                self.export_settings();
+                return;
+            }
+            MenuAction::ImportSettings => {
+                self.import_settings();
+                return;
+            }
             MenuAction::VimMode => {
                 self.settings.vim_keys = !self.settings.vim_keys;
                 self.save_settings();

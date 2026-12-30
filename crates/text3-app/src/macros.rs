@@ -103,6 +103,35 @@ impl MacroStore {
             .unwrap_or_default()
     }
 
+    /// [`Self::load`] for a copy that must not leave anything out: a
+    /// missing file is empty, and one not read whole is an error.
+    ///
+    /// # Errors
+    ///
+    /// When the file cannot be read, or [`Self::decode_whole`] fails
+    /// ([`io::ErrorKind::InvalidData`]).
+    pub fn load_whole(dir: &Path) -> io::Result<Self> {
+        let mut bytes = Vec::new();
+        match fs::File::open(dir.join(FILE)) {
+            Ok(f) => f.take(MAX_BYTES as u64 + 1).read_to_end(&mut bytes)?,
+            Err(e) if e.kind() == io::ErrorKind::NotFound => return Ok(Self::default()),
+            Err(e) => return Err(e),
+        };
+        let text = String::from_utf8(bytes).ok();
+        text.and_then(|t| Self::decode_whole(&t))
+            .ok_or_else(|| io::ErrorKind::InvalidData.into())
+    }
+
+    /// Every macro in `text`, or `None` when one is not understood.
+    pub fn decode_whole(text: &str) -> Option<Self> {
+        if text.len() > MAX_BYTES || !known_header(text.lines().next()) {
+            return None;
+        }
+        let blocks = text.lines().filter(|l| l.starts_with("macro ")).count();
+        let store = Self::decode(text);
+        (store.macros.len() == blocks).then_some(store)
+    }
+
     /// Write `dir/macros`. If the file there holds anything this version
     /// could not read (a newer format, a damaged or hand-edited macro, bad
     /// bytes), it is first copied to `macros.N.bak` so saving never loses
@@ -131,15 +160,7 @@ impl MacroStore {
         let Ok(text) = String::from_utf8(bytes) else {
             return false;
         };
-        if text.len() > MAX_BYTES {
-            return false;
-        }
-        let mut lines = text.lines();
-        if !known_header(lines.next()) {
-            return false;
-        }
-        let blocks = lines.filter(|l| l.starts_with("macro ")).count();
-        Self::decode(&text).macros.len() == blocks
+        Self::decode_whole(&text).is_some()
     }
 
     pub fn decode(text: &str) -> Self {

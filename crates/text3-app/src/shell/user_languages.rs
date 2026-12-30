@@ -84,7 +84,7 @@ impl Shell {
     /// Read the folder on a background thread; unless `always`, only if
     /// its stamp differs from the last read's. One read at a time: a
     /// forced read asked for meanwhile follows the current one.
-    fn read_user_languages(&mut self, always: bool) {
+    pub(super) fn read_user_languages(&mut self, always: bool) {
         let Some(dir) = self.languages_dir() else {
             return;
         };
