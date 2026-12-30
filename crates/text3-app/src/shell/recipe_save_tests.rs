@@ -226,6 +226,10 @@ impl Replay {
         let mut changes = 0;
         for &action in actions {
             let was = self.text();
+            // Of nothing selected, a case style takes only one word.
+            if CASE_STYLES.contains(&action) && self.s.editor().first_selected().is_none() {
+                self.s.editor_mut().execute(Command::SelectAll);
+            }
             self.s.dispatch(action, &self.ctx);
             changes += usize::from(self.text() != was);
         }
@@ -309,17 +313,61 @@ fn a_later_step_follows_the_line_endings_the_earlier_ones_left() {
     assert_eq!(replayed, expected, "the replay");
 }
 
-const SAVEABLE: [MenuAction; 17] = {
+const CASE_STYLES: [MenuAction; 6] = [
+    MenuAction::TitleCase,
+    MenuAction::CamelCase,
+    MenuAction::PascalCase,
+    MenuAction::SnakeCase,
+    MenuAction::KebabCase,
+    MenuAction::ConstantCase,
+];
+
+#[test]
+fn a_case_style_on_the_word_at_the_caret_is_no_step() {
+    for action in CASE_STYLES {
+        let mut a = App::new("one-Two_x three ");
+        a.run(MenuAction::TrimTrailing);
+        a.s.editor_mut().select(5..5);
+        a.run(action);
+        a.run(MenuAction::SaveRecipe);
+        assert!(!a.s.palette.open, "{action:?}");
+    }
+}
+
+#[test]
+fn join_lines_says_when_there_is_nothing_to_join() {
+    let mut a = App::new("a\n  b");
+    a.s.editor_mut().select(0..0);
+    a.run(MenuAction::JoinLines);
+    assert_eq!(a.text(), "a b");
+    a.run(MenuAction::JoinLines);
+    assert_eq!(
+        (a.text().as_str(), a.status()),
+        ("a b", "Nothing to change")
+    );
+    a.run(MenuAction::Undo);
+    assert_eq!(a.text(), "a\n  b");
+}
+
+const SAVEABLE: [MenuAction; 25] = {
     use MenuAction as A;
     [
         A::JsonFormat,
         A::JsonMinify,
         A::SortLines,
         A::SortLinesDesc,
+        A::SortLinesNatural,
+        A::SortLinesIgnoringCase,
         A::UniqueLines,
         A::TrimTrailing,
         A::UpperCase,
         A::LowerCase,
+        A::TitleCase,
+        A::CamelCase,
+        A::PascalCase,
+        A::SnakeCase,
+        A::KebabCase,
+        A::ConstantCase,
         A::Base64Encode,
         A::Base64Decode,
         A::UrlEncode,

@@ -157,6 +157,7 @@ keyboards).
 | Duplicate Line | `Ctrl+D` | `Cmd+D` |
 | Select Next Occurrence | — | — |
 | Delete Line | `Ctrl+Shift+L` | `Cmd+Shift+L` |
+| Join Lines | `Ctrl+J` | `Cmd+J` |
 | Move Line Up | `Ctrl+Shift+Up` | `Cmd+Shift+Up` |
 | Move Line Down | `Ctrl+Shift+Down` | `Cmd+Shift+Down` |
 | Find Next | `F3` | `F3` |
