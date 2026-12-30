@@ -111,6 +111,8 @@ pub enum MenuAction {
     OpenExtensionsFolder,
     InstallExtensionFolder,
     InstallExtensionFile,
+    /// Settings › Extensions (#945).
+    ManageExtensions,
     AddCursorAbove,
     AddCursorBelow,
     WordWrap,
@@ -197,7 +199,7 @@ pub enum MenuAction {
 }
 
 impl MenuAction {
-    pub const ALL: [MenuAction; 161] = [
+    pub const ALL: [MenuAction; 162] = [
         Self::New,
         Self::Open,
         Self::Save,
@@ -282,6 +284,7 @@ impl MenuAction {
         Self::OpenExtensionsFolder,
         Self::InstallExtensionFolder,
         Self::InstallExtensionFile,
+        Self::ManageExtensions,
         Self::AddCursorAbove,
         Self::AddCursorBelow,
         Self::WordWrap,
@@ -448,6 +451,7 @@ impl MenuAction {
             Self::OpenExtensionsFolder => "tools.open-extensions-folder",
             Self::InstallExtensionFolder => "tools.install-extension-folder",
             Self::InstallExtensionFile => "tools.install-extension-file",
+            Self::ManageExtensions => "tools.manage-extensions",
             Self::AddCursorAbove => "edit.add-cursor-above",
             Self::AddCursorBelow => "edit.add-cursor-below",
             Self::WordWrap => "view.word-wrap",
@@ -631,6 +635,7 @@ impl MenuAction {
             Self::OpenExtensionsFolder => "extensions-open-folder",
             Self::InstallExtensionFolder => "extensions-install-folder",
             Self::InstallExtensionFile => "extensions-install-file",
+            Self::ManageExtensions => "extensions-manage",
             Self::AddCursorAbove => "edit-add-cursor-above",
             Self::AddCursorBelow => "edit-add-cursor-below",
             Self::WordWrap => "view-word-wrap",
@@ -891,6 +896,7 @@ impl MenuAction {
             | Self::OpenExtensionsFolder
             | Self::InstallExtensionFolder
             | Self::InstallExtensionFile
+            | Self::ManageExtensions
             | Self::WordWrap
             | Self::Minimap
             | Self::VimMode
@@ -1162,6 +1168,7 @@ const RECIPE_ITEMS: &[Item] = &[
     A(MenuAction::OpenRecipesFolder),
 ];
 const EXTENSION_ITEMS: &[Item] = &[
+    A(MenuAction::ManageExtensions),
     A(MenuAction::InstallExtensionFolder),
     A(MenuAction::InstallExtensionFile),
     A(MenuAction::OpenExtensionsFolder),
@@ -1544,14 +1551,16 @@ pub fn draw_items(
     }
 }
 
-/// Draw the in-window menu bar. Returns the chosen action, if any.
+/// Draw the in-window menu bar. Returns the chosen action, if any, and
+/// whether a menu is open.
 pub fn in_window(
     ui: &mut egui::Ui,
     label: Label<'_>,
     state: &dyn Fn(MenuAction) -> ItemState,
     keymap: &Keymap,
-) -> Option<MenuAction> {
+) -> (Option<MenuAction>, bool) {
     let mut chosen = None;
+    let mut shown = false;
     let menus = top_level();
     let titles: Vec<String> = menus.iter().map(|(t, _)| label(t)).collect();
     // Alt+letter chords bound to a command (custom or preset) stay theirs.
@@ -1570,13 +1579,15 @@ pub fn in_window(
             });
             // Menus show focus by their highlight, not a ring (#438).
             crate::theme::focus_ring_at(ui.ctx(), r.response.id, crate::theme::RingAt::None);
+            let popup = egui::Popup::default_response_id(&r.response);
             if open == Some(i) {
-                egui::Popup::open_id(ui.ctx(), egui::Popup::default_response_id(&r.response));
+                egui::Popup::open_id(ui.ctx(), popup);
                 ui.ctx().request_repaint();
             }
+            shown |= egui::Popup::is_id_open(ui.ctx(), popup);
         }
     });
-    chosen
+    (chosen, shown)
 }
 
 /// Each menu's access key (Windows/Linux Alt+letter): the first letter of
@@ -1900,6 +1911,7 @@ mod native {
             | MenuAction::OpenExtensionsFolder
             | MenuAction::InstallExtensionFolder
             | MenuAction::InstallExtensionFile
+            | MenuAction::ManageExtensions
             | MenuAction::WordWrap
             | MenuAction::Minimap
             | MenuAction::VimMode

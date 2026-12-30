@@ -12,7 +12,7 @@ use std::sync::mpsc::{Receiver, TryRecvError, channel};
 
 use eframe::egui;
 
-use crate::extensions::{self, ExtError, Loaded, PackageLanguage, Reason, Stamp, What};
+use crate::extensions::{self, ExtError, Loaded, Options, PackageLanguage, Reason, Stamp, What};
 use crate::themes::ThemeEntry;
 
 use super::Shell;
@@ -27,8 +27,14 @@ type Lines = (String, Vec<(u8, String)>, [usize; 3]);
 pub(super) struct Extensions {
     pub themes: Vec<ThemeEntry>,
     pub languages: Vec<PackageLanguage>,
-    /// Packages that loaded (count only is shown today).
+    /// Packages with a valid manifest, those turned off too.
     pub packages: Vec<extensions::Package>,
+    pub broken: Vec<extensions::Broken>,
+    /// Settings › Extensions is shown.
+    pub page: bool,
+    /// The package whose row gets the keyboard after Remove (`None` in it:
+    /// the first button).
+    pub focus: Option<Option<String>>,
     pub errors: Vec<ExtError>,
     /// Languages left out because the user's own already had the name.
     pub clashes: Vec<ExtError>,
@@ -60,7 +66,9 @@ impl Shell {
     /// At start: one `metadata()` call. Only a folder that exists is read,
     /// on a background thread.
     pub(super) fn start_extensions(&mut self) {
-        if self.settings_dir.as_deref().is_some_and(extensions::exists) {
+        if !self.settings.extensions_off.all
+            && self.settings_dir.as_deref().is_some_and(extensions::exists)
+        {
             self.read_extensions(true);
         }
     }
@@ -68,6 +76,9 @@ impl Shell {
     /// The language menu or Settings › Appearance opened: read again if
     /// something changed (or the folder is gone and packages were loaded).
     pub(super) fn refresh_extensions(&mut self) {
+        if self.settings.extensions_off.all && !self.ext.page {
+            return;
+        }
         let exists = self.settings_dir.as_deref().is_some_and(extensions::exists);
         if exists || self.ext.stamp != Stamp::default() {
             self.read_extensions(false);
@@ -83,6 +94,10 @@ impl Shell {
             return;
         }
         let known = (!always).then(|| self.ext.stamp.clone());
+        let options = Options {
+            off: self.settings.extensions_off.clone(),
+            hash: self.ext.page,
+        };
         let ctx: egui::Context = self.ctx.clone();
         let (tx, rx) = channel();
         let spawned = std::thread::Builder::new()
@@ -91,7 +106,7 @@ impl Shell {
                 let scan = extensions::scan(&dir);
                 let result = match known {
                     Some(k) if scan.stamp() == &k => None,
-                    _ => Some(extensions::read(scan)),
+                    _ => Some(extensions::read(scan, &options)),
                 };
                 let _ = tx.send(result);
                 ctx.request_repaint();
@@ -110,7 +125,9 @@ impl Shell {
             Err(TryRecvError::Disconnected) => None,
         };
         self.ext.loading = None;
-        if let Some(loaded) = result {
+        // Asked again meanwhile, as when a package was turned off: what
+        // this read found is out of date.
+        if let Some(loaded) = result.filter(|_| !self.ext.again) {
             self.apply_extensions(loaded);
         }
         if std::mem::take(&mut self.ext.again) {
@@ -146,6 +163,7 @@ impl Shell {
         self.ext.languages = loaded.languages;
         self.ext.themes = loaded.themes;
         self.ext.packages = loaded.packages;
+        self.ext.broken = loaded.broken;
         self.ext.errors = loaded.errors;
         self.ext.stamp = loaded.stamp;
         *self.ext.lines.borrow_mut() = None;
@@ -200,6 +218,9 @@ impl Shell {
             let mut counts = [0; 3];
             let mut lines = Vec::new();
             for e in self.ext.errors.iter().chain(&self.ext.clashes) {
+                if self.settings.extensions_off.has(&e.package) {
+                    continue;
+                }
                 let place: u8 = match e.reason {
                     Reason::Language(_) | Reason::Clash { .. } | Reason::Claimed { .. } => 1,
                     Reason::Theme(_) => 2,

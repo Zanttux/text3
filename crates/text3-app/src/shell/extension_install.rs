@@ -32,7 +32,7 @@ pub(super) struct Confirmation {
 
 /// Text of the package's own, on one line and not too long. The blank
 /// Braille pattern is no white space, but looks like it.
-fn package_text(s: &str) -> String {
+pub(super) fn package_text(s: &str) -> String {
     package_text_within(s, text3_app::recipes::LABEL_MAX)
 }
 
@@ -41,7 +41,7 @@ fn package_text_within(s: &str, max: usize) -> String {
 }
 
 /// 64 hex digits in groups of 8.
-fn grouped(hash: &extinstall::Hash) -> String {
+pub(super) fn grouped(hash: &extinstall::Hash) -> String {
     hash.chunks(4)
         .map(|c| c.iter().map(|b| format!("{b:02x}")).collect::<String>())
         .collect::<Vec<_>>()
@@ -270,6 +270,10 @@ impl Shell {
             return;
         };
         let name = package_text(&p.meta.manifest.name);
+        // Turned off earlier and then deleted by hand: a new one is on.
+        if p.installed == Installed::Nothing && self.settings.extensions_off.ids.remove(&p.id) {
+            self.save_settings();
+        }
         let ctx = self.ctx.clone();
         let (tx, rx) = channel();
         let spawned = std::thread::Builder::new()
@@ -298,10 +302,7 @@ impl Shell {
             }
         }
         // Languages, themes and the recipe list.
-        self.read_extensions(true);
-        self.recipe_list = None;
-        self.recipe_listing = None;
-        self.ctx.request_repaint();
+        self.extensions_changed();
     }
 }
 

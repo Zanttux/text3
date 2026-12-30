@@ -3,7 +3,7 @@
 Open Settings with **File › Settings…** on Windows and Linux, or
 **Text³ › Settings…** on macOS. The shortcut is Ctrl+, (Cmd+, on macOS).
 
-Settings has five sections. Changes take effect at once and are saved
+Settings has six sections. Changes take effect at once and are saved
 right away; only a new interface language waits until Text³ restarts.
 
 ## General
@@ -108,6 +108,12 @@ move the selected item, and Delete removes it.
 
 Choose the Text³ or Notepad++ preset, import your Notepad++ shortcuts,
 and change any command's shortcut. See [[Keyboard shortcuts]].
+
+## Extensions
+
+Lists the installed extension packages with what each adds and its
+SHA-256. Turn one or all of them off, or remove one. See
+[[Extension packages]].
 
 ## Where settings are stored
 
