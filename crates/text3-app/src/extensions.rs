@@ -966,6 +966,7 @@ mod tests {
             ("list-tools", (0, 0, 5)),
             ("log-files", (1, 0, 0)),
             ("server-config", (3, 0, 0)),
+            ("style-sheets", (2, 0, 0)),
         ] {
             let t = tempfile::tempdir().unwrap();
             let folder = extinstall::Source::Folder(dir.join(id));
@@ -1028,6 +1029,41 @@ mod tests {
                     ("debug", Style::Constant),
                 ],
             ),
+            (
+                "a.scss",
+                "@use \"a\"; // it's\n@mixin m($x: 1px) {\n  background: url(http://a.example/b.png);\n  width: math.div($x, 2) !default;\n  .menu-to { color: null; }\n}\n",
+                &[
+                    ("use", Style::Keyword),
+                    ("\"a\"", Style::String),
+                    ("// it's", Style::Comment),
+                    ("mixin", Style::Keyword),
+                    ("background", Style::Type),
+                    ("div", Style::Function),
+                    ("default", Style::Keyword),
+                    ("null", Style::Constant),
+                ],
+            ),
+            (
+                "a.sass",
+                "=box\n  margin-top: 2px\n  // why\n  @include wide\n",
+                &[
+                    ("margin-top", Style::Type),
+                    ("// why", Style::Comment),
+                    ("include", Style::Keyword),
+                ],
+            ),
+            (
+                "a.less",
+                "@import (reference) \"a\";\n.m() when (default()) {\n  color: darken(@c, 10%); /* it's */\n}\n",
+                &[
+                    ("import", Style::Keyword),
+                    ("reference", Style::Keyword),
+                    ("when", Style::Keyword),
+                    ("color", Style::Type),
+                    ("darken", Style::Function),
+                    ("/* it's */", Style::Comment),
+                ],
+            ),
         ] {
             let lang = user::detect(&langs, Path::new(file)).expect(file).clone();
             let syntax = Highlighter::new()
@@ -1041,6 +1077,14 @@ mod tests {
                 );
             }
         }
+        // An address is no comment, and a class is no keyword for a part of
+        // its name.
+        let scss = user::detect(&langs, Path::new("a.scss")).unwrap().clone();
+        let text = "a { b: url(http://a.example/b.png); }\n.menu-to {}\n";
+        let syntax = Highlighter::new()
+            .analyze(Language::User(scss), text.to_owned(), None, None)
+            .unwrap();
+        assert!(syntax.spans().is_empty(), "{:?}", syntax.spans());
         for (file, input, output) in [
             ("clean-list", "b \n\na\nb\n", "b\na\n"),
             ("numbered-list", "file10\n\nfile2\n", "file2\nfile10\n"),
