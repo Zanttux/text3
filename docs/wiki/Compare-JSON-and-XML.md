@@ -81,13 +81,14 @@ In the **Tools** menu:
 - **Tools › Convert Case**: upper case, lower case and six styles for
   names and headings: Title Case, camelCase, PascalCase, snake_case,
   kebab-case and CONSTANT_CASE. The styles work on every selection on its
-  own, or on the word at the cursor when nothing is selected.
+  own, or on the word at the cursor when nothing is selected. A `-` can
+  also be a minus, so select a kebab-case name before you change it.
   - Words are joined over spaces, `_` or `-`, one kind at a time, and
     split before a capital: `HTTPServer2` is `http_server2` and
     `totalPrice` is `total-price`. Digits stay with the word before them.
   - Everything else stays: line breaks, indentation, punctuation, and a
     `_` or `-` at the start or end, as in `--dry-run`.
-  - Title Case makes every other letter small: NASA becomes Nasa.
+  - Title Case makes all other letters small: NASA becomes Nasa.
 - **Tools › Convert**: Base64 Encode and Decode, URL Encode and Decode,
   Convert Timestamp (UTC) and (Local), and Insert UUID. Each works on
   every selection on its own, or on the whole document when nothing is

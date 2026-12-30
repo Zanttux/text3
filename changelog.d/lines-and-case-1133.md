@@ -4,4 +4,4 @@
 
 ## Status
 - #1133: `text3_core::lines::join_lines` (edit.join-lines, Mod+J only in the Notepad++ preset), `sort_lines_natural` and `sort_lines_ignoring_case` with recipe steps. Order of letters is by code point, so å, ä and ö follow z.
-- #1134: `text3_tools::case`; the word splitting rules are in its module note and in the guide (Getting started).
+- #1134: `text3_tools::case`; the word splitting rules are in its module note and in the guide (Compare, JSON and XML).

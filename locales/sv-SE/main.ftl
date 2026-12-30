@@ -184,7 +184,7 @@ tools-unique-lines = Ta bort dubblettrader
 tools-trim-trailing = Ta bort blanksteg i radslut
 tools-upper-case = Versaler
 tools-lower-case = Gemener
-tools-title-case = Inledande Versaler
+tools-title-case = Inledande versaler
 # The next five are written in the style they name, in every language.
 tools-camel-case = camelCase
 tools-pascal-case = PascalCase

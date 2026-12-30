@@ -192,7 +192,7 @@ tools-unique-lines = Odstranit duplicitní řádky
 tools-trim-trailing = Odstranit koncové mezery
 tools-upper-case = Velká písmena
 tools-lower-case = Malá písmena
-tools-title-case = Velká Počáteční Písmena
+tools-title-case = Velká počáteční písmena
 # The next five are written in the style they name, in every language.
 tools-camel-case = camelCase
 tools-pascal-case = PascalCase
