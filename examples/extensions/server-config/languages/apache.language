@@ -1,0 +1,16 @@
+# Apache HTTP Server configuration: .htaccess, httpd.conf, apache2.conf.
+name = Apache
+filenames = .htaccess httpd.conf apache2.conf
+# Directive names may be written in any case.
+case_sensitive = false
+line_comment = #
+string = " " backslash
+string = ' ' backslash
+
+# Sections, written <Directory ...> and </Directory>
+keywords = Directory DirectoryMatch Files FilesMatch Location LocationMatch VirtualHost IfModule IfDefine IfVersion If ElseIf Else Limit LimitExcept Proxy ProxyMatch RequireAll RequireAny RequireNone Macro
+
+# Common directives
+functions = AccessFileName AddCharset AddDefaultCharset AddEncoding AddHandler AddLanguage AddOutputFilter AddOutputFilterByType AddType Alias AliasMatch AllowOverride AuthBasicProvider AuthGroupFile AuthName AuthType AuthUserFile CustomLog DefaultRuntimeDir Define DirectoryIndex DirectorySlash DocumentRoot ErrorDocument ErrorLog ExpiresActive ExpiresByType ExpiresDefault FallbackResource FileETag ForceType Group Header Include IncludeOptional IndexIgnore IndexOptions KeepAlive KeepAliveTimeout LimitRequestBody Listen LoadModule LogFormat LogLevel MaxKeepAliveRequests MaxRequestWorkers MinSpareThreads MaxSpareThreads Options PidFile Protocols ProxyPass ProxyPassMatch ProxyPassReverse ProxyPreserveHost ProxyRequests Redirect RedirectMatch RequestHeader Require RewriteBase RewriteCond RewriteEngine RewriteMap RewriteRule ScriptAlias ServerAdmin ServerAlias ServerName ServerRoot ServerSignature ServerTokens SetEnv SetEnvIf SetEnvIfNoCase SetHandler SSLCertificateChainFile SSLCertificateFile SSLCertificateKeyFile SSLCipherSuite SSLEngine SSLHonorCipherOrder SSLProtocol StartServers ThreadsPerChild TimeOut TraceEnable UnsetEnv UseCanonicalName User
+
+constants = On Off All None

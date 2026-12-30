@@ -1,0 +1,9 @@
+# Environment files: .env and its usual variants, and names like prod.env.
+name = Dotenv
+extensions = env
+filenames = .env .env.local .env.example .env.sample .env.template .env.dist .env.defaults .env.development .env.development.local .env.test .env.test.local .env.staging .env.production .env.production.local
+line_comment = #
+string = " " backslash
+string = ' '
+keywords = export
+constants = true false

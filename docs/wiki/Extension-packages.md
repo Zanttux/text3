@@ -129,6 +129,13 @@ text = #dce3ea
 keyword = #c792ea
 ```
 
+A larger example to copy is
+[server-config](https://github.com/Zanttux/text3/tree/main/examples/extensions/server-config):
+nginx, Apache and `.env` files, tested with the app. It is not part of
+Text³ and nothing installs it for you: download the repository as a `.zip`
+from GitHub, unpack it and choose the folder
+`examples/extensions/server-config` in **Install Extension from Folder…**.
+
 To test a package, install it with **Install Extension from Folder…**:
 
 1. The dialog appears only if every file in the package is valid. If not,
