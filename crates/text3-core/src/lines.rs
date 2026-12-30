@@ -253,6 +253,52 @@ fn touched_lines(rope: &Rope, sels: &Selections) -> Vec<(usize, String)> {
         .collect()
 }
 
+/// Join the touched lines into one, or a single touched line with the next
+/// (#1133). The spaces and tabs at each seam become one space, or nothing
+/// where a side is empty. Lines the selections touch together become one
+/// line; the text around stays.
+pub fn join_lines(rope: &Rope, sels: &Selections) -> (Transaction, Selections) {
+    let last = last_line(rope);
+    let mut joins: Vec<(usize, usize)> = Vec::new();
+    for (a, b) in blocks(rope, sels) {
+        let b = if a == b { (b + 1).min(last) } else { b };
+        match joins.last_mut() {
+            Some(prev) if a <= prev.1 => prev.1 = prev.1.max(b),
+            _ => joins.push((a, b)),
+        }
+    }
+    let blank = |c: &char| matches!(c, ' ' | '\t');
+    let mut edits = Vec::new();
+    for (a, b) in joins.into_iter().filter(|(a, b)| a < b) {
+        // Where the text so far ends, and whether there is any.
+        let content = |line: usize| {
+            let (start, end) = (rope.line_to_char(line), line_content_end(rope, line));
+            let text = rope.slice(start..end);
+            let lead = text.chars().take_while(blank).count();
+            let mut tail = 0;
+            let mut chars = rope.chars_at(end);
+            while tail < end - start - lead && chars.prev().is_some_and(|c| blank(&c)) {
+                tail += 1;
+            }
+            (start + lead, end - tail)
+        };
+        let first = content(a);
+        let mut any = first.0 < first.1;
+        let mut end = if any { first.1 } else { rope.line_to_char(a) };
+        for line in a + 1..=b {
+            let (start, stop) = content(line);
+            if start < stop {
+                let gap = if any { " " } else { "" };
+                edits.push((end..start, gap.to_owned()));
+                (any, end) = (true, stop);
+            } else if line == b {
+                edits.push((end..line_content_end(rope, line), String::new()));
+            }
+        }
+    }
+    line_edits(sels, edits)
+}
+
 /// Insert `indent` at the start of every non-blank touched line.
 pub fn indent_lines(rope: &Rope, sels: &Selections, indent: &str) -> (Transaction, Selections) {
     let edits = touched_lines(rope, sels)
@@ -348,6 +394,40 @@ mod tests {
         let (tx, next) = f(&rope, &sels);
         tx.apply(&mut rope).unwrap();
         (rope.to_string(), next.primary())
+    }
+
+    #[test]
+    fn lines_join_with_one_space_at_each_seam() {
+        let join = |text: &str, ranges: &[(usize, usize)]| {
+            let rope = Rope::from_str(text);
+            let items = ranges.iter().map(|&(a, b)| Selection::new(a, b)).collect();
+            let sels = Selections::new(items, 0, rope.len_chars());
+            let (tx, next) = join_lines(&rope, &sels);
+            let mut doc = crate::Document::from_saved_text(text);
+            doc.apply(&tx).unwrap();
+            let heads: Vec<_> = next.iter().map(|s| (s.anchor, s.head)).collect();
+            (doc.text(), heads)
+        };
+        let text = |t: &str, r: &[(usize, usize)]| join(t, r).0;
+        // A caret joins its line with the next, and stays in its text.
+        assert_eq!(
+            join("  one \t\r\n\ttwo\r\nx", &[(3, 3)]),
+            ("  one two\r\nx".into(), vec![(3, 3)])
+        );
+        // A selection joins the lines it touches, not the next one.
+        assert_eq!(text("a\nb\n  c\nd", &[(0, 6)]), "a b c\nd");
+        assert_eq!(text("a\nb\nc", &[(0, 4)]), "a b\nc", "ends at a line start");
+        // Empty lines leave no spaces behind.
+        assert_eq!(text("a\n\n \nb", &[(0, 6)]), "a b");
+        assert_eq!(text(" \nb", &[(0, 0)]), "b");
+        assert_eq!(text("a\n  \nb", &[(0, 0)]), "a\nb");
+        // Several carets: each its own pair, one edit.
+        assert_eq!(text("a\nb\nc\nd\ne", &[(0, 0), (4, 4)]), "a b\nc d\ne");
+        assert_eq!(text("a\nb\nc\nd", &[(0, 0), (2, 2)]), "a b\nc\nd");
+        // Nothing to join.
+        for (t, at) in [("", 0), ("a", 0), ("a\nb ", 2)] {
+            assert_eq!(text(t, &[(at, at)]), t);
+        }
     }
 
     #[test]

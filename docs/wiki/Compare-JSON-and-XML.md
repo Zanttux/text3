@@ -74,8 +74,20 @@ viewed but not edited in a grid or tree.
 In the **Tools** menu:
 
 - **Tools › Sort & Clean Lines**: sort lines (ascending or
-  descending), remove duplicate lines, trim trailing whitespace.
-- **Tools › Convert Case**: upper case, lower case.
+  descending, in natural order, or ignoring case), remove duplicate
+  lines, trim trailing whitespace. Natural order reads numbers by their
+  value (`file2` before `file10`) and ignores case. Letters are ordered
+  by their Unicode number, so å, ä and ö come after z.
+- **Tools › Convert Case**: upper case, lower case and six styles for
+  names and headings: Title Case, camelCase, PascalCase, snake_case,
+  kebab-case and CONSTANT_CASE. The styles work on every selection on its
+  own, or on the word at the cursor when nothing is selected.
+  - Words are joined over spaces, `_` or `-`, one kind at a time, and
+    split before a capital: `HTTPServer2` is `http_server2` and
+    `totalPrice` is `total-price`. Digits stay with the word before them.
+  - Everything else stays: line breaks, indentation, punctuation, and a
+    `_` or `-` at the start or end, as in `--dry-run`.
+  - Title Case makes every other letter small: NASA becomes Nasa.
 - **Tools › Convert**: Base64 Encode and Decode, URL Encode and Decode,
   Convert Timestamp (UTC) and (Local), and Insert UUID. Each works on
   every selection on its own, or on the whole document when nothing is

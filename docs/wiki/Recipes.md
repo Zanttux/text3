@@ -93,7 +93,9 @@ the text as it is now:
   that is not in the table ends the run. The next action starts a new one.
 - Undo removes the last step and Redo puts it back. Moving the cursor or
   changing the selection does not end the run.
-- An action that changed nothing or failed is not a step.
+- An action that changed nothing or failed is not a step. Title Case,
+  camelCase and the other case styles are steps only when text was
+  selected: on their own they change one word, a recipe the whole text.
 - The run is kept in memory only, for each tab, until you quit.
 
 | Menu action | Step |
@@ -101,9 +103,13 @@ the text as it is now:
 | Format JSON | `json.format` with the indentation in Settings (`indent` at most 8, or `tabs`) |
 | Minify JSON | `json.minify` |
 | Sort Lines, Sort Lines Descending | `lines.sort` (`descending`) |
+| Sort Lines in Natural Order | `lines.sort_natural` |
+| Sort Lines Ignoring Case | `lines.sort_ignoring_case` |
 | Remove Duplicate Lines | `lines.unique` |
 | Trim Trailing Whitespace | `lines.trim_trailing` |
 | Upper Case, Lower Case | `text.upper_case`, `text.lower_case` |
+| Title Case, camelCase, PascalCase | `text.title_case`, `text.camel_case`, `text.pascal_case` |
+| snake_case, kebab-case, CONSTANT_CASE | `text.snake_case`, `text.kebab_case`, `text.constant_case` |
 | Base64 Encode, Base64 Decode | `convert.base64_encode`, `convert.base64_decode` |
 | URL Encode, URL Decode | `convert.url_encode`, `convert.url_decode` |
 | Convert Timestamp (UTC) | `convert.timestamp` |
@@ -171,6 +177,18 @@ file that does not load is still listed, and choosing it says what is wrong.
 | `text.upper_case` | UPPER CASE | none |
 | `text.lower_case` | lower case | none |
 | `indent.convert` | Convert indentation | `to`: `tabs` or `spaces` (required), `indent`, `tab` 1 to 16 |
+| `lines.sort_natural` | Sort lines with numbers by value, ignoring case | none |
+| `lines.sort_ignoring_case` | Sort lines ignoring case | none |
+| `text.title_case` | Total Price | none |
+| `text.camel_case` | totalPrice | none |
+| `text.pascal_case` | TotalPrice | none |
+| `text.snake_case` | total_price | none |
+| `text.kebab_case` | total-price | none |
+| `text.constant_case` | TOTAL_PRICE | none |
+
+The six case steps change every name in the text the recipe runs on; with
+nothing selected that is the whole document, while the menu commands then
+change only the word at the caret.
 
 Ids are never renamed or reused. Generating a random UUID is not a step,
 because a recipe has to give the same result every time.

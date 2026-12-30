@@ -513,6 +513,14 @@ impl Shell {
             | MenuAction::JsonMinify
             | MenuAction::SortLines
             | MenuAction::SortLinesDesc
+            | MenuAction::SortLinesNatural
+            | MenuAction::SortLinesIgnoringCase
+            | MenuAction::TitleCase
+            | MenuAction::CamelCase
+            | MenuAction::PascalCase
+            | MenuAction::SnakeCase
+            | MenuAction::KebabCase
+            | MenuAction::ConstantCase
             | MenuAction::UniqueLines
             | MenuAction::TrimTrailing
             | MenuAction::UpperCase
@@ -1054,6 +1062,14 @@ impl Shell {
             MenuAction::Redo => editor_cmd(Command::Redo),
             MenuAction::SelectAll => editor_cmd(Command::SelectAll),
             MenuAction::DuplicateLine => editor_cmd(Command::DuplicateLine),
+            MenuAction::JoinLines => {
+                let before = self.editor().document().revision();
+                self.editor_mut().execute(Command::JoinLines);
+                if self.editor().document().revision() == before {
+                    self.status = Some((self.t("tools-no-change", &[]), false));
+                }
+                None
+            }
             MenuAction::IndentLines => editor_cmd(Command::IndentLines(tab_indent)),
             MenuAction::OutdentLines => editor_cmd(Command::OutdentLines(indent_width)),
             MenuAction::MdBold

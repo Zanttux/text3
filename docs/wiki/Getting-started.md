@@ -74,7 +74,8 @@ Text³ has the usual editing commands, plus:
   cursor; Option+click on macOS), and
   **Edit › Multiple Cursors › Select Next Occurrence** (Ctrl+D).
 - Line commands in **Edit › Lines**: indent and outdent, comment,
-  duplicate, delete, move up and down.
+  duplicate, delete, move up and down, and join. **Join Lines** joins the
+  selected lines, or the line and the next one, with one space between.
 - **Edit › Lines › Toggle Line Comment** (Ctrl+/).
 - Word completion: in code files a list suggests words after three
   letters (Tab accepts, Return after Up or Down, Esc closes);
