@@ -114,6 +114,57 @@ fn web_commands_ask_before_leaving_and_escape_returns() {
     }
 }
 
+/// A question asked over Settings gives the keyboard back to Settings, so
+/// typing does not go into the document behind it (#1105).
+#[test]
+fn a_dialog_over_settings_returns_the_keyboard_to_settings() {
+    use text3_app::keymap::Chord;
+    let mut h = Harness::new();
+    // macOS gives Help no key of its own.
+    h.shell
+        .settings
+        .keymap
+        .custom
+        .insert(MenuAction::Help.command_id().to_owned(), Chord::parse("F1"));
+    h.shell.settings_open = true;
+    h.shell.settings_focus = true;
+    h.frame(Vec::new());
+    h.frame(Vec::new());
+    let before = h.ctx.memory(|m| m.focused());
+    assert!(before.is_some() && !h.editor_focused(), "in Settings");
+    h.key(Key::F1);
+    assert_eq!(h.link(), Some(GUIDE_URL));
+    h.key(Key::Escape);
+    // Typed at once, before the focus is back.
+    h.frame(vec![Event::Text("x".into())]);
+    h.frame(Vec::new());
+    assert!(h.shell.dialog.is_none());
+    assert!(h.shell.settings_open);
+    assert_eq!(h.ctx.memory(|m| m.focused()), before);
+    h.frame(vec![Event::Text("x".into())]);
+    h.frame(Vec::new());
+    assert_eq!(h.shell.editor().document().text(), "");
+}
+
+/// With the keyboard in the text beside an open Settings, it returns to
+/// the text.
+#[test]
+fn a_dialog_over_the_text_beside_settings_returns_to_the_text() {
+    let mut h = Harness::new();
+    h.shell.settings_open = true;
+    h.frame(Vec::new());
+    h.shell.focus_active();
+    h.frame(Vec::new());
+    h.frame(Vec::new());
+    assert!(h.editor_focused());
+    h.dispatch(MenuAction::Help);
+    assert_eq!(h.link(), Some(GUIDE_URL));
+    h.key(Key::Escape);
+    h.frame(Vec::new());
+    assert!(h.shell.settings_open);
+    assert!(h.editor_focused());
+}
+
 /// Keyboard Shortcuts is the Settings section, not a web page.
 #[test]
 fn keyboard_shortcuts_opens_the_settings_section() {
