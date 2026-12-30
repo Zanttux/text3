@@ -55,6 +55,7 @@ the store updates the app, and the system manages default apps.
 | Wrap long lines | On | Long lines wrap to the window width. The same as **View › Word Wrap**. |
 | Show minimap | Off | A small overview of the document at the right edge of each editor pane. The same as **View › Show › Minimap**. |
 | Show invisible characters | Off | Marks spaces, tabs, line ends and characters without a width in the text. See [[Getting started|Getting-started]]. The same as **View › Show › Invisible Characters**. |
+| Show indent guides | On | Thin lines at the start of indented lines show how deep each block is; the block the caret is in has a stronger line. In code, configuration and data files, not in Markdown and plain text. The same as **View › Show › Indent Guides**. |
 | Show a column guide | Off | A thin line in the text after a column, to see which lines are long. It does not wrap or change them. The same as **View › Show › Column Guide**. |
 | Guide column | 80 | Where the guide is, from 1 to 500. |
 | Suggest words while typing in code | On | After three letters in a code, configuration or data file, a short list suggests words from your open tabs and the language’s keywords: Tab accepts, Esc closes. In Markdown and plain text, use **Edit › Complete Word**. |
@@ -68,6 +69,7 @@ The paths are **Settings › Editor › Tab width**,
 **Settings › Editor › Wrap long lines**,
 **Settings › Editor › Show minimap**,
 **Settings › Editor › Show invisible characters**,
+**Settings › Editor › Show indent guides**,
 **Settings › Editor › Show a column guide**,
 **Settings › Editor › Guide column**,
 **Settings › Editor › Suggest words while typing in code**,

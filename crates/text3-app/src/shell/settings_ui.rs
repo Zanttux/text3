@@ -401,6 +401,15 @@ impl Shell {
                                             );
                                             ui.end_row();
                                             ui.label("");
+                                            let r = setting_check(
+                                                ui,
+                                                &mut s.indent_guides,
+                                                l("settings-indent-guides"),
+                                            );
+                                            ui.end_row();
+                                            let detail = l("settings-indent-guides-detail");
+                                            setting_detail(ui, &r, &detail);
+                                            ui.label("");
                                             setting_check(
                                                 ui,
                                                 &mut s.column_guide,

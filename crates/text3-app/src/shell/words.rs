@@ -160,6 +160,17 @@ impl Shell {
         })
     }
 
+    /// How many columns a level of the indent guides takes in tab `id`
+    /// (#1157): the setting is on and it is a file as for the suggestions.
+    pub(super) fn indent_guide_step(&self, id: TabId, indent: &str, tab: usize) -> Option<usize> {
+        if !self.settings.indent_guides {
+            return None;
+        }
+        let t = &self.ws.tabs()[self.ws.position(id)?];
+        self.code_language(id, &t.editor, t.viewer)?;
+        Some(if indent == "\t" { tab } else { indent.len() })
+    }
+
     /// Index tab `id` from now on (starting the indexer).
     fn want_words(&mut self, id: TabId) {
         if self.words.indexer.is_none() {

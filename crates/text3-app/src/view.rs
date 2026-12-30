@@ -10,6 +10,7 @@ use text3_app::syntax::CharSpan;
 use text3_app::{Command, Editor};
 use text3_core::selection::{LineAt, LineSpan, LineWalker, line_content_end};
 
+use crate::guides::Guides;
 use crate::invisibles::{Marks, joins, line_end as end_name, mark_of};
 use crate::theme;
 use crate::wordlist::{ListKey, WordList};
@@ -41,6 +42,9 @@ pub struct ViewOptions {
     pub invisibles: bool,
     /// The column a thin line is drawn after.
     pub guide: Option<usize>,
+    /// Indent guides, a level this many columns wide; `None` for off and in
+    /// files without a language for them.
+    pub indent_guides: Option<usize>,
     /// The other places of a selected word are outlined.
     pub mark_word: bool,
     /// Misspelled words (absolute char ranges, ascending), underlined.
@@ -2314,6 +2318,11 @@ impl EditorView {
                 }
             };
             guide_line(ui.clip_rect().y_range());
+            // Indent guides (#1157), each row's behind its selection too.
+            let levels = opts.indent_guides.map(|step| {
+                let lines = row_lines(&rows, first..last);
+                Guides::new(rope, lines, tab, step, rope.char_to_line(primary_head))
+            });
             self.long_parts.clear();
             // The rows' lines, read top to bottom (#311).
             let mut lines = LineWalker::new(rope);
@@ -2382,6 +2391,24 @@ impl EditorView {
                         c,
                     );
                     guide_line(egui::Rangef::new(y, y + row_h));
+                }
+                // A wrapped line's further rows start at the edge.
+                if let (Some(levels), 0) = (&levels, seg.start) {
+                    for (cells, own) in levels.of(line) {
+                        let x = text_x + cells * char_w;
+                        if !seen.contains(x) {
+                            continue;
+                        }
+                        // `border` and `control` are one colour there.
+                        let width = if own && palette.high_contrast {
+                            2.0
+                        } else {
+                            1.0
+                        };
+                        let color = if own { palette.control } else { palette.border };
+                        let y = egui::Rangef::new(y, y + row_h);
+                        painter.vline(x, y, Stroke::new(width, color));
+                    }
                 }
                 // Find matches: fills under the selection, cues over it.
                 let first_hit = highlights.partition_point(|h| h.end <= start);
@@ -3789,6 +3816,7 @@ mod tests {
                 minimap: false,
                 invisibles: false,
                 guide: None,
+                indent_guides: None,
                 mark_word: false,
                 words: Default::default(),
                 pairs: None,
@@ -3862,6 +3890,7 @@ mod tests {
                 minimap: false,
                 invisibles: false,
                 guide: None,
+                indent_guides: None,
                 mark_word: false,
                 words: Default::default(),
                 pairs: None,
@@ -4074,6 +4103,89 @@ mod tests {
         }
     }
 
+    /// The indent guides drawn: how far right of the text's left edge in
+    /// cells, on which row, and whether as the caret's block; and whether
+    /// any was drawn over text or a selection.
+    fn indent_guides(p: &mut Probe) -> (Vec<(f32, usize, bool)>, bool) {
+        let out = p.settle();
+        let palette = crate::theme::palette(&p.ctx);
+        let texts = |c: &egui::epaint::ClippedShape| match &c.shape {
+            egui::Shape::Text(t) if t.galley.text() == "edge" => Some(t.pos),
+            _ => None,
+        };
+        let edge = out.shapes.iter().find_map(texts).unwrap();
+        let (row_h, char_w) = p.ctx.fonts_mut(|f| {
+            let font = egui::FontId::monospace(16.0);
+            (f.row_height(&font), f.glyph_width(&font, ' '))
+        });
+        let mut found = Vec::new();
+        let (mut covered, mut over) = (false, false);
+        let selection = palette.text_selection();
+        for c in &out.shapes {
+            match &c.shape {
+                egui::Shape::LineSegment { points, stroke } if points[0].x == points[1].x => {
+                    let own = if palette.high_contrast {
+                        stroke.width == 2.0
+                    } else {
+                        stroke.color == palette.control
+                    };
+                    assert!(own || stroke.color == palette.border);
+                    let row = ((points[0].y - edge.y) / row_h).round() as usize;
+                    found.push(((points[0].x - edge.x) / char_w, row, own));
+                    over |= covered;
+                }
+                egui::Shape::Rect(r) if r.fill == selection => covered = true,
+                _ => {}
+            }
+        }
+        (found, over)
+    }
+
+    #[test]
+    fn indent_guides_stand_under_the_text_that_opens_the_block() {
+        let near = |found: &[(f32, usize, bool)], want: &[(f32, usize, bool)]| {
+            assert_eq!(found.len(), want.len(), "{found:?}");
+            for (f, w) in found.iter().zip(want) {
+                assert!(
+                    (f.0 - w.0).abs() < 0.1 && f.1 == w.1 && f.2 == w.2,
+                    "{found:?}"
+                );
+            }
+        };
+        for contrast in [false, true] {
+            let mut p = Probe::new("edge\n    b\n\n\t\tc\n", false, SCREEN);
+            if contrast {
+                crate::theme::set_override(&p.ctx, Some(&crate::theme::HIGH_CONTRAST));
+            }
+            near(&indent_guides(&mut p).0, &[]);
+            p.opts.indent_guides = Some(4);
+            let own = [(0.0, 1, true), (0.0, 2, true), (4.0, 2, false)];
+            let last = [(0.0, 3, true), (4.0, 3, false)];
+            near(&indent_guides(&mut p).0, &[&own[..], &last[..]].concat());
+        }
+    }
+
+    #[test]
+    fn indent_guides_are_behind_a_selection_and_not_on_wrapped_rows() {
+        let text = format!("edge\n    {}\n", "word ".repeat(60));
+        let mut p = Probe::new(&text, true, SCREEN);
+        p.opts.indent_guides = Some(4);
+        let out = p.settle();
+        let words = |c: &&egui::epaint::ClippedShape| matches!(&c.shape, egui::Shape::Text(t) if t.galley.text().contains("word"));
+        assert!(out.shapes.iter().filter(words).count() > 2, "it wraps");
+        let (found, _) = indent_guides(&mut p);
+        assert_eq!(found.iter().map(|g| g.1).collect::<Vec<_>>(), [1]);
+        let mut p = Probe::new("edge\n    b\n", false, SCREEN);
+        p.opts.indent_guides = Some(4);
+        p.place(1, 0);
+        p.editor.execute(Command::PlaceCaret {
+            at: 10,
+            extend: true,
+        });
+        let (found, over) = indent_guides(&mut p);
+        assert_eq!((found.len(), over), (1, false));
+    }
+
     /// What the marks of invisible characters drew: dots, line segments,
     /// rings, squares, triangles, and the small texts.
     fn invisible_marks(text: &str, on: bool) -> ([usize; 5], Vec<String>) {
@@ -4181,6 +4293,7 @@ mod tests {
                 minimap: false,
                 invisibles: false,
                 guide: None,
+                indent_guides: None,
                 mark_word: false,
                 words: Default::default(),
                 pairs: None,
@@ -4432,6 +4545,7 @@ mod tests {
                     minimap: false,
                     invisibles: false,
                     guide: None,
+                    indent_guides: None,
                     mark_word: false,
                     words: Default::default(),
                     pairs: None,

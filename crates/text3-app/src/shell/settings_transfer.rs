@@ -218,6 +218,7 @@ impl Shell {
             word_wrap,
             minimap,
             invisibles,
+            indent_guides,
             column_guide,
             guide_column,
             vim_keys,
@@ -338,6 +339,7 @@ impl Shell {
             ("settings-word-wrap", onoff(*word_wrap)),
             ("settings-minimap", onoff(*minimap)),
             ("settings-invisibles", onoff(*invisibles)),
+            ("settings-indent-guides", onoff(*indent_guides)),
             ("settings-column-guide", onoff(*column_guide)),
             ("settings-guide-column", guide_column.to_string()),
             (

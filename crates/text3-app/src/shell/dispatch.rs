@@ -21,6 +21,7 @@ impl Shell {
             MenuAction::CheckSpelling => self.spell_enabled(id),
             MenuAction::Minimap => self.settings.minimap,
             MenuAction::InvisibleCharacters => self.settings.invisibles,
+            MenuAction::IndentGuides => self.settings.indent_guides,
             MenuAction::ColumnGuide => self.settings.column_guide,
             MenuAction::VimMode => self.settings.vim_keys,
             MenuAction::Toolbar => self.settings.toolbar_visible,
@@ -1057,6 +1058,17 @@ impl Shell {
                     "status-invisibles-on"
                 } else {
                     "status-invisibles-off"
+                };
+                self.status = Some((self.t(id, &[]), false));
+                return;
+            }
+            MenuAction::IndentGuides => {
+                self.settings.indent_guides = !self.settings.indent_guides;
+                self.save_settings();
+                let id = if self.settings.indent_guides {
+                    "status-indent-guides-on"
+                } else {
+                    "status-indent-guides-off"
                 };
                 self.status = Some((self.t(id, &[]), false));
                 return;

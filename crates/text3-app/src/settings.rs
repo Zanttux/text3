@@ -175,6 +175,8 @@ pub struct Settings {
     pub invisibles: bool,
     /// A thin line after a column (#1136), and which: 1 to 500.
     pub column_guide: bool,
+    /// Lines that show the depth of indentation (#1157).
+    pub indent_guides: bool,
     pub guide_column: u16,
     /// Key mode Vim (#959; off = Standard, the default): the modal key
     /// layer of `text3_core::vim`, in the editor only.
@@ -264,6 +266,7 @@ impl Default for Settings {
             word_wrap: true,
             invisibles: false,
             column_guide: false,
+            indent_guides: true,
             guide_column: 80,
             minimap: false,
             vim_keys: false,
@@ -391,6 +394,9 @@ impl Settings {
         }
         if !self.mark_word {
             out.push_str("mark_selected_word=false\n");
+        }
+        if !self.indent_guides {
+            out.push_str("indent_guides=false\n");
         }
         if self.column_guide {
             out.push_str("column_guide=true\n");
@@ -544,6 +550,7 @@ impl Settings {
                 "word_wrap" => s.word_wrap = v.parse().unwrap_or(true),
                 "minimap" => s.minimap = v.parse().unwrap_or(false),
                 "mark_selected_word" => s.mark_word = v.parse().unwrap_or(true),
+                "indent_guides" => s.indent_guides = v.parse().unwrap_or(true),
                 "column_guide" => s.column_guide = v.parse().unwrap_or(false),
                 "guide_column" => {
                     s.guide_column = v.parse().map_or(80, |n: u16| n.clamp(1, 500));
@@ -845,6 +852,7 @@ mod tests {
             minimap: false,
             invisibles: true,
             column_guide: true,
+            indent_guides: false,
             guide_column: 100,
             vim_keys: true,
             change_marks: false,

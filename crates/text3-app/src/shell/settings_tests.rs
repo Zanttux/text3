@@ -121,6 +121,56 @@ fn invisible_characters_are_off_and_told_when_shown() {
     }
 }
 
+/// Indent guides (#1157): on, one setting under two names, only in code,
+/// configuration and data files, one level as wide as the file's indent.
+#[test]
+fn indent_guides_setting_menu_and_files() {
+    let ctx = egui::Context::default();
+    ctx.enable_accesskit();
+    let mut shell = shell();
+    shell.settings_open = true;
+    shell.settings_tab = SettingsTab::Editor;
+    for on in [true, false] {
+        assert_eq!(shell.settings.indent_guides, on);
+        frame(&ctx, &mut shell, None);
+        let update = frame(&ctx, &mut shell, None);
+        let label = shell.t("settings-indent-guides", &[]);
+        let mut nodes = update.nodes.iter().map(|(_, n)| n);
+        let node = nodes.find(|n| n.label() == Some(label.as_str())).unwrap();
+        assert_eq!(node.role(), egui::accesskit::Role::CheckBox);
+        assert_eq!(node.toggled(), Some(on.into()));
+        assert_eq!(
+            node.description(),
+            Some("In code, configuration and data files.")
+        );
+        shell.dispatch(MenuAction::IndentGuides, &ctx);
+        let said = if on { "hidden" } else { "shown" };
+        let status = shell.status.as_ref().unwrap();
+        assert_eq!(status.0, format!("Indent guides {said}."));
+    }
+    let d = tempfile::tempdir().unwrap();
+    for (name, text, step) in [
+        ("a.py", "a:\n  b\n  c:\n    d\n", Some(2)),
+        ("a.go", "a {\n\tb\n\tc\n}\n", Some(4)),
+        ("a.md", "- a\n  - b\n", None),
+        ("a.txt", "a\n    b\n", None),
+    ] {
+        let path = d.path().join(name);
+        std::fs::write(&path, text).unwrap();
+        shell.open(&path);
+        let id = shell.ws.active().id;
+        let (indent, tab) = shell.tab_indent(id);
+        shell.settings.indent_guides = true;
+        assert_eq!(shell.indent_guide_step(id, &indent, tab), step, "{name}");
+        shell.settings.indent_guides = false;
+        assert_eq!(shell.indent_guide_step(id, &indent, tab), None);
+    }
+    shell.settings.indent_guides = true;
+    shell.dispatch(MenuAction::New, &ctx);
+    let id = shell.ws.active().id;
+    assert_eq!(shell.indent_guide_step(id, "\t", 4), None, "untitled");
+}
+
 /// Settings › Editor › "Mark other places of the selected word" (#1135).
 #[test]
 fn mark_selected_word_check_box_is_on() {

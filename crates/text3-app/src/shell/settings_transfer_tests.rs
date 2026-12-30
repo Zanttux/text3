@@ -115,7 +115,7 @@ fn all_changed() -> Settings {
     let text = "text3-settings 1\nfont_size=16.5\ntab_width=2\ninsert_spaces=true\n\
         theme=light\nrestore_session=false\nhot_exit=false\nlocale=fi-FI\nkeymap=notepad++\n\
         key.file.save=Mod+Alt+S\nupdate_channel=nightly\nlocal_history=false\nword_wrap=false\n\
-        minimap=true\ninvisible_characters=true\ncolumn_guide=true\nguide_column=100\n\
+        minimap=true\ninvisible_characters=true\nindent_guides=false\ncolumn_guide=true\nguide_column=100\n\
         key_mode=vim\nchange_marks=false\nsuggest_words=false\nclose_pairs=false\n\
         search_ignored=true\nauto_save=true\nmark_selected_word=false\neditor_font=Menlo\n\
         show_counts=false\nshow_example_recipes=false\ntab_scroll_arrows=true\n\
