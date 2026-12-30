@@ -1,5 +1,6 @@
 #!/usr/bin/env python3
-"""Generate website/index.html and themes.html (English only, owner decision #105).
+"""Generate website/index.html, themes.html, extensions.html and the
+extensions' .zip files (English only, owner decision #105).
 Brand: docs/BRAND.md (neutral white/gray surfaces, ink text, ochre only for
 the mark, the one download button and rank-1 discs, green only in links,
 system fonts, no slogans). Design: #918. No JavaScript and no request to
@@ -16,12 +17,14 @@ import urllib.request
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 sys.path.insert(0, HERE)
-import gallery  # noqa: E402 - beside this file
+import extensions  # noqa: E402 - beside this file
+import gallery  # noqa: E402
 
 REPO = "https://github.com/Zanttux/text3"
 API_RELEASES = "https://api.github.com/repos/Zanttux/text3/releases?per_page=30"
 SITE = "https://text3.app/"
 THEMES_PAGE = "themes.html"
+EXTENSIONS_PAGE = "extensions.html"
 NIGHTLY = REPO + "/releases/tag/nightly"
 MS_STORE = "https://apps.microsoft.com/detail/9PN9HLX007P7"
 # Mac App Store: set to "https://apps.apple.com/app/id6840298000" once the
@@ -150,6 +153,8 @@ T = {
         "navigation": "Main navigation",
         "github": "GitHub", "wiki": "Wiki", "themes": "Themes",
         "themes_desc": "Colour themes for the Text³ text editor, free to download.",
+        "extensions": "Extensions",
+        "extensions_desc": "Extensions for the Text³ text editor: syntax languages, themes and recipes, free to download.",
         "privacy_file": "PRIVACY.md", "sponsor": "Sponsor",
         "featured": "Featured on ProductsBoost",
         "eyebrow": "Free and open source · Windows, macOS, Linux · {version} pre-alpha",
@@ -455,11 +460,15 @@ def download_cards(t, tag, direct):
     return f'<div class="cards">{"".join(cards)}</div>'
 
 
-def nav_links(t, home=""):
-    """The header's links; `home` is the front page's address from another page."""
+def nav_links(t, home="", current=None):
+    """The header's links; `home` is the front page's address from another
+    page, `current` that page."""
     ids = ["speed", "features", "download", "about"]
     links = [f'<a href="{home}#{i}">{e(n)}</a>' for i, n in zip(ids, t["nav"])]
-    links.insert(2, f'<a href="{THEMES_PAGE}">{e(t["themes"])}</a>')
+    pages = "".join(
+        f'<a href="{p}"{" aria-current=" + chr(34) + "page" + chr(34) if p == current else ""}>{e(t[name])}</a>'
+        for p, name in ((THEMES_PAGE, "themes"), (EXTENSIONS_PAGE, "extensions")))
+    links.insert(3, pages)
     return "".join(links) + f'<a href="{REPO}/wiki">{e(t["wiki"])}</a>'
 
 
@@ -501,7 +510,7 @@ def footer(t):
     return f"""<footer><div class="wrap">
   <picture><source media="(prefers-color-scheme: dark)" srcset="{r}text3-lockup-dark.svg"><img class="lockup" src="{r}text3-lockup.svg" alt="{e(t['product'])}" width="201" height="60" loading="lazy"></picture>
   <p>{e(t['footer'])}</p>
-  <p class="links"><a href="{REPO}">{e(t['github'])}</a> <a href="{THEMES_PAGE}">{e(t['themes'])}</a> <a href="{REPO}/wiki">{e(t['wiki'])}</a> <a href="{REPO}/blob/main/PRIVACY.md">{e(t['privacy_file'])}</a> <a href="https://github.com/sponsors/Zanttux">{e(t['sponsor'])}</a> <a href="https://productsboost.com/p/text3">{e(t['featured'])}</a></p>
+  <p class="links"><a href="{REPO}">{e(t['github'])}</a> <a href="{THEMES_PAGE}">{e(t['themes'])}</a> <a href="{EXTENSIONS_PAGE}">{e(t['extensions'])}</a> <a href="{REPO}/wiki">{e(t['wiki'])}</a> <a href="{REPO}/blob/main/PRIVACY.md">{e(t['privacy_file'])}</a> <a href="https://github.com/sponsors/Zanttux">{e(t['sponsor'])}</a> <a href="https://productsboost.com/p/text3">{e(t['featured'])}</a></p>
 </div></footer>
 </body>
 </html>
@@ -513,17 +522,41 @@ def usable_themes(folder=gallery.THEMES):
     the same (two pull requests with one name) is left out with a warning, so
     it does not stop the download links from being updated."""
     themes, errors = gallery.load(folder)
-    for err in errors:
-        print(f"::warning::{err}", file=sys.stderr)
+    warn(errors)
     return themes
+
+
+def usable_extensions(folder=extensions.PACKAGES):
+    """The extension packages, as `usable_themes`."""
+    packages, errors = extensions.load(folder)
+    warn(errors)
+    return packages
+
+
+def warn(errors):
+    for err in errors:
+        # One line each: a file's name must not start a workflow command.
+        print("::warning::" + " ".join(err.split()), file=sys.stderr)
 
 
 def themes_page(t, themes):
     """The theme gallery (#1015), from the files of themes/."""
-    top = head(t, f"{t['themes']} · Text³", t["themes_desc"], SITE + THEMES_PAGE, nav_links(t, "./"))
+    top = head(t, f"{t['themes']} · Text³", t["themes_desc"], SITE + THEMES_PAGE,
+               nav_links(t, "./", THEMES_PAGE))
     return f"""{top}
 <main id="content">
 {gallery.content(themes, REPO)}
+</main>
+{footer(t)}"""
+
+
+def extensions_page(t, packages, sizes, tag):
+    """The extensions (#1146), from the folders of examples/extensions/."""
+    top = head(t, f"{t['extensions']} · Text³", t["extensions_desc"], SITE + EXTENSIONS_PAGE,
+               nav_links(t, "./", EXTENSIONS_PAGE))
+    return f"""{top}
+<main id="content">
+{extensions.content(packages, sizes, REPO, release_key(tag))}
 </main>
 {footer(t)}"""
 
@@ -645,8 +678,11 @@ def main():
         print(f"website/build.py: {tag} lacks a file of DL_FILES; the cards link the release page",
               file=sys.stderr)
     themes = usable_themes()
+    packages = usable_extensions()
+    sizes = extensions.pack(packages, os.path.join(HERE, "extensions"))
     for out, text in (("index.html", page(T["en"], tag, direct=direct)),
-                      (THEMES_PAGE, themes_page(T["en"], themes))):
+                      (THEMES_PAGE, themes_page(T["en"], themes)),
+                      (EXTENSIONS_PAGE, extensions_page(T["en"], packages, sizes, tag))):
         path = os.path.join(HERE, out)
         with open(path, "w", encoding="utf-8") as f:
             f.write(text)

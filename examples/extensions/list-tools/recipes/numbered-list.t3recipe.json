@@ -1,0 +1,9 @@
+{
+  "version": 1,
+  "name": "Sort list by number",
+  "steps": [
+    { "id": "lines.trim_trailing" },
+    { "id": "lines.remove_empty" },
+    { "id": "lines.sort_natural" }
+  ]
+}

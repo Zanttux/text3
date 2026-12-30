@@ -810,15 +810,11 @@ mod tests {
     use text3_language::user::ErrorKind;
 
     /// `examples/extensions/server-config` (#1013): the package people
-    /// copy passes the install check, and each kind of file gets its
-    /// language and colours. Other `.conf` files are left alone.
+    /// copy gives each kind of file its language and colours. Other `.conf` files are left alone.
     #[test]
     fn the_example_package_colours_server_files() {
         use text3_language::{Highlighter, Language, Style};
         let dir = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../examples/extensions");
-        let info = check_copy(&dir, "server-config").unwrap();
-        assert_eq!((info.languages, info.themes, info.recipes), (3, 0, 0));
-        assert!(extinstall::hash_folder(&dir.join("server-config")).is_some());
         let l = load(&dir);
         let langs: Vec<_> = l.languages.iter().map(|p| p.language.clone()).collect();
         let of = |name: &str| user::detect(&langs, Path::new(name)).map(|l| l.name());
@@ -925,6 +921,139 @@ mod tests {
         assert_eq!(styles(".env", "A=1 # why\n", "# why"), [Style::Comment]);
         let folds = analyze("nginx.conf", nginx).folds().to_vec();
         assert!(folds.len() == 1 && folds[0] == (0..5), "{folds:?}");
+    }
+
+    /// The packages of text3.app/extensions.html (#1146), packed as the
+    /// website packs them: each installs without a report, and the SHA-256
+    /// on the page is the one shown before installing.
+    #[cfg(not(windows))] // Python is not `python3` there.
+    #[test]
+    fn the_website_packages_install() {
+        let script = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../website/extensions.py");
+        let t = tempfile::tempdir().unwrap();
+        let zips = t.path().join("zips");
+        let out = std::process::Command::new("python3")
+            .arg("-B")
+            .arg(script)
+            .arg(&zips)
+            .output()
+            .expect("python3");
+        assert!(out.status.success(), "{out:?}");
+        let listed = String::from_utf8(out.stdout).unwrap();
+        assert!(listed.lines().count() >= 5, "{listed}");
+        for line in listed.lines() {
+            let (hash, id) = line.split_once(' ').unwrap();
+            let config = t.path().join(id);
+            fs::create_dir(&config).unwrap();
+            let zip = extinstall::Source::Archive(zips.join(format!("{id}.zip")));
+            let ready = extinstall::prepare(&config, &zip, check_copy).unwrap();
+            let shown: String = ready.hash.iter().map(|b| format!("{b:02x}")).collect();
+            assert_eq!((ready.id.as_str(), shown.as_str()), (id, hash));
+            extinstall::commit(ready).unwrap();
+            let l = load(&config.join(FOLDER));
+            assert!(l.errors.is_empty(), "{id}: {:?}", l.errors);
+        }
+    }
+
+    /// The example packages install from their folders, on every system
+    /// (what each `.zip` holds is tested above).
+    #[test]
+    fn the_example_folders_install() {
+        let dir = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../examples/extensions");
+        for (id, counts) in [
+            ("api-and-cloud", (3, 0, 0)),
+            ("ledger-themes", (0, 2, 0)),
+            ("list-tools", (0, 0, 5)),
+            ("log-files", (1, 0, 0)),
+            ("server-config", (3, 0, 0)),
+        ] {
+            let t = tempfile::tempdir().unwrap();
+            let folder = extinstall::Source::Folder(dir.join(id));
+            let ready = extinstall::prepare(t.path(), &folder, check_copy).unwrap();
+            let m = &ready.meta;
+            assert_eq!((m.languages, m.themes, m.recipes), counts, "{id}");
+            assert_eq!(extinstall::hash_folder(&dir.join(id)), Some(ready.hash));
+        }
+    }
+
+    /// Every example package loads beside the others, and its languages
+    /// colour a sample.
+    #[test]
+    fn the_example_packages_do_what_they_say() {
+        use text3_language::{Highlighter, Language, Style};
+        let dir = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../examples/extensions");
+        let l = load(&dir);
+        assert!(l.errors.is_empty(), "{:?}", l.errors);
+        let langs: Vec<_> = l.languages.iter().map(|p| p.language.clone()).collect();
+        for (file, text, styled) in [
+            (
+                "a.proto",
+                "// Who\nmessage User {\n  optional string name = 1;\n}\n",
+                &[
+                    ("// Who", Style::Comment),
+                    ("message", Style::Keyword),
+                    ("string", Style::Type),
+                    ("1", Style::Number),
+                ][..],
+            ),
+            (
+                "a.graphql",
+                "\"\"\"\nA \"user\"\n\"\"\"\ntype User {\n  id: ID! # key\n}\n",
+                &[
+                    ("\"\"\"\nA \"user\"\n\"\"\"", Style::String),
+                    ("type", Style::Keyword),
+                    ("ID", Style::Type),
+                    ("# key", Style::Comment),
+                ],
+            ),
+            (
+                "main.tf",
+                "variable \"zone\" {\n  type = string // one\n  default = lower(\"A\")\n}\n",
+                &[
+                    ("variable", Style::Keyword),
+                    ("\"zone\"", Style::String),
+                    ("string", Style::Type),
+                    ("// one", Style::Comment),
+                    ("lower", Style::Function),
+                ],
+            ),
+            (
+                "app.log",
+                "2026-12-30 ERROR it's \"down\"\nWARN slow\nInfo up\ndebug x\n",
+                &[
+                    ("ERROR", Style::Keyword),
+                    ("\"down\"", Style::String),
+                    ("WARN", Style::Type),
+                    ("Info", Style::Function),
+                    ("debug", Style::Constant),
+                ],
+            ),
+        ] {
+            let lang = user::detect(&langs, Path::new(file)).expect(file).clone();
+            let syntax = Highlighter::new()
+                .analyze(Language::User(lang), text.to_owned(), None, None)
+                .unwrap();
+            for (word, style) in styled {
+                let mut spans = syntax.spans().iter();
+                assert!(
+                    spans.any(|s| &text[s.range.clone()] == *word && s.style == *style),
+                    "{file}: {word}"
+                );
+            }
+        }
+        for (file, input, output) in [
+            ("clean-list", "b \n\na\nb\n", "b\na\n"),
+            ("numbered-list", "file10\n\nfile2\n", "file2\nfile10\n"),
+            ("newest-first", "1\n\n2\n", "2\n1\n"),
+            ("variable-names", "api key\napiKey\n", "API_KEY\n"),
+            ("url-to-json", "%7B%22a%22%3A1%7D", "{\n  \"a\": 1\n}"),
+        ] {
+            let path = dir.join(format!("list-tools/recipes/{file}.t3recipe.json"));
+            let recipe = text3_tools::recipe::parse(&fs::read_to_string(path).unwrap()).unwrap();
+            let input = [input.to_owned()];
+            let got = text3_tools::recipe::run(&recipe, &input, &|_| "\n", &|| false).unwrap();
+            assert_eq!(got, [output], "{file}");
+        }
     }
 
     /// The wiki's minimal package (#945) installs as written.
