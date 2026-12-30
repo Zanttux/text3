@@ -1,0 +1,27 @@
+# author: Text³ project
+# licence: CC0-1.0
+# source: made for Text³, not based on another theme
+name = Plum Dusk
+dark = true
+
+canvas = #231e2a
+surface = #2c2635
+text = #e8e2ee
+muted = #a99fb6
+accent = #b79cf0
+border = #433a50
+control = #857a94
+error = #ff9096
+warning = #ecc48a
+keyword = #d3a1f5
+string = #9fd39a
+escape = #f0b489
+comment = #9d93ab
+number = #f29cc0
+function = #8fc4ff
+type = #7fd6cf
+tag = #ff9f94
+attribute = #d9cf8a
+selection = #46385f
+match = #54462a
+current-line = #2a2432
