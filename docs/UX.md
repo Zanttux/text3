@@ -34,7 +34,8 @@ against these before it is built.
    under the last. Transient bars (Find) close on Esc; panels (folder
    search, outline) return focus to the editor on Esc and stay open.
    Floating windows (`floating::window`, #192) are only for inspectors
-   (a list with actions: Local History, Replace preview), Settings, About
+   (a list with actions: Local History, Replace preview, the Recipe Editor
+   of #1030, which asks before it closes with changes), Settings, About
    and Default apps, plus the one "chooser with preview" exception, the
    encoding chooser (its choice must be checked against the decoded
    preview; platform-order buttons, Return only when the preview decodes

@@ -259,6 +259,14 @@ impl Shell {
                 self.example_picker(ctx);
                 None
             }
+            Mode::RecipeEdit => {
+                self.recipe_edit_picker(ctx);
+                None
+            }
+            Mode::RecipeStep => {
+                self.recipe_step_picker(ctx);
+                None
+            }
             Mode::RecipeSave => {
                 self.recipe_name_input(ctx);
                 None

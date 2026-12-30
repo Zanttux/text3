@@ -7,6 +7,11 @@ impl Shell {
     /// without asking; any that cannot be kept (and all of them with hot
     /// exit off) are asked about in turn.
     pub(super) fn request_quit(&mut self, ctx: &egui::Context) {
+        // A recipe being edited is asked about first (#1030).
+        if self.recipe_editor.is_some() {
+            self.leave_recipe(super::recipe_editor::Next::Quit, ctx);
+            return;
+        }
         // A print job still running goes first; quitting goes on after it.
         if self.quit_waits_for_print() {
             return;
@@ -172,6 +177,12 @@ impl Shell {
         drop(self.owner.take());
     }
 
+    /// Every unsaved tab is kept for the next start, and no recipe is being
+    /// edited (#1030), which is not kept.
+    pub(super) fn may_close_unasked(&self) -> bool {
+        !self.recipe_editor_dirty() && self.ws.first_unkept(&self.hot_exited).is_none()
+    }
+
     /// The Windows session is ending (#603). `close_app` is the Restart
     /// Manager's request (`ENDSESSION_CLOSEAPP`, an installer replacing
     /// Text³), after which the process goes on running; otherwise the
@@ -196,7 +207,7 @@ impl Shell {
             // hot exit could not keep (a write error, too large, no
             // recovery folder, out of time) is asked about as on any quit.
             SessionEnd::KeepThenClose => {
-                if self.ws.first_unkept(&self.hot_exited).is_none() {
+                if self.may_close_unasked() {
                     self.allow_close = true;
                 }
                 self.ctx.send_viewport_cmd(ViewportCommand::Close);
