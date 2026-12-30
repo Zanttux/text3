@@ -90,6 +90,9 @@ pub enum Command {
     /// With an empty selection, select the word at the caret; otherwise
     /// add the next occurrence of the selected text (wrapping around).
     SelectNextOccurrence,
+    /// Put the two characters around every selection, which stay selected;
+    /// a caret comes between them.
+    Pair(char, char),
     /// Move the newest selection to the next occurrence of its text.
     SkipOccurrence,
     PlaceCaret {
@@ -302,6 +305,8 @@ pub struct Editor {
     /// line), so folds found for any of them are this revision's
     /// (`syntax_folds_current`).
     lines_kept: Option<(text3_core::Revision, text3_core::Revision)>,
+    /// Closing characters put in while typing (#1132).
+    pub(crate) closers: crate::pairs::Closers,
     /// The bound file was not on disk when this buffer was restored.
     missing: bool,
     /// What the last save replaced and wrote, for local history, until
@@ -391,6 +396,7 @@ impl Editor {
             lines_kept: None,
             missing: false,
             saved_bytes: None,
+            closers: Default::default(),
         }
     }
 
@@ -545,6 +551,7 @@ impl Editor {
             lines_kept: None,
             missing: false,
             saved_bytes: None,
+            closers: Default::default(),
             doc: Document::from_saved_rope(rope),
             sels: Selections::single(Selection::cursor(0)),
             untitled_encoding: encoding,
@@ -687,6 +694,10 @@ impl Editor {
         let (tx, next): (Option<Transaction>, Selections) = match cmd {
             Command::Insert(text) => {
                 let (tx, s) = sel::insert(&self.sels, &text);
+                (Some(tx), s)
+            }
+            Command::Pair(open, close) => {
+                let (tx, s) = sel::surround(&self.sels, open, close);
                 (Some(tx), s)
             }
             Command::NewLine => {
@@ -1341,6 +1352,25 @@ impl Editor {
         let rope = self.doc.rope();
         text3_core::grapheme::is_boundary(rope, cur.anchor)
             && text3_core::grapheme::is_boundary(rope, cur.head)
+    }
+
+    /// An edit that belongs to the text typed in the Vim layer's Insert
+    /// mode (#1132): one undo step with it, and `.` still repeats it. Like
+    /// the layer's own edits, macros do not record it.
+    pub(crate) fn vim_edit(&mut self, layer: &mut VimLayer, cmd: Command) {
+        let rec = self.macro_rec.take();
+        let mark = self.doc.undo_mark();
+        self.execute(cmd);
+        self.macro_rec = rec;
+        if mark > 0 && layer.vim.insert_typed() {
+            self.doc.merge_undo_since(mark - 1);
+        }
+        layer.insert = Some(self.doc.revision());
+    }
+
+    /// One undo step for what was done since `mark`.
+    pub(crate) fn merge_undo_since(&mut self, mark: usize) {
+        self.doc.merge_undo_since(mark);
     }
 
     /// Feed one key to the Vim layer (#959) and apply its answer: edits as

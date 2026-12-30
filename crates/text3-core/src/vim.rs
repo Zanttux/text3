@@ -590,6 +590,16 @@ impl Vim {
         self.ins_text.clear();
     }
 
+    /// Whether a count repeats the text typed in this Insert session.
+    pub fn insert_repeats(&self) -> bool {
+        self.ins_count > 1
+    }
+
+    /// Whether this Insert session has typed text (that `.` repeats).
+    pub fn insert_typed(&self) -> bool {
+        !self.ins_text.is_empty()
+    }
+
     /// The host edited the text itself during an Insert session (it replaced
     /// a selection, or typed at several carets): the session is no longer
     /// only what was typed here, so a count and `.` must not repeat it.

@@ -51,6 +51,9 @@ pub struct ViewOptions {
     /// Word completion's indexes and whether its list opens by itself
     /// (#465).
     pub words: crate::wordlist::WordSources,
+    /// Close brackets and quotes while typing (#1132); `None` for off and
+    /// in files without a language for it.
+    pub pairs: Option<text3_app::pairs::PairRules>,
     /// The Vim key mode (#959) with its mode names; `None` is Standard
     /// and costs nothing in the typing path.
     pub vim: Option<VimLabels>,
@@ -1792,9 +1795,12 @@ impl EditorView {
             let mut typed: Option<Typed> = None;
             let mut close_words = false;
             let mut accepted = false;
+            editor.settle_closers();
             if response.has_focus() {
                 let events = ui.input(|i| i.events.clone());
                 for event in events {
+                    // What the event before this one did.
+                    editor.settle_closers();
                     // The suggestion list's keys come first (not while
                     // composing: the IME owns the keys then).
                     if self.preedit.is_empty()
@@ -1870,7 +1876,24 @@ impl EditorView {
                                 if matches!(event, Event::Key { key: Key::Home, .. }) {
                                     layer.vim.reset_pending();
                                 }
+                                // Brackets close in Insert mode (#1132).
+                                let mut close = None;
+                                if let Some(rules) = &opts.pairs
+                                    && layer.vim.mode() == text3_core::vim::Mode::Insert
+                                {
+                                    use text3_core::vim::KeyCode;
+                                    match key.code {
+                                        KeyCode::Char(c) => {
+                                            close = editor.vim_typing(layer, c, rules, syntax);
+                                        }
+                                        KeyCode::Backspace => editor.vim_backspace(layer),
+                                        _ => {}
+                                    }
+                                }
                                 let r = editor.vim_key(layer, key);
+                                if let Some(close) = close {
+                                    editor.vim_close(layer, close);
+                                }
                                 self.vim_too_large |= r.too_large;
                                 self.vim_request = r.request.or(self.vim_request);
                                 vim_done = r.handled;
@@ -2125,6 +2148,30 @@ impl EditorView {
                             Some(xs) => self.keep_goal_x(editor, xs),
                             None => editor.set_goal_columns(goal_cols),
                         }
+                        continue;
+                    }
+                    // Brackets and quotes close (#1132): typed ones only,
+                    // not pasted or composed text.
+                    if let Some(rules) = &opts.pairs
+                        && self.preedit.is_empty()
+                        && match &event {
+                            Event::Text(t) => {
+                                let mut chars = t.chars();
+                                let one = chars.next().filter(|_| chars.next().is_none());
+                                one.is_some_and(|c| editor.type_paired(c, rules, syntax))
+                            }
+                            Event::Key {
+                                key: Key::Backspace,
+                                pressed: true,
+                                modifiers: m,
+                                ..
+                            } => !m.any() && editor.backspace_pair(),
+                            _ => false,
+                        }
+                    {
+                        self.goal_x = None;
+                        changed = true;
+                        moved_by_keyboard = true;
                         continue;
                     }
                     if let Some(done) = self.handle_event(ui, editor, &event, &opts.indent) {
@@ -3734,6 +3781,7 @@ mod tests {
                 guide: None,
                 mark_word: false,
                 words: Default::default(),
+                pairs: None,
                 vim: None,
             };
             let mut text_key = column_event(Key::Q);
@@ -3806,6 +3854,7 @@ mod tests {
                 guide: None,
                 mark_word: false,
                 words: Default::default(),
+                pairs: None,
                 vim: None,
             };
             let mut out = ctx.run_ui(egui::RawInput::default(), |ui| {
@@ -4070,6 +4119,7 @@ mod tests {
                 guide: None,
                 mark_word: false,
                 words: Default::default(),
+                pairs: None,
                 vim: None,
             };
             let mut out = ctx.run_ui(egui::RawInput::default(), |ui| {
@@ -4319,6 +4369,7 @@ mod tests {
                     guide: None,
                     mark_word: false,
                     words: Default::default(),
+                    pairs: None,
                     vim: None,
                 },
                 size,
@@ -5445,6 +5496,77 @@ mod tests {
             "zab\nzab",
             "carets type together"
         );
+    }
+
+    fn pairing(mut p: Probe) -> Probe {
+        p.opts.pairs = Some(text3_app::pairs::PairRules {
+            language: text3_language::Lang::C.into(),
+            spans_at: Some(p.editor.document().revision()),
+        });
+        p
+    }
+
+    fn at_caret(p: &Probe) -> String {
+        let mut text = p.editor.document().text();
+        text.insert(p.editor.selections().primary().head, '|');
+        text
+    }
+
+    #[test]
+    fn typed_brackets_close_but_pasted_and_composed_ones_do_not() {
+        let mut p = pairing(Probe::new("", false, SCREEN));
+        type_str(&mut p, "f(a[");
+        assert_eq!(at_caret(&p), "f(a[|])");
+        p.frame(vec![key_event(Key::Backspace, NONE)]);
+        type_str(&mut p, ")");
+        assert_eq!(at_caret(&p), "f(a)|");
+        // Away and back within one frame: it is no longer Text³'s.
+        type_str(&mut p, "(");
+        p.frame(vec![
+            key_event(Key::ArrowRight, NONE),
+            key_event(Key::ArrowLeft, NONE),
+            Event::Text(")".into()),
+        ]);
+        assert_eq!(at_caret(&p), "f(a)()|)");
+        for event in [
+            Event::Paste("(".into()),
+            Event::Ime(ImeEvent::Commit("\"".into())),
+            Event::Text("((".into()),
+        ] {
+            let mut p = pairing(Probe::new("", false, SCREEN));
+            p.frame(vec![event]);
+            assert_eq!(p.editor.document().len_chars(), at_caret(&p).len() - 1);
+            assert!(at_caret(&p).ends_with('|'));
+        }
+        // Off.
+        let mut p = Probe::new("", false, SCREEN);
+        type_str(&mut p, "(");
+        assert_eq!(at_caret(&p), "(|");
+    }
+
+    #[test]
+    fn vim_insert_mode_pairs_and_repeats_what_was_typed() {
+        let mut p = pairing(vim_probe("\n\n"));
+        type_str(&mut p, "(\"");
+        assert_eq!(p.editor.document().text(), "\n\n", "Normal mode commands");
+        p.frame(vec![key_event(Key::Escape, NONE)]);
+        p.place(0, 0);
+        type_str(&mut p, "if(a)");
+        assert_eq!(at_caret(&p), "f(a)|\n\n");
+        p.frame(vec![key_event(Key::Escape, NONE)]);
+        type_str(&mut p, "j.");
+        assert_eq!(p.editor.document().text(), "f(a)\nf(a)\n");
+        type_str(&mut p, "uu");
+        assert_eq!(p.editor.document().text(), "\n\n", "one step each");
+        // Backspace between the two, and a count, which repeats inside.
+        type_str(&mut p, "i(");
+        assert_eq!(p.editor.document().text().trim_end(), "()");
+        p.frame(vec![key_event(Key::Backspace, NONE)]);
+        assert_eq!(p.editor.document().text(), "\n\n");
+        p.frame(vec![key_event(Key::Escape, NONE)]);
+        type_str(&mut p, "3i(");
+        p.frame(vec![key_event(Key::Escape, NONE)]);
+        assert_eq!(p.editor.document().text().trim_end(), "(((");
     }
 
     #[test]

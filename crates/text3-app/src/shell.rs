@@ -690,7 +690,7 @@ pub struct Shell {
     spans: HashMap<TabId, (u64, Vec<CharSpan>)>,
     /// The result each tab's `spans` came from (`Highlighted::id`): the
     /// worker sends a typing key's change to them (#821).
-    span_ids: HashMap<TabId, u64>,
+    span_ids: HashMap<TabId, (u64, text3_core::Revision)>,
     requested: HashMap<TabId, SyntaxAsk>,
     /// Character and word counts (status bar), counted in the background;
     /// started when the status bar first shows them.
@@ -2108,6 +2108,7 @@ impl Shell {
             None
         };
         let guide = self.guide_of(id);
+        let pairs = self.pair_rules(id);
         let vim = self.settings.vim_keys.then(|| crate::view::VimLabels {
             normal: self.t("vim-announce-normal", &[]),
             insert: self.t("vim-announce-insert", &[]),
@@ -2151,6 +2152,7 @@ impl Shell {
             guide,
             mark_word: self.settings.mark_word,
             words,
+            pairs,
             vim,
         };
         let highlights: &[std::ops::Range<usize>] = if self.find.open && active {

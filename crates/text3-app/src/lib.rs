@@ -36,6 +36,7 @@ pub mod linemarks;
 pub mod macros;
 pub mod migrate;
 pub mod npp_shortcuts;
+pub mod pairs;
 pub mod panes;
 pub mod print;
 pub mod recent;

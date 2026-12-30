@@ -295,6 +295,7 @@ fn encode_step(c: &Command) -> Option<String> {
         Command::DeleteLine => "delete-line".into(),
         Command::DuplicateLine => "duplicate-line".into(),
         Command::JoinLines => "join-lines".into(),
+        Command::Pair(open, close) => format!("pair {open}{close}"),
         Command::MoveLineUp => "move-line-up".into(),
         Command::MoveLineDown => "move-line-down".into(),
         Command::SelectAll => "select-all".into(),
@@ -379,6 +380,12 @@ fn decode_step(line: &str) -> Option<Command> {
         "delete-word-forward" => plain(Command::DeleteWordForward),
         "delete-line" => plain(Command::DeleteLine),
         "duplicate-line" => plain(Command::DuplicateLine),
+        "pair" => {
+            let mut c = arg?.chars();
+            let (open, close) = (c.next()?, c.next()?);
+            let ok = c.next().is_none() && !open.is_control() && !close.is_control();
+            ok.then_some(Command::Pair(open, close))
+        }
         "join-lines" => plain(Command::JoinLines),
         "move-line-up" => plain(Command::MoveLineUp),
         "move-line-down" => plain(Command::MoveLineDown),
@@ -464,6 +471,8 @@ mod tests {
             Command::DeleteLine,
             Command::DuplicateLine,
             Command::JoinLines,
+            Command::Pair('(', ')'),
+            Command::Pair('"', '"'),
             Command::MoveLineUp,
             Command::MoveLineDown,
             Command::SelectAll,

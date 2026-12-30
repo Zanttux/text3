@@ -139,6 +139,12 @@ impl UserLanguage {
         self.line_comments.first().map(String::as_str)
     }
 
+    /// Whether `q` alone opens and closes one of its strings.
+    pub fn quotes_with(&self, q: char) -> bool {
+        let is = |s: &str| s.chars().eq([q]);
+        self.strings.iter().any(|s| is(&s.open) && is(&s.close))
+    }
+
     /// Extensions it claims, lower case, without the dot.
     pub fn extensions(&self) -> &[String] {
         &self.extensions

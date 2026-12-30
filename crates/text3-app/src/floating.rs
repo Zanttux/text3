@@ -22,7 +22,8 @@ pub struct Size {
 
 pub const SETTINGS: Size = Size {
     width: 680.0,
-    height: Some(480.0),
+    // The Editor page in English fits without scrolling (#1132).
+    height: Some(560.0),
     resizable: true,
     // Set from its layout by `Shell::settings_window`.
     min_width: None,

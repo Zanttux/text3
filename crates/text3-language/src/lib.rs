@@ -705,6 +705,36 @@ impl Language {
         }
     }
 
+    /// Whether `q` (`"`, `'` or a backtick) stands around text or names in
+    /// pairs in the language, so that typing one may close it.
+    pub fn quotes_with(&self, q: char) -> bool {
+        use Lang::*;
+        match self {
+            Self::Builtin(l) => match q {
+                '"' => !matches!(l, Diff),
+                // `'a` is a lifetime far more often than a character.
+                '\'' => !matches!(l, Batch | CMake | Diff | Json | Rust),
+                '`' => matches!(
+                    l,
+                    Bash | Go
+                        | JavaScript
+                        | Kotlin
+                        | Perl
+                        | Php
+                        | R
+                        | Ruby
+                        | Scala
+                        | Sql
+                        | Swift
+                        | Tsx
+                        | TypeScript
+                ),
+                _ => false,
+            },
+            Self::User(u) => u.quotes_with(q),
+        }
+    }
+
     /// The bundled language, if it is one.
     pub fn builtin(&self) -> Option<Lang> {
         match self {

@@ -132,13 +132,32 @@ impl Shell {
     /// (a highlighted language other than Markdown) up to the highlighting
     /// limit; never in a viewer, plain text, Markdown or an untitled tab.
     pub(super) fn words_auto(&self, id: TabId, ed: &Editor, viewer: bool) -> bool {
-        self.settings.suggest_words
-            && !viewer
-            && ed.file().is_some()
-            && ed.document().rope().len_bytes() <= MAX_BYTES
-            && self
-                .language(id, ed)
-                .is_some_and(|l| l.builtin() != Some(Lang::Markdown))
+        self.settings.suggest_words && self.code_language(id, ed, viewer).is_some()
+    }
+
+    /// The language of tab `id` when it is such a file.
+    pub(super) fn code_language(&self, id: TabId, ed: &Editor, viewer: bool) -> Option<Language> {
+        let fits = !viewer && ed.file().is_some() && ed.document().rope().len_bytes() <= MAX_BYTES;
+        fits.then(|| self.language(id, ed))
+            .flatten()
+            .filter(|l| l.builtin() != Some(Lang::Markdown))
+    }
+
+    /// How typing closes brackets and quotes in tab `id` (#1132): the
+    /// setting is on and it is a file as for the suggestions.
+    pub(super) fn pair_rules(&self, id: TabId) -> Option<text3_app::pairs::PairRules> {
+        if !self.settings.close_pairs {
+            return None;
+        }
+        let t = &self.ws.tabs()[self.ws.position(id)?];
+        Some(text3_app::pairs::PairRules {
+            language: self.code_language(id, &t.editor, t.viewer)?,
+            spans_at: self
+                .spans
+                .contains_key(&id)
+                .then(|| self.span_ids.get(&id).map(|s| s.1))
+                .flatten(),
+        })
     }
 
     /// Index tab `id` from now on (starting the indexer).
@@ -516,6 +535,29 @@ mod tests {
             repeat: false,
             modifiers: Modifiers::NONE,
         }
+    }
+
+    /// Brackets close in the same files, but not before they are
+    /// highlighted, and not with the setting off (#1132).
+    #[test]
+    fn brackets_close_in_code_files_once_highlighted() {
+        let mut h = H::new(Settings::default());
+        for name in ["a.txt", "b.md"] {
+            h.open(name, "");
+            h.frame(vec![text("(")]);
+            assert_eq!(h.shell.editor().document().text(), "(", "{name}");
+        }
+        h.open("c.c", "/* a */ ");
+        h.until("the highlighting", |h| {
+            let id = h.shell.ws.active().id;
+            h.shell.pair_rules(id).unwrap().spans_at.is_some()
+        });
+        h.frame(vec![text("(")]);
+        h.frame(vec![text("\"")]);
+        h.frame(vec![text("[")]);
+        assert_eq!(h.shell.editor().document().text(), "/* a */ (\"[\")");
+        h.shell.settings.close_pairs = false;
+        assert!(h.shell.pair_rules(h.shell.ws.active().id).is_none());
     }
 
     /// By itself only in saved code, configuration and data files up to
