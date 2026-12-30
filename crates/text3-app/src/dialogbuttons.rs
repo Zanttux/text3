@@ -107,9 +107,49 @@ pub struct Button {
     pub role: Role,
 }
 
+/// The gap that sets the destructive button apart.
+const GAP: f32 = 24.0;
+
+/// Whether the buttons do not fit on one line and are stacked (#1102).
+fn stacked(ui: &egui::Ui, buttons: &[Button]) -> bool {
+    let roles: Vec<Role> = buttons.iter().map(|b| b.role).collect();
+    let gaps = order(&roles, cfg!(windows)).iter().filter(|x| x.1).count();
+    let space = ui.spacing().item_spacing.x;
+    let labels: f32 = buttons
+        .iter()
+        .map(|b| label_size(ui, b, f32::INFINITY).x + 2.0 * ui.spacing().button_padding.x)
+        .sum();
+    let between = buttons.len().saturating_sub(1) as f32 * space + gaps as f32 * (GAP + space);
+    labels + between > ui.available_width()
+}
+
+fn label_size(ui: &egui::Ui, b: &Button, width: f32) -> egui::Vec2 {
+    let font = egui::TextStyle::Button.resolve(ui.style());
+    ui.painter()
+        .layout(b.label.clone(), font, Color32::PLACEHOLDER, width)
+        .size()
+}
+
+/// How tall [`row`] will be in `ui`.
+pub fn height(ui: &egui::Ui, buttons: &[Button]) -> f32 {
+    let line = ui.spacing().interact_size.y;
+    if !stacked(ui, buttons) {
+        return line;
+    }
+    let pad = ui.spacing().button_padding;
+    let width = ui.available_width() - 2.0 * pad.x;
+    let all: f32 = buttons
+        .iter()
+        .map(|b| (label_size(ui, b, width).y + 2.0 * pad.y).max(line))
+        .sum();
+    all + buttons.len().saturating_sub(1) as f32 * ui.spacing().item_spacing.y
+}
+
 /// Draw the row right-aligned and return the index of the pressed button,
 /// from a click, Space/Enter on a focused button, or [`keys`]. `default`
-/// takes focus the first frame the dialog shows (`first`).
+/// takes focus the first frame the dialog shows (`first`). Buttons that do
+/// not fit on one line are stacked, full width, with the primary action on
+/// top and Cancel last.
 pub fn row(
     ui: &mut egui::Ui,
     p: &Palette,
@@ -131,6 +171,40 @@ pub fn row(
         .map(|k| ui.ctx().data(|d| d.get_temp::<egui::Id>(*k)).unwrap_or(*k))
         .collect();
     let mut picked = keys(ui.ctx(), default, cancel, &ids, cfg!(target_os = "macos"));
+    let mut draw = |ui: &mut egui::Ui, i: usize| {
+        let b = &buttons[i];
+        let mut text = egui::RichText::new(&b.label);
+        let mut button = egui::Button::new(text.clone());
+        if i == default {
+            text = text.color(on_accent(p));
+            button = egui::Button::new(text).fill(p.accent);
+        } else if b.role == Role::Destructive {
+            button = egui::Button::new(text.color(p.error));
+        }
+        let r = ui
+            .push_id(("text3-dialog-button", i), |ui| ui.add(button))
+            .inner;
+        // The id the next frame's key check looks for.
+        ui.ctx().data_mut(|d| d.insert_temp(keys_of[i], r.id));
+        if first && i == default {
+            r.request_focus();
+        }
+        if r.clicked() {
+            picked = Some(i);
+        }
+    };
+    if stacked(ui, buttons) {
+        ui.with_layout(
+            egui::Layout::top_down_justified(egui::Align::Center),
+            |ui| {
+                // Windows' order, primary first, on every platform.
+                for (i, _) in order(&roles, true) {
+                    draw(ui, i);
+                }
+            },
+        );
+        return picked;
+    }
     let visual = order(&roles, cfg!(windows));
     // One row tall: a right-to-left layout on its own would take
     // all the height the window could grow to.
@@ -140,28 +214,9 @@ pub fn row(
         egui::Layout::right_to_left(egui::Align::Center),
         |ui| {
             for &(i, gap_before) in visual.iter().rev() {
-                let b = &buttons[i];
-                let mut text = egui::RichText::new(&b.label);
-                let mut button = egui::Button::new(text.clone());
-                if i == default {
-                    text = text.color(on_accent(p));
-                    button = egui::Button::new(text).fill(p.accent);
-                } else if b.role == Role::Destructive {
-                    button = egui::Button::new(text.color(p.error));
-                }
-                let r = ui
-                    .push_id(("text3-dialog-button", i), |ui| ui.add(button))
-                    .inner;
-                // The id the next frame's key check looks for.
-                ui.ctx().data_mut(|d| d.insert_temp(keys_of[i], r.id));
-                if first && i == default {
-                    r.request_focus();
-                }
-                if r.clicked() {
-                    picked = Some(i);
-                }
+                draw(ui, i);
                 if gap_before {
-                    ui.add_space(24.0);
+                    ui.add_space(GAP);
                 }
             }
         },
