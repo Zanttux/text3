@@ -130,6 +130,7 @@ mod quit_wait;
 mod recipe_editor;
 #[cfg(test)]
 mod recipe_editor_tests;
+mod recipe_preview;
 #[cfg(test)]
 mod recipe_save_tests;
 mod recipes_run;

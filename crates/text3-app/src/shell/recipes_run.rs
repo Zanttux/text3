@@ -555,7 +555,10 @@ impl Shell {
                 e.code(),
                 vec![
                     ("n", (*step as i64).into()),
-                    ("action", (*id).into()),
+                    (
+                        "action",
+                        self.t(super::recipe_editor::name_of(id), &[]).into(),
+                    ),
                     ("reason", self.failure_reason(failure).into()),
                 ],
             ),
@@ -563,7 +566,10 @@ impl Shell {
                 e.code(),
                 vec![
                     ("n", (*step as i64).into()),
-                    ("action", (*id).into()),
+                    (
+                        "action",
+                        self.t(super::recipe_editor::name_of(id), &[]).into(),
+                    ),
                     ("reason", self.t("recipe-reason-too-large", &[]).into()),
                 ],
             ),

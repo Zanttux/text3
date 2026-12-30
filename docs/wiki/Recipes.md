@@ -45,6 +45,10 @@ Choose **Tools › Recipes › New Recipe…** or **Tools › Recipes › Edit R
 - Put the steps in order with **Move Up** and **Move Down**, by dragging, or
   with Alt+Up and Alt+Down in the list. Delete removes the selected step.
 - Steps with widths, such as Format JSON, show them under the list.
+- The preview shows what the recipe makes of the selected text, or of the
+  whole document: the first 20 lines, for a text of at most 64 KB. A step
+  that cannot run is marked ⚠ and the preview says why. Your text is not
+  changed.
 - Cmd+S (Ctrl+S) saves and keeps the window open. Closing the window or
   quitting with unsaved changes asks first. When the system ends Text³ (you
   log out or shut down) or you quit it from the Dock, it cannot ask: changes

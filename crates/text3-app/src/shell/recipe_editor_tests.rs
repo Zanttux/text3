@@ -540,6 +540,100 @@ fn a_session_end_that_can_wait_asks_about_the_recipe() {
     assert!(a.s.may_close_unasked());
 }
 
+impl App {
+    /// Wait for the preview of the recipe as it is now; its lines.
+    fn preview(&mut self) -> Vec<String> {
+        for _ in 0..400 {
+            self.events(Vec::new());
+            if self.s.recipe_editor.as_ref().unwrap().previewed() {
+                break;
+            }
+            std::thread::sleep(std::time::Duration::from_millis(5));
+        }
+        self.settle();
+        let labels = self.nodes().iter().map(|(_, n)| n);
+        labels
+            .filter(|n| n.role() == Role::Label)
+            .filter_map(|n| n.value().map(str::to_owned))
+            .collect()
+    }
+
+    fn previews(&mut self, line: &str) {
+        let shown = self.preview();
+        assert!(shown.iter().any(|l| l == line), "{line:?} in {shown:?}");
+    }
+}
+
+#[test]
+fn the_preview_follows_the_recipe_the_text_and_the_selection() {
+    let mut a = App::new();
+    a.put("one", "One", &[Step::UpperCase]);
+    a.edit("One");
+    a.previews("Preview: One");
+    a.previews("B");
+    a.previews("A");
+    assert_eq!(a.text(), "b\na", "only shown");
+    a.s.editor_mut().replace_range(0..1, "xyz");
+    a.previews("XYZ");
+    a.s.editor_mut().select(0..2);
+    let shown = a.preview();
+    assert!(shown.contains(&"XY".to_owned()) && !shown.contains(&"A".to_owned()));
+    a.s.editor_mut().select(0..0);
+    a.press("Remove");
+    a.add("Lower Case");
+    a.previews("Nothing to change");
+    assert_eq!(a.text(), "xyz\na");
+}
+
+#[test]
+fn a_step_that_fails_is_named_and_marked() {
+    let mut a = App::new();
+    a.put("one", "One", &[Step::UpperCase, Step::JsonMinify]);
+    a.edit("One");
+    let shown = a.preview();
+    let why = shown
+        .iter()
+        .find(|l| l.starts_with("⚠ Step 2 (Minify JSON) could not run:"));
+    assert!(why.is_some(), "{shown:?}");
+    assert_eq!(a.steps(), ["1. Upper Case", "2. Minify JSON ⚠"]);
+    a.press("Remove");
+    assert_eq!(
+        a.steps()[0],
+        "1. Minify JSON",
+        "the mark goes with its result"
+    );
+}
+
+/// The window is as tall whatever the result: its buttons stay put.
+#[test]
+fn the_buttons_do_not_move_with_the_result() {
+    let mut a = App::new();
+    a.put("one", "One", &[Step::LowerCase]);
+    a.edit("One");
+    let mut at = Vec::new();
+    for text in ["same", "A", "", &"LINE\n".repeat(50)] {
+        let end = a.s.editor().document().len_chars();
+        a.s.editor_mut().replace_range(0..end, text);
+        a.preview();
+        let b = a.node(Role::Button, "Save").bounds().unwrap();
+        at.push((b.x0 as i32, b.y0 as i32));
+    }
+    assert!(at.iter().all(|p| *p == at[0]), "{at:?}");
+}
+
+#[test]
+fn a_large_text_is_not_run() {
+    let mut a = App::new();
+    let big = "b\n".repeat(33 * 1024);
+    a.s.editor_mut().replace_range(0..0, &big);
+    a.put("one", "One", &[Step::UpperCase]);
+    a.edit("One");
+    a.previews("This document is too large to preview.");
+    // A small part of it is.
+    a.s.editor_mut().select(0..1);
+    a.previews("B");
+}
+
 /// Pictures for review (G1): `TEXT3_SHOTS=folder`.
 #[test]
 #[ignore = "writes pictures for review"]
@@ -567,11 +661,17 @@ fn recipe_editor_pictures() {
             Step::RemoveEmptyLines,
         ];
         a.put("one", "Decode and tidy", &steps);
+        if name != "dark" {
+            let text = a.s.editor().document().len_chars();
+            a.s.editor_mut()
+                .replace_range(0..text, "YgogIGMKCmEgPSAxCg==");
+        }
         a.edit("Decode and tidy");
         a.key(Key::Tab);
         a.key(Key::Tab);
         let e = a.s.recipe_editor.as_mut().unwrap();
         e.select(1);
+        a.preview();
         let ctx = egui::Context::default();
         theme::install(&ctx);
         theme::set_override(&ctx, Some(palette));

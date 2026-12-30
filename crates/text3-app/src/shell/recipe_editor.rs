@@ -8,6 +8,7 @@ use text3_app::recipes;
 use text3_tools::Newline;
 use text3_tools::recipe::{MAX_NAME_CHARS, MAX_STEPS, Step};
 
+use super::recipe_preview::Preview;
 use super::*;
 use crate::itemlist::{self, ItemList, Op, Row, text_width};
 
@@ -89,6 +90,12 @@ fn choice(step: &Step) -> &'static Choice {
     CHOICES.iter().find(same).unwrap_or(&CHOICES[0])
 }
 
+/// The message id of the name of the step with the stable id `id`.
+pub(super) fn name_of(id: &str) -> &'static str {
+    let found = CHOICES.iter().find(|c| c.1.id() == id);
+    found.map_or("recipe-steps", |c| c.0)
+}
+
 /// The message ids of every choice.
 #[cfg(test)]
 pub(super) fn choice_names() -> impl Iterator<Item = &'static str> {
@@ -110,6 +117,7 @@ pub(super) struct RecipeEditor {
     /// A name that another recipe has.
     taken: Option<String>,
     focus_name: bool,
+    preview: Preview,
     /// The keyboard is the window's: it has the focus or was clicked last.
     /// egui takes the focus from everything when a button is clicked.
     held: bool,
@@ -130,9 +138,15 @@ impl RecipeEditor {
             steps,
             original,
             taken: None,
+            preview: Preview::default(),
             held: false,
             home: None,
         }
+    }
+
+    #[cfg(test)]
+    pub(super) fn previewed(&self) -> bool {
+        self.preview.settled()
     }
 
     #[cfg(test)]
@@ -442,6 +456,7 @@ impl Shell {
         let Some(mut e) = self.recipe_editor.take() else {
             return;
         };
+        self.update_recipe_preview(&mut e.preview, &e.steps);
         let title = self.t("recipe-editor-title", &[]);
         let close = self.t("window-close", &[]);
         let (mut open, mut event) = (true, None);
@@ -608,6 +623,11 @@ impl Shell {
             ui.add_space(8.0);
             self.step_options(ui, &mut e.steps[s]);
         }
+        let shown = Some(recipes::elide(&e.clean_name())).filter(|n| !n.is_empty());
+        let shown = shown.unwrap_or_else(|| self.t("recipe-editor-title", &[]));
+        if !e.steps.is_empty() {
+            self.recipe_preview(ui, &mut e.preview, shown);
+        }
         if let Some(op) = listed.or(op)
             && let Some(at) = e.apply(op)
         {
@@ -629,13 +649,18 @@ impl Shell {
             .corner_radius(4.0)
             .inner_margin(2.0);
         let inner = width - frame.total_margin().sum().x;
+        let failed = e.preview.failed();
         let rows: Vec<Row> = e
             .steps
             .iter()
             .enumerate()
-            .map(|(i, s)| Row {
-                name: format!("{}. {}", i + 1, self.t(choice(s).0, &[])),
-                muted: false,
+            .map(|(i, s)| {
+                // The one the preview stopped at.
+                let mark = if failed == Some(i) { " ⚠" } else { "" };
+                Row {
+                    name: format!("{}. {}{mark}", i + 1, self.t(choice(s).0, &[])),
+                    muted: false,
+                }
             })
             .collect();
         let steps = &e.steps;
