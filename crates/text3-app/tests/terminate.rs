@@ -15,6 +15,9 @@ use std::time::{Duration, Instant};
 const UNTITLED: &str = "unsaved words";
 const EDIT: &str = "added ";
 
+/// The tests share one display and its keyboard: one at a time.
+static KEYBOARD: std::sync::Mutex<()> = std::sync::Mutex::new(());
+
 /// The app, ended when a failing test drops it.
 struct App(Child);
 
@@ -109,6 +112,7 @@ fn sigterm_keeps_unsaved_text_and_the_session() {
         eprintln!("skipped: TEXT3_REQUIRE_X11 is not set");
         return;
     }
+    let _keyboard = KEYBOARD.lock().unwrap_or_else(|e| e.into_inner());
     let dir = tempfile::tempdir().unwrap();
     let home = dir.path();
     let file = home.join("saved.txt");
@@ -157,6 +161,7 @@ fn waited_for_process_ends_when_the_file_is_closed() {
         eprintln!("skipped: TEXT3_REQUIRE_X11 is not set");
         return;
     }
+    let _keyboard = KEYBOARD.lock().unwrap_or_else(|e| e.into_inner());
     let dir = tempfile::tempdir().unwrap();
     let home = dir.path();
     let file = home.join("message.txt");
