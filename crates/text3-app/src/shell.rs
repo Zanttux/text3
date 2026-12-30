@@ -830,6 +830,13 @@ pub struct Shell {
     /// The floating window with keyboard focus, this frame and the last
     /// (Close Tab is dispatched before the windows are drawn).
     floating_now: Option<Floating>,
+    /// The floating window and its widget that had the keyboard last, while
+    /// the palette, a menu or a dialog has it (#1116).
+    floating_home: Option<(Floating, egui::Id)>,
+    /// The keyboard goes back to `floating_home` once it can.
+    home_due: bool,
+    /// An in-window menu is open.
+    menu_open: bool,
     floating_last: Option<Floating>,
     /// The floating windows open last frame (one at a time).
     floating_open: Vec<Floating>,
@@ -1361,6 +1368,9 @@ impl Shell {
             sidebar: crate::sidebar::Sidebar::default(),
             spell: Default::default(),
             floating_now: None,
+            floating_home: None,
+            home_due: false,
+            menu_open: false,
             floating_last: None,
             floating_open: Vec::new(),
             ui_fonts: UiFonts::default(),
@@ -2384,6 +2394,7 @@ impl eframe::App for Shell {
             }
         }
 
+        let mut menu_open = false;
         if !self.has_native_menu() && self.focus_mode.is_none() {
             let p = theme::palette(&ctx);
             let frame = egui::Frame::NONE
@@ -2392,11 +2403,13 @@ impl eframe::App for Shell {
             egui::Panel::top("menu").frame(frame).show(ui, |ui| {
                 let label = |id: &str| self.t(id, &[]);
                 let state = |a| self.item_state(a);
-                if let Some(a) = menu::in_window(ui, &label, &state, &self.settings.keymap) {
-                    actions.push(a);
-                }
+                let (chosen, open) = menu::in_window(ui, &label, &state, &self.settings.keymap);
+                actions.extend(chosen);
+                menu_open = open;
             });
         }
+        let menu_was_open = std::mem::replace(&mut self.menu_open, menu_open);
+        crate::floating::hold_keys(&ctx, self.palette.open || menu_open || menu_was_open);
         self.print_keyed = keyed.contains(&MenuAction::Print);
         for a in actions {
             self.dispatch(a, &ctx);
@@ -2565,8 +2578,9 @@ impl eframe::App for Shell {
         self.about_window(&ctx);
         self.support_window(&ctx);
         self.encoding_window(&ctx);
+        self.note_floating_home(&ctx, menu_was_open);
         // After a command run from the palette: keyboard focus goes back
-        // to the document unless the command moved it somewhere (a dialog,
+        // to where it was unless the command moved it somewhere (a dialog,
         // another prompt, a window's field).
         if std::mem::take(&mut self.refocus)
             && !self.palette.open
@@ -2575,8 +2589,9 @@ impl eframe::App for Shell {
                 .memory(|m| m.focused())
                 .is_none_or(|f| Some(f) == self.palette.field)
         {
-            self.focus_active();
+            self.leave_overlay();
         }
+        self.return_home(&ctx);
         if !self.palette.open || self.palette.mode != crate::palette::Mode::Anything {
             self.end_goto();
         }
@@ -2610,7 +2625,7 @@ impl eframe::App for Shell {
                 self.refocus = true;
                 ctx.request_repaint();
             } else if !self.palette.open {
-                self.focus_active();
+                self.leave_overlay();
             }
         }
         if !self.palette.open {

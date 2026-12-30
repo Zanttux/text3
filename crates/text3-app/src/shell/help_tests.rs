@@ -146,6 +146,210 @@ fn a_dialog_over_settings_returns_the_keyboard_to_settings() {
     assert_eq!(h.shell.editor().document().text(), "");
 }
 
+/// Settings open with the keyboard in it, and the widget that has it.
+fn in_settings() -> (Harness, Option<egui::Id>) {
+    let mut h = Harness::new();
+    h.shell.settings_open = true;
+    h.shell.settings_focus = true;
+    h.frame(Vec::new());
+    h.frame(Vec::new());
+    let home = h.ctx.memory(|m| m.focused());
+    assert!(home.is_some() && !h.editor_focused(), "in Settings");
+    (h, home)
+}
+
+impl Harness {
+    /// The keyboard is back in Settings, and typing is not for the text.
+    fn assert_home(&mut self, home: Option<egui::Id>, what: &str) {
+        for _ in 0..3 {
+            self.frame(Vec::new());
+        }
+        assert!(self.shell.settings_open, "{what}");
+        assert_eq!(self.ctx.memory(|m| m.focused()), home, "{what}");
+        self.frame(vec![Event::Text("x".into())]);
+        self.frame(Vec::new());
+        assert_eq!(self.shell.editor().document().text(), "", "{what}");
+    }
+
+    /// Find is open and has the keyboard.
+    fn assert_find_types(&mut self, what: &str) {
+        for _ in 0..3 {
+            self.frame(Vec::new());
+        }
+        assert!(self.shell.find.open && self.shell.settings_open, "{what}");
+        self.type_text("q");
+        assert_eq!(self.shell.find.query.pattern, "q", "{what}");
+    }
+
+    fn type_text(&mut self, text: &str) {
+        self.frame(vec![Event::Text(text.into())]);
+        self.frame(Vec::new());
+    }
+
+    fn click(&mut self, pos: egui::Pos2) {
+        self.frame(vec![Event::PointerMoved(pos)]);
+        for pressed in [true, false] {
+            self.frame(vec![Event::PointerButton {
+                pos,
+                button: egui::PointerButton::Primary,
+                pressed,
+                modifiers: Modifiers::NONE,
+            }]);
+        }
+    }
+
+    /// The middle of the widget named `name`.
+    fn at(&mut self, name: &str) -> egui::Pos2 {
+        let update = self.frame(Vec::new());
+        let b = update
+            .nodes
+            .iter()
+            .find(|(_, n)| n.label() == Some(name) && n.bounds().is_some())
+            .unwrap_or_else(|| panic!("no {name}"))
+            .1
+            .bounds()
+            .unwrap();
+        egui::pos2(
+            f64::midpoint(b.x0, b.x1) as f32,
+            f64::midpoint(b.y0, b.y1) as f32,
+        )
+    }
+}
+
+/// The palette over Settings, left or with a command run, gives the
+/// keyboard back to Settings; so does a question the command asks (#1116).
+#[test]
+fn the_palette_over_settings_returns_the_keyboard_to_settings() {
+    for mode in [MenuAction::CommandPalette, MenuAction::GoToLine] {
+        let (mut h, home) = in_settings();
+        h.dispatch(mode);
+        assert!(h.shell.palette.open);
+        assert_ne!(h.ctx.memory(|m| m.focused()), home);
+        h.key(Key::Escape);
+        assert!(!h.shell.palette.open);
+        h.assert_home(home, &format!("{mode:?} left"));
+    }
+
+    let (mut h, home) = in_settings();
+    let wrap = h.shell.settings.word_wrap;
+    h.dispatch(MenuAction::CommandPalette);
+    h.type_text("word wrap");
+    h.key(Key::Enter);
+    assert_ne!(h.shell.settings.word_wrap, wrap, "the command ran");
+    h.assert_home(home, "a command");
+
+    let (mut h, home) = in_settings();
+    h.dispatch(MenuAction::CommandPalette);
+    h.type_text("Text³ Help");
+    h.key(Key::Enter);
+    assert_eq!(h.link(), Some(GUIDE_URL));
+    h.key(Key::Escape);
+    assert!(h.shell.dialog.is_none());
+    h.assert_home(home, "a question");
+}
+
+/// A command that is about the text, or opens a field, keeps the keyboard.
+#[test]
+fn a_palette_command_over_settings_may_take_the_keyboard() {
+    let (mut h, _) = in_settings();
+    h.dispatch(MenuAction::CommandPalette);
+    h.type_text("Find");
+    h.key(Key::Enter);
+    h.assert_find_types("the palette");
+
+    let (mut h, _) = in_settings();
+    h.dispatch(MenuAction::GoToLine);
+    h.type_text("1");
+    h.key(Key::Enter);
+    h.frame(Vec::new());
+    assert!(h.editor_focused(), "going to a line goes to the text");
+}
+
+/// Ctrl/Cmd+Enter runs a command as Enter does, and the palette's field
+/// keeps the focus for a frame.
+#[test]
+fn the_palette_run_with_command_enter_returns_the_keyboard_too() {
+    let (mut h, home) = in_settings();
+    let wrap = h.shell.settings.word_wrap;
+    h.dispatch(MenuAction::CommandPalette);
+    h.type_text("word wrap");
+    h.frame(vec![Event::Key {
+        key: Key::Enter,
+        physical_key: None,
+        pressed: true,
+        repeat: false,
+        modifiers: Modifiers::COMMAND,
+    }]);
+    assert_ne!(h.shell.settings.word_wrap, wrap, "the command ran");
+    h.assert_home(home, "Ctrl/Cmd+Enter");
+}
+
+/// What a menu command or a click beside the menu gives the keyboard to
+/// keeps it.
+#[test]
+fn the_window_menu_over_settings_may_move_the_keyboard() {
+    let (mut h, _) = in_settings();
+    if h.shell.has_native_menu() {
+        return;
+    }
+    let menu = h.at("Edit");
+    h.click(menu);
+    h.frame(Vec::new());
+    let item = h.at("Find…");
+    h.click(item);
+    h.assert_find_types("the menu");
+
+    // New Tab, and a click in the text while the menu is open.
+    let (mut h, _) = in_settings();
+    let tabs = h.shell.ws.len();
+    let menu = h.at("File");
+    h.click(menu);
+    h.frame(Vec::new());
+    let item = h.at("New Tab");
+    h.click(item);
+    for _ in 0..3 {
+        h.frame(Vec::new());
+    }
+    assert_eq!(h.shell.ws.len(), tabs + 1);
+    assert!(h.editor_focused(), "New Tab");
+
+    let (mut h, _) = in_settings();
+    let menu = h.at("Help");
+    h.click(menu);
+    h.frame(Vec::new());
+    // Below Settings, beside the menu.
+    h.click(egui::pos2(60.0, 640.0));
+    for _ in 0..3 {
+        h.frame(Vec::new());
+    }
+    assert!(h.shell.settings_open);
+    assert!(h.editor_focused(), "a click in the text");
+}
+
+/// The in-window menu (Windows, Linux) over Settings, left or with a
+/// command that asks (#1116).
+#[test]
+fn the_window_menu_over_settings_returns_the_keyboard_to_settings() {
+    for run in [false, true] {
+        let (mut h, home) = in_settings();
+        if h.shell.has_native_menu() {
+            return;
+        }
+        let menu = h.at("Help");
+        h.click(menu);
+        h.frame(Vec::new());
+        if run {
+            let item = h.at("Text³ Help");
+            h.click(item);
+            h.frame(Vec::new());
+            assert_eq!(h.link(), Some(GUIDE_URL));
+        }
+        h.key(Key::Escape);
+        assert!(h.shell.dialog.is_none());
+        h.assert_home(home, if run { "a question" } else { "left" });
+    }
+}
+
 /// With the keyboard in the text beside an open Settings, it returns to
 /// the text.
 #[test]
