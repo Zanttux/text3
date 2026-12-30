@@ -1,6 +1,7 @@
 //! Search the text files under a folder, on a background thread.
 //!
-//! Bounded and cancellable: hidden entries and common build folders are
+//! Bounded and cancellable: hidden entries, and unless asked for common
+//! build folders and what Git ignores ([`crate::gitignore`]), are
 //! skipped, directory symlinks are not followed (no loops), files over
 //! [`MAX_FILE_BYTES`] or that look binary or are not UTF-8 are skipped, and
 //! results stop at [`MAX_HITS`]. Nothing is modified.
@@ -13,11 +14,14 @@ use std::sync::mpsc::{Receiver, Sender, channel};
 
 use text3_core::search::Matcher;
 
+use crate::gitignore::Ignores;
+
 pub const MAX_FILE_BYTES: u64 = 10 * 1024 * 1024;
 pub const MAX_HITS: usize = 10_000;
 const MAX_FILES: usize = 100_000;
 const MAX_LINE_CHARS: usize = 300;
-/// Build and dependency folders that are never searched or listed.
+/// Build and dependency folders, not searched or listed unless ignored
+/// files are.
 pub const SKIP_DIRS: &[&str] = &[
     "node_modules",
     "target",
@@ -45,6 +49,8 @@ pub struct Stats {
     pub files_searched: usize,
     pub files_skipped: usize,
     pub hits: usize,
+    /// Files and folders left out because they are ignored.
+    pub ignored: usize,
     /// Stopped at a limit (hits or files) or by cancellation.
     pub truncated: bool,
 }
@@ -69,14 +75,19 @@ impl Drop for Search {
 }
 
 impl Search {
-    pub fn start(root: PathBuf, matcher: Matcher, wake: impl Fn() + Send + 'static) -> Self {
+    pub fn start(
+        root: PathBuf,
+        matcher: Matcher,
+        all: bool,
+        wake: impl Fn() + Send + 'static,
+    ) -> Self {
         let cancel = Arc::new(AtomicBool::new(false));
         let (tx, events) = channel();
         let flag = cancel.clone();
         let spawned = std::thread::Builder::new()
             .name("text3-folder-search".into())
             .spawn(move || {
-                let stats = run(&root, &matcher, &flag, &tx, &wake);
+                let stats = run(&root, &matcher, all, &flag, &tx, &wake);
                 let _ = tx.send(Event::Done(stats));
                 wake();
             });
@@ -105,25 +116,57 @@ pub enum WalkEnd {
     Stopped,
 }
 
+/// What [`walk`] did.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct Walked {
+    pub end: WalkEnd,
+    /// Entries left out because they are ignored; what is in an ignored
+    /// folder is not counted.
+    pub ignored: usize,
+}
+
 /// Visit the regular files under `root`, depth-first in name order.
-/// Hidden entries (names starting with `.`, so `.git` too) and the
-/// [`SKIP_DIRS`] build folders are skipped; symbolic links are neither
+/// Hidden entries (names starting with `.`, so `.git` too) are skipped,
+/// and unless `all`, so are the [`SKIP_DIRS`] build folders and what Git
+/// ignores; symbolic links are neither
 /// followed nor listed, so link loops cannot happen. Stops after
 /// `max_files` files, when `cancel` is set or when `visit` breaks.
 pub fn walk(
     root: &Path,
     max_files: usize,
+    all: bool,
     cancel: &AtomicBool,
     mut visit: impl FnMut(PathBuf, &std::fs::Metadata) -> ControlFlow<()>,
+) -> Walked {
+    let mut ignored = 0;
+    let end = walk_counting(root, max_files, all, cancel, &mut ignored, &mut visit);
+    Walked { end, ignored }
+}
+
+fn walk_counting(
+    root: &Path,
+    max_files: usize,
+    all: bool,
+    cancel: &AtomicBool,
+    ignored: &mut usize,
+    visit: &mut impl FnMut(PathBuf, &std::fs::Metadata) -> ControlFlow<()>,
 ) -> WalkEnd {
-    let mut stack = vec![root.to_path_buf()];
+    // Each folder with its name and the rules of the one it is in; none
+    // yet for `root`.
+    let mut stack: Vec<(PathBuf, Option<(String, Ignores)>)> = vec![(root.to_path_buf(), None)];
     let mut seen_files = 0;
-    while let Some(dir) = stack.pop() {
+    while let Some((dir, above)) = stack.pop() {
         let Ok(entries) = std::fs::read_dir(&dir) else {
             continue;
         };
         let mut entries: Vec<_> = entries.filter_map(Result::ok).collect();
         entries.sort_by_key(|e| e.file_name());
+        let has = |n: &str| entries.iter().any(|e| e.file_name() == n);
+        let rules = match &above {
+            _ if all => Ignores::default(),
+            None => Ignores::at(root),
+            Some((name, above)) => above.enter(&dir, name, has(".git"), has(".gitignore")),
+        };
         let mut subdirs = Vec::new();
         for entry in entries {
             if cancel.load(Ordering::Relaxed) {
@@ -141,13 +184,17 @@ pub fn walk(
             let Ok(meta) = std::fs::symlink_metadata(entry.path()) else {
                 continue;
             };
-            if meta.is_dir() {
-                if !SKIP_DIRS.contains(&name.as_ref()) {
-                    subdirs.push(entry.path());
-                }
+            let is_dir = meta.is_dir();
+            if !is_dir && !meta.is_file() {
                 continue;
             }
-            if !meta.is_file() {
+            let build = is_dir && SKIP_DIRS.contains(&name.as_ref());
+            if !all && (build || rules.ignored(&name, is_dir)) {
+                *ignored += 1;
+                continue;
+            }
+            if is_dir {
+                subdirs.push((entry.path(), Some((name.into_owned(), rules.clone()))));
                 continue;
             }
             seen_files += 1;
@@ -165,12 +212,13 @@ pub fn walk(
 pub fn run(
     root: &Path,
     matcher: &Matcher,
+    all: bool,
     cancel: &AtomicBool,
     out: &Sender<Event>,
     wake: &dyn Fn(),
 ) -> Stats {
     let mut stats = Stats::default();
-    let end = walk(root, MAX_FILES, cancel, |path, meta| {
+    let walked = walk(root, MAX_FILES, all, cancel, |path, meta| {
         if stats.hits >= MAX_HITS {
             stats.truncated = true;
             return ControlFlow::Break(());
@@ -202,7 +250,8 @@ pub fn run(
         }
         ControlFlow::Continue(())
     });
-    if end != WalkEnd::Complete {
+    stats.ignored = walked.ignored;
+    if walked.end != WalkEnd::Complete {
         stats.truncated = true;
     }
     stats
@@ -258,6 +307,10 @@ mod tests {
     use text3_core::search::Query;
 
     fn search(root: &Path, pattern: &str) -> (Vec<Hit>, Stats) {
+        search_with(root, pattern, false)
+    }
+
+    fn search_with(root: &Path, pattern: &str, all: bool) -> (Vec<Hit>, Stats) {
         let m = Query {
             pattern: pattern.into(),
             ..Default::default()
@@ -266,7 +319,7 @@ mod tests {
         .unwrap()
         .unwrap();
         let (tx, rx) = channel();
-        let stats = run(root, &m, &AtomicBool::new(false), &tx, &|| {});
+        let stats = run(root, &m, all, &AtomicBool::new(false), &tx, &|| {});
         drop(tx);
         let hits = rx
             .into_iter()
@@ -303,6 +356,81 @@ mod tests {
         assert_eq!(stats.files_searched, 2);
         assert_eq!(stats.files_skipped, 2, "binary and non-UTF-8");
         assert!(!stats.truncated);
+        assert_eq!(stats.ignored, 1, "target");
+    }
+
+    #[test]
+    fn skips_what_git_ignores_unless_asked_for_all() {
+        let d = tempfile::tempdir().unwrap();
+        let p = d.path();
+        for dir in ["gen/deep", "sub/target", ".hidden"] {
+            std::fs::create_dir_all(p.join(dir)).unwrap();
+        }
+        std::fs::write(p.join(".gitignore"), "gen/\n*.log\n").unwrap();
+        std::fs::write(p.join("sub/.gitignore"), "!keep.log\n/own\n").unwrap();
+        for f in [
+            "a",
+            "a.log",
+            "gen/x",
+            "gen/deep/y",
+            "sub/keep.log",
+            "sub/own",
+            "sub/target/z",
+            ".hidden/h",
+        ] {
+            std::fs::write(p.join(f), "needle\n").unwrap();
+        }
+        let names = |hits: Vec<Hit>| -> Vec<String> {
+            let rel = |h: &Hit| h.path.strip_prefix(p).unwrap().display().to_string();
+            hits.iter().map(|h| rel(h).replace('\\', "/")).collect()
+        };
+        let (hits, stats) = search(p, "needle");
+        assert_eq!(names(hits), ["a", "sub/keep.log"]);
+        assert_eq!(stats.ignored, 4, "gen, a.log, own, target");
+        let (hits, stats) = search_with(p, "needle", true);
+        assert_eq!(
+            names(hits),
+            [
+                "a",
+                "a.log",
+                "gen/x",
+                "gen/deep/y",
+                "sub/keep.log",
+                "sub/own",
+                "sub/target/z"
+            ]
+        );
+        assert_eq!(stats.ignored, 0);
+    }
+
+    /// 50,000 files with rules and without; run with `--release --ignored
+    /// --nocapture`.
+    #[test]
+    #[ignore = "measurement"]
+    fn listing_time() {
+        let d = tempfile::tempdir().unwrap();
+        for a in 0..100 {
+            let dir = d.path().join(format!("d{a}"));
+            std::fs::create_dir(&dir).unwrap();
+            for b in 0..500 {
+                std::fs::write(dir.join(format!("file{b}.txt")), "").unwrap();
+            }
+        }
+        let rules: String = (0..60)
+            .map(|i| format!("*.x{i}\n/out{i}/**/a?\nname{i}\n"))
+            .collect();
+        std::fs::write(d.path().join(".gitignore"), rules).unwrap();
+        for round in 0..4 {
+            for all in [true, false] {
+                let start = std::time::Instant::now();
+                let stop = AtomicBool::new(false);
+                let w = walk(d.path(), 100_000, all, &stop, |_, _| {
+                    ControlFlow::Continue(())
+                });
+                assert_eq!(w.end, WalkEnd::Complete);
+                println!("round {round} all {all}: {:?}", start.elapsed());
+            }
+        }
     }
 
     #[cfg(unix)]
@@ -329,7 +457,7 @@ mod tests {
         .unwrap()
         .unwrap();
         let (tx, _rx) = channel();
-        let stats = run(d.path(), &m, &AtomicBool::new(true), &tx, &|| {});
+        let stats = run(d.path(), &m, false, &AtomicBool::new(true), &tx, &|| {});
         assert!(stats.truncated);
         assert_eq!(stats.hits, 0);
     }

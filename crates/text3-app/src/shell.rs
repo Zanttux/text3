@@ -1255,6 +1255,17 @@ impl Shell {
         self.folder.start(ctx);
     }
 
+    /// The Find in Folder check box (#1137): remembered, and a search made
+    /// with the other choice is made again.
+    fn set_search_ignored(&mut self, on: bool, ctx: &egui::Context) {
+        self.settings.search_ignored = on;
+        self.folder.search_ignored = on;
+        self.save_settings();
+        if self.folder.searched() {
+            self.folder_search(ctx);
+        }
+    }
+
     /// Load the recent-files list and add the files open at startup.
     pub fn init_recent(&mut self) {
         if let Some(dir) = &self.settings_dir {
@@ -2530,6 +2541,7 @@ impl eframe::App for Shell {
                     .collect();
                 tr(l10n, id, &args)
             };
+            self.folder.search_ignored = self.settings.search_ignored;
             let mut event = None;
             let focus = &mut self.focus;
             let r = egui::Panel::top("find")
@@ -2595,6 +2607,7 @@ impl eframe::App for Shell {
                     }
                 }
                 Some(PanelEvent::Search) => self.folder_search(ui.ctx()),
+                Some(PanelEvent::SearchIgnored(on)) => self.set_search_ignored(on, ui.ctx()),
                 Some(PanelEvent::ReplaceInFiles) => {
                     let (count, files) = (self.folder.hit_count(), self.folder.hit_files().len());
                     self.dialog = Some(Dialog::ConfirmReplaceFiles(count, files));

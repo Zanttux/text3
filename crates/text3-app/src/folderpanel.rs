@@ -15,6 +15,9 @@ pub struct FolderPanel {
     pub open: bool,
     pub root: Option<PathBuf>,
     pub query: Query,
+    /// Also search ignored files and build folders (#1137); the shell sets
+    /// it from the settings.
+    pub search_ignored: bool,
     /// Replacement text for Replace in Files.
     pub replace: String,
     search: Option<Search>,
@@ -38,6 +41,8 @@ pub enum PanelEvent {
     OpenHit(Hit),
     /// Replace the matches in the files of the current results.
     ReplaceInFiles,
+    /// The "Search ignored files" check box changed; the results are gone.
+    SearchIgnored(bool),
     Close,
     /// Escape inside the panel: back to the editor, results kept (#193).
     Leave,
@@ -71,6 +76,19 @@ impl FolderPanel {
         self.hits_matcher.clone()
     }
 
+    /// A search was made with this panel, also one without results.
+    pub fn searched(&self) -> bool {
+        self.hits_matcher.is_some()
+    }
+
+    /// Drop the results, which are no longer those of the options shown.
+    fn forget(&mut self) {
+        self.search = None;
+        self.hits.clear();
+        self.stats = None;
+        self.error = None;
+    }
+
     pub fn hit_count(&self) -> usize {
         self.hits.len()
     }
@@ -91,7 +109,9 @@ impl FolderPanel {
             Ok(Some(m)) => {
                 self.hits_matcher = Some(m.clone());
                 let ctx = ctx.clone();
-                self.search = Some(Search::start(root, m, move || ctx.request_repaint()));
+                self.search = Some(Search::start(root, m, self.search_ignored, move || {
+                    ctx.request_repaint()
+                }));
             }
             Ok(None) => {}
             Err(e) => self.error = Some(e.to_string()),
@@ -135,6 +155,14 @@ impl FolderPanel {
         // egui's fields give up focus on Escape before we see it.
         let mut field_esc = false;
         let field_w = bw::field_width(ui);
+        // Named only when something was left out.
+        let ignored = self.stats.filter(|s| s.ignored > 0).map(|s| {
+            t(
+                "folder-search-ignored-count",
+                Some(("count", s.ignored as i64)),
+                None,
+            )
+        });
         bw::toolbar(ui, |ui| {
             ui.horizontal(|ui| {
                 let r = ui.add(
@@ -219,7 +247,8 @@ impl FolderPanel {
                     let spoken = if self.running() {
                         String::new()
                     } else {
-                        status.text().to_owned()
+                        let all = [status.text(), ignored.as_deref().unwrap_or("")];
+                        all.join(" ").trim().to_owned()
                     };
                     ui.add(egui::Label::new(status).truncate());
                     self.announcer
@@ -249,6 +278,21 @@ impl FolderPanel {
                 {
                     event = Some(PanelEvent::ReplaceInFiles);
                 }
+                let detail = t("folder-search-ignored-detail", None, None);
+                let mut on = self.search_ignored;
+                let r = bw::check_box(ui, &mut on, t("folder-search-ignored", None, None));
+                let node = r.id;
+                ui.ctx()
+                    .accesskit_node_builder(node, |n| n.set_description(detail.clone()));
+                if r.on_hover_text(detail).changed() {
+                    self.search_ignored = on;
+                    self.forget();
+                    event = Some(PanelEvent::SearchIgnored(on));
+                }
+                if let Some(text) = &ignored {
+                    let text = RichText::new(text).color(p.muted);
+                    ui.add(egui::Label::new(text).truncate());
+                }
             });
         });
         let root = self.root.clone();
@@ -258,6 +302,9 @@ impl FolderPanel {
                 egui::ScrollArea::vertical()
                     .auto_shrink(false)
                     .show(ui, |ui| {
+                        if let (true, Some(text)) = (self.hits.is_empty(), &ignored) {
+                            ui.label(RichText::new(text).color(p.muted));
+                        }
                         let mut last: Option<&PathBuf> = None;
                         for hit in &self.hits {
                             if last != Some(&hit.path) {
@@ -353,5 +400,77 @@ mod bar_tests {
             events.len()
         );
         assert!(panel.open);
+    }
+
+    /// The check box drops results made without it, and a search tells how
+    /// many ignored items it left out (#1137).
+    #[test]
+    fn ignored_files_are_counted_and_searched_when_asked() {
+        let dir = tempfile::tempdir().unwrap();
+        std::fs::create_dir(dir.path().join("target")).unwrap();
+        for f in [".gitignore", "a", "b", "target/c"] {
+            std::fs::write(dir.path().join(f), "b\n").unwrap();
+        }
+        let ctx = egui::Context::default();
+        ctx.enable_accesskit();
+        let mut panel = FolderPanel {
+            open: true,
+            root: Some(dir.path().to_path_buf()),
+            ..Default::default()
+        };
+        panel.query.pattern = "b".into();
+        let t = |id: &str, a: Option<(&str, i64)>, _: Option<(&str, i64)>| match a {
+            Some((_, n)) => format!("{id} {n}"),
+            None => id.to_owned(),
+        };
+        let frame = |panel: &mut FolderPanel, events: Vec<egui::Event>| {
+            let mut event = None;
+            let input = egui::RawInput {
+                events,
+                ..Default::default()
+            };
+            let mut out = ctx.run_ui(input, |ui| event = panel.ui(ui, &t).or(event.take()));
+            out.textures_delta.clear();
+            (event, out.platform_output.accesskit_update.unwrap())
+        };
+        let search = |panel: &mut FolderPanel| {
+            panel.start(&egui::Context::default());
+            let start = std::time::Instant::now();
+            while panel.running() {
+                assert!(start.elapsed().as_secs() < 20);
+                frame(panel, Vec::new());
+            }
+            frame(panel, Vec::new()).1
+        };
+        let update = search(&mut panel);
+        assert_eq!(panel.hit_count(), 1, "a");
+        let node = |label: &str| {
+            let found = update
+                .nodes
+                .iter()
+                .find(|(_, n)| n.label() == Some(label) || n.value() == Some(label));
+            found.map(|(_, n)| n.clone())
+        };
+        assert!(node("folder-search-ignored-count 2").is_some());
+        let check = node("folder-search-ignored").unwrap();
+        assert_eq!(check.role(), egui::accesskit::Role::CheckBox);
+        assert_eq!(check.description(), Some("folder-search-ignored-detail"));
+        let b = check.bounds().unwrap();
+        let pos = egui::pos2((b.x0 + 5.0) as f32, ((b.y0 + b.y1) / 2.0) as f32);
+        let button = |pressed| egui::Event::PointerButton {
+            pos,
+            button: egui::PointerButton::Primary,
+            pressed,
+            modifiers: egui::Modifiers::NONE,
+        };
+        frame(&mut panel, vec![egui::Event::PointerMoved(pos)]);
+        let mut events = Vec::new();
+        for e in [button(true), button(false)] {
+            events.extend(frame(&mut panel, vec![e]).0);
+        }
+        assert!(matches!(events[..], [PanelEvent::SearchIgnored(true)]));
+        assert!(panel.hit_files().is_empty() && panel.searched());
+        search(&mut panel);
+        assert_eq!(panel.hit_count(), 3, "a, b and target/c");
     }
 }

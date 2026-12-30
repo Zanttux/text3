@@ -64,7 +64,7 @@ Also liked and present: macro recording (Text³ has it: Tools › Macros), encod
 | 1 | Instant start-up, low resource use [S13][S14] | Partly — owner's Windows 11 x64 PC (2026-12-28, 0.2.7): start 293 ms against 207 ms (Text³ 2nd of 5); typing into 10 MB 15.4 ms against 15.0 ms. Ubuntu 24.04 ARM64 VM without a GPU (2026-11-30): window 127 ms against 245 ms; typing 10 ms against 7.1 ms (Text³ paints in software there) |
 | 2 | Large files [S13][S14] | Yes — same VM: 100 MB ready 520 ms against 2,566 ms, 286 MiB against 360 MiB; log viewer for files of any size |
 | 3 | Multiple selections, Ctrl+D [S15] | Yes |
-| 4 | Goto Anything (Ctrl+P: fuzzy file, @symbol, :line) and command palette [S15] | Yes — Cmd/Ctrl+T where Cmd/Ctrl+P prints (macOS, Windows; Ctrl+P on Linux until it prints) with `:line`, `file:line`, `@symbol`, `#text`; no preview on highlight, no `.gitignore` |
+| 4 | Goto Anything (Ctrl+P: fuzzy file, @symbol, :line) and command palette [S15] | Yes — Cmd/Ctrl+T where Cmd/Ctrl+P prints (macOS, Windows; Ctrl+P on Linux until it prints) with `:line`, `file:line`, `@symbol`, `#text`; `.gitignore` is followed; no preview on highlight |
 | 5 | Packages (Package Control 25.6 M installs; Emmet, LSP) [S16] | No (#464; ADR 0007 accepted, D58) |
 | 6 | Hot exit [S15] | Yes |
 | 7 | Folder sidebar (SideBarEnhancements 3.0 M installs) [S16] | Yes — View › Show › Folder Sidebar |
