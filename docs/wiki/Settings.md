@@ -36,7 +36,7 @@ the store updates the app, and the system manages default apps.
 | Show minimap | Off | A small overview of the document at the right edge of each editor pane. The same as **View › Show › Minimap**. |
 | Suggest words while typing in code | On | After three letters in a code, configuration or data file, a short list suggests words from your open tabs and the language’s keywords: Tab accepts, Esc closes. In Markdown and plain text, use **Edit › Complete Word**. |
 | Show the character and word count in the status bar | On | Click the count for character, word, line and byte counts. |
-| Spelling language | Match interface language | The language spell check uses. See [[Spell check]]. |
+| Spelling language | Automatic (your languages) | The languages spell check uses: by default the interface language, the system's languages and the regional format, at most three. See [[Spell check]]. |
 
 The paths are **Settings › Editor › Tab width**,
 **Settings › Editor › Insert spaces when pressing Tab**,
