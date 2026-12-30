@@ -9,9 +9,11 @@ use std::{cell::RefCell, rc::Rc, sync::Arc};
 use text3_app::syntax::CharSpan;
 use text3_app::{Command, Editor};
 use text3_core::selection::{LineAt, LineSpan, LineWalker, line_content_end};
+use text3_core::{Document, columns::LongLines};
 
 use crate::guides::Guides;
 use crate::invisibles::{Marks, joins, line_end as end_name, mark_of};
+use crate::tabstops::{Moved, Stops};
 use crate::theme;
 use crate::wordlist::{ListKey, WordList};
 
@@ -334,17 +336,6 @@ fn suggestion_button(ui: &mut Ui, word: &str) -> egui::Response {
 /// vertices than the GPU accepts.
 pub(crate) const LONG_LINE: usize = 4096;
 
-type LongColumns = Rc<
-    RefCell<
-        Vec<(
-            text3_core::Revision,
-            usize,
-            usize,
-            text3_core::wrap::ColumnIndex,
-        )>,
-    >,
->;
-
 /// A laid-out display row: chars `from..to` of the document, drawn
 /// `x` points right of the text origin (non-zero only for clipped long
 /// lines).
@@ -382,39 +373,6 @@ impl RowLayout {
         };
         (self.from + cursor.index.0).min(end)
     }
-}
-
-/// Correct egui's caret and hit-test cell for a tab after its layout
-/// section has moved the following text to the configured stop. The tab
-/// has no ink, so the existing text mesh remains in place.
-pub(crate) fn layout_tabbed(ui: &Ui, job: egui::text::LayoutJob) -> Arc<Galley> {
-    let tabs = job.text.contains('\t');
-    let leading_only = job.text.starts_with('\t') && !job.text[1..].contains('\t');
-    let mut galley = ui.fonts_mut(|f| f.layout_job(job));
-    if tabs {
-        if leading_only {
-            if let Some(first) = Arc::make_mut(&mut galley).rows.first_mut()
-                && let Some(tab) = Arc::make_mut(&mut first.row).glyphs.first_mut()
-            {
-                let end = tab.max_x();
-                tab.pos.x = 0.0;
-                tab.advance_width = end;
-            }
-            return galley;
-        }
-        for placed in &mut Arc::make_mut(&mut galley).rows {
-            let mut end = 0.0;
-            for glyph in &mut Arc::make_mut(&mut placed.row).glyphs {
-                if glyph.chr == '\t' {
-                    let next = glyph.max_x();
-                    glyph.pos.x = end;
-                    glyph.advance_width = next - end;
-                }
-                end = glyph.max_x();
-            }
-        }
-    }
-    galley
 }
 
 /// Wrapping a document afresh (first wrap, new width, folds toggled) runs
@@ -721,9 +679,10 @@ pub struct EditorView {
     column_mode: Option<ColumnMode>,
     /// Widest line seen so far, for the horizontal scroll extent.
     max_width: f32,
+    /// The tab width `max_width` was measured with.
     display_tab: usize,
-    /// Sparse column maps for recently shown clipped lines.
-    long_columns: LongColumns,
+    long_lines: Rc<RefCell<LongLines>>,
+    tabbed: Rc<RefCell<Moved>>,
     focus_requested: bool,
     reveal_requested: bool,
     /// The scroll offset a Page Up/Down (in the pass egui runs again at
@@ -1576,29 +1535,29 @@ impl EditorView {
                 });
             }
 
+            let tabbed = Rc::clone(&self.tabbed);
+            // One row of text that starts at column `col` of its line.
+            let lay_out = |ui: &Ui, job: egui::text::LayoutJob, col: usize| -> Arc<Galley> {
+                let galley = ui.fonts_mut(|f| f.layout_job(job));
+                let stops = Stops { tab, col };
+                tabbed.borrow_mut().row(ui.ctx(), galley, stops, space_w)
+            };
             // A whole line, unwrapped (for accessibility).
             let layout = |ui: &Ui, line: usize, editor: &Editor| -> Arc<Galley> {
                 let rope = editor.document().rope();
                 let start = rope.line_to_char(line);
                 let end = line_content_end(rope, line);
                 let text = rope.slice(start..end).to_string();
-                let job = tab_job(
-                    line_job(text, start, syntax, &font, palette),
-                    tab,
-                    0,
-                    space_w,
-                );
-                layout_tabbed(ui, job)
+                lay_out(ui, line_job(text, start, syntax, &font, palette), 0)
             };
             // Columns in view, for clipping very long unwrapped lines.
             let view_col0 = (((viewport.min.x - gutter_w) / char_w).floor().max(0.0) as usize)
                 .saturating_sub(8);
             let view_cols = (viewport.width() / char_w).ceil() as usize + 16;
-            let long_columns = Rc::clone(&self.long_columns);
-            let revision = editor.document().revision();
+            let long_lines = Rc::clone(&self.long_lines);
             // One display row of the line at `span`, clipped to the
             // visible columns when the (unwrapped) line is very long.
-            let layout_line = |ui: &Ui, seg: Seg, at: LineAt| -> RowLayout {
+            let layout_line = |ui: &Ui, seg: Seg, at: LineAt, doc: &Document| -> RowLayout {
                 let LineSpan {
                     start, content_end, ..
                 } = at.span;
@@ -1610,40 +1569,19 @@ impl EditorView {
                 let mut x = 0.0;
                 let mut initial_col = 0;
                 if clipped {
-                    let mut cache = long_columns.borrow_mut();
-                    let slot = cache.iter().position(|(r, line, width, _)| {
-                        *r == revision && *line == seg.line && *width == tab
-                    });
-                    let index = if let Some(slot) = slot {
-                        &cache[slot].3
-                    } else {
-                        cache.retain(|(r, _, width, _)| *r == revision && *width == tab);
-                        if cache.len() == 8 {
-                            cache.remove(0);
-                        }
-                        cache.push((
-                            revision,
-                            seg.line,
-                            tab,
-                            text3_core::wrap::ColumnIndex::new(at.text.slice(..to - start), tab),
-                        ));
-                        &cache.last().expect("inserted long line").3
-                    };
-                    let (c0, col) = index.prefix_at(at.text.slice(..to - start), view_col0, tab);
+                    let line = at.text.slice(..to - start);
+                    let mut long = long_lines.borrow_mut();
+                    let index = long.index(doc, seg.line, tab);
+                    let (c0, col) = index.prefix_at(line, view_col0);
                     from = start + c0;
-                    to = (from + view_cols).min(content_end);
                     initial_col = col;
-                    x = col as f32 * char_w;
+                    to = (from + view_cols).min(content_end);
+                    x = initial_col as f32 * char_w;
                 }
                 let text = at.text.slice(from - start..to - start).to_string();
-                let job = tab_job(
-                    line_job(text, from, syntax, &font, palette),
-                    tab,
-                    initial_col,
-                    space_w,
-                );
+                let job = line_job(text, from, syntax, &font, palette);
                 RowLayout {
-                    galley: layout_tabbed(ui, job),
+                    galley: lay_out(ui, job, initial_col),
                     from,
                     to,
                     x,
@@ -1651,7 +1589,12 @@ impl EditorView {
                 }
             };
             let layout_row = |ui: &Ui, seg: Seg, editor: &Editor| -> RowLayout {
-                layout_line(ui, seg, LineAt::of(editor.document().rope(), seg.line))
+                layout_line(
+                    ui,
+                    seg,
+                    LineAt::of(editor.document().rope(), seg.line),
+                    editor.document(),
+                )
             };
             let row_at = |pos: Pos2, rows: &Rows| -> usize {
                 (((pos.y - origin.y) / row_h).floor().max(0.0) as usize)
@@ -2473,7 +2416,7 @@ impl EditorView {
                     to: clip_end,
                     x: dx,
                     clipped,
-                } = layout_line(ui, seg, at);
+                } = layout_line(ui, seg, at, editor.document());
                 let LineSpan {
                     start: line_start,
                     content_end,
@@ -2488,13 +2431,8 @@ impl EditorView {
                     }
                 }
                 self.max_width = self.max_width.max(if clipped {
-                    long_columns
-                        .borrow()
-                        .iter()
-                        .find(|(r, l, w, _)| *r == revision && *l == line && *w == tab)
-                        .map_or(dx + galley.size().x, |(_, _, _, i)| {
-                            i.width() as f32 * char_w
-                        })
+                    let mut long = long_lines.borrow_mut();
+                    long.index(editor.document(), line, tab).width() as f32 * char_w
                 } else {
                     galley.size().x
                 });
@@ -2917,8 +2855,11 @@ impl EditorView {
                     let c = primary_head - l.from;
                     text_x + l.x + l.galley.pos_from_cursor(CCursor::new(c)).min.x
                 } else {
-                    // Outside a clipped window: monospace estimate.
-                    text_x + col as f32 * char_w
+                    // Outside a clipped window: by its column.
+                    let text = rope.slice(rope.line_to_char(line)..line_content_end(rope, line));
+                    let mut long = long_lines.borrow_mut();
+                    let index = long.index(editor.document(), line, tab);
+                    text_x + index.column_of(text, col) as f32 * char_w
                 };
                 Rect::from_min_size(pos2(x, origin.y + row as f32 * row_h), vec2(2.0, row_h))
             });
@@ -3003,20 +2944,11 @@ impl EditorView {
                     layout(ui, line, editor)
                 } else {
                     let text = rope.slice(start..end).to_string();
-                    let col = text3_core::wrap::columns_after(
-                        &rope.slice(line_start..start).to_string(),
-                        0,
-                        tab,
-                    );
-                    layout_tabbed(
-                        ui,
-                        tab_job(
-                            line_job(text, start, syntax, &font, palette),
-                            tab,
-                            col,
-                            space_w,
-                        ),
-                    )
+                    let line_text = rope.slice(line_start..line_end);
+                    let mut long = long_lines.borrow_mut();
+                    let index = long.index(editor.document(), line, tab);
+                    let col = index.column_of(line_text, start - line_start);
+                    lay_out(ui, line_job(text, start, syntax, &font, palette), col)
                 };
                 let col = sel.head.clamp(start, end) - start;
                 let head = CCursor::new(col.min(end - start));
@@ -3575,122 +3507,9 @@ fn line_job(
     job
 }
 
-/// egui gives every tab four spaces. A section's leading space adjusts
-/// that invisible glyph's advance while keeping one glyph per document
-/// character, so caret, hit testing, selection and AccessKit share it.
-pub(crate) fn tab_job(
-    mut job: egui::text::LayoutJob,
-    tab: usize,
-    mut col: usize,
-    space_w: f32,
-) -> egui::text::LayoutJob {
-    let tab = tab.max(1);
-    if !job.text.contains('\t') {
-        return job;
-    }
-    if job.text.starts_with('\t') && !job.text[1..].contains('\t') {
-        if let Some(first) = job.sections.first_mut() {
-            first.leading_space += ((tab - col % tab) as f32 - 4.0) * space_w;
-        }
-        return job;
-    }
-    let mut out = egui::text::LayoutJob::default();
-    for section in &job.sections {
-        let text = &job.text[section.byte_range.start.0..section.byte_range.end.0];
-        let mut rest = text;
-        let mut leading = section.leading_space;
-        while let Some(at) = rest.find('\t') {
-            let before = &rest[..at];
-            if !before.is_empty() {
-                out.append(before, leading, section.format.clone());
-                leading = 0.0;
-                col = text3_core::wrap::columns_after(before, col, tab);
-            }
-            let width = tab - col % tab;
-            out.append(
-                "\t",
-                leading + (width as f32 - 4.0) * space_w,
-                section.format.clone(),
-            );
-            leading = 0.0;
-            col += width;
-            rest = &rest[at + 1..];
-        }
-        if !rest.is_empty() || out.sections.is_empty() {
-            out.append(rest, leading, section.format.clone());
-            col = text3_core::wrap::columns_after(rest, col, tab);
-        }
-    }
-    out
-}
-
 #[cfg(test)]
 mod tests {
     use super::*;
-
-    #[test]
-    fn tab_width_controls_view_carets_and_pointer_after_text() {
-        let ctx = egui::Context::default();
-        let mut out = ctx.run_ui(egui::RawInput::default(), |ui| {
-            let font = FontId::monospace(16.0);
-            let cell = ui.fonts_mut(|f| f.glyph_width(&font, '0'));
-            let space = ui.fonts_mut(|f| f.glyph_width(&font, ' '));
-            for (tab, first, second) in [(1, 3, 5), (2, 4, 6), (3, 3, 6), (4, 4, 8), (8, 8, 16)] {
-                let job = line_job("ab\tc\tz".into(), 0, &[], &font, &theme::DARK);
-                let galley = layout_tabbed(ui, tab_job(job, tab, 0, space));
-                assert_eq!(galley.text(), "ab\tc\tz", "tab {tab}");
-                let x = |i| galley.pos_from_cursor(CCursor::new(i)).min.x;
-                assert!(
-                    (x(2) - 2.0 * cell).abs() < 0.75,
-                    "tab {tab}: before first {} vs {}",
-                    x(2),
-                    2.0 * cell
-                );
-                assert!(
-                    (x(3) - first as f32 * cell).abs() < 0.7,
-                    "tab {tab}: after first"
-                );
-                assert!((x(4) - (first + 1) as f32 * cell).abs() < 0.7);
-                assert!(
-                    (x(5) - second as f32 * cell).abs() < 0.8,
-                    "tab {tab}: after second"
-                );
-                let tab_middle = (x(2) + x(3)) / 2.0;
-                let row = RowLayout {
-                    galley,
-                    from: 0,
-                    to: 6,
-                    x: 0.0,
-                    clipped: false,
-                };
-                assert_eq!(row.character_at(tab_middle, cell, true), 2);
-                let job = line_job("\txyz".into(), 0, &[], &font, &theme::DARK);
-                let leading = layout_tabbed(ui, tab_job(job, tab, 0, space));
-                let after = leading.pos_from_cursor(CCursor::new(1)).min.x;
-                assert!((after - tab as f32 * cell).abs() < 0.8, "leading tab {tab}");
-            }
-        });
-        out.textures_delta.clear();
-    }
-
-    #[test]
-    fn clipped_tab_row_keeps_its_original_stop() {
-        let text = format!("{}\txy", "a".repeat(LONG_LINE));
-        let rope = ropey::Rope::from_str(&text);
-        let (from, col) = text3_core::wrap::prefix_at_column(rope.slice(..), LONG_LINE, 3);
-        assert_eq!((from, col), (LONG_LINE, LONG_LINE));
-        let ctx = egui::Context::default();
-        let mut out = ctx.run_ui(egui::RawInput::default(), |ui| {
-            let font = FontId::monospace(16.0);
-            let space = ui.fonts_mut(|f| f.glyph_width(&font, ' '));
-            let job = line_job(text[from..].to_owned(), from, &[], &font, &theme::DARK);
-            let galley = layout_tabbed(ui, tab_job(job, 3, col, space));
-            let after = galley.pos_from_cursor(CCursor::new(1)).min.x;
-            let expected = (3 - LONG_LINE % 3) as f32 * space;
-            assert!((after - expected).abs() < 0.4, "{after} vs {expected}");
-        });
-        out.textures_delta.clear();
-    }
 
     #[test]
     fn clipped_tab_line_exposes_its_full_horizontal_extent() {
@@ -3701,6 +3520,18 @@ mod tests {
             .ctx
             .fonts_mut(|f| f.glyph_width(&FontId::monospace(16.0), '0'));
         assert!(p.view.max_width >= (LONG_LINE + 1) as f32 * 8.0 * cell);
+    }
+
+    /// The caret at the end of a very long line with tabs is scrolled to
+    /// where it is drawn, not to its count of characters.
+    #[test]
+    fn a_caret_far_along_a_line_with_tabs_comes_into_view() {
+        let mut p = Probe::new(&"ab\t".repeat(LONG_LINE), false, SCREEN);
+        p.opts.tab_width = 8;
+        p.frame(Vec::new());
+        p.key(Key::End, egui::Modifiers::NONE);
+        let (x, right) = (p.caret_x(), p.size.x);
+        assert!(x > 0.0 && x < right, "the caret at {x} of {right}");
     }
 
     #[test]

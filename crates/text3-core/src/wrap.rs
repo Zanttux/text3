@@ -29,11 +29,11 @@ fn width(c: char) -> usize {
 /// What a line is wrapped by: a grapheme cluster, its length in chars,
 /// its columns, and whether it is whitespace.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
-struct Unit {
-    chars: usize,
-    width: usize,
+pub(crate) struct Unit {
+    pub chars: usize,
+    pub width: usize,
     space: bool,
-    tab: bool,
+    pub tab: bool,
 }
 
 impl Unit {
@@ -150,7 +150,7 @@ pub fn wrap_line_tab(
 /// cluster longer than that (thousands of marks on one letter) comes in
 /// pieces, so time stays linear (#624).
 #[inline(always)]
-fn units<'a>(chunks: impl Iterator<Item = &'a str>, sink: &mut impl Sink) -> bool {
+pub(crate) fn units<'a>(chunks: impl Iterator<Item = &'a str>, sink: &mut impl Sink) -> bool {
     // Chars that may join others, not segmented yet.
     let mut run = String::new();
     let mut chunks = chunks.peekable();
@@ -196,7 +196,7 @@ fn units<'a>(chunks: impl Iterator<Item = &'a str>, sink: &mut impl Sink) -> boo
 
 /// The columns of an ASCII char and whether it is whitespace.
 #[inline(always)]
-fn ascii_unit(b: u8) -> Unit {
+pub(crate) fn ascii_unit(b: u8) -> Unit {
     let (width, space) = match b {
         b'!'..=b'~' => (1, false),
         b' ' => (1, true),
@@ -214,7 +214,7 @@ fn ascii_unit(b: u8) -> Unit {
 
 /// What [`units`] hands clusters to: one at a time, or a run of ASCII
 /// chars (each a cluster) at once.
-trait Sink {
+pub(crate) trait Sink {
     /// False stops [`units`].
     fn unit(&mut self, u: Unit) -> bool;
 
@@ -232,150 +232,6 @@ impl<F: FnMut(Unit) -> bool> Sink for Each<F> {
     fn unit(&mut self, u: Unit) -> bool {
         (self.0)(u)
     }
-}
-
-/// Count display columns without making a wrapped row. A target lets a
-/// clipped view stop before the cluster covering its left edge.
-struct Columns {
-    col: usize,
-    chars: usize,
-    target: usize,
-    tab: usize,
-}
-
-impl Columns {
-    fn take(&mut self, u: Unit, width: usize) -> bool {
-        if self.col.saturating_add(width) > self.target {
-            return false;
-        }
-        self.col += width;
-        self.chars += u.chars;
-        true
-    }
-}
-
-impl Sink for Columns {
-    fn unit(&mut self, u: Unit) -> bool {
-        let width = if u.tab {
-            self.tab - self.col % self.tab
-        } else {
-            u.width
-        };
-        self.take(u, width)
-    }
-
-    fn ascii(&mut self, bytes: &[u8]) -> bool {
-        bytes.iter().all(|&b| {
-            let u = ascii_unit(b);
-            let width = if u.tab {
-                self.tab - self.col % self.tab
-            } else {
-                u.width
-            };
-            self.take(u, width)
-        })
-    }
-}
-
-/// Character offset and display column just before `target` columns of a
-/// line. Tabs reach stops of `tab` columns from the line's start.
-pub fn prefix_at_column(text: RopeSlice<'_>, target: usize, tab: usize) -> (usize, usize) {
-    let mut m = Columns {
-        col: 0,
-        chars: 0,
-        target,
-        tab: tab.max(1),
-    };
-    units(text.chunks(), &mut m);
-    (m.chars, m.col)
-}
-
-/// Sparse display-column checkpoints for one long, unwrapped line. Building
-/// this once gives clipped views a bounded scan when the viewport moves.
-#[derive(Debug)]
-pub struct ColumnIndex {
-    points: Vec<(usize, usize)>,
-    width: usize,
-}
-
-impl ColumnIndex {
-    pub fn new(text: RopeSlice<'_>, tab: usize) -> Self {
-        struct Checkpoints {
-            col: usize,
-            chars: usize,
-            tab: usize,
-            points: Vec<(usize, usize)>,
-        }
-        impl Sink for Checkpoints {
-            fn unit(&mut self, u: Unit) -> bool {
-                self.col += if u.tab {
-                    self.tab - self.col % self.tab
-                } else {
-                    u.width
-                };
-                self.chars += u.chars;
-                if self.chars - self.points.last().expect("initial checkpoint").0 >= 4096 {
-                    self.points.push((self.chars, self.col));
-                }
-                true
-            }
-
-            fn ascii(&mut self, bytes: &[u8]) -> bool {
-                if bytes.iter().all(|b| (b' '..=b'~').contains(b)) {
-                    self.col += bytes.len();
-                    self.chars += bytes.len();
-                    if self.chars - self.points.last().expect("initial checkpoint").0 >= 4096 {
-                        self.points.push((self.chars, self.col));
-                    }
-                } else {
-                    for &b in bytes {
-                        self.unit(ascii_unit(b));
-                    }
-                }
-                true
-            }
-        }
-        let mut scan = Checkpoints {
-            col: 0,
-            chars: 0,
-            tab: tab.max(1),
-            points: vec![(0, 0)],
-        };
-        units(text.chunks(), &mut scan);
-        Self {
-            points: scan.points,
-            width: scan.col,
-        }
-    }
-
-    pub fn width(&self) -> usize {
-        self.width
-    }
-
-    pub fn prefix_at(&self, text: RopeSlice<'_>, target: usize, tab: usize) -> (usize, usize) {
-        let (chars, col) = self.points[self.points.partition_point(|p| p.1 <= target) - 1];
-        let mut scan = Columns {
-            col,
-            chars,
-            target,
-            tab: tab.max(1),
-        };
-        units(text.slice(chars..).chunks(), &mut scan);
-        (scan.chars, scan.col)
-    }
-}
-
-/// Display column after `text`, given the column before it. Used to place
-/// a tab in a laid-out row without expanding the document's characters.
-pub fn columns_after(text: &str, start_col: usize, tab: usize) -> usize {
-    let mut m = Columns {
-        col: start_col,
-        chars: 0,
-        target: usize::MAX,
-        tab: tab.max(1),
-    };
-    units(std::iter::once(text), &mut m);
-    m.col
 }
 
 /// [`units`] for the chars from byte `k` of `chunk` that are not plain
@@ -1779,6 +1635,7 @@ mod tests {
     }
 
     use super::*;
+    use crate::columns::{columns_after, prefix_at_column};
 
     #[test]
     fn configured_tab_stops_control_columns_and_rows() {
@@ -1790,25 +1647,6 @@ mod tests {
             assert_eq!(map.row_of(0, 4), rows - 1, "tab {tab}");
             assert_eq!(wrap_line_tab("ab\tcd".chars(), 5, tab).len(), rows);
         }
-    }
-
-    #[test]
-    fn long_line_column_index_matches_full_scan() {
-        let text = format!("{}é\t{}\tend", "a\t".repeat(2050), "b".repeat(4097));
-        let rope = Rope::from_str(&text);
-        for tab in [1, 2, 3, 4, 8] {
-            let slice = rope.slice(..);
-            let index = ColumnIndex::new(slice, tab);
-            assert_eq!(index.width(), columns_after(&text, 0, tab));
-            for target in [0, 1, 10, 4095, 4096, 8000, 16000, index.width()] {
-                assert_eq!(
-                    index.prefix_at(slice, target, tab),
-                    prefix_at_column(slice, target, tab)
-                );
-            }
-        }
-        let tabs = Rope::from_str(&"\t".repeat(4097));
-        assert_eq!(ColumnIndex::new(tabs.slice(..), 8).width(), 4097 * 8);
     }
 
     /// #312: a document wrapped in parts on several threads has exactly the

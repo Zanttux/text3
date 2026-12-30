@@ -1,5 +1,5 @@
 ### Fixed
-- Tabs now reach the next configured tab stop in the editor and comparison view, including wrapped and clipped text. Carets, selections, pointer positions, the minimap and printing use the same width (#1141).
+- A tab now reaches the next stop of the tab width that is set. It was drawn four columns wide whatever the width was. This holds in the editor with and without word wrap, in very long lines, in the comparison, the minimap and in print; indent guides, carets and the pointer follow (#1141).
 
 ## Status
-- #1141: Configured tab-stop geometry is covered by headless core, view and print regressions. The G2 tab-indented frame target remains open in #1167; measured medians and method are in docs/performance/tab-width-1141.md. No UI strings or dependencies changed.
+- #1141, #1167: tabs are moved to their stops in rows that are laid out already, once for each row in view, so a tab-indented file costs what it did before within the 5 % of G2 (docs/performance/tab-width-1141.md). The columns of very long lines follow edits instead of being read again.

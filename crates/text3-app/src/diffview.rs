@@ -131,10 +131,11 @@ pub fn show(
                             egui::text::TextFormat::simple(font.clone(), p.text),
                         );
                         let space_w = ui.fonts_mut(|f| f.glyph_width(&font, ' '));
-                        let galley = crate::view::layout_tabbed(
-                            ui,
-                            crate::view::tab_job(job, tab.max(1), 0, space_w),
-                        );
+                        let mut galley = ui.fonts_mut(|f| f.layout_job(job));
+                        if raw.contains('\t') {
+                            let stops = crate::tabstops::Stops { tab, col: 0 };
+                            galley = crate::tabstops::at_stops(&galley, stops, space_w);
+                        }
                         let origin = pos2(r.min.x + gutter, r.center().y - galley.size().y / 2.0);
                         for span in spans {
                             let x0 = galley

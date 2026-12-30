@@ -8,8 +8,6 @@ use ropey::{Rope, RopeSlice};
 const NEAR: usize = 100;
 /// Indentation is read this far into a line.
 const DEEP: usize = 256;
-/// Cells a tab takes as drawn, whatever the tab width is (#1141).
-const DRAWN_TAB: f32 = 4.0;
 
 /// The guides of the lines in view. Places are cells from the left edge of
 /// the text as drawn, one for each level, from the outermost.
@@ -111,20 +109,17 @@ impl Guides {
 /// says whether the line has text.
 fn levels(line: RopeSlice, tab: usize, step: usize, into: &mut Vec<f32>) -> bool {
     into.clear();
-    let (mut col, mut drawn) = (0, 0.0);
+    let mut col = 0;
     for c in line.chars().take(DEEP) {
-        let (cols, cells) = match c {
-            ' ' => (1, 1.0),
-            '\t' => (tab - col % tab, DRAWN_TAB),
+        col += match c {
+            ' ' => 1,
+            '\t' => tab - col % tab,
             '\n' | '\r' => return false,
             _ => return true,
         };
-        while into.len() * step < col + cols {
-            let part = (into.len() * step - col) as f32 / cols as f32;
-            into.push(drawn + part * cells);
+        while into.len() * step < col {
+            into.push((into.len() * step) as f32);
         }
-        col += cols;
-        drawn += cells;
     }
     line.len_chars() > DEEP
 }
@@ -154,13 +149,12 @@ mod tests {
 
     #[test]
     fn tabs_count_by_their_width_and_stand_where_they_are_drawn() {
-        // Drawn four cells wide whatever the tab width is.
         assert_eq!(drawn("\t\tx", 4, 4, NONE), ["0 4"]);
-        assert_eq!(drawn("\t\tx", 8, 8, NONE), ["0 4"]);
-        assert_eq!(drawn("\t\tx", 2, 2, NONE), ["0 4"]);
+        assert_eq!(drawn("\t\tx", 8, 8, NONE), ["0 8"]);
+        assert_eq!(drawn("\t\tx", 2, 2, NONE), ["0 2"]);
         // Two levels in one tab, and spaces before a tab.
-        assert_eq!(drawn("\tx", 8, 4, NONE), ["0 2"]);
-        assert_eq!(drawn("  \t  x", 4, 4, NONE), ["0 6"]);
+        assert_eq!(drawn("\tx", 8, 4, NONE), ["0 4"]);
+        assert_eq!(drawn("  \t  x", 4, 4, NONE), ["0 4"]);
     }
 
     #[test]

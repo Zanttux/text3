@@ -57,15 +57,6 @@ verification and the public launch.
 - Automation: Codex runs fail since 2026-12-25 (configured model not
   available to the account); the loop falls back to Claude.
 
-## In progress
-- #1141: Configured tab stops now drive editor, comparison, wrapping,
-  clipping, caret and pointer geometry, minimap and print. Headless release
-  frames on a tab-indented file remain 33–47% slower by median than the
-  pre-change revision; #1167 tracks the G2 performance work. No new UI
-  strings, locales, assets or dependencies; no GUI run. `scripts/check.sh`
-  and 110 benchmark script tests pass. Workspace tests pass through the
-  changed crates, then hit the known sandbox-only `text3-io` 4755 mode failure.
-
 ## Done
 - #1140: Undoing Indent, Outdent or Toggle Comment on a very large
   selection no longer freezes the window. Descending edits and their

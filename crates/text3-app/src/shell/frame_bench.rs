@@ -416,6 +416,23 @@ fn tab_indented_frame_times() {
         "tab-indented pointer move ui",
         (0..100).map(|i| h.pointer_move(i).ui).collect(),
     );
+    let settings = Settings {
+        tab_width: 8,
+        word_wrap: false,
+        ..Settings::default()
+    };
+    let one = "value\t= item + count;\t".repeat((10 << 20) / 21);
+    let mut h = Harness::with_file("one-line.log", &one, settings);
+    report(
+        "10 MB line with tabs, pointer move ui",
+        (0..100).map(|i| h.pointer_move(i).ui).collect(),
+    );
+    report(
+        "10 MB line with tabs, typing ui",
+        (0..30)
+            .map(|_| h.frame(vec![Event::Text("x".into())]).ui)
+            .collect(),
+    );
 }
 
 /// One very long line, unwrapped: every frame draws only the columns in
