@@ -290,9 +290,10 @@ author asks. The file must have:
   the nine code colours from `keyword` to `attribute`
 - readable colours: `text` at least 4.5:1 on `canvas`, `surface`,
   `selection`, `match`, `current-line`, `tab-active`, `sidebar` and
-  `statusbar`; `muted` at least 3:1 on `canvas`, `gutter` and
-  `tab-inactive`; `line-number-active` at least 3:1 on `canvas` and
-  `gutter`; the code colours at least 3:1 on `canvas`; and `control`, if you
+  `statusbar`; `muted` at least 3:1 on `canvas`, `current-line`, `gutter`
+  and `tab-inactive`; `line-number-active` at least 3:1 on `canvas`,
+  `current-line` and `gutter`; the code colours at least 3:1 on `canvas`
+  and `current-line`; and `control`, if you
   set it, at least 3:1 on `canvas` and `surface`
 - a name no other theme has, and at most 8 KB
 
