@@ -154,7 +154,7 @@ fn is_package_file(path: &str) -> bool {
 /// `..`, no absolute path or drive, no backslash, control character or
 /// other character Windows refuses in a name, no trailing dot or space,
 /// no device name; at most [`MAX_PATH`] bytes.
-fn check_path(path: &str) -> Result<(), Refused> {
+pub(crate) fn check_path(path: &str) -> Result<(), Refused> {
     let long = path.len() > MAX_PATH;
     let bad = long
         || path.split('/').any(|part| {
@@ -173,14 +173,14 @@ fn check_path(path: &str) -> Result<(), Refused> {
 /// The names seen, to refuse two that are one file on a system that
 /// ignores case (ASCII only: see the module's notes).
 #[derive(Default)]
-struct Names {
+pub(crate) struct Names {
     /// Folded path to the path as written, whether it is a directory and
     /// whether it had an entry of its own.
     seen: HashMap<String, (String, bool, bool)>,
 }
 
 impl Names {
-    fn add(&mut self, path: &str, dir: bool) -> Result<(), Refused> {
+    pub(crate) fn add(&mut self, path: &str, dir: bool) -> Result<(), Refused> {
         let parents = path.match_indices('/').map(|(at, _)| &path[..at]);
         for (name, is_dir, own) in parents.map(|p| (p, true, false)).chain([(path, dir, true)]) {
             let folded = name.to_ascii_lowercase();

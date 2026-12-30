@@ -48,6 +48,7 @@ pub mod replacefiles;
 pub mod screenfit;
 pub mod session;
 pub mod settings;
+pub mod settings_file;
 pub mod shellreg;
 pub mod spell;
 pub mod startprobe;

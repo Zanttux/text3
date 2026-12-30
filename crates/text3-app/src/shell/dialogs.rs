@@ -568,9 +568,11 @@ impl Shell {
         // before, and one short dialog would squeeze the next.
         let kind = std::mem::discriminant(&dialog);
         let modal_id = egui::Id::unique("text3-dialog").with(kind);
-        let extension = matches!(dialog, Dialog::ConfirmExtension)
-            .then(|| self.extension_confirmation())
-            .flatten();
+        let extension = match dialog {
+            Dialog::ConfirmExtension => self.extension_confirmation(),
+            Dialog::ImportSettings => self.settings_import.as_ref().map(|i| i.text.clone()),
+            _ => None,
+        };
         egui::Modal::new(modal_id).show(ctx, |ui| {
             // The room inside the frame, 16 points from the window's edges.
             let frame = egui::Frame::popup(ui.style()).total_margin().sum();
@@ -643,7 +645,7 @@ impl Shell {
                         ),
                     )
                 }
-                Dialog::ConfirmExtension => match &extension {
+                Dialog::ConfirmExtension | Dialog::ImportSettings => match &extension {
                     Some(c) => (
                         c.title.clone(),
                         c.lines
@@ -794,7 +796,7 @@ impl Shell {
                     vec![Then::Close(Some(Action::TrashFolder)), Then::Close(None)],
                     1,
                 ),
-                Dialog::ConfirmExtension => (
+                Dialog::ConfirmExtension | Dialog::ImportSettings => (
                     vec![
                         b(
                             extension
@@ -806,7 +808,10 @@ impl Shell {
                         cancel(),
                     ],
                     vec![
-                        Then::Close(Some(Action::InstallExtension)),
+                        Then::Close(Some(match dialog {
+                            Dialog::ImportSettings => Action::ImportSettings,
+                            _ => Action::InstallExtension,
+                        })),
                         Then::Close(None),
                     ],
                     // What is installed is someone else's: Cancel.
@@ -898,6 +903,7 @@ impl Shell {
                 if matches!(dialog, Dialog::ConfirmExtension) {
                     self.cancel_install();
                 }
+                self.settings_import = None;
             }
             self.leave_overlay();
             match after {
@@ -918,6 +924,7 @@ impl Shell {
                 Some(Action::ReplaceInFiles) => self.replace_in_files(ctx),
                 Some(Action::PurgeHistory) => self.purge_history(),
                 Some(Action::InstallExtension) => self.finish_install(),
+                Some(Action::ImportSettings) => self.finish_import(),
                 Some(Action::TrashFolder) => {
                     if let Dialog::ConfirmTrash(path, _) = &dialog {
                         self.sidebar_trash(path);
