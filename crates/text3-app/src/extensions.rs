@@ -911,6 +911,18 @@ mod tests {
             [Style::String, Style::Keyword]
         );
         assert_eq!(of(".env.prod"), Some("Dotenv"));
+        for (file, value) in [
+            (".env", "PASSWORD=abc#123\nCOLOR=#ff0000\n"),
+            (
+                ".htaccess",
+                "RewriteRule ^old$ /page#top [NE] # no comment\n",
+            ),
+            ("nginx.conf", "return 301 https://x.example/#/a;\n"),
+        ] {
+            let comment = analyze(file, value).spans().to_vec();
+            assert!(comment.iter().all(|s| s.style != Style::Comment), "{file}");
+        }
+        assert_eq!(styles(".env", "A=1 # why\n", "# why"), [Style::Comment]);
         let folds = analyze("nginx.conf", nginx).folds().to_vec();
         assert!(folds.len() == 1 && folds[0] == (0..5), "{folds:?}");
     }

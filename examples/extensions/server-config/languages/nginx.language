@@ -4,9 +4,9 @@
 name = Nginx
 extensions = nginx
 filenames = nginx.conf
-# A # starts a comment wherever it is outside quotes, also inside a value:
-# put such a value in quotes.
+# Not inside a value, as in https://x.example/#/a
 line_comment = #
+line_comment_at = space
 string = " " backslash
 string = ' ' backslash
 # Keeps a path such as nginx/mime.types one word
