@@ -1192,9 +1192,7 @@ impl Editor {
         let r = self.sels.primary().range();
         let rope = self.doc.rope();
         let one = self.sels.len() == 1 && !r.is_empty() && r.len() <= 200;
-        (one && text3_core::words::is_word_char(rope.char(r.start))
-            && sel::run_at_char(rope, r.start) == r)
-            .then_some(r)
+        (one && sel::is_whole_word(rope, r.clone())).then_some(r)
     }
 
     /// The first selection that is not empty.

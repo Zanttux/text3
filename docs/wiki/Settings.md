@@ -39,7 +39,7 @@ the store updates the app, and the system manages default apps.
 | Guide column | 80 | Where the guide is, from 1 to 500. |
 | Suggest words while typing in code | On | After three letters in a code, configuration or data file, a short list suggests words from your open tabs and the language’s keywords: Tab accepts, Esc closes. In Markdown and plain text, use **Edit › Complete Word**. |
 | Close brackets and quotes automatically | On | In code, configuration and data files, typing `(`, `[`, `{` or a quote also puts in the closing one after the caret; type the closing one yourself and the caret goes past it, and Backspace between the two removes both. Not in comments and strings, before a word, for pasted text, or before the file is highlighted. With text selected, typing a bracket or quote goes around it and the text stays selected. Off: they are typed as they are. |
-| Mark other places of the selected word | On | Select a whole word, for example with a double-click: the same word is outlined where it is in view. Capital and small letters differ. Hidden while Find shows its matches. |
+| Mark other places of the selected word | On | Select a whole word, for example with a double-click: the same word is outlined where it is in view. Capital and small letters differ. Hidden while Find shows its matches; not with several cursors or on very long lines. |
 | Show the character and word count in the status bar | On | Click the count for character, word, line and byte counts. |
 | Spelling language | Automatic (your languages) | The languages spell check uses: by default the interface language, the system's languages and the regional format, at most three. See [[Spell check]]. |
 

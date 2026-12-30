@@ -609,6 +609,27 @@ pub fn run_at_char(rope: &Rope, at: usize) -> Range<usize> {
     start..end
 }
 
+/// Whether `range` is one whole word (see [`run_at_char`]). It reads the
+/// range and the characters beside it only, however long the run is.
+pub fn is_whole_word(rope: &Rope, range: Range<usize>) -> bool {
+    let word = |at| class_at(rope, at) == CharClass::Word;
+    let mut at = range.start;
+    while at < range.end && word(at) {
+        at = grapheme::next_boundary(rope, at);
+    }
+    !range.is_empty() && at == range.end && stands_alone(rope, range)
+}
+
+/// Whether nothing beside `range`, which holds a word's letters, belongs
+/// to the same word.
+pub fn stands_alone(rope: &Rope, range: Range<usize>) -> bool {
+    let word = |at| class_at(rope, at) == CharClass::Word;
+    grapheme::is_boundary(rope, range.start)
+        && grapheme::is_boundary(rope, range.end)
+        && (range.start == 0 || !word(grapheme::prev_boundary(rope, range.start)))
+        && (range.end >= rope.len_chars() || !word(range.end))
+}
+
 /// Triple-click: the whole line containing `at`, including its line break
 /// (CRLF as a unit).
 pub fn line_at(rope: &Rope, at: usize) -> Range<usize> {
@@ -1167,6 +1188,23 @@ mod tests {
         let (tx, _) = delete_word(doc.rope(), &next, true);
         doc.apply(&tx).unwrap();
         assert_eq!(doc.text(), "hello ");
+    }
+
+    #[test]
+    fn a_whole_word_is_the_run_at_its_start() {
+        let rope = Rope::from_str("net = net_1; e\u{301}n ne\u{301}t\r\n(a) 👩‍👩‍👧 yö");
+        let len = rope.len_chars();
+        for start in 0..=len {
+            for end in start..=len {
+                let run = run_at_char(&rope, start) == (start..end);
+                let word = start < end && class_at(&rope, start) == CharClass::Word;
+                assert_eq!(
+                    is_whole_word(&rope, start..end),
+                    run && word && grapheme::is_boundary(&rope, start),
+                    "{start}..{end}"
+                );
+            }
+        }
     }
 
     #[test]

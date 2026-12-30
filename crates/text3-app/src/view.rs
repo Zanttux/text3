@@ -2292,13 +2292,11 @@ impl EditorView {
                 .flatten();
             let mut caret_rect = None;
             // The selected word's other places (#1135); Find shows its own.
-            let same_words = match editor.selected_word() {
-                Some(word) if opts.mark_word && highlights.is_empty() && first < last => {
-                    let lines = rows.at(first).line..=rows.at(last - 1).line;
-                    same_words(rope, word, lines)
-                }
-                _ => Vec::new(),
-            };
+            let same_words = (opts.mark_word && highlights.is_empty())
+                .then(|| editor.selected_word())
+                .flatten()
+                .map(|word| same_words(rope, word, row_lines(&rows, first..last)))
+                .unwrap_or_default();
             // A theme's own gutter background (#934); none unless set.
             if let (true, Some(c)) = (opts.gutter, palette.ui.gutter) {
                 painter.rect_filled(
@@ -3274,12 +3272,19 @@ fn spans_lines(editor: &Editor) -> bool {
         .any(|s| rope.char_to_line(s.range().start) != rope.char_to_line(s.range().end))
 }
 
+/// The lines of the display rows `shown`, without those folded away.
+fn row_lines(rows: &Rows, shown: std::ops::Range<usize>) -> Vec<usize> {
+    let mut lines: Vec<usize> = shown.map(|r| rows.at(r).line).collect();
+    lines.dedup();
+    lines
+}
+
 /// The other places in `lines` of the word at `word`, whole words with the
 /// same letters. Lines longer than [`LONG_LINE`] are left out.
 fn same_words(
     rope: &ropey::Rope,
     word: std::ops::Range<usize>,
-    lines: std::ops::RangeInclusive<usize>,
+    lines: Vec<usize>,
 ) -> Vec<std::ops::Range<usize>> {
     let letters: String = rope.slice(word.clone()).into();
     let mut found = Vec::new();
@@ -3294,7 +3299,7 @@ fn same_words(
             at += text[byte..b].chars().count();
             byte = b;
             let place = at..at + word.len();
-            if place != word && text3_core::selection::run_at_char(rope, at) == place {
+            if place != word && text3_core::selection::stands_alone(rope, place.clone()) {
                 found.push(place);
             }
         }
@@ -3898,6 +3903,12 @@ mod tests {
     /// How many outlines without a fill are drawn when `select` is.
     fn word_outlines(p: &mut Probe, select: std::ops::Range<usize>) -> usize {
         p.editor.select(select);
+        outlines_drawn(p, &[])
+    }
+
+    /// The same with the selections as they are and Find's `matches`.
+    fn outlines_drawn(p: &mut Probe, matches: &[std::ops::Range<usize>]) -> usize {
+        p.matches = matches.to_vec();
         let out = p.settle();
         let muted = crate::theme::palette(&p.ctx).muted;
         let outlines = out.shapes.iter().filter(|c| match &c.shape {
@@ -3920,6 +3931,54 @@ mod tests {
         for select in [0..0, 0..2, 6..9, 0..4, 3..4, 0..9, 14..15] {
             assert_eq!(word_outlines(&mut p, select.clone()), 0, "{select:?}");
         }
+    }
+
+    #[test]
+    fn no_word_outlines_with_matches_shown_several_carets_or_long_lines() {
+        let mut p = Probe::new("net net\nnet", false, SCREEN);
+        p.opts.mark_word = true;
+        assert_eq!(word_outlines(&mut p, 0..3), 2);
+        let carets = vec![(8, 8), (0, 3)];
+        p.editor.execute(Command::SetSelections(carets));
+        assert_eq!(outlines_drawn(&mut p, &[]), 0);
+        p.editor.select(0..3);
+        assert_eq!(outlines_drawn(&mut p, &[]), 2);
+        let found = 4..7;
+        assert_eq!(outlines_drawn(&mut p, &[found]), 0, "Find's matches");
+        let long = format!("net net\nnet {}", "x ".repeat(LONG_LINE));
+        let mut p = Probe::new(&long, false, SCREEN);
+        p.opts.mark_word = true;
+        assert_eq!(word_outlines(&mut p, 0..3), 1);
+    }
+
+    #[test]
+    fn folded_lines_are_not_searched_for_the_word() {
+        let mut p = Probe::new("net\n    net\n    net\nnet", false, SCREEN);
+        p.opts.mark_word = true;
+        assert!(p.editor.toggle_fold(0, 4));
+        let rows = p.view.rows(&mut p.editor, 4, None);
+        assert_eq!(row_lines(&rows, 0..rows.count()), [0, 3]);
+        assert_eq!(word_outlines(&mut p, 0..3), 1);
+    }
+
+    /// The frame reads the word and its neighbours, not the whole run it
+    /// is in: a second each in a debug build otherwise.
+    #[test]
+    fn a_selection_in_a_huge_run_costs_nothing() {
+        let text = "0".repeat(4_000_000);
+        let mut ed = Editor::new();
+        ed.execute(Command::Insert(text));
+        ed.select(2_000_000..2_000_003);
+        let start = std::time::Instant::now();
+        for _ in 0..100 {
+            assert_eq!(ed.selected_word(), None);
+        }
+        assert!(start.elapsed() < std::time::Duration::from_secs(1));
+        let line = "0".repeat(4000) + " 0\n";
+        let rope = ropey::Rope::from_str(&line.repeat(10));
+        let start = std::time::Instant::now();
+        assert_eq!(same_words(&rope, 4001..4002, (0..10).collect()).len(), 9);
+        assert!(start.elapsed() < std::time::Duration::from_secs(5));
     }
 
     #[test]
@@ -4323,6 +4382,7 @@ mod tests {
         opts: ViewOptions,
         size: Vec2,
         time: f64,
+        matches: Vec<std::ops::Range<usize>>,
     }
 
     impl Probe {
@@ -4374,6 +4434,7 @@ mod tests {
                 },
                 size,
                 time: 0.0,
+                matches: Vec::new(),
             };
             p.frame(Vec::new());
             p
@@ -4394,8 +4455,9 @@ mod tests {
                 ..Default::default()
             };
             let (view, editor, opts) = (&mut self.view, &mut self.editor, &self.opts);
+            let matches = &self.matches;
             let mut out = self.ctx.run_ui(input, |ui| {
-                view.show(ui, editor, "Editor", &[], &[], opts);
+                view.show(ui, editor, "Editor", matches, &[], opts);
             });
             out.textures_delta.clear();
             out

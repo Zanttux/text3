@@ -1008,9 +1008,10 @@ fn tab_scrolls_the_focused_setting_into_view() {
     let mut run = |shell: &mut Shell, events: Vec<egui::Event>| {
         time += 0.5;
         let input = egui::RawInput {
+            // Lower than the window opens, so that the page scrolls.
             screen_rect: Some(egui::Rect::from_min_size(
                 egui::Pos2::ZERO,
-                egui::vec2(900.0, 700.0),
+                egui::vec2(900.0, 500.0),
             )),
             time: Some(time),
             events,
