@@ -160,6 +160,8 @@ mod updates;
 mod user_languages;
 mod user_themes;
 mod vim_line;
+#[cfg(test)]
+mod window_key_tests;
 mod window_place;
 mod words;
 
