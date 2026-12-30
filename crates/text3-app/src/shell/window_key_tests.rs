@@ -111,3 +111,66 @@ fn a_click_in_the_document_gives_it_the_keys() {
     assert_eq!(a.s.open_floating().len(), 1);
     assert!(a.s.dialog.is_some());
 }
+
+impl App {
+    /// A press and its release in one frame, as a trackpad tap is.
+    fn tap(&mut self, pos: egui::Pos2) {
+        let button = |pressed| egui::Event::PointerButton {
+            pos,
+            button: egui::PointerButton::Primary,
+            pressed,
+            modifiers: egui::Modifiers::NONE,
+        };
+        self.events(vec![egui::Event::PointerMoved(pos)]);
+        self.events(vec![button(true), button(false)]);
+        self.settle();
+    }
+
+    /// With Undo alone in the toolbar; where its button is.
+    fn toolbar_undo(&mut self) -> egui::Pos2 {
+        self.s.settings.toolbar_visible = true;
+        self.s.settings.toolbar_items = Some(vec![MenuAction::Undo.command_id().into()]);
+        self.settle();
+        let rects = &self.s.focus.last.rects;
+        let row = rects
+            .iter()
+            .find(|(r, _)| *r == crate::focus::Region::Toolbar);
+        let row = row.unwrap().1;
+        egui::pos2(row.left() + 18.0, row.center().y)
+    }
+}
+
+#[test]
+fn the_toolbar_is_for_the_document() {
+    let mut a = App::new();
+    let undo = a.toolbar_undo();
+    a.run(MenuAction::Settings);
+    a.tap(egui::pos2(450.0, 350.0));
+    a.tap(undo);
+    assert_eq!(a.s.editor().document().text(), "");
+}
+
+/// The click that closes a drop-down also says whose the keys are.
+#[test]
+fn a_click_outside_a_window_counts_with_a_drop_down_open() {
+    let mut a = App::new();
+    a.run(MenuAction::About);
+    a.click(egui::pos2(450.0, 350.0));
+    let popup = egui::Id::unique("test-popup");
+    egui::Popup::open_id(&a.ctx, popup);
+    assert!(egui::Popup::is_any_open(&a.ctx));
+    // The status bar.
+    a.tap(egui::pos2(450.0, 692.0));
+    assert_eq!(a.s.floating_now.or(a.s.floating_last), None);
+}
+
+/// Text selected in About is copied, not the document's.
+#[test]
+fn copy_from_the_menu_is_the_windows() {
+    let mut a = App::new();
+    a.run(MenuAction::About);
+    a.click(egui::pos2(450.0, 350.0));
+    let ctx = a.ctx.clone();
+    a.s.dispatch(MenuAction::Copy, &ctx);
+    assert!(ctx.input(|i| i.events.contains(&egui::Event::Copy)));
+}

@@ -192,8 +192,12 @@ pub fn window<R>(
         let at = p.any_pressed().then(|| p.interact_pos()).flatten();
         (at, p.any_down() || p.any_released())
     });
-    if let Some(pos) = pressed.filter(|_| !popup) {
-        mine = ctx.layer_id_at(pos) == Some(layer);
+    if let Some(pos) = pressed {
+        let at = ctx.layer_id_at(pos);
+        // A drop-down's own list, over the windows, changes nothing.
+        if !(popup && at.is_some_and(|l| l.order == egui::Order::Foreground)) {
+            mine = at == Some(layer);
+        }
     } else if let Some(on) = on.filter(|_| !busy) {
         mine = on == layer;
     }

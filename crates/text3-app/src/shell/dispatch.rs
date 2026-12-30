@@ -236,6 +236,10 @@ impl Shell {
             && ctx.memory(|m| m.focused().is_none())
             && action.edits_text()
         {
+            // Text selected in the window (labels in About).
+            if action == MenuAction::Copy {
+                ctx.input_mut(|i| i.events.push(egui::Event::Copy));
+            }
             return;
         }
         // Save with the keyboard in the recipe editor: its recipe (#1030).
