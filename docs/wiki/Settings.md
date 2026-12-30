@@ -25,24 +25,26 @@ The paths for these settings are **Settings › General › Language**,
 **Settings › General › Keep local history of saved files** and
 **Settings › General › Check for updates**.
 
+Builds from an app store have no update check and no Default apps row:
+the store updates the app, and the system manages default apps.
+
 ### Saving automatically
 
 - Untitled tabs are not saved: they have no file yet.
 - A file that another program changed or removed is never replaced or made
   again. Its tab shows **!** instead of the dot, and the status bar says why
-  it was not saved. Click that text, or save as usual, to be asked what to do.
+  it was not saved. Click that text to save as usual: Text³ asks before it
+  replaces a file that changed.
 - A read-only file, a full disk or a missing permission shows the same way,
   and is tried again after your next change.
 - A file over 10 MB is saved only when you leave it.
 - Nothing is saved while a dialog or a window such as Settings is open.
 - Local history keeps the text from before the first automatic save, and
-  after that at most one automatic version of a file in ten minutes. A save
-  you make yourself is always kept.
-- When the system shuts down, unsaved changes are kept for the next start
-  instead.
-
-Builds from an app store have no update check and no Default apps row:
-the store updates the app, and the system manages default apps.
+  after that at most one automatic version of a file in ten minutes. A text
+  that stayed in the file longer than that is kept as well. A save you
+  make yourself is always kept.
+- When the system shuts down, or ends Text³ itself (such as **Quit** in the
+  macOS Dock), unsaved changes are kept for the next start instead.
 
 ## Editor
 
