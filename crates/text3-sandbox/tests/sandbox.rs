@@ -156,6 +156,54 @@ fn an_endless_loop_runs_out_of_fuel() {
     assert_eq!(run(ALLOC_LOOP, small()), Err(Error::OutOfFuel));
 }
 
+/// The least fuel a call needs whose `alloc` (called twice) and `run` count
+/// down from these numbers.
+fn least_fuel(alloc: u32, run_count: u32) -> u64 {
+    let count = |n: u32| {
+        format!(
+            "(local $n i32) (local.set $n (i32.const {n}))
+             (block $end (loop $again (br_if $end (i32.eqz (local.get $n)))
+               (local.set $n (i32.sub (local.get $n) (i32.const 1))) (br $again)))"
+        )
+    };
+    let module = wasm(&format!(
+        r#"(module (memory (export "memory") 1) (global $at (mut i32) (i32.const 64))
+        (func (export "alloc") (param i32) (result i32) {}
+          (global.set $at (i32.add (global.get $at) (i32.const 1024))) (global.get $at))
+        (func (export "run") (param i32 i32 i32 i32 i32) (result i64) {} (i64.const 1)))"#,
+        count(alloc),
+        count(run_count)
+    ));
+    let enough = |fuel| {
+        let limits = Limits { fuel, ..small() };
+        match call(&Sandbox::load(&module, limits).unwrap(), "abc") {
+            Ok(_) => true,
+            Err(Error::OutOfFuel) => false,
+            other => panic!("{other:?}"),
+        }
+    };
+    let (mut low, mut high) = (0, 1 << 24);
+    assert!(enough(high));
+    while high - low > 1 {
+        let middle = (low + high) / 2;
+        if enough(middle) {
+            high = middle;
+        } else {
+            low = middle;
+        }
+    }
+    high
+}
+
+#[test]
+fn alloc_and_run_share_one_budget() {
+    let (n, none) = (20_000, 0);
+    let alone = least_fuel(n, none) + least_fuel(none, n);
+    // Fuel is given in slices: a few are lost at the end of each call.
+    assert!(least_fuel(n, n) + 8 * 1024 > alone);
+    assert!(least_fuel(none, n) > 16 * 1024);
+}
+
 #[test]
 fn an_endless_loop_ends_at_the_wall_clock() {
     let limits = Limits {

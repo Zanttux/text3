@@ -360,7 +360,7 @@ nothing runs to list commands.
   the low 32. The first byte of the result is 0 (the rest is the new text)
   or 1 (the rest is an error message); anything else is refused. The rest
   must be UTF-8.
-- A module's error message loses control and bidirectional characters
+- A module's error message loses control, bidirectional and invisible characters
   (tabs and line breaks become spaces) and is capped. It is the module's
   text and is never shown as Text³'s own.
 - WebAssembly 2.0 features only. Garbage collection, exceptions, tail
@@ -405,6 +405,10 @@ Read in tinywasm 0.11.0's source and probed.
   recursion: parsing, validation and the interpreter keep their own stacks
   (a test runs both on a thread with 512 KiB).
 - **`alloc`** runs under the same fuel, clock, memory and Cancel as `run`.
+- **A few valid modules are refused.** tinywasm takes some unreachable code
+  for invalid that the standard allows, such as `unreachable select
+  i64.eqz drop` (about 0.6 % of random modules in the review; compilers
+  rarely leave such code). They fail at load with an error.
 - A panic inside the engine is not caught; it would end the calling thread.
 
 ### Left for later parts of #944

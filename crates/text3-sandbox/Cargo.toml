@@ -21,8 +21,9 @@ thiserror.workspace = true
 
 [dev-dependencies]
 proptest.workspace = true
-# The probe modules are kept as text.
-wat = "1"
+# The probe modules are kept as text. Pinned to the release that uses the
+# same wasmparser as the engine.
+wat = "=1.259.0"
 
 [lints]
 workspace = true

@@ -35,6 +35,11 @@ class ShippedCrates(unittest.TestCase):
     def test_only_what_the_app_links(self):
         self.assertEqual(linked(META), {"text3-app", "text3-io", "egui"})
 
+    def test_no_app_is_an_error_not_an_empty_list(self):
+        meta = dict(META, packages=[p for p in META["packages"] if p["name"] != "text3-app"])
+        with self.assertRaises(SystemExit):
+            linked(meta)
+
 
 if __name__ == "__main__":
     unittest.main()

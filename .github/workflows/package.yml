@@ -24,6 +24,7 @@ on:
       - scripts/check-windows-icon.py
       - scripts/macos-bundle.sh
       - scripts/third-party-notices.py
+      - scripts/sbom.py
       - scripts/make-msix.py
       - scripts/store/ms-submit.py
       - scripts/test_ms_submit.py

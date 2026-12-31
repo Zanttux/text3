@@ -33,6 +33,8 @@ def linked(meta):
     workspace member ships only when the app depends on it."""
     nodes = {n["id"]: n for n in meta["resolve"]["nodes"]}
     seen, stack = set(), [p["id"] for p in meta["packages"] if p["name"] == "text3-app"]
+    if not stack:
+        sys.exit("no package text3-app: the list would be empty")
     while stack:
         pid = stack.pop()
         if pid in seen:
