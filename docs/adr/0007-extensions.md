@@ -450,9 +450,11 @@ on; without it the app has no engine, no command rows and no menu item.
   was active; a change of either cancels the run. A changed selection is
   found when the result is applied, and nothing is changed then.
 - A result that arrives while a dialog, the quit wait or the encoding
-  picker is open changes nothing and is said as stale (#1212).
+  picker is open changes nothing and is said to be so (#1212, #1219).
 - Turning the package off or removing it cancels its run, and an open
   preview of it applies nothing.
+- Picking a row of a package turned off or removed since it was listed
+  says so, and nothing runs (#1219).
 - The rows of an open palette or picker do not change; a later read of the
   packages shows at the next opening.
 - Three limit hits in a row turn the package off with its check box. Any
@@ -460,8 +462,9 @@ on; without it the app has no engine, no command rows and no menu item.
   does installing or removing the package. The count is per session.
 
 ### Before the feature can be on by default
-- `scripts/sbom.py` and `scripts/third-party-notices.py` read the default
-  features: they must include `text3-sandbox` and tinywasm.
+- A release built with the feature sets `TEXT3_CARGO_FEATURES` for both
+  the build and `scripts/package.py`, so the SBOM and third-party notices
+  list the engine's crates (#1219).
 - G2: binary size, start-up and memory on real machines.
 - A decision for the store builds (`store`).
 - The wiki and the changelog must say so.

@@ -1223,6 +1223,7 @@ extension-command-done = { $name } – dokončeno.
 extension-command-failed = { $name } – příkaz neproběhl: { $reason }. Váš text nebyl změněn.
 extension-command-message = { $name } – beze změny. Zpráva rozšíření: { $message }
 extension-command-stale = Během běhu příkazu { $name } se změnila karta nebo text. Váš text nebyl změněn.
+extension-command-dialog = Když příkaz { $name } skončil, bylo otevřené dialogové okno. Váš text nebyl změněn.
 extension-reason-limit = potřebuje více času nebo paměti, než smí rozšíření použít
 extension-reason-input = text je větší než { $max } MB
 extension-reason-result = výsledek je příliš velký
@@ -1230,6 +1231,7 @@ extension-reason-code = jeho kód se nepodařilo spustit
 extension-reason-changed = jeho soubory se změnily; zvolte ho znovu
 extension-reason-encoding = tento soubor není v UTF-8
 extension-reason-cancelled = byl zrušen
+extension-reason-gone = rozšíření bylo vypnuto nebo odebráno
 extension-turned-off = Rozšíření „{ $name }“ bylo vypnuto, protože třikrát narazilo na limit. Zapnout ho můžete v Nastavení › Rozšíření.
 extension-install-code = Obsahuje kód: { $count ->
         [one] 1 textový příkaz

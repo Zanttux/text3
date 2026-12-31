@@ -1248,6 +1248,7 @@ extension-command-done = { $name } finished.
 extension-command-failed = { $name } did not run: { $reason }. Your text was not changed.
 extension-command-message = { $name } made no change. Its message: { $message }
 extension-command-stale = The tab or the text changed while { $name } ran. Your text was not changed.
+extension-command-dialog = A dialog was open when { $name } finished. Your text was not changed.
 extension-reason-limit = it needs more time or memory than an extension may use
 extension-reason-input = the text is larger than { $max } MB
 extension-reason-result = its result is too large
@@ -1255,6 +1256,7 @@ extension-reason-code = its code could not be run
 extension-reason-changed = its files changed; choose it again
 extension-reason-encoding = this file is not UTF-8
 extension-reason-cancelled = it was cancelled
+extension-reason-gone = the extension was turned off or removed
 extension-turned-off = Extension “{ $name }” was turned off after reaching a limit three times. You can turn it on in Settings › Extensions.
 extension-install-code = It contains code: { $count ->
         [one] 1 text command

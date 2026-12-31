@@ -1161,6 +1161,7 @@ extension-command-done = { $name } abgeschlossen.
 extension-command-failed = { $name } wurde nicht ausgeführt: { $reason }. Ihr Text wurde nicht geändert.
 extension-command-message = { $name } hat nichts geändert. Meldung der Erweiterung: { $message }
 extension-command-stale = Der Tab oder der Text hat sich geändert, während { $name } lief. Ihr Text wurde nicht geändert.
+extension-command-dialog = Als { $name } fertig war, war ein Dialog geöffnet. Ihr Text wurde nicht geändert.
 extension-reason-limit = der Befehl braucht mehr Zeit oder Speicher, als eine Erweiterung nutzen darf
 extension-reason-input = der Text ist größer als { $max } MB
 extension-reason-result = das Ergebnis ist zu groß
@@ -1168,6 +1169,7 @@ extension-reason-code = der Code konnte nicht ausgeführt werden
 extension-reason-changed = die Dateien wurden geändert; wählen Sie den Befehl erneut
 extension-reason-encoding = diese Datei ist nicht UTF-8
 extension-reason-cancelled = der Befehl wurde abgebrochen
+extension-reason-gone = die Erweiterung wurde ausgeschaltet oder entfernt
 extension-turned-off = Die Erweiterung „{ $name }“ wurde ausgeschaltet, nachdem sie dreimal ein Limit erreicht hatte. Sie können sie unter Einstellungen › Erweiterungen wieder einschalten.
 extension-install-code = Sie enthält Code: { $count ->
         [one] 1 Textbefehl

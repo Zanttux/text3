@@ -171,7 +171,12 @@ impl Shell {
 
     /// Run `command` on the selections, or the whole document.
     pub(super) fn run_extension_command(&mut self, command: &ExtCommand) {
-        if !self.enabled(MenuAction::RunExtensionCommand) || !self.extension_on(&command.package) {
+        if !self.enabled(MenuAction::RunExtensionCommand) {
+            return;
+        }
+        // Turned off or removed while the rows were shown.
+        if !self.extension_on(&command.package) {
+            self.extension_failed(&command.label, "extension-reason-gone", &[]);
             return;
         }
         // A module sees UTF-8, and what it gives back must be savable.
@@ -327,8 +332,11 @@ impl Shell {
         };
         self.code.strikes.remove(&run.command.package);
         run.input.texts = done.inputs;
+        // `extension_frame` has ruled out another tab or text, so what
+        // does not fit is a dialog or question that is open.
         if !self.result_fits(run.tab, run.input.revision) {
-            self.extension_stale(&name);
+            let msg = self.t("extension-command-dialog", &[("name", name.into())]);
+            self.status = Some((msg, true));
         } else if done.after == run.input.texts {
             self.status = Some((self.t("tools-no-change", &[]), false));
         } else if done.preview {
