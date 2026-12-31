@@ -106,7 +106,9 @@ impl Shell {
                     self.settings_dir.is_some() && self.install.is_none()
                 }
                 MenuAction::GoToHeading => Self::is_markdown(self.editor()),
-                MenuAction::GoToMatchingBracket | MenuAction::SelectInsideBrackets => matches!(
+                MenuAction::GoToMatchingBracket
+                | MenuAction::SelectInsideBrackets
+                | MenuAction::OpenLink => matches!(
                     self.pane_mode(self.ws.active().id, None),
                     PaneContent::Editor | PaneContent::EditorAndPreview
                 ),
@@ -977,6 +979,10 @@ impl Shell {
             }
             MenuAction::GoToMatchingBracket | MenuAction::SelectInsideBrackets => {
                 self.start_bracket_jump(action == MenuAction::SelectInsideBrackets, ctx);
+                return;
+            }
+            MenuAction::OpenLink => {
+                self.open_link_at_caret();
                 return;
             }
             MenuAction::InsertAtCursors => {
