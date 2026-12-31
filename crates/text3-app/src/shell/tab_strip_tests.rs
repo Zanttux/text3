@@ -7,6 +7,8 @@ struct Harness {
     width: f32,
     /// Textures kept for pictures ([`shoot`]); dropped otherwise.
     textures: Option<test_render::Textures>,
+    /// The last frame's texts and where they stand.
+    texts: Vec<(String, egui::Rect)>,
 }
 
 impl Harness {
@@ -37,6 +39,7 @@ impl Harness {
             time: 0.0,
             width,
             textures: pictures.then(test_render::Textures::default),
+            texts: Vec::new(),
         };
         h.frame(Vec::new());
         h
@@ -64,6 +67,14 @@ impl Harness {
             Some(t) => t.apply(&mut out.textures_delta),
             None => out.textures_delta.clear(),
         }
+        let text = |c: &egui::epaint::ClippedShape| match &c.shape {
+            egui::Shape::Text(t) => {
+                let rect = t.galley.rect.translate(t.pos.to_vec2());
+                Some((t.galley.text().to_owned(), rect))
+            }
+            _ => None,
+        };
+        self.texts = out.shapes.iter().filter_map(text).collect();
         out.platform_output.accesskit_update
     }
 
@@ -126,6 +137,29 @@ fn every_tab_stands_at_the_same_height() {
             assert_eq!(h.plus().y_range(), tabs[0].0);
             assert_eq!(tabs[0].0.span(), 30.0);
         }
+    }
+}
+
+/// The name and the close button have the tab's middle (#1185): the name
+/// was centred before the button made the row higher.
+#[test]
+fn the_parts_of_a_tab_have_its_middle() {
+    let mut h = Harness::new(800.0);
+    h.click(h.plus().center());
+    let tab = h
+        .ctx
+        .read_response(h.shell.focus.last.tabs[0])
+        .unwrap()
+        .rect;
+    let parts: Vec<_> = h
+        .texts
+        .iter()
+        .filter(|(_, r)| tab.x_range().contains(r.center().x))
+        .collect();
+    assert_eq!(parts.len(), 2, "{parts:?}");
+    for (text, r) in parts {
+        let off = r.center().y - tab.center().y;
+        assert!(off.abs() <= 0.5, "{text}: {off}");
     }
 }
 
