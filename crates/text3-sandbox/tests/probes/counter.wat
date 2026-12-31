@@ -1,0 +1,15 @@
+;; Counts its own calls: a fresh instance always says 1. Probe, ours.
+(module
+  (memory (export "memory") 1)
+  (global $next (mut i32) (i32.const 1024))
+  (func (export "alloc") (param $len i32) (result i32)
+    (local $at i32)
+    (local.set $at (global.get $next))
+    (global.set $next (i32.add (local.get $at) (local.get $len)))
+    (local.get $at))
+  (global $calls (mut i32) (i32.const 0))
+  (func (export "run") (param i32 i32 i32 i32 i32) (result i64)
+    (global.set $calls (i32.add (global.get $calls) (i32.const 1)))
+    (i32.store8 (i32.const 0) (i32.const 0))
+    (i32.store8 (i32.const 1) (i32.add (i32.const 48) (global.get $calls)))
+    (i64.const 2)))

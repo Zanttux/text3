@@ -1,0 +1,29 @@
+[package]
+name = "text3-sandbox"
+description = "Runs a WebAssembly text command in a sandbox with limits (extensions, API 1; ADR 0007)."
+version.workspace = true
+edition.workspace = true
+# tinywasm 0.11.0 needs a newer compiler than the rest of the workspace;
+# rust-toolchain.toml is newer still.
+rust-version = "1.98"
+license.workspace = true
+repository.workspace = true
+publish.workspace = true
+
+[dependencies]
+# The engine, pinned (ADR 0007, Amendment 1, #941). No default features:
+# no parallel parser, no logging, no serialized modules.
+tinywasm = { version = "=0.11.0", default-features = false, features = ["std", "parser", "validate"] }
+# The checks made before the engine sees a module (check.rs). Already in
+# the tree: it is the engine's own parser, with the same features.
+wasmparser = { version = "0.259", default-features = false, features = ["std", "validate", "simd"] }
+thiserror.workspace = true
+
+[dev-dependencies]
+proptest.workspace = true
+# The probe modules are kept as text. Pinned to the release that uses the
+# same wasmparser as the engine.
+wat = "=1.259.0"
+
+[lints]
+workspace = true
