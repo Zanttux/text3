@@ -329,6 +329,7 @@ yaml-read-only-document = Alleen het eerste document kan in de boom worden bewer
 yaml-read-only-layout = Dit item deelt zijn regels met andere inhoud en kan hier niet worden gewijzigd
 yaml-read-only-only-child = Het enige item kan niet worden verwijderd
 dialog-open-link-title = Deze link openen in je webbrowser?
+dialog-open-mail-title = Dit adres openen in uw e-mailprogramma?
 dialog-open-link-host = Gaat naar: { $host }
 button-open = Open
 link-blocked = Dit soort link wordt om veiligheidsredenen niet geopend.

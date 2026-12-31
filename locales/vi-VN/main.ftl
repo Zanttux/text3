@@ -322,6 +322,7 @@ yaml-read-only-document = Chỉ có thể chỉnh sửa tài liệu đầu tiên
 yaml-read-only-layout = Mục này dùng chung dòng với nội dung khác nên không thể thay đổi ở đây
 yaml-read-only-only-child = Không thể xóa mục duy nhất
 dialog-open-link-title = Mở liên kết này trong trình duyệt web?
+dialog-open-mail-title = Mở địa chỉ này trong chương trình thư của bạn?
 dialog-open-link-host = Dẫn đến: { $host }
 button-open = Mở
 link-blocked = Loại liên kết này không được mở vì lý do an toàn.

@@ -335,6 +335,7 @@ yaml-read-only-document = Só o primeiro documento pode ser editado na árvore
 yaml-read-only-layout = Esta entrada partilha as suas linhas com outro conteúdo e não pode ser alterada aqui
 yaml-read-only-only-child = A única entrada não pode ser removida
 dialog-open-link-title = Abrir esta ligação no navegador?
+dialog-open-mail-title = Abrir este endereço no seu programa de correio?
 dialog-open-link-host = Leva a: { $host }
 button-open = Abrir
 link-blocked = Por segurança, este tipo de ligação não é aberto.

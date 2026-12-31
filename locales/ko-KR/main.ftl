@@ -322,6 +322,7 @@ yaml-read-only-document = 트리에서는 첫 번째 문서만 편집할 수 있
 yaml-read-only-layout = 이 항목은 다른 내용과 줄을 공유하므로 여기서 변경할 수 없습니다
 yaml-read-only-only-child = 유일한 항목은 제거할 수 없습니다
 dialog-open-link-title = 웹 브라우저에서 이 링크를 여시겠습니까?
+dialog-open-mail-title = 이 주소를 메일 프로그램에서 열까요?
 dialog-open-link-host = 이동할 곳: { $host }
 button-open = 열기
 link-blocked = 안전을 위해 이 종류의 링크는 열지 않습니다.

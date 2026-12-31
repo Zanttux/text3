@@ -329,6 +329,7 @@ yaml-read-only-document = Puussa voi muokata vain ensimmäistä dokumenttia
 yaml-read-only-layout = Kohta jakaa rivinsä muun sisällön kanssa, joten sitä ei voi muuttaa tässä
 yaml-read-only-only-child = Ainoaa kohtaa ei voi poistaa
 dialog-open-link-title = Avataanko linkki selaimessa?
+dialog-open-mail-title = Avataanko tämä osoite sähköpostiohjelmassa?
 dialog-open-link-host = Vie osoitteeseen: { $host }
 button-open = Avaa
 link-blocked = Tämäntyyppistä linkkiä ei avata turvallisuussyistä.

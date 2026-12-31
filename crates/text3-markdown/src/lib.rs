@@ -120,6 +120,90 @@ pub fn is_network_path(path: &str) -> bool {
     matches!((it.next(), it.next()), (Some('/' | '\\'), Some('/' | '\\')))
 }
 
+/// The longest host shown on its own, counted from its end: the end names
+/// its owner.
+const HOST_SHOWN: usize = 80;
+
+/// An address longer than this may have its host out of sight.
+const ADDRESS_SHOWN: usize = 100;
+
+/// An address that may be handed to the system's browser or mail program.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct External {
+    /// As the URL Standard reads it: what is shown and what is opened.
+    pub address: String,
+    /// The host of a web address, when the whole address could be read as
+    /// leading elsewhere: a name before `@`, a host written in punycode or
+    /// great length.
+    pub goes_to: Option<String>,
+}
+
+/// `url` as it may be opened: an `http`, `https` or `mailto` address that
+/// parses (WHATWG URL Standard). Anything else is `None`, because an opener
+/// takes what does not parse for a file path. So is a mail address asking
+/// for an attachment, which some mail programs honour.
+pub fn external_address(url: &str) -> Option<External> {
+    let parsed = url::Url::parse(url.trim()).ok()?;
+    let address = parsed.as_str().to_owned();
+    // The opener parses it once more: that must change nothing.
+    if url::Url::parse(&address).ok()?.as_str() != address {
+        return None;
+    }
+    let goes_to = match parsed.scheme() {
+        "http" | "https" => {
+            let host = parsed.host_str().filter(|h| !h.is_empty())?;
+            let named = !parsed.username().is_empty() || parsed.password().is_some();
+            let punycode = host.split('.').any(|label| label.starts_with("xn--"));
+            (named || punycode || address.len() > ADDRESS_SHOWN).then(|| {
+                // A parsed host is ASCII.
+                match host.len().checked_sub(HOST_SHOWN) {
+                    Some(cut @ 1..) => format!("…{}", &host[cut..]),
+                    _ => host.to_owned(),
+                }
+            })
+        }
+        "mailto" if !asks_to_attach(&address) => None,
+        _ => return None,
+    };
+    Some(External { address, goes_to })
+}
+
+/// Whether a `mailto:` address names a file to attach. Escapes are read
+/// first, so a separator written as one counts too.
+fn asks_to_attach(address: &str) -> bool {
+    let Some((_, fields)) = address.split_once('?') else {
+        return false;
+    };
+    percent_decoded(fields)
+        .split(['&', ';', '?', '#'])
+        .any(|field| {
+            let name = field.split('=').next().unwrap_or("").trim();
+            name.eq_ignore_ascii_case("attach") || name.eq_ignore_ascii_case("attachment")
+        })
+}
+
+/// `text` with its `%xx` escapes read.
+fn percent_decoded(text: &str) -> String {
+    let bytes = text.as_bytes();
+    let hex = |b: u8| char::from(b).to_digit(16);
+    let mut out = Vec::with_capacity(bytes.len());
+    let mut i = 0;
+    while i < bytes.len() {
+        let pair = bytes.get(i + 1..i + 3).filter(|_| bytes[i] == b'%');
+        match pair.and_then(|p| Some(hex(p[0])? * 16 + hex(p[1])?)) {
+            Some(v) => {
+                out.push(v as u8);
+                i += 3;
+            }
+            None => {
+                out.push(bytes[i]);
+                i += 1;
+            }
+        }
+    }
+    String::from_utf8_lossy(&out).into_owned()
+}
+
 pub fn classify_link(url: &str) -> LinkKind {
     let u = url.trim();
     if u.starts_with('#') {
@@ -464,5 +548,69 @@ mod tests {
         ] {
             let _ = parse(md);
         }
+    }
+}
+
+#[cfg(test)]
+mod external_tests {
+    use super::external_address;
+
+    fn address(url: &str) -> Option<String> {
+        external_address(url).map(|l| l.address)
+    }
+
+    #[test]
+    fn only_what_parses_as_web_or_mail_is_opened() {
+        for (url, want) in [
+            (" HTTPS://A.EXAMPLE/Q ", "https://a.example/Q"),
+            ("http:/x", "http://x/"),
+            (r"http:\\x", "http://x/"),
+            ("http://[::1]:8080/", "http://[::1]:8080/"),
+            ("https://ä.example/a b", "https://xn--4ca.example/a%20b"),
+            ("https://a.example/\u{202e}", "https://a.example/%E2%80%AE"),
+            (
+                "MailTo:a@b.example?subject=attach",
+                "mailto:a@b.example?subject=attach",
+            ),
+        ] {
+            assert_eq!(address(url).as_deref(), Some(want), "{url}");
+        }
+        for url in [
+            "https://a.example:99999/../../../etc/passwd",
+            "https://@/",
+            "https://a%20b/",
+            "https://a|b/",
+            "https://[x/",
+            "https://apple.com%40evil.example",
+            r"C:\x",
+            "file:///etc/passwd",
+            "javascript:alert(1)",
+            "relative/path",
+            "",
+            "mailto:a@b.example?attach=x",
+            "mailto:a@b.example?Attachment=x",
+            "mailto:a@b.example?a=1&%41TTACH=x",
+            "mailto:a@b.example?a=1%26attach%3Dx",
+        ] {
+            assert_eq!(address(url), None, "{url}");
+        }
+    }
+
+    #[test]
+    fn the_host_is_said_when_the_address_could_mislead() {
+        let goes_to = |url: &str| external_address(url).and_then(|l| l.goes_to);
+        assert_eq!(goes_to("https://a.example/x@y"), None);
+        assert_eq!(goes_to("mailto:a@b.example"), None);
+        for (url, host) in [
+            ("https://apple.com@evil.example/", "evil.example"),
+            ("https://:pw@evil.example/", "evil.example"),
+            ("https://\u{430}pple.com/", "xn--pple-43d.com"),
+        ] {
+            assert_eq!(goes_to(url).as_deref(), Some(host), "{url}");
+        }
+        let long = format!("https://apple.com.{}evil.example", "a.".repeat(80));
+        let shown = goes_to(&long).expect("a long address");
+        assert!(shown.starts_with('…') && shown.ends_with("evil.example"));
+        assert_eq!(shown.chars().count(), 81);
     }
 }

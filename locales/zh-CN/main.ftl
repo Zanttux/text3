@@ -322,6 +322,7 @@ yaml-read-only-document = 树中只能编辑第一个文档
 yaml-read-only-layout = 此条目与其他内容共用行，因此无法在此更改
 yaml-read-only-only-child = 唯一的条目无法删除
 dialog-open-link-title = 要在网页浏览器中打开此链接吗？
+dialog-open-mail-title = 要在邮件程序中打开此地址吗？
 dialog-open-link-host = 将前往：{ $host }
 button-open = 打开
 link-blocked = 为安全起见，不会打开此类链接。

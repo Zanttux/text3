@@ -12,14 +12,6 @@ pub const MAX_ADDRESS: usize = 2048;
 /// looked for, so that a 10 MB line costs no more than a short one.
 const WINDOW: usize = 2 * MAX_ADDRESS;
 
-/// Past this many characters the destination is said too: its start may
-/// be out of sight.
-const LONG: usize = 100;
-
-/// The characters of a destination shown, counted from its end: the end
-/// names the owner of a host.
-const SHOWN: usize = 80;
-
 /// The address around char `at`, if there is one. With `caret` the place is
 /// between characters, so right after an address is still at it; without,
 /// it is the character under the pointer.
@@ -51,16 +43,53 @@ pub fn address_at(rope: &Rope, at: usize, caret: bool) -> Option<String> {
         }
     }
     let run: Vec<char> = rope.slice(start..end).chars().collect();
-    let (from, body) = (0..run.len()).find_map(|i| {
-        let body = i + scheme_len(&run[i..])?;
-        let in_word = i > 0 && continues_a_word(run[i - 1]);
-        (!in_word).then_some((i, body))
-    })?;
-    let to = from + trimmed_len(&run[from..]);
-    let empty = body >= to || (body - from > 7 && matches!(run[body], '/' | '\\' | '?' | '#'));
     let at = at - start;
-    let inside = from <= at && (at < to || (caret && at == to));
-    (!empty && inside && to - from <= MAX_ADDRESS).then(|| run[from..to].iter().collect())
+    // Address by address: what follows a closing bracket or a `|` may hold
+    // another.
+    let mut next = 0;
+    loop {
+        let (from, body) = (next..run.len()).find_map(|i| {
+            let body = i + scheme_len(&run[i..])?;
+            let in_word = i > 0 && continues_a_word(run[i - 1]);
+            (!in_word).then_some((i, body))
+        })?;
+        if from > at {
+            return None;
+        }
+        next = from + cut_len(&run[from..]);
+        let to = from + trimmed_len(&run[from..next]);
+        if at < to || (caret && at == to) {
+            let empty =
+                body >= to || (body - from > 7 && matches!(run[body], '/' | '\\' | '?' | '#'));
+            return (!empty && to - from <= MAX_ADDRESS).then(|| run[from..to].iter().collect());
+        }
+    }
+}
+
+/// The length of `run` up to the first `]` or `)` that nothing in it
+/// opened: the end of what was written around the address.
+fn cut_len(run: &[char]) -> usize {
+    let (mut round, mut square) = (0usize, 0usize);
+    for (i, c) in run.iter().enumerate() {
+        let open = match c {
+            '(' => {
+                round += 1;
+                continue;
+            }
+            '[' => {
+                square += 1;
+                continue;
+            }
+            ')' => &mut round,
+            ']' => &mut square,
+            _ => continue,
+        };
+        match open.checked_sub(1) {
+            Some(left) => *open = left,
+            None => return i,
+        }
+    }
+    run.len()
 }
 
 /// The length of the scheme (with its `//`) `text` starts with.
@@ -113,13 +142,13 @@ fn trimmed_len(run: &[char]) -> usize {
 }
 
 /// Whether an address cannot go on past `c`: what does not show, brackets
-/// written around one, and quotes.
+/// written around one, table rules and quotes.
 fn ends_address(c: char) -> bool {
     c.is_whitespace()
         || is_hidden(c)
         || matches!(
             c,
-            '<' | '>' | '"' | '\'' | '`' | '«' | '»' | '‹' | '›' | '\u{2018}'
+            '<' | '>' | '|' | '"' | '\'' | '`' | '«' | '»' | '‹' | '›' | '\u{2018}'
                 ..='\u{201f}' | '「' | '」' | '『' | '』'
         )
 }
@@ -128,7 +157,7 @@ fn ends_address(c: char) -> bool {
 /// line breaks, direction marks and overrides, characters without width and
 /// blanks that are not the space (Unicode's default ignorable and format
 /// characters).
-pub fn is_hidden(c: char) -> bool {
+fn is_hidden(c: char) -> bool {
     c.is_control()
         || (c.is_whitespace() && c != ' ')
         || matches!(c, '\u{ad}' | '\u{34f}' | '\u{600}'..='\u{605}' | '\u{61c}' | '\u{6dd}'
@@ -139,93 +168,6 @@ pub fn is_hidden(c: char) -> bool {
             | '\u{110bd}' | '\u{110cd}' | '\u{13430}'..='\u{1345f}'
             | '\u{1bca0}'..='\u{1bca3}' | '\u{1d173}'..='\u{1d17a}'
             | '\u{e0000}'..='\u{e0fff}')
-}
-
-fn push_code(out: &mut String, c: char) {
-    use std::fmt::Write as _;
-    let _ = write!(out, "[U+{:04X}]", u32::from(c));
-}
-
-/// `address` as it can be read: what does not show is written out.
-pub fn readable(address: &str) -> String {
-    let mut out = String::with_capacity(address.len());
-    for c in address.chars() {
-        if is_hidden(c) {
-            push_code(&mut out, c);
-        } else {
-            out.push(c);
-        }
-    }
-    out
-}
-
-/// Where `address` really leads, when the address alone could be read
-/// otherwise: a name before `@`, a backslash, letters outside ASCII (they
-/// are written as code points), percent escapes or great length. Read as
-/// the URL Standard reads an authority.
-pub fn destination(address: &str) -> Option<String> {
-    // Tabs and line breaks are dropped from an address before it is read.
-    let address: String = address
-        .trim()
-        .chars()
-        .filter(|c| !matches!(c, '\t' | '\r' | '\n'))
-        .collect();
-    let (scheme, rest) = address.split_once(':')?;
-    let mail = scheme.eq_ignore_ascii_case("mailto");
-    let web = scheme.eq_ignore_ascii_case("http") || scheme.eq_ignore_ascii_case("https");
-    let (host, named) = if web {
-        let rest = rest.trim_start_matches(['/', '\\']);
-        let authority = rest.split(['/', '\\', '?', '#']).next().unwrap_or(rest);
-        match authority.rsplit_once('@') {
-            Some((_, host)) => (host, true),
-            None => (authority, address.contains('\\')),
-        }
-    } else if mail {
-        (rest.split('?').next().unwrap_or(rest), false)
-    } else {
-        return None;
-    };
-    let escaped = !host.is_ascii() || host.contains('%');
-    if !(named || escaped || address.chars().count() > LONG) || (mail && !escaped) {
-        return None;
-    }
-    let mut out = String::new();
-    for c in percent_decoded(host).chars() {
-        if c.is_ascii_graphic() {
-            out.push(c);
-        } else {
-            push_code(&mut out, c);
-        }
-    }
-    let n = out.chars().count();
-    if n > SHOWN {
-        out = std::iter::once('…')
-            .chain(out.chars().skip(n - SHOWN))
-            .collect();
-    }
-    Some(out)
-}
-
-/// `text` with its `%xx` escapes read.
-fn percent_decoded(text: &str) -> String {
-    let bytes = text.as_bytes();
-    let hex = |b: u8| char::from(b).to_digit(16);
-    let mut out = Vec::with_capacity(bytes.len());
-    let mut i = 0;
-    while i < bytes.len() {
-        let pair = bytes.get(i + 1..i + 3).filter(|_| bytes[i] == b'%');
-        match pair.and_then(|p| Some(hex(p[0])? * 16 + hex(p[1])?)) {
-            Some(v) => {
-                out.push(v as u8);
-                i += 3;
-            }
-            None => {
-                out.push(bytes[i]);
-                i += 1;
-            }
-        }
-    }
-    String::from_utf8_lossy(&out).into_owned()
 }
 
 #[cfg(test)]
@@ -392,6 +334,43 @@ mod tests {
     }
 
     #[test]
+    fn what_is_written_around_an_address_ends_it() {
+        for (text, needle, want) in [
+            (
+                "[https://a.example](https://a.example)",
+                "a.",
+                "https://a.example",
+            ),
+            (
+                "[https://a.example](https://b.example)",
+                "b.",
+                "https://b.example",
+            ),
+            (
+                "[![x](https://a/i.png)](https://b)",
+                "i.png",
+                "https://a/i.png",
+            ),
+            ("[![x](https://a/i.png)](https://b)", "://b", "https://b"),
+            ("|https://a.example|", "a.", "https://a.example"),
+            (
+                "|https://a.example|https://b.example|",
+                "b.",
+                "https://b.example",
+            ),
+            (
+                "(https://a.example/b_(c))x",
+                "a.",
+                "https://a.example/b_(c)",
+            ),
+            ("https://a.example/x]tail", "a.", "https://a.example/x"),
+        ] {
+            assert_eq!(on(text, needle).as_deref(), Some(want), "{text}");
+        }
+        assert_eq!(on("(https://a.example)tail", "tail"), None);
+    }
+
+    #[test]
     fn several_on_a_line_and_across_line_breaks() {
         let text = "ä https://a.example/ö, <http://b.example> ja mailto:c@d.example.\r\nhttps://e.example\r\n";
         assert_eq!(
@@ -432,49 +411,5 @@ mod tests {
         );
         assert_eq!(on(&line, "c.example").as_deref(), Some("https://c.example"));
         assert_eq!(at(&line, line.len() - 10), None);
-    }
-
-    #[test]
-    fn what_does_not_show_is_written_out() {
-        assert_eq!(readable("https://a.example/ö b"), "https://a.example/ö b");
-        assert_eq!(
-            readable("https://a.example/\u{202e}\u{200b}\tx"),
-            "https://a.example/[U+202E][U+200B][U+0009]x"
-        );
-    }
-
-    #[test]
-    fn the_destination_is_said_when_the_address_could_mislead() {
-        for plain in [
-            "https://a.example/x@y?q=ö",
-            "http://a.example:8080",
-            "mailto:someone@a.example",
-            "#anchor",
-        ] {
-            assert_eq!(destination(plain), None, "{plain}");
-        }
-        for (address, host) in [
-            ("https://apple.com@evil.example/x", "evil.example"),
-            ("https://apple.com:443@evil.example", "evil.example"),
-            ("https://a@b@evil.example:81?x", "evil.example:81"),
-            ("https://evil.example\\@apple.com", "evil.example\\"),
-            ("https://\u{430}pple.com/x", "[U+0430]pple.com"),
-            ("https://%D0%B0pple.com", "[U+0430]pple.com"),
-            ("https://%61pple.com", "apple.com"),
-            ("HTTPS:////user@evil.example", "evil.example"),
-            ("mailto:\u{430}@apple.com?subject=x", "[U+0430]@apple.com"),
-        ] {
-            let host = host.trim_end_matches('\\');
-            assert_eq!(destination(address).as_deref(), Some(host), "{address}");
-        }
-        let long = format!("https://a.example/{}", "x".repeat(200));
-        assert_eq!(destination(&long).as_deref(), Some("a.example"));
-        let long = format!("https://apple.com.{}evil.example", "a.".repeat(80));
-        let shown = destination(&long).unwrap();
-        assert!(
-            shown.starts_with('…') && shown.ends_with("evil.example"),
-            "{shown}"
-        );
-        assert!(shown.chars().count() <= 81);
     }
 }

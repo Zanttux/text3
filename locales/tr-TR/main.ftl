@@ -329,6 +329,7 @@ yaml-read-only-document = Ağaçta yalnızca ilk belge düzenlenebilir
 yaml-read-only-layout = Bu girdi satırlarını başka içerikle paylaşıyor, bu yüzden burada değiştirilemez
 yaml-read-only-only-child = Tek girdi kaldırılamaz
 dialog-open-link-title = Bu bağlantı web tarayıcınızda açılsın mı?
+dialog-open-mail-title = Bu adres e-posta programınızda açılsın mı?
 dialog-open-link-host = Gideceği yer: { $host }
 button-open = Aç
 link-blocked = Güvenlik nedeniyle bu tür bağlantılar açılmaz.

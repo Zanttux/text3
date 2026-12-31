@@ -606,11 +606,14 @@ impl Shell {
                     self.t("dialog-readonly-body", &[]),
                 ),
                 Dialog::Error(msg) => (msg.clone(), String::new()),
-                // As it can be read: nothing in it goes unseen.
-                Dialog::OpenLink(url) => (
-                    self.t("dialog-open-link-title", &[]),
-                    text3_core::address::readable(url),
-                ),
+                Dialog::OpenLink(url) => {
+                    let title = if url.starts_with("mailto:") {
+                        "dialog-open-mail-title"
+                    } else {
+                        "dialog-open-link-title"
+                    };
+                    (self.t(title, &[]), url.clone())
+                }
                 Dialog::ConfirmRevert => (
                     self.t("revert-title", &[("name", self.display_name().into())]),
                     self.t("revert-body", &[]),
@@ -872,7 +875,8 @@ impl Shell {
                     if let Dialog::OpenLink(url) = &dialog {
                         // Above the address, so that it is seen however long
                         // the address is.
-                        if let Some(host) = text3_core::address::destination(url) {
+                        let link = text3_markdown::external_address(url);
+                        if let Some(host) = link.and_then(|l| l.goes_to) {
                             let host = ("host", host.into());
                             ui.label(self.t("dialog-open-link-host", &[host]));
                         }
@@ -896,9 +900,8 @@ impl Shell {
                     Then::Close(a) => after = *a,
                     // Checked again just before opening, whoever asked.
                     Then::Open(url) => {
-                        if text3_markdown::classify_link(url) == text3_markdown::LinkKind::External
-                        {
-                            ui.ctx().open_url(egui::OpenUrl::new_tab(url));
+                        if let Some(link) = text3_markdown::external_address(url) {
+                            ui.ctx().open_url(egui::OpenUrl::new_tab(link.address));
                         }
                     }
                 }

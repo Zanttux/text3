@@ -341,6 +341,7 @@ yaml-read-only-document = У дереві можна редагувати лиш
 yaml-read-only-layout = Цей запис ділить рядки з іншим вмістом, тому його не можна змінити тут
 yaml-read-only-only-child = Єдиний запис не можна видалити
 dialog-open-link-title = Відкрити це посилання у веббраузері?
+dialog-open-mail-title = Відкрити цю адресу в поштовій програмі?
 dialog-open-link-host = Веде на: { $host }
 button-open = Відкрити
 link-blocked = Посилання такого типу не відкриваються з міркувань безпеки.

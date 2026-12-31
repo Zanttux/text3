@@ -100,7 +100,7 @@ Text³ has the usual editing commands, plus:
   **Tools › Open Link…** (also in the right-click menu). Text³ always
   shows the address and asks before opening it, and says where it leads
   when a name before `@`, letters outside a–z or its length could hide
-  that.
+  that. An address that is not well formed is not opened.
 - Line commands in **Edit › Lines**: indent and outdent, comment,
   duplicate, delete, move up and down, and join. **Join Lines** joins the
   selected lines, or the line and the next one, with one space between.

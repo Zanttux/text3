@@ -201,14 +201,17 @@ right-click menu (after a spelling block). No default shortcut. Ctrl+click
 places the cursor and asks; the pointer is a hand only while the key is
 held over an address, with no underline or tooltip. Only `http://`,
 `https://` and `mailto:`. An address ends at whitespace, anything that
-does not show, `<`, `>` and quotes, loses trailing `.,;:!?` and unmatched
-`)]}`, and one over 2,048 characters is not offered. The question shows
-the whole address with invisible characters written out, has Cancel as
-default and, when a name before `@`, a backslash, non-ASCII letters,
-percent escapes or its length could mislead, says above it where it goes
-(non-ASCII letters as code points). The command with no address says "No
-web or mail address at the cursor."; a click elsewhere says nothing. With
-several cursors the primary one counts, and column mode ends.
+does not show, `<`, `>`, `|`, quotes and a `]` or `)` it did not open,
+loses trailing `.,;:!?` and unmatched `}`, and one over 2,048 characters is
+not offered. The text and the Markdown preview share one check: only an
+address that parses as a URL is opened, one that does not (and a `mailto:`
+asking for an attachment) gets "This kind of link is not opened, for
+safety." The question shows and opens the parsed address, has Cancel as
+default, asks about the mail program for mail and, with a name before `@`,
+a punycode host or great length, says above the address where it goes. The
+command with no address says "No web or mail address at the cursor."; a
+click elsewhere says nothing. With several cursors the primary one counts,
+and column mode ends.
 
 ## Keyboard in views without a caret (#216)
 

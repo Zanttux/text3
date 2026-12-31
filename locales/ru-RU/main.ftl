@@ -341,6 +341,7 @@ yaml-read-only-document = В дереве можно редактировать 
 yaml-read-only-layout = Эта запись делит строки с другим содержимым, поэтому её нельзя изменить здесь
 yaml-read-only-only-child = Единственную запись нельзя удалить
 dialog-open-link-title = Открыть эту ссылку в веб-браузере?
+dialog-open-mail-title = Открыть этот адрес в почтовой программе?
 dialog-open-link-host = Ведёт на: { $host }
 button-open = Открыть
 link-blocked = Ссылки такого типа не открываются из соображений безопасности.

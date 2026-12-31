@@ -322,6 +322,7 @@ yaml-read-only-document = ツリーで編集できるのは最初のドキュメ
 yaml-read-only-layout = この項目は他の内容と行を共有しているため、ここでは変更できません
 yaml-read-only-only-child = 唯一の項目は削除できません
 dialog-open-link-title = このリンクを Web ブラウザで開きますか？
+dialog-open-mail-title = このアドレスをメールソフトで開きますか？
 dialog-open-link-host = 接続先: { $host }
 button-open = 開く
 link-blocked = 安全のため、この種類のリンクは開きません。

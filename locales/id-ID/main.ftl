@@ -322,6 +322,7 @@ yaml-read-only-document = Hanya dokumen pertama yang dapat diedit di pohon
 yaml-read-only-layout = Entri ini berbagi baris dengan konten lain, jadi tidak dapat diubah di sini
 yaml-read-only-only-child = Satu-satunya entri tidak dapat dihapus
 dialog-open-link-title = Buka tautan ini di browser web Anda?
+dialog-open-mail-title = Buka alamat ini di program surel Anda?
 dialog-open-link-host = Menuju ke: { $host }
 button-open = Buka
 link-blocked = Jenis tautan ini tidak dibuka demi keamanan.

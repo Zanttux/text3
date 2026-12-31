@@ -329,6 +329,7 @@ yaml-read-only-document = A fában csak az első dokumentum szerkeszthető
 yaml-read-only-layout = Ez a bejegyzés más tartalommal osztozik a sorain, ezért itt nem módosítható
 yaml-read-only-only-child = Az egyetlen bejegyzés nem távolítható el
 dialog-open-link-title = Megnyitja ezt a hivatkozást a webböngészőben?
+dialog-open-mail-title = Megnyitja ezt a címet a levelezőprogramban?
 dialog-open-link-host = Ide vezet: { $host }
 button-open = Megnyitás
 link-blocked = Biztonsági okokból az ilyen típusú hivatkozások nem nyílnak meg.

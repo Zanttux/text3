@@ -385,7 +385,11 @@ impl Shell {
     pub(super) fn follow_link(&mut self, url: &str) {
         use text3_markdown::LinkKind;
         match text3_markdown::classify_link(url) {
-            LinkKind::External => self.dialog = Some(Dialog::OpenLink(url.trim().to_owned())),
+            // The question holds the address as parsed, never as written.
+            LinkKind::External => match text3_markdown::external_address(url) {
+                Some(link) => self.dialog = Some(Dialog::OpenLink(link.address)),
+                None => self.status = Some((self.t("link-blocked", &[]), true)),
+            },
             LinkKind::Anchor => {
                 let id = self.ws.active().id;
                 self.md_anchor

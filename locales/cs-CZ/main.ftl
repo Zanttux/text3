@@ -341,6 +341,7 @@ yaml-read-only-document = Ve stromu lze upravovat jen první dokument
 yaml-read-only-layout = Tato položka sdílí řádky s jiným obsahem, a proto ji zde nelze změnit
 yaml-read-only-only-child = Jedinou položku nelze odstranit
 dialog-open-link-title = Otevřít tento odkaz ve webovém prohlížeči?
+dialog-open-mail-title = Otevřít tuto adresu v poštovním programu?
 dialog-open-link-host = Vede na: { $host }
 button-open = Otevřít
 link-blocked = Tento druh odkazu se z bezpečnostních důvodů neotevírá.

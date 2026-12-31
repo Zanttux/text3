@@ -329,6 +329,7 @@ yaml-read-only-document = Bare det første dokumentet kan redigeres i treet
 yaml-read-only-layout = Oppføringen deler linjer med annet innhold og kan derfor ikke endres her
 yaml-read-only-only-child = Den eneste oppføringen kan ikke fjernes
 dialog-open-link-title = Vil du åpne denne lenken i nettleseren?
+dialog-open-mail-title = Vil du åpne denne adressen i e-postprogrammet?
 dialog-open-link-host = Går til: { $host }
 button-open = Åpne
 link-blocked = Denne typen lenke åpnes ikke av sikkerhetshensyn.

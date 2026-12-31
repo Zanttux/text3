@@ -329,6 +329,7 @@ yaml-read-only-document = Bara det första dokumentet kan redigeras i trädet
 yaml-read-only-layout = Posten delar rader med annat innehåll och kan därför inte ändras här
 yaml-read-only-only-child = Den enda posten kan inte tas bort
 dialog-open-link-title = Vill du öppna länken i webbläsaren?
+dialog-open-mail-title = Öppna den här adressen i ditt e-postprogram?
 dialog-open-link-host = Går till: { $host }
 button-open = Öppna
 link-blocked = Den här typen av länk öppnas inte av säkerhetsskäl.

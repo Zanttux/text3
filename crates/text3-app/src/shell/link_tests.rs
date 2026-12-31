@@ -381,7 +381,7 @@ fn the_primary_cursor_counts_and_column_mode_ends() {
         .editor_mut()
         .execute(Command::SetSelections(vec![(0, 0), (10, 10)]));
     w.run(OPEN);
-    assert_eq!(w.answer_no().as_deref(), Some("https://a.example"));
+    assert_eq!(w.answer_no().as_deref(), Some("https://a.example/"));
 
     w.shell.editor_mut().set_selection(6, 6);
     w.idle();
@@ -459,7 +459,9 @@ fn crlf_and_multi_byte_text() {
     let at = text.chars().position(|c| c == 'h').unwrap();
     w.shell.editor_mut().set_selection(at, at);
     w.run(OPEN);
-    assert_eq!(w.answer_no().as_deref(), Some("https://a.example/ä€"));
+    // As parsed: what is not ASCII is percent-encoded.
+    let want = "https://a.example/%C3%A4%E2%82%AC";
+    assert_eq!(w.answer_no().as_deref(), Some(want));
     assert_eq!(w.text(), text);
 }
 
@@ -494,19 +496,15 @@ fn the_dialog_says_where_a_misleading_address_leads() {
     let mut w = win();
     for (address, host) in [
         ("https://apple.com@evil.example/", "evil.example"),
-        ("https://\u{430}pple.com/", "[U+0430]pple.com"),
+        ("https://\u{430}pple.com/", "xn--pple-43d.com"),
     ] {
-        w.shell.dialog = Some(Dialog::OpenLink(address.to_owned()));
+        w.shell.follow_link(address);
         w.idle();
         let line = w.shell.t("dialog-open-link-host", &[("host", host.into())]);
         assert!(w.says(&line), "{address}: {line:?}");
-        assert!(w.says(address));
         w.press(Key::Escape);
         w.idle();
     }
-    w.shell.dialog = Some(Dialog::OpenLink("https://a.example/\u{202e}x".to_owned()));
-    w.idle();
-    assert!(w.says("https://a.example/[U+202E]x"));
 }
 
 #[test]
@@ -519,5 +517,142 @@ fn the_dialog_checks_the_address_again_before_opening() {
         w.click_with(open, PointerButton::Primary, NONE);
         assert!(w.opened.is_empty(), "{address}");
         w.idle();
+    }
+}
+
+/// What a click on Open hands to the system, or `None` when no question
+/// was asked. Nothing is opened: the address is only in the frame's output.
+fn handed(w: &mut Win) -> Option<String> {
+    w.idle();
+    let shown = w.asked()?.to_owned();
+    assert!(w.says(&shown), "the dialog shows what it holds: {shown}");
+    let open = w.node("Open").expect("Open button");
+    assert!(w.opened.is_empty(), "nothing before the button");
+    w.click_with(open, PointerButton::Primary, NONE);
+    let url = w.opened.pop().expect("opened");
+    assert_eq!(url, shown, "what was shown is what is opened");
+    assert!(w.opened.is_empty());
+    Some(url)
+}
+
+const BLOCKED: &str = "This kind of link is not opened, for safety.";
+
+#[test]
+fn a_preview_link_is_opened_as_parsed_or_refused() {
+    let mut w = win();
+    for (link, want) in [
+        ("HTTPS://A.EXAMPLE/Q", Some("https://a.example/Q")),
+        ("http:/x", Some("http://x/")),
+        (r"http:\\x", Some("http://x/")),
+        ("http://[::1]:8080/", Some("http://[::1]:8080/")),
+        (
+            "https://пример.example/ä",
+            Some("https://xn--e1afmkfd.example/%C3%A4"),
+        ),
+        (
+            "https://user@evil.example",
+            Some("https://user@evil.example/"),
+        ),
+        (
+            "MAILTO:a@b.example?subject=hi",
+            Some("mailto:a@b.example?subject=hi"),
+        ),
+        ("https://a.example:99999/../../../etc/passwd", None),
+        ("https://@/", None),
+        ("https://a%20b/", None),
+        ("https://a|b/", None),
+        ("https://[x/", None),
+        ("https://apple.com%40evil.example", None),
+        ("file:///etc/passwd", None),
+        ("mailto:a@b.example?attach=/etc/passwd", None),
+        ("mailto:a@b.example?subject=x&ATTACHMENT=y", None),
+        ("mailto:a@b.example?%61ttach=y", None),
+        ("mailto:a@b.example?subject=x%26Attach=y", None),
+    ] {
+        w.shell.status = None;
+        w.shell.follow_link(link);
+        if want.is_none() {
+            assert_eq!(w.asked(), None, "{link}");
+            assert_eq!(w.status(), Some(BLOCKED), "{link}");
+        }
+        assert_eq!(handed(&mut w).as_deref(), want, "{link}");
+    }
+    // A drive letter is a path on this computer, never the browser's.
+    w.shell.follow_link(r"C:\x");
+    assert_eq!(w.asked(), None);
+}
+
+#[test]
+fn an_address_in_the_text_is_opened_as_parsed_or_refused() {
+    for (text, want) in [
+        ("HTTPS://A.EXAMPLE/Q", Some("https://a.example/Q")),
+        ("http://[::1]:8080/", Some("http://[::1]:8080/")),
+        (
+            "https://пример.example/ä",
+            Some("https://xn--e1afmkfd.example/%C3%A4"),
+        ),
+        (
+            "https://user@evil.example",
+            Some("https://user@evil.example/"),
+        ),
+        ("Mailto:a@b.example", Some("mailto:a@b.example")),
+        ("https://a.example:99999/../../../etc/passwd", None),
+        ("https://@/", None),
+        ("https://a%20b/", None),
+        ("https://[x/", None),
+        ("https://apple.com%40evil.example", None),
+        ("mailto:a@b.example?Attach=/etc/passwd", None),
+    ] {
+        let mut w = Win::new(text, Settings::default());
+        w.shell.editor_mut().set_selection(3, 3);
+        w.run(OPEN);
+        if want.is_none() {
+            assert_eq!(w.asked(), None, "{text}");
+            assert_eq!(w.status(), Some(BLOCKED), "{text}");
+        }
+        assert_eq!(handed(&mut w).as_deref(), want, "{text}");
+    }
+    for text in ["http:/x", r"http:\\x", r"C:\x", "file:///x"] {
+        let mut w = Win::new(text, Settings::default());
+        w.shell.editor_mut().set_selection(3, 3);
+        w.run(OPEN);
+        assert_eq!(w.asked(), None, "{text}");
+    }
+}
+
+#[test]
+fn the_question_names_the_mail_program_for_mail() {
+    let mut w = win();
+    w.shell.follow_link("mailto:a@b.example");
+    w.idle();
+    assert!(w.says("Open this address in your mail program?"));
+    w.press(Key::Escape);
+    w.idle();
+    w.shell.follow_link("https://a.example/");
+    w.idle();
+    assert!(w.says("Open this link in your web browser?"));
+}
+
+#[test]
+fn an_address_in_markdown_source_is_the_one_clicked() {
+    for (text, col, want) in [
+        (
+            "[https://a.example](https://a.example)",
+            3,
+            "https://a.example/",
+        ),
+        (
+            "[https://a.example](https://b.example)",
+            25,
+            "https://b.example/",
+        ),
+        ("[![x](https://a/i.png)](https://b)", 8, "https://a/i.png"),
+        ("[![x](https://a/i.png)](https://b)", 26, "https://b/"),
+        ("|https://a.example|", 4, "https://a.example/"),
+        ("(https://a.example/b_(c))", 4, "https://a.example/b_(c)"),
+    ] {
+        let mut w = Win::new(text, Settings::default());
+        w.click(0, col, CMD);
+        assert_eq!(handed(&mut w).as_deref(), Some(want), "{text} at {col}");
     }
 }

@@ -340,6 +340,7 @@ yaml-read-only-document = Only the first document can be edited in the tree
 yaml-read-only-layout = This entry shares its lines with other content, so it can’t be changed here
 yaml-read-only-only-child = The only entry can’t be removed
 dialog-open-link-title = Open this link in your web browser?
+dialog-open-mail-title = Open this address in your mail program?
 dialog-open-link-host = Goes to: { $host }
 button-open = Open
 link-blocked = This kind of link is not opened, for safety.
