@@ -1111,6 +1111,7 @@ extension-install-description = Beskrivelse: { $description }
 extension-install-contents = Språk: { $languages }, temaer: { $themes }, oppskrifter: { $recipes }
 extension-install-data-only = Den inneholder bare data. Ingen kode kjøres.
 extension-install-commands = Kommandoer: { $names }
+extension-command-name = «{ $name }»
 extension-code-unavailable = Denne versjonen av Text³ kjører ikke kode fra utvidelser, så kommandoene er ikke tilgjengelige.
 extension-install-hash = SHA-256
 extension-replace-installed = Installert: versjon { $version }
@@ -1143,7 +1144,7 @@ extension-error-recipe = { $file } er ikke UTF-8-tekst på høyst { $max } KB
 extension-error-module = { $file } mangler eller er større enn { $max } MB
 extension-error-wasm = { $file } er ikke en WebAssembly-modul
 extension-error-api = package.toml ber om en «api» som denne versjonen av Text³ ikke har
-extension-error-commands = kommandoer krever «api = 1», nøklene «command.1» til «command.16», hver med et navn på 1 til 40 tegn, og filen { $file }
+extension-error-commands = kommandoer krever «api = 1», nøklene «command.1» til «command.16», hver med et navn på 1 til 40 tegn uten anførselstegn, og filen { $file }
 extension-error-clash = «{ $name }» er allerede i bruk; denne ble ikke lastet
 extension-error-claimed = «{ $name }» bruker filtyper som et innebygd språk allerede håndterer; denne ble ikke lastet
 extension-error-more = og { $count } problemer til

@@ -1082,6 +1082,7 @@ extension-install-description = 说明：{ $description }
 extension-install-contents = 语言：{ $languages }，主题：{ $themes }，配方：{ $recipes }
 extension-install-data-only = 其中只有数据，不会运行任何代码。
 extension-install-commands = 命令：{ $names }
+extension-command-name = “{ $name }”
 extension-code-unavailable = 此版本的 Text³ 不运行扩展代码，因此该扩展的命令不可用。
 extension-install-hash = SHA-256
 extension-replace-installed = 已安装：版本 { $version }
@@ -1114,7 +1115,7 @@ extension-error-recipe = { $file } 不是不超过 { $max } KB 的 UTF-8 文本
 extension-error-module = { $file } 缺失或大于 { $max } MB
 extension-error-wasm = { $file } 不是 WebAssembly 模块
 extension-error-api = package.toml 要求的“api”在此版本的 Text³ 中不存在
-extension-error-commands = 命令需要“api = 1”、键“command.1”到“command.16”（每个名称为 1 到 40 个字符）以及文件 { $file }
+extension-error-commands = 命令需要“api = 1”、键“command.1”到“command.16”（每个名称为 1 到 40 个字符且不含引号）以及文件 { $file }
 extension-error-clash = “{ $name }”已被使用；此项未加载
 extension-error-claimed = “{ $name }”使用内置语言已处理的文件类型；此项未加载
 extension-error-more = 以及另外 { $count } 个问题

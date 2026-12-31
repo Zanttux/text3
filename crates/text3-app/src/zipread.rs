@@ -232,11 +232,11 @@ fn check_kind(c: &Central<'_>, path: &str, dir: bool) -> Result<(), Refused> {
     Ok(())
 }
 
-/// Files with room of their own: those `is` names share `max` unpacked
-/// bytes and take none of [`MAX_TOTAL`].
+/// A file with room of its own: the one `pick` names, of all the files in
+/// the archive, has `max` unpacked bytes and takes none of [`MAX_TOTAL`].
 #[derive(Debug, Clone, Copy)]
 pub struct Apart {
-    pub is: fn(&str) -> bool,
+    pub pick: fn(&[&str]) -> Option<String>,
     pub max: usize,
 }
 
@@ -249,7 +249,7 @@ pub fn read(
     read_apart(d, None, check)
 }
 
-/// [`read`] with the files of `apart` counted on their own. Every other
+/// [`read`] with the file of `apart` counted on its own. Every other
 /// check holds for them too.
 pub fn read_apart(
     d: &[u8],
@@ -287,7 +287,13 @@ pub fn read_apart(
     records.sort_by_key(|c| c.offset);
     let mut next = 0;
     let mut total = 0;
-    let mut total_apart = 0;
+    let own_path = apart.and_then(|a| {
+        let names = records
+            .iter()
+            .filter_map(|c| std::str::from_utf8(c.name).ok());
+        let files: Vec<&str> = names.filter(|n| !n.ends_with('/')).collect();
+        Some(((a.pick)(&files)?, a.max))
+    });
     let mut out = Vec::with_capacity(count);
     for c in &records {
         if c.offset != next {
@@ -304,8 +310,9 @@ pub fn read_apart(
         };
         check_kind(c, path, dir)?;
         check(path, dir)?;
-        let own = apart.filter(|a| !dir && (a.is)(path));
-        let left = own.map_or(MAX_TOTAL - total, |a| a.max - total_apart);
+        // Two entries of one name are refused by `check`.
+        let own = own_path.as_ref().filter(|(p, _)| !dir && p == path);
+        let left = own.map_or(MAX_TOTAL - total, |(_, max)| *max);
         let over = || match own {
             Some(_) => Refused::Apart(path.to_owned()),
             None => Refused::TooBig,
@@ -331,9 +338,8 @@ pub fn read_apart(
         if data.len() != c.size || crc32fast::hash(&data) != c.crc || (dir && !data.is_empty()) {
             return Err(Refused::Damaged);
         }
-        match own {
-            Some(_) => total_apart += data.len(),
-            None => total += data.len(),
+        if own.is_none() {
+            total += data.len();
         }
         out.push(Entry {
             path: path.to_owned(),

@@ -1374,15 +1374,32 @@ fn the_module_and_the_other_files_have_their_own_limits() {
     // Room the module leaves is not room for other files, nor the reverse.
     let data = zip(&[base(), stored("README", &over), stored(MODULE, WASM)]);
     assert_eq!(Home::new().refused(&data), TOO_BIG);
-    // One module's room for an archive, not one for each folder in it.
-    let data = zip(&[
-        stored("demo/package.toml", MANIFEST_1),
-        stored("demo/code/commands.wasm", &module(MAX_MODULE)),
-        stored("other/code/commands.wasm", b"x"),
-    ]);
+}
+
+/// Only the package's own module has that room: a file of the same name
+/// elsewhere in an archive is counted with the other files.
+#[test]
+fn only_the_package_s_own_module_has_its_own_room() {
+    let own = |n: usize| stored("demo/code/commands.wasm", &vec![0x61; n]);
+    let other = |n: usize| stored("other/code/commands.wasm", &vec![0x61; n]);
+    let manifest = || stored("demo/package.toml", MANIFEST_1);
+    for entries in [
+        [manifest(), own(MAX_MODULE), other(1)],
+        [manifest(), other(MAX_MODULE + 1), own(MAX_MODULE)],
+    ] {
+        let home = Home::new();
+        drop(
+            home.prepare(&home.archive("demo.zip", &zip(&entries)))
+                .unwrap(),
+        );
+    }
+    // Past the room of the other files it is the archive that is too large.
+    let data = zip(&[manifest(), own(1), other(MAX_TOTAL)]);
+    assert_eq!(Home::new().refused(&data), TOO_BIG);
+    let data = zip(&[manifest(), other(1), own(MAX_MODULE + 1)]);
     assert_eq!(
         Home::new().refused(&data),
-        Error::Refused(Refused::Apart("other/code/commands.wasm".into()))
+        Error::Refused(Refused::Apart("demo/code/commands.wasm".into()))
     );
 }
 

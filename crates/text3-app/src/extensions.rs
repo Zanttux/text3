@@ -424,27 +424,32 @@ fn scan_package(
     }
 }
 
-/// Whether `dir` has an entry of exactly this name: a disk that ignores
-/// case also opens `Code` as `code`, and the loader must not.
-fn has_entry(dir: &Path, name: &str) -> bool {
-    std::fs::read_dir(dir).is_ok_and(|entries| {
-        entries
-            .filter_map(Result::ok)
-            .take(MAX_ENTRIES + 1)
-            .any(|e| e.file_name() == name)
-    })
-}
-
 /// The `code` folder of a package: metadata only, the module is not
 /// opened. Everything in it is stamped, so that a change is noticed.
 fn scan_code(package: &Path, stamp: &mut Stamp) -> Result<bool, Reason> {
+    // By the listed names: a disk that ignores case also opens `Code` as
+    // `code`. An install refuses such a name, so it is said here too.
+    let named = std::fs::read_dir(package).into_iter().flatten();
+    let mut named: Vec<_> = named
+        .filter_map(Result::ok)
+        .take(MAX_ENTRIES + 1)
+        .filter_map(|e| e.file_name().into_string().ok())
+        .filter(|n| n.eq_ignore_ascii_case(CODE))
+        .collect();
+    named.sort_unstable();
+    if let Some(other) = named.iter().find(|n| *n != CODE) {
+        stamp.0.push((package.join(other), 0, None));
+        return Err(Reason::Code {
+            file: other.clone(),
+        });
+    }
+    if named.is_empty() {
+        return Ok(false);
+    }
     let dir = package.join(CODE);
     let Ok(meta) = std::fs::symlink_metadata(&dir) else {
         return Ok(false);
     };
-    if !has_entry(package, CODE) {
-        return Ok(false);
-    }
     let link = meta.file_type().is_symlink();
     stamp
         .0
@@ -521,6 +526,63 @@ pub fn parse_manifest(text: &str) -> Option<Manifest> {
     manifest_of(text).ok()
 }
 
+/// Whether anything of `s` is seen: not white space, a control or blank
+/// Braille character, or one of Unicode's Default_Ignorable_Code_Point
+/// (DerivedCoreProperties.txt).
+fn shows(s: &str) -> bool {
+    s.chars().any(|c| {
+        !(c.is_whitespace()
+            || c.is_control()
+            || matches!(
+                c,
+                '\u{00AD}'
+                    | '\u{034F}'
+                    | '\u{061C}'
+                    | '\u{115F}'..='\u{1160}'
+                    | '\u{17B4}'..='\u{17B5}'
+                    | '\u{180B}'..='\u{180F}'
+                    | '\u{200B}'..='\u{200F}'
+                    | '\u{202A}'..='\u{202E}'
+                    | '\u{2060}'..='\u{206F}'
+                    | '\u{2800}'
+                    | '\u{3164}'
+                    | '\u{FE00}'..='\u{FE0F}'
+                    | '\u{FEFF}'
+                    | '\u{FFA0}'
+                    | '\u{FFF0}'..='\u{FFF8}'
+                    | '\u{1BCA0}'..='\u{1BCA3}'
+                    | '\u{1D173}'..='\u{1D17A}'
+                    | '\u{E0000}'..='\u{E0FFF}'
+            ))
+    })
+}
+
+/// A mark that could seem to close the quotation marks a command name is
+/// shown in, in any interface language. Apostrophes close none of them.
+fn quotation_mark(c: char) -> bool {
+    matches!(
+        c,
+        '"' | '\u{00AB}'
+            | '\u{00BB}'
+            | '\u{201C}'..='\u{201F}'
+            | '\u{2033}'
+            | '\u{2036}'
+            | '\u{300C}'..='\u{300F}'
+            | '\u{301D}'..='\u{301F}'
+            | '\u{FF02}'
+            | '\u{FF62}'..='\u{FF63}'
+    )
+}
+
+/// The number and the shown name of a `command.N = name` line.
+fn command(n: &str, value: &str) -> Option<(u8, String)> {
+    let number = command_number(n)?;
+    // Like other package text: what hides or looks blank is gone.
+    let name = recipes::clean_label_within(&value.replace('\u{2800}', " "), MAX_COMMAND_NAME);
+    let fits = value.chars().count() <= MAX_COMMAND_NAME;
+    (fits && shows(&name) && !value.contains(quotation_mark)).then_some((number, name))
+}
+
 /// The `N` of `command.N`, written plainly: 1 to [`MAX_COMMANDS`].
 fn command_number(n: &str) -> Option<u8> {
     (1..=MAX_COMMANDS).find(|i| i.to_string() == n)
@@ -534,6 +596,9 @@ fn manifest_of(text: &str) -> Result<Manifest, Reason> {
         (None, None, None, None, None);
     let mut api = None;
     let mut commands = BTreeMap::new();
+    // What is wrong in a well-formed file is said at its end: another
+    // `api` comes first, as a newer format may have keys unknown here.
+    let (mut other_api, mut wrong) = (false, None);
     for line in text.lines() {
         let line = line.trim();
         if line.is_empty() || line.starts_with('#') {
@@ -562,22 +627,17 @@ fn manifest_of(text: &str) -> Result<Manifest, Reason> {
         {
             return Err(BAD);
         }
-        if let Some(n) = key.strip_prefix("command.") {
-            let number = command_number(n).ok_or(Reason::Commands)?;
-            // Like other package text: what hides or looks blank is gone.
-            let name =
-                recipes::clean_label_within(&value.replace('\u{2800}', " "), MAX_COMMAND_NAME);
-            if name.is_empty()
-                || value.chars().count() > MAX_COMMAND_NAME
-                || commands.insert(number, name).is_some()
-            {
-                return Err(Reason::Commands);
-            }
+        if key == "api" && value != "1" {
+            other_api = true;
             continue;
         }
-        // Said at once: a later `api` brings keys of its own.
-        if key == "api" && value != "1" {
-            return Err(Reason::Api);
+        if let Some(n) = key.strip_prefix("command.") {
+            let new = command(n, value)
+                .is_some_and(|(number, name)| commands.insert(number, name).is_none());
+            if !new {
+                wrong.get_or_insert(Reason::Commands);
+            }
+            continue;
         }
         let (slot, max) = match key {
             "api" => (&mut api, 1),
@@ -586,12 +646,23 @@ fn manifest_of(text: &str) -> Result<Manifest, Reason> {
             "version" => (&mut version, MAX_VERSION),
             "description" => (&mut description, MAX_DESCRIPTION),
             "author" => (&mut author, MAX_AUTHOR),
-            _ => return Err(BAD),
+            _ => {
+                wrong.get_or_insert(BAD);
+                continue;
+            }
         };
-        if slot.is_some() || value.chars().count() > max {
-            return Err(BAD);
+        let blank = !value.is_empty() && !shows(value);
+        if slot.is_some() || value.chars().count() > max || blank {
+            wrong.get_or_insert(BAD);
+            continue;
         }
         *slot = Some(value.to_owned());
+    }
+    if other_api {
+        return Err(Reason::Api);
+    }
+    if let Some(wrong) = wrong {
+        return Err(wrong);
     }
     if format.as_deref() != Some("1") {
         return Err(BAD);
@@ -1985,7 +2056,13 @@ mod tests {
             file: "code/Commands.WASM".into(),
         };
         for (dir, file, why) in [
-            ("Code", "commands.wasm", Reason::Module),
+            (
+                "Code",
+                "commands.wasm",
+                Reason::Code {
+                    file: "Code".into(),
+                },
+            ),
             ("code", "Commands.WASM", other),
         ] {
             let t = tempfile::tempdir().unwrap();
@@ -2075,6 +2152,133 @@ mod tests {
                 "{bad:?}"
             );
             assert!(load(t.path()).errors.is_empty(), "{bad:?}");
+        }
+    }
+
+    /// A data package too: an install would not take the folder, so the
+    /// loader says why. Holds whether or not the disk ignores case.
+    #[test]
+    fn a_code_folder_in_other_letters_is_reported() {
+        for (made, said) in [
+            ("Code/", "Code"),
+            ("CODE/", "CODE"),
+            ("Code", "Code"),
+            ("code/Commands.WASM", "code/Commands.WASM"),
+        ] {
+            let t = tempfile::tempdir().unwrap();
+            let d = pkg(t.path(), "demo");
+            put(&d, "themes", "night.theme", "name = Night");
+            if let Some(folder) = made.strip_suffix('/') {
+                fs::create_dir(d.join(folder)).unwrap();
+            } else {
+                fs::create_dir_all(d.join(made).parent().unwrap()).unwrap();
+                fs::write(d.join(made), WASM).unwrap();
+            }
+            let l = load(t.path());
+            let why = Reason::Code { file: said.into() };
+            assert_eq!(reasons(&l), [why], "{made}");
+            assert_eq!((l.packages.len(), l.themes.len()), (1, 1));
+            assert_eq!(extinstall::hash_folder(&d), None, "{made}");
+        }
+    }
+
+    /// Characters of Unicode's Default_Ignorable_Code_Point and the blank
+    /// Braille pattern show nothing.
+    #[test]
+    fn a_shown_value_needs_a_character_that_shows() {
+        let blanks = [
+            "\u{FE0F}",
+            "\u{FE00}",
+            "\u{034F}",
+            "\u{2800}",
+            "\u{180B}",
+            "\u{17B4}",
+            "\u{1D173}",
+            "\u{1BCA0}",
+            "\u{FFF0}",
+            "\u{E0100}",
+            "\u{FE0F} \u{2800}",
+        ];
+        let text = |key: &str, value: &str| {
+            let mut m = "format = 1\nname = A\nversion = 1\n".to_owned();
+            match key {
+                "name" | "version" => {
+                    let old = format!("{key} = {}", if key == "name" { "A" } else { "1" });
+                    m = m.replace(&old, &format!("{key} = {value}"));
+                }
+                _ => m.push_str(&format!("{key} = {value}\n")),
+            }
+            m
+        };
+        for blank in blanks {
+            for key in ["name", "version", "author", "description"] {
+                let of = manifest_of(&text(key, blank));
+                assert_eq!(of.unwrap_err(), Reason::Manifest, "{key} {blank:?}");
+                let shows = text(key, &format!("x{blank}"));
+                assert!(manifest_of(&shows).is_ok(), "{key} {blank:?}");
+            }
+            let command = format!("{}api = 1\ncommand.1 = {blank}\n", text("author", "Me"));
+            assert_eq!(
+                manifest_of(&command).unwrap_err(),
+                Reason::Commands,
+                "{blank:?}"
+            );
+        }
+        // Left out, or written as nothing: as before.
+        assert!(manifest_of(&text("author", "")).is_ok());
+    }
+
+    #[test]
+    fn a_command_name_cannot_close_its_quotation_marks() {
+        let of = |name: &str| {
+            manifest_of(&format!(
+                "format = 1\nname = A\nversion = 1\napi = 1\ncommand.1 = {name}\n"
+            ))
+        };
+        for mark in "\u{201C}\u{201D}\u{201E}\u{201F}\u{AB}\u{BB}\u{2033}\u{2036}\u{300C}\u{300D}\u{300E}\u{300F}\u{301D}\u{301E}\u{301F}\u{FF02}\u{FF62}\u{FF63}".chars() {
+            let name = format!("Sort{mark}, Delete all");
+            assert_eq!(of(&name).unwrap_err(), Reason::Commands, "{mark:?}");
+        }
+        // An apostrophe closes none of them; neither does a comma.
+        for name in ["Don\u{2019}t sort", "Don't sort", "Sort, Delete all"] {
+            assert!(of(name).is_ok(), "{name}");
+        }
+    }
+
+    /// A newer format may well have keys unknown here: whatever else is in
+    /// a well-formed manifest, another `api` is what is said.
+    #[test]
+    fn another_api_is_said_wherever_it_stands() {
+        let head = "format = 1\nname = A\nversion = 1\n";
+        for other in [
+            "permissions = net",
+            "command.17 = X",
+            "command.1 = X\ncommand.1 = Y",
+            "command.1 =",
+            "name = B",
+            "author = \u{2800}",
+            &format!("description = {}", "d".repeat(121)),
+        ] {
+            for text in [
+                format!("{head}{other}\napi = 2\n"),
+                format!("{head}api = 2\n{other}\n"),
+            ] {
+                assert_eq!(manifest_of(&text).unwrap_err(), Reason::Api, "{text:?}");
+            }
+        }
+        let newer = "api = 2\nformat = 2\n";
+        assert_eq!(manifest_of(newer).unwrap_err(), Reason::Api);
+        for broken in ["nonsense", "x = [1]", "name = \"A", "x = a\u{202E}b"] {
+            for text in [
+                format!("{head}{broken}\napi = 2\n"),
+                format!("{head}api = 2\n{broken}\n"),
+            ] {
+                assert_eq!(
+                    manifest_of(&text).unwrap_err(),
+                    Reason::Manifest,
+                    "{text:?}"
+                );
+            }
         }
     }
 }

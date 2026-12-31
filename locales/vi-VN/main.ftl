@@ -1082,6 +1082,7 @@ extension-install-description = Mô tả: { $description }
 extension-install-contents = Ngôn ngữ: { $languages }, chủ đề: { $themes }, công thức: { $recipes }
 extension-install-data-only = Chỉ chứa dữ liệu. Không chạy mã nào.
 extension-install-commands = Lệnh: { $names }
+extension-command-name = “{ $name }”
 extension-code-unavailable = Phiên bản Text³ này không chạy mã của tiện ích mở rộng nên các lệnh của tiện ích không dùng được.
 extension-install-hash = SHA-256
 extension-replace-installed = Đã cài: phiên bản { $version }
@@ -1114,7 +1115,7 @@ extension-error-recipe = { $file } không phải văn bản UTF-8 tối đa { $m
 extension-error-module = { $file } bị thiếu hoặc lớn hơn { $max } MB
 extension-error-wasm = { $file } không phải là mô-đun WebAssembly
 extension-error-api = package.toml yêu cầu một “api” mà phiên bản Text³ này không có
-extension-error-commands = các lệnh cần “api = 1”, các khóa từ “command.1” đến “command.16”, mỗi khóa có tên từ 1 đến 40 ký tự, và tệp { $file }
+extension-error-commands = các lệnh cần “api = 1”, các khóa từ “command.1” đến “command.16”, mỗi khóa có tên từ 1 đến 40 ký tự và không có dấu ngoặc kép, và tệp { $file }
 extension-error-clash = “{ $name }” đã được dùng; mục này không được tải
 extension-error-claimed = “{ $name }” dùng loại tệp mà một ngôn ngữ tích hợp đã xử lý; mục này không được tải
 extension-error-more = và { $count } vấn đề nữa

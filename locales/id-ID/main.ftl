@@ -1082,6 +1082,7 @@ extension-install-description = Deskripsi: { $description }
 extension-install-contents = Bahasa: { $languages }, tema: { $themes }, resep: { $recipes }
 extension-install-data-only = Isinya hanya data. Tidak ada kode yang dijalankan.
 extension-install-commands = Perintah: { $names }
+extension-command-name = “{ $name }”
 extension-code-unavailable = Versi Text³ ini tidak menjalankan kode ekstensi, sehingga perintahnya tidak tersedia.
 extension-install-hash = SHA-256
 extension-replace-installed = Terpasang: versi { $version }
@@ -1114,7 +1115,7 @@ extension-error-recipe = { $file } bukan teks UTF-8 berukuran paling besar { $ma
 extension-error-module = { $file } tidak ada atau lebih besar dari { $max } MB
 extension-error-wasm = { $file } bukan modul WebAssembly
 extension-error-api = package.toml meminta “api” yang tidak dimiliki versi Text³ ini
-extension-error-commands = perintah memerlukan “api = 1”, kunci “command.1” sampai “command.16” yang masing-masing bernama 1 hingga 40 karakter, dan berkas { $file }
+extension-error-commands = perintah memerlukan “api = 1”, kunci “command.1” sampai “command.16” yang masing-masing bernama 1 hingga 40 karakter tanpa tanda kutip, dan berkas { $file }
 extension-error-clash = “{ $name }” sudah dipakai; yang ini tidak dimuat
 extension-error-claimed = “{ $name }” memakai jenis berkas yang sudah ditangani bahasa bawaan; yang ini tidak dimuat
 extension-error-more = dan { $count } masalah lagi

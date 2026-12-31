@@ -90,7 +90,7 @@ author = Optional, up to 60 characters
 ```
 
 `format`, `name` (1 to 40 characters) and `version` (up to 20) are
-required. Besides the keys of [text commands](#text-commands-not-usable-yet),
+required. A value that is written must have a character that shows. Besides the keys of [text commands](#text-commands-not-usable-yet),
 any other key is an error, so a manifest cannot name paths, addresses or
 programs, or ask for a permission.
 
@@ -124,7 +124,8 @@ my-pack/
 
 - `api = 1` is the only version. Another value is refused.
 - `command.1` to `command.16` are the command names, in English, 1 to 40
-  characters. The number is what the module is given to say which command
+  characters, without quotation marks of any kind (an apostrophe is
+  fine). The number is what the module is given to say which command
   was chosen. Each number is used once; numbers may be left out.
 - The code is one WebAssembly module, `code/commands.wasm`, at most 4 MB.
   Nothing else may be in `code`.

@@ -1122,6 +1122,7 @@ extension-install-description = Kuvaus: { $description }
 extension-install-contents = Kielet: { $languages }, teemat: { $themes }, reseptit: { $recipes }
 extension-install-data-only = Sisältää vain dataa. Koodia ei suoriteta.
 extension-install-commands = Komennot: { $names }
+extension-command-name = ”{ $name }”
 extension-code-unavailable = Tämä Text³:n versio ei suorita laajennusten koodia, joten laajennuksen komennot eivät ole käytettävissä.
 extension-install-hash = SHA-256
 extension-replace-installed = Asennettu: versio { $version }
@@ -1154,7 +1155,7 @@ extension-error-recipe = { $file } ei ole UTF-8-tekstiä, jonka koko on enintä�
 extension-error-module = { $file } puuttuu tai on suurempi kuin { $max } Mt
 extension-error-wasm = { $file } ei ole WebAssembly-moduuli
 extension-error-api = package.toml pyytää sellaista ”api”-versiota, jota tässä Text³:n versiossa ei ole
-extension-error-commands = komennot vaativat rivin ”api = 1”, avaimet ”command.1”–”command.16”, kullakin 1–40 merkin nimi, ja tiedoston { $file }
+extension-error-commands = komennot vaativat rivin ”api = 1”, avaimet ”command.1”–”command.16”, kullakin 1–40 merkin nimi ilman lainausmerkkejä, ja tiedoston { $file }
 extension-error-clash = ”{ $name }” on jo käytössä; tätä ei ladattu
 extension-error-claimed = ”{ $name }” käyttää tiedostotyyppejä, jotka sisäänrakennettu kieli jo hoitaa; tätä ei ladattu
 extension-error-more = ja { $count } muuta ongelmaa

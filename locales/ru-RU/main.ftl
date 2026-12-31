@@ -1173,6 +1173,7 @@ extension-install-description = Описание: { $description }
 extension-install-contents = Языки: { $languages }, темы: { $themes }, рецепты: { $recipes }
 extension-install-data-only = Содержит только данные. Код не выполняется.
 extension-install-commands = Команды: { $names }
+extension-command-name = «{ $name }»
 extension-code-unavailable = Эта версия Text³ не выполняет код расширений, поэтому команды расширения недоступны.
 extension-install-hash = SHA-256
 extension-replace-installed = Установлено: версия { $version }
@@ -1205,7 +1206,7 @@ extension-error-recipe = { $file } не является текстом UTF-8 р
 extension-error-module = файл { $file } отсутствует или больше { $max } МБ
 extension-error-wasm = { $file } не является модулем WebAssembly
 extension-error-api = package.toml запрашивает «api», которого нет в этой версии Text³
-extension-error-commands = для команд нужны «api = 1», ключи от «command.1» до «command.16» с названием от 1 до 40 символов у каждого и файл { $file }
+extension-error-commands = для команд нужны «api = 1», ключи от «command.1» до «command.16» с названием от 1 до 40 символов без кавычек у каждого и файл { $file }
 extension-error-clash = «{ $name }» уже используется; этот не загружен
 extension-error-claimed = «{ $name }» использует типы файлов, которые уже обрабатывает встроенный язык; этот не загружен
 extension-error-more = и ещё проблем: { $count }

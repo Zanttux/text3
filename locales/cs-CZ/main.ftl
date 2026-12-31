@@ -1173,6 +1173,7 @@ extension-install-description = Popis: { $description }
 extension-install-contents = Jazyky: { $languages }, motivy: { $themes }, recepty: { $recipes }
 extension-install-data-only = Obsahuje pouze data. Žádný kód se nespouští.
 extension-install-commands = Příkazy: { $names }
+extension-command-name = „{ $name }“
 extension-code-unavailable = Tato verze Text³ nespouští kód rozšíření, takže jeho příkazy nejsou k dispozici.
 extension-install-hash = SHA-256
 extension-replace-installed = Nainstalováno: verze { $version }
@@ -1205,7 +1206,7 @@ extension-error-recipe = { $file } není text UTF-8 o velikosti nejvýše { $max
 extension-error-module = { $file } chybí nebo je větší než { $max } MB
 extension-error-wasm = { $file } není modul WebAssembly
 extension-error-api = package.toml požaduje „api“, které tato verze Text³ nemá
-extension-error-commands = příkazy vyžadují „api = 1“, klíče „command.1“ až „command.16“, každý s názvem o 1 až 40 znacích, a soubor { $file }
+extension-error-commands = příkazy vyžadují „api = 1“, klíče „command.1“ až „command.16“, každý s názvem o 1 až 40 znacích bez uvozovek, a soubor { $file }
 extension-error-clash = „{ $name }“ se už používá; tento nebyl načten
 extension-error-claimed = „{ $name }“ používá typy souborů, které už zpracovává vestavěný jazyk; tento nebyl načten
 extension-error-more = a dalších problémů: { $count }

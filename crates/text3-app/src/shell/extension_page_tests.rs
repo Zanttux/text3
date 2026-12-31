@@ -524,13 +524,13 @@ fn a_package_with_commands_says_so_on_the_page() {
     let lines = "Languages: 1, themes: 1, recipes: 1\n\
                  This version of Text³ does not run extension code, so its commands are \
                  not available.\n\
-                 Commands: Shout";
+                 Commands: “Shout”";
     let (_, row) = find(&update, Role::CheckBox, "Demo");
     assert_eq!(
         row.description().unwrap(),
         format!("Version 2.5\n{lines}\nSHA-256 {}", grouped(&hash))
     );
-    assert!(shows(&update, "Commands: Shout"));
+    assert!(shows(&update, "Commands: “Shout”"));
     assert_eq!(h.languages(), ["Lang-demo"], "the data works");
     let update = h.click(Role::CheckBox, "Demo");
     let (_, row) = find(&update, Role::CheckBox, "Demo");

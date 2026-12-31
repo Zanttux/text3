@@ -1119,6 +1119,7 @@ extension-install-description = Açıklama: { $description }
 extension-install-contents = Diller: { $languages }, temalar: { $themes }, tarifler: { $recipes }
 extension-install-data-only = Yalnızca veri içerir. Hiçbir kod çalıştırılmaz.
 extension-install-commands = Komutlar: { $names }
+extension-command-name = “{ $name }”
 extension-code-unavailable = Text³’ün bu sürümü uzantı kodu çalıştırmadığından uzantının komutları kullanılamıyor.
 extension-install-hash = SHA-256
 extension-replace-installed = Yüklü: sürüm { $version }
@@ -1151,7 +1152,7 @@ extension-error-recipe = { $file }, en çok { $max } KB boyutunda UTF-8 metni de
 extension-error-module = { $file } eksik veya { $max } MB’den büyük
 extension-error-wasm = { $file } bir WebAssembly modülü değil
 extension-error-api = package.toml, Text³’ün bu sürümünde bulunmayan bir “api” istiyor
-extension-error-commands = komutlar için “api = 1”, her biri 1 ile 40 karakter arasında ada sahip “command.1” ile “command.16” arası anahtarlar ve { $file } dosyası gerekir
+extension-error-commands = komutlar için “api = 1”, her biri 1 ile 40 karakter arasında tırnak işareti içermeyen ada sahip “command.1” ile “command.16” arası anahtarlar ve { $file } dosyası gerekir
 extension-error-clash = “{ $name }” zaten kullanılıyor; bu yüklenmedi
 extension-error-claimed = “{ $name }”, yerleşik bir dilin zaten işlediği dosya türlerini kullanıyor; bu yüklenmedi
 extension-error-more = ve { $count } sorun daha

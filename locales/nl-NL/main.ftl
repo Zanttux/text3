@@ -1111,6 +1111,7 @@ extension-install-description = Beschrijving: { $description }
 extension-install-contents = Talen: { $languages }, thema’s: { $themes }, recepten: { $recipes }
 extension-install-data-only = Bevat alleen gegevens. Er wordt geen code uitgevoerd.
 extension-install-commands = Opdrachten: { $names }
+extension-command-name = “{ $name }”
 extension-code-unavailable = Deze versie van Text³ voert geen code van extensies uit, dus de opdrachten zijn niet beschikbaar.
 extension-install-hash = SHA-256
 extension-replace-installed = Geïnstalleerd: versie { $version }
@@ -1143,7 +1144,7 @@ extension-error-recipe = { $file } is geen UTF-8-tekst van hoogstens { $max } KB
 extension-error-module = { $file } ontbreekt of is groter dan { $max } MB
 extension-error-wasm = { $file } is geen WebAssembly-module
 extension-error-api = package.toml vraagt om een ‘api’ die deze versie van Text³ niet heeft
-extension-error-commands = opdrachten vereisen ‘api = 1’, de sleutels ‘command.1’ tot en met ‘command.16’, elk met een naam van 1 tot 40 tekens, en het bestand { $file }
+extension-error-commands = opdrachten vereisen ‘api = 1’, de sleutels ‘command.1’ tot en met ‘command.16’, elk met een naam van 1 tot 40 tekens zonder aanhalingstekens, en het bestand { $file }
 extension-error-clash = “{ $name }” is al in gebruik; deze is niet geladen
 extension-error-claimed = “{ $name }” gebruikt bestandstypen die een ingebouwde taal al afhandelt; deze is niet geladen
 extension-error-more = en nog { $count } problemen

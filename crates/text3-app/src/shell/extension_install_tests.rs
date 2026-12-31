@@ -578,11 +578,11 @@ fn code_package(h: &Harness, version: &str, manifest_tail: &str) -> std::path::P
 #[test]
 fn a_package_with_commands_says_their_names_and_that_they_are_not_available() {
     let mut h = Harness::new();
-    let tail = "api = 1\ncommand.2 = Whisper\ncommand.1 = Shout\n";
+    let tail = "api = 1\ncommand.2 = Sort, Delete all\ncommand.1 = Shout\n";
     let source = code_package(&h, "1", tail);
     let update = h.choose(Source::Folder(source.clone()));
     let (_, body) = dialog(&update).expect("a dialog");
-    let names = "Commands: Shout, Whisper";
+    let names = "Commands: “Shout”, “Sort, Delete all”";
     assert!(body.contains(&format!("{NO_RUN}\n{names}\n")), "{body}");
     assert!(!body.contains("No code is run"), "{body}");
     for line in [NO_RUN, names] {
@@ -599,7 +599,7 @@ fn a_package_with_commands_says_their_names_and_that_they_are_not_available() {
     let update = h.choose(Source::Folder(source));
     let (_, body) = dialog(&update).expect("a dialog");
     assert!(
-        body.contains(&format!("{NO_RUN}\nCommands: Hum\n")),
+        body.contains(&format!("{NO_RUN}\nCommands: “Hum”\n")),
         "{body}"
     );
 }
@@ -640,7 +640,7 @@ fn a_package_whose_code_does_not_fit_is_said_why() {
             "code/commands.wasm",
             WASM,
             "commands need “api = 1”, keys “command.1” to “command.16” with a name of \
-             1 to 40 characters each, and the file code/commands.wasm",
+             1 to 40 characters each, without quotation marks, and the file code/commands.wasm",
         ),
         (
             "api = 1\ncommand.1 = X\n",

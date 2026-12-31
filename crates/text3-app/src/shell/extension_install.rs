@@ -260,7 +260,10 @@ impl Shell {
         let names: Vec<String> = m
             .commands
             .iter()
-            .map(|(_, name)| package_text(name))
+            .map(|(_, name)| {
+                let name = package_text(name).into();
+                self.t("extension-command-name", &[("name", name)])
+            })
             .collect();
         (!names.is_empty()).then(|| {
             [

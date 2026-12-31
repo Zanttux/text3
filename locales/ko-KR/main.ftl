@@ -1082,6 +1082,7 @@ extension-install-description = 설명: { $description }
 extension-install-contents = 언어: { $languages }, 테마: { $themes }, 레시피: { $recipes }
 extension-install-data-only = 데이터만 들어 있습니다. 코드는 실행되지 않습니다.
 extension-install-commands = 명령: { $names }
+extension-command-name = “{ $name }”
 extension-code-unavailable = 이 버전의 Text³는 확장 코드를 실행하지 않으므로 해당 명령을 사용할 수 없습니다.
 extension-install-hash = SHA-256
 extension-replace-installed = 설치됨: 버전 { $version }
@@ -1114,7 +1115,7 @@ extension-error-recipe = { $file }은(는) { $max }KB 이하의 UTF-8 텍스트�
 extension-error-module = { $file } 파일이 없거나 { $max } MB보다 큽니다
 extension-error-wasm = { $file } 파일은 WebAssembly 모듈이 아닙니다
 extension-error-api = package.toml이 요청하는 “api”는 이 버전의 Text³에 없습니다
-extension-error-commands = 명령에는 “api = 1”, 각각 1~40자의 이름을 가진 “command.1”~“command.16” 키, 그리고 { $file } 파일이 필요합니다
+extension-error-commands = 명령에는 “api = 1”, 각각 따옴표가 없는 1~40자의 이름을 가진 “command.1”~“command.16” 키, 그리고 { $file } 파일이 필요합니다
 extension-error-clash = “{ $name }”은(는) 이미 사용 중입니다. 이 항목은 불러오지 않았습니다
 extension-error-claimed = “{ $name }”은(는) 기본 제공 언어가 이미 처리하는 파일 형식을 사용합니다. 이 항목은 불러오지 않았습니다
 extension-error-more = 외 { $count }개의 문제

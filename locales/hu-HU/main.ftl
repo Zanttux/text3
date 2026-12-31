@@ -1111,6 +1111,7 @@ extension-install-description = Leírás: { $description }
 extension-install-contents = Nyelvek: { $languages }, témák: { $themes }, receptek: { $recipes }
 extension-install-data-only = Csak adatokat tartalmaz. Kód nem fut.
 extension-install-commands = Parancsok: { $names }
+extension-command-name = „{ $name }”
 extension-code-unavailable = A Text³ ezen verziója nem futtat bővítménykódot, ezért a bővítmény parancsai nem érhetők el.
 extension-install-hash = SHA-256
 extension-replace-installed = Telepítve: { $version } verzió
@@ -1143,7 +1144,7 @@ extension-error-recipe = { $file } nem legfeljebb { $max } KB méretű UTF-8 sz�
 extension-error-module = a(z) { $file } hiányzik vagy nagyobb, mint { $max } MB
 extension-error-wasm = a(z) { $file } nem WebAssembly-modul
 extension-error-api = a package.toml olyan „api” verziót kér, amely a Text³ ezen verziójában nincs meg
-extension-error-commands = a parancsokhoz „api = 1”, „command.1”–„command.16” kulcsok (mindegyik 1–40 karakteres névvel) és a(z) { $file } fájl szükséges
+extension-error-commands = a parancsokhoz „api = 1”, „command.1”–„command.16” kulcsok (mindegyik 1–40 karakteres, idézőjel nélküli névvel) és a(z) { $file } fájl szükséges
 extension-error-clash = „{ $name }” már használatban van; ez nem lett betöltve
 extension-error-claimed = „{ $name }” olyan fájltípusokat használ, amelyeket már egy beépített nyelv kezel; ez nem lett betöltve
 extension-error-more = és még { $count } probléma

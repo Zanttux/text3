@@ -186,9 +186,27 @@ fn check_code(path: &str, dir: bool) -> Result<(), Refused> {
     }
 }
 
-/// The module of an archive, at its root or in one top folder.
-fn is_module(path: &str) -> bool {
-    path == MODULE || path.split_once('/').is_some_and(|(_, rest)| rest == MODULE)
+/// Where in an archive the package is, given its files: `""` for a
+/// `package.toml` at the root, else the one top folder with one.
+fn package_prefix(files: &[&str]) -> Option<String> {
+    if files.contains(&MANIFEST) {
+        return Some(String::new());
+    }
+    let tops: Vec<&str> = files
+        .iter()
+        .filter_map(|f| f.strip_suffix(MANIFEST)?.strip_suffix('/'))
+        // What macOS's Archive Utility adds beside the folder.
+        .filter(|top| !top.contains('/') && *top != "__MACOSX")
+        .collect();
+    match tops[..] {
+        [top] => Some(format!("{top}/")),
+        _ => None,
+    }
+}
+
+/// The package's own module in an archive.
+fn own_module(files: &[&str]) -> Option<String> {
+    Some(package_prefix(files)? + MODULE)
 }
 
 /// A relative path that means the same, and only itself, everywhere: no
@@ -385,35 +403,32 @@ fn from_archive(path: &Path) -> Result<Option<(String, bool, Files)>, Refused> {
     let data = read_archive(path)?;
     let mut names = Names::default();
     let apart = zipread::Apart {
-        is: is_module,
+        pick: own_module,
         max: MAX_MODULE,
     };
     let entries = zipread::read_apart(&data, Some(apart), |name, dir| {
         check_path(name)?;
         names.add(name, dir)
     })?;
-    let tops: Vec<&str> = entries
-        .iter()
-        .filter(|e| !e.dir)
-        .filter_map(|e| e.path.strip_suffix(MANIFEST)?.strip_suffix('/'))
-        // What macOS's Archive Utility adds beside the folder.
-        .filter(|top| !top.contains('/') && *top != "__MACOSX")
-        .collect();
-    let (id, from_file, prefix) = if entries.iter().any(|e| !e.dir && e.path == MANIFEST) {
-        let name = name_of(path);
-        let stem = match name
-            .len()
-            .checked_sub(4)
-            .and_then(|at| name.split_at_checked(at))
-        {
-            Some((stem, ext)) if ext.eq_ignore_ascii_case(".zip") => stem.to_owned(),
-            _ => name,
-        };
-        (without_copy_number(&stem).to_owned(), true, String::new())
-    } else if let [top] = tops[..] {
-        (top.to_owned(), false, format!("{top}/"))
-    } else {
+    let paths = entries.iter().filter(|e| !e.dir);
+    let paths: Vec<&str> = paths.map(|e| e.path.as_str()).collect();
+    let Some(prefix) = package_prefix(&paths) else {
         return Ok(None);
+    };
+    let (id, from_file) = match prefix.strip_suffix('/') {
+        Some(top) => (top.to_owned(), false),
+        None => {
+            let name = name_of(path);
+            let stem = match name
+                .len()
+                .checked_sub(4)
+                .and_then(|at| name.split_at_checked(at))
+            {
+                Some((stem, ext)) if ext.eq_ignore_ascii_case(".zip") => stem.to_owned(),
+                _ => name,
+            };
+            (without_copy_number(&stem).to_owned(), true)
+        }
     };
     let mut files = Files::new();
     for e in entries {
