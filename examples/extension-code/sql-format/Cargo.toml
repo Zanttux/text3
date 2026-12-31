@@ -1,0 +1,29 @@
+# A Text³ extension's code (ADR 0007): its own workspace, so that the app's
+# build, checks, packaging and dependency list never see it.
+[package]
+name = "sql-format"
+version = "0.1.0"
+edition = "2024"
+rust-version = "1.89"
+license = "MPL-2.0"
+publish = false
+
+[lib]
+crate-type = ["cdylib", "rlib"]
+
+# Nothing: a module is read by whoever installs it.
+[dependencies]
+
+[profile.release]
+# Speed: 4 to 5 times less time in the sandbox than "z", for 16 KB more.
+opt-level = 3
+lto = true
+codegen-units = 1
+panic = "abort"
+strip = true
+
+[workspace]
+
+# The tests run megabytes through every reading.
+[profile.dev]
+opt-level = 2
