@@ -65,7 +65,9 @@ impl Shell {
         let mut held: Option<bool> = None;
         let mut step: Option<bool> = None;
         let scroll_to = self.tab_scroll_to.take();
-        let outer = ui.horizontal(|ui| {
+        // From the top, not centred: a centred row places each part by the
+        // height it has so far, and the first tab stood higher (#1179).
+        let outer = ui.horizontal_top(|ui| {
             ui.spacing_mut().item_spacing.x = 0.0;
             // The scrolling part's width without the arrows.
             let fit_w = (ui.available_width() - NEW_TAB_W).max(0.0);
@@ -162,7 +164,7 @@ impl Shell {
                         area = area.horizontal_scroll_offset(x);
                     }
                     area.show(ui, |ui| {
-                        ui.horizontal(|ui| {
+                        ui.horizontal_top(|ui| {
                             ui.ctx().accesskit_node_builder(ui.unique_id(), |n| {
                                 n.set_role(egui::accesskit::Role::TabList);
                                 n.set_label(strip_l.as_str());
