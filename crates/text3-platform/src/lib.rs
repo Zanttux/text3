@@ -827,16 +827,23 @@ pub fn input_since(since: std::time::Instant) -> Option<bool> {
 /// Wait up to `max` on the main thread, ending as soon as the user presses
 /// a key or a mouse button, scrolls or makes a trackpad gesture; the input is
 /// left for the event loop to deliver. The kinds match what the shell's
-/// `user_input` counts (IME composition arrives as key events). macOS: one wait in AppKit's
-/// event queue (`nextEventMatchingMask:untilDate:inMode:dequeue:NO`) in a
-/// run-loop mode of its own, so no other run-loop work runs meanwhile;
-/// elsewhere, and off the main thread, a plain sleep (#751).
-pub fn wait_for_input(max: std::time::Duration) {
+/// `user_input` counts (IME composition arrives as key events). macOS: a
+/// sleep that looks into AppKit's event queue every millisecond
+/// (`nextEventMatchingMask:untilDate:inMode:dequeue:NO`), in a run-loop mode
+/// of its own, so no other run-loop work runs meanwhile; elsewhere, and off
+/// the main thread, a plain sleep (#751, #1183).
+///
+/// `awake` (macOS): keep the processor awake for the first part of the wait
+/// instead of sleeping, for a frame that must reach the screen soon. When
+/// every core goes idle right after a frame was presented, macOS shows it
+/// later: a typed key took 24 ms to the screen instead of 15 (#1183).
+pub fn wait_for_input(max: std::time::Duration, awake: std::time::Duration) {
     #[cfg(target_os = "macos")]
     if let Some(mtm) = objc2::MainThreadMarker::new() {
-        input_wait::wait(mtm, max);
+        input_wait::wait(mtm, max, awake);
         return;
     }
+    let _ = awake;
     std::thread::sleep(max);
 }
 
@@ -862,18 +869,58 @@ mod input_wait {
             | NSEventMask::Gesture
     }
 
-    pub(super) fn wait(mtm: MainThreadMarker, max: std::time::Duration) {
+    pub(super) fn wait(
+        mtm: MainThreadMarker,
+        max: std::time::Duration,
+        awake: std::time::Duration,
+    ) {
         let app = NSApplication::sharedApplication(mtm);
-        let until = NSDate::dateWithTimeIntervalSinceNow(max.as_secs_f64());
-        // A mode only this wait runs in: AppKit adds its event source to
-        // it; winit's observers and timers stay on the common modes.
+        let now = NSDate::distantPast();
+        // A mode only this wait runs in: winit's observers and timers stay
+        // on the common modes. It holds no source, so the run loop cannot
+        // sleep in it: asked to wait, AppKit called it again and again
+        // until the time was up (#1183). So it is asked not to wait.
         let mode = NSString::from_str("Text3InputWait");
-        let _ = app.nextEventMatchingMask_untilDate_inMode_dequeue(
-            input_mask(),
-            Some(&until),
-            &mode,
-            false,
-        );
+        sleep_unless(max, awake, || {
+            app.nextEventMatchingMask_untilDate_inMode_dequeue(
+                input_mask(),
+                Some(&now),
+                &mode,
+                false,
+            )
+            .is_some()
+        });
+    }
+
+    /// How often the queue is looked into: input waits this long at most.
+    pub(super) const STEP: std::time::Duration = std::time::Duration::from_millis(1);
+
+    /// Sleep for `max`, the first `awake` of it with the processor awake, or
+    /// until `input` says so, asked every [`STEP`].
+    pub(super) fn sleep_unless(
+        max: std::time::Duration,
+        awake: std::time::Duration,
+        mut input: impl FnMut() -> bool,
+    ) {
+        let start = std::time::Instant::now();
+        while !input() {
+            let now = start.elapsed();
+            let left = max.saturating_sub(now);
+            if left.is_zero() {
+                break;
+            }
+            let step = left.min(STEP);
+            if now >= awake {
+                std::thread::sleep(step);
+                continue;
+            }
+            while start.elapsed() < now + step {
+                // Far less power than asking AppKit meanwhile.
+                for _ in 0..32 {
+                    std::hint::spin_loop();
+                }
+            }
+        }
     }
 }
 
@@ -2167,8 +2214,39 @@ mod tests {
     #[test]
     fn waiting_for_input_off_the_main_thread_sleeps() {
         let t = std::time::Instant::now();
-        wait_for_input(std::time::Duration::from_millis(20));
+        wait_for_input(
+            std::time::Duration::from_millis(20),
+            std::time::Duration::ZERO,
+        );
         assert!(t.elapsed() >= std::time::Duration::from_millis(20));
+    }
+
+    /// #1183: the wait sleeps instead of asking again and again, lasts as
+    /// long as asked and ends when input comes.
+    #[cfg(target_os = "macos")]
+    #[test]
+    fn the_wait_for_input_sleeps() {
+        use std::time::{Duration, Instant};
+        let max = Duration::from_millis(20);
+        // Asleep, awake at first, awake longer than the wait.
+        for awake in [0, 7, 60_000].map(Duration::from_millis) {
+            let (t, mut asked) = (Instant::now(), 0);
+            input_wait::sleep_unless(max, awake, || {
+                asked += 1;
+                false
+            });
+            assert!(t.elapsed() >= max);
+            assert!((2..=21).contains(&asked), "asked {asked} times, {awake:?}");
+        }
+
+        let long = Duration::from_secs(60);
+        let (t, mut asked) = (Instant::now(), 0);
+        input_wait::sleep_unless(long, Duration::ZERO, || {
+            asked += 1;
+            asked == 3
+        });
+        assert!(t.elapsed() < long / 2);
+        assert_eq!(asked, 3);
     }
 
     /// #804: the macOS wait ends for every kind of event the shell counts

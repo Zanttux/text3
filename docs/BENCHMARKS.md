@@ -3258,3 +3258,40 @@ took 2–4 ms for the same sizes. The likely cause is therefore that the
 antivirus reads the whole file at each start, at roughly 5 ms per MiB. Not
 separated: which product does it, and whether a signed file would be spared.
 Processor time inside `text3 --version` was about 50 ms.
+
+## macOS: the wait after an input frame (#1183, 2026-12-31)
+Apple M5, macOS 27.2.1, release builds of main 2e83dbe0 and of the change,
+measured in turns.
+
+The wait of D44 (up to a refresh, #751's version) never slept: AppKit was asked
+to wait in a run-loop mode without a source, returned at once and called again.
+Per Page Down in a 140,000-line log (40 keys a round, two rounds, 50 and 300 ms
+between keys; `proc_pid_rusage`):
+
+| | Processor time | Instructions | Energy of the process |
+|---|---|---|---|
+| main | 34–43 ms | 456–825 M | 45–115 mJ |
+| change | 19–22 ms | 29–37 M | 3.2–4.0 mJ |
+
+An earlier round the same morning gave 21–33 mJ for main. Graphics power is not
+in these numbers.
+
+**Sleeping for the whole wait was slower to the screen.** Typing in a
+2000-line file (`editors.py --only type`, 3 runs of 40 keys, median / p95):
+main 15.2 / 31.8 ms, sleeping 24.3 / 28.1 ms. With a busy process on another
+core the sleeping build took 16.2 ms, so the time is lost in macOS's power
+saving after the frame is presented, not in Text³. Neither a time-constraint
+policy for the main thread nor `NSActivityLatencyCritical` nor the task's
+latency tier changed it (23–24 ms). Keeping the processor awake for the first
+part of the wait did (these builds also had #650's trial in them): 2 ms 24.1,
+5 ms 23.2 (both still asking AppKit all the time), 7 ms 14.5, 10 ms 14.1 ms.
+
+The change stays awake for 7 ms once after a key, click or scroll, in a light
+loop that looks into the event queue every millisecond, and sleeps for the
+rest. Final builds, 3 runs each, median / p95 (the display was in its faster
+state in this round):
+
+| | main | change |
+|---|---|---|
+| Typing, 2000 lines | 11.7 / 13.3 ms | 11.9 / 14.2 ms |
+| Page Down, 10 MB | 15.5 / 17.0 ms | 15.1 / 17.4 ms |
