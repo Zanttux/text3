@@ -49,7 +49,7 @@ impl PendingSnapshot {
         Self {
             path: editor.file().map(|f| f.path.clone()),
             encoding: editor.encoding(),
-            base: editor.file().map(|f| f.fingerprint().clone()),
+            base: editor.recovery_base(),
             rope: editor.document().rope().clone(),
         }
     }
@@ -161,7 +161,7 @@ impl Recovery {
     /// so the UI can schedule a repaint.
     pub fn tick(&mut self, editor: &Editor, now: Instant) -> Option<Duration> {
         let doc = editor.document();
-        if !doc.is_dirty() {
+        if !editor.has_unkept_text() {
             self.due = None;
             self.confirmed = None;
             if self.written.take().is_some() {
@@ -187,7 +187,7 @@ impl Recovery {
     /// at this revision).
     pub fn checkpoint_now(&mut self, editor: &Editor) -> bool {
         let doc = editor.document();
-        if !doc.is_dirty() || self.written == Some(doc.revision()) {
+        if !editor.has_unkept_text() || self.written == Some(doc.revision()) {
             return false;
         }
         self.queue(editor);
@@ -198,7 +198,7 @@ impl Recovery {
     /// the snapshot again now, so a crash before the next checkpoint
     /// restores the text under the new path, not the old one.
     pub fn path_changed(&mut self, editor: &Editor) {
-        if editor.document().is_dirty() {
+        if editor.has_unkept_text() {
             self.queue(editor);
         }
     }

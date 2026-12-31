@@ -2,6 +2,7 @@
 
 use std::path::{Path, PathBuf};
 
+use crate::diskcheck::Reload;
 use text3_core::folding::{self, FoldMap};
 use text3_core::lines;
 use text3_core::selection::{self as sel, Selection, Selections};
@@ -121,6 +122,41 @@ impl FileBinding {
     /// The file's state on disk when it was loaded or last saved.
     pub fn fingerprint(&self) -> &Fingerprint {
         &self.fingerprint
+    }
+}
+
+/// One [`Editor::reload`] in the undo history.
+#[derive(Debug)]
+struct ReloadStep {
+    edit: u64,
+    applied: bool,
+    before: (TextEncoding, &'static str, Fingerprint),
+    after: (TextEncoding, &'static str),
+}
+
+/// Where [`Editor::reload`] moved the lines, for what is kept by line
+/// number (bookmarks).
+#[derive(Debug)]
+pub struct MovedLines {
+    /// The first line of the old text that starts after the replaced
+    /// range: it and those below it moved.
+    from: usize,
+    by: isize,
+}
+
+impl MovedLines {
+    /// Where the marked `lines` are now.
+    pub fn apply(&self, lines: &[usize]) -> Vec<usize> {
+        lines
+            .iter()
+            .map(|&l| {
+                if l >= self.from {
+                    l.saturating_add_signed(self.by)
+                } else {
+                    l
+                }
+            })
+            .collect()
     }
 }
 
@@ -312,8 +348,13 @@ pub struct Editor {
     lines_kept: Option<(text3_core::Revision, text3_core::Revision)>,
     /// Closing characters put in while typing (#1132).
     pub(crate) closers: crate::pairs::Closers,
-    /// The bound file was not on disk when this buffer was restored.
+    /// The bound file is not on disk, as last seen.
     missing: bool,
+    /// Reloads that may still be undone or redone (#1190).
+    reloads: Vec<ReloadStep>,
+    /// A reload was undone and the file not saved since: the version before
+    /// it, kept from being saved over the other program's by itself.
+    held: Option<Fingerprint>,
     /// What the last save replaced and wrote, for local history, until
     /// [`Self::take_saved_bytes`].
     saved_bytes: Option<SavedBytes>,
@@ -402,6 +443,8 @@ impl Editor {
             syntax_folds_as_set: false,
             lines_kept: None,
             missing: false,
+            reloads: Vec::new(),
+            held: None,
             saved_bytes: None,
             closers: Default::default(),
         }
@@ -496,6 +539,180 @@ impl Editor {
         }
     }
 
+    /// Text that closing would lose: unsaved changes, or all of it when
+    /// the file is gone (#1190).
+    pub fn has_unkept_text(&self) -> bool {
+        self.doc.is_dirty() || (self.missing && self.doc.len_chars() > 0)
+    }
+
+    /// The file holds the bytes this buffer was read from or saved as,
+    /// perhaps with a new time; also when it had been gone.
+    pub fn found(&mut self, fingerprint: Fingerprint) {
+        self.missing = false;
+        if let Some(f) = &mut self.file
+            && f.fingerprint.same_content(&fingerprint)
+        {
+            f.fingerprint = fingerprint;
+        }
+    }
+
+    /// The file is there again, whatever it holds.
+    pub fn found_changed(&mut self) {
+        self.missing = false;
+    }
+
+    /// An undone [`Self::reload`] that no Save has followed: saving by
+    /// itself would replace the other program's version.
+    pub fn reload_undone(&self) -> bool {
+        self.held.is_some()
+    }
+
+    /// The state on disk a recovery snapshot says its text is based on:
+    /// after an undone reload the one before it, so a restored tab asks
+    /// before replacing the other program's version.
+    pub fn recovery_base(&self) -> Option<Fingerprint> {
+        self.held
+            .clone()
+            .or_else(|| self.file.as_ref().map(|f| f.fingerprint.clone()))
+    }
+
+    /// Take the file's text, one undo step that leaves the buffer saved.
+    /// Carets and folds stay on their text where it is still there, else
+    /// on their line and column. `None` (nothing done) without a file or
+    /// while read-only; `Some(None)` when neither text nor encoding
+    /// differs.
+    pub fn reload(&mut self, reload: Reload) -> Option<Option<MovedLines>> {
+        let file = self.file.as_ref()?;
+        if self.doc.is_read_only() {
+            return None;
+        }
+        let (encoding, fingerprint) = (file.encoding, file.fingerprint.clone());
+        self.missing = false;
+        if reload.change.is_none() && reload.encoding == encoding {
+            self.doc.mark_saved();
+            if let Some(f) = &mut self.file {
+                f.fingerprint = reload.fingerprint;
+            }
+            return Some(None);
+        }
+        let before = self.doc.rope().clone();
+        let range = reload
+            .change
+            .as_ref()
+            .map_or(0..0, |c| c.range.start..c.range.end);
+        let same_text = reload.change.is_none();
+        let tx = reload
+            .change
+            .map_or_else(Transaction::new, Transaction::single);
+        let was = self.newline;
+        self.doc.apply_step(&tx).ok()?;
+        self.doc.mark_saved();
+        let rope = self.doc.rope();
+        let grown = rope.len_chars() as isize - before.len_chars() as isize;
+        let by = rope.len_lines() as isize - before.len_lines() as isize;
+        let moved = |at: usize| {
+            if same_text || (at <= range.start && at < range.end) {
+                at
+            } else if at >= range.end {
+                at.saturating_add_signed(grown)
+            } else {
+                let line = before.char_to_line(at);
+                let col = at - before.line_to_char(line);
+                let line = line.min(rope.len_lines() - 1);
+                let end = sel::line_content_end(rope, line);
+                snap(rope, (rope.line_to_char(line) + col).min(end))
+            }
+        };
+        let primary = self.sels.primary();
+        let items: Vec<Selection> = self
+            .sels
+            .iter()
+            .map(|s| Selection::new(moved(s.anchor), moved(s.head)))
+            .collect();
+        let at = self.sels.iter().position(|s| *s == primary).unwrap_or(0);
+        let end_line = before.char_to_line(range.end);
+        let lines = MovedLines {
+            from: if same_text {
+                usize::MAX
+            } else {
+                end_line + usize::from(before.line_to_char(end_line) < range.end)
+            },
+            by,
+        };
+        let folds: Vec<usize> = self
+            .folds
+            .iter()
+            .map(|&p| before.char_to_line(p.min(before.len_chars())))
+            .collect();
+        let mut folds: Vec<usize> = lines
+            .apply(&folds)
+            .into_iter()
+            .map(|l| rope.line_to_char(l.min(rope.len_lines() - 1)))
+            .collect();
+        folds.dedup();
+        self.sels = Selections::new(items, at, rope.len_chars());
+        self.goal = None;
+        self.folds = folds;
+        self.syntax_folds = None;
+        self.syntax_folds_as_set = false;
+        self.fold_cache = None;
+        self.lines_kept = None;
+        self.newline = preferred_newline_rope(self.doc.rope());
+        if let Some(f) = &mut self.file {
+            f.encoding = reload.encoding;
+            f.fingerprint = reload.fingerprint;
+        }
+        self.untitled_encoding = reload.encoding;
+        if let Some(edit) = self.doc.last_edit() {
+            // Those gone from the history are forgotten.
+            let doc = &self.doc;
+            self.reloads.retain(|r| doc.is_applied(r.edit).is_some());
+            self.reloads.push(ReloadStep {
+                edit,
+                applied: true,
+                before: (encoding, was, fingerprint),
+                after: (reload.encoding, self.newline),
+            });
+        }
+        self.unfold_around_caret();
+        Some(Some(lines))
+    }
+
+    /// After Undo or Redo: a reload stepped over takes its encoding and
+    /// line break along.
+    fn follow_reloads(&mut self) {
+        let mut changed = false;
+        for step in &mut self.reloads {
+            let Some(applied) = self.doc.is_applied(step.edit) else {
+                continue;
+            };
+            if applied == step.applied {
+                continue;
+            }
+            step.applied = applied;
+            let (encoding, newline) = if applied {
+                step.after
+            } else {
+                (step.before.0, step.before.1)
+            };
+            self.newline = newline;
+            self.untitled_encoding = encoding;
+            if let Some(f) = &mut self.file {
+                f.encoding = encoding;
+            }
+            changed = true;
+        }
+        if changed {
+            // Held while any reload stays undone.
+            let doc = &self.doc;
+            self.held = self
+                .reloads
+                .iter()
+                .find(|r| !r.applied && doc.is_applied(r.edit) == Some(false))
+                .map(|r| r.before.2.clone());
+        }
+    }
+
     /// Set the primary selection (char indices, clamped to the text).
     pub fn set_selection(&mut self, anchor: usize, head: usize) {
         let len = self.doc.len_chars();
@@ -557,6 +774,8 @@ impl Editor {
             syntax_folds_as_set: false,
             lines_kept: None,
             missing: false,
+            reloads: Vec::new(),
+            held: None,
             saved_bytes: None,
             closers: Default::default(),
             doc: Document::from_saved_rope(rope),
@@ -982,7 +1201,9 @@ impl Editor {
                 } else {
                     self.doc.redo_carets()
                 };
-                if let Some(c) = carets {
+                self.follow_reloads();
+                // No carets: a reload of the encoding alone, text as it was.
+                if let Some(c) = carets.filter(|c| !c.is_empty()) {
                     let len = self.doc.len_chars();
                     let list = c.into_iter().map(Selection::cursor).collect();
                     self.sels = Selections::new(list, 0, len);
@@ -1982,6 +2203,7 @@ impl Editor {
             }) => {
                 self.doc.mark_saved();
                 self.missing = false;
+                self.held = None;
                 // Only what local history would keep outlives the save.
                 let fits = |b: &Vec<u8>| b.len() as u64 <= text3_io::history::MAX_FILE_BYTES;
                 let saved = SavedBytes {
@@ -2798,6 +3020,70 @@ mod tests {
             fs::read(&path).unwrap(),
             [bytes.as_slice(), b"\r\n"].concat()
         );
+    }
+
+    /// #1190: a reload replaces the changed middle only; carets and folds
+    /// stay on their text, or on their line where it was replaced.
+    #[test]
+    fn a_reload_keeps_carets_and_folds_in_place() {
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("a.txt");
+        let old = "head\nfn a\n    x\nmid\ntail\n";
+        std::fs::write(&path, old).unwrap();
+        let mut ed = Editor::open(&path).unwrap();
+        assert!(ed.toggle_fold(1, 4));
+        ed.set_selection(old.find("ail").unwrap(), old.find("id").unwrap());
+        let new = "head\nfn a\n    x\nMIDDLE\nmore\ntail\n";
+        std::fs::write(&path, new).unwrap();
+        let job = crate::diskcheck::Job {
+            tab: 1,
+            path: path.clone(),
+            encoding: ed.encoding(),
+            fingerprint: text3_io::Fingerprint::from_parts(0, None, 0),
+            revision: ed.document().revision(),
+            text: Some(ed.document().rope().clone()),
+            missing: false,
+        };
+        let crate::diskcheck::Found::Reload(reload) = crate::diskcheck::check(&job) else {
+            panic!("not reloaded");
+        };
+        let moved = ed.reload(reload).unwrap().unwrap();
+        assert_eq!(ed.document().text(), new);
+        assert!(!ed.document().is_dirty());
+        assert!(ed.is_folded(1));
+        let s = ed.selections().primary();
+        // Where its text is still there, and on its line and column where
+        // it was replaced.
+        assert_eq!(s.anchor, new.find("ail").unwrap());
+        assert_eq!(s.head, new.find("IDDLE").unwrap());
+        // "tail" moved down with its mark, the others stay.
+        assert_eq!(moved.apply(&[0, 3, 4]), [0, 3, 5]);
+    }
+
+    /// #1190: two reloads undone and one redone still hold.
+    #[test]
+    fn the_hold_lasts_while_a_reload_stays_undone() {
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("a.txt");
+        std::fs::write(&path, "one").unwrap();
+        let mut ed = Editor::open(&path).unwrap();
+        let base = ed.recovery_base();
+        for text in ["two", "three"] {
+            std::fs::write(&path, text).unwrap();
+            let reload =
+                crate::diskcheck::read_again(&path, ed.encoding(), ed.document().rope()).unwrap();
+            ed.reload(reload).unwrap();
+        }
+        assert!(!ed.reload_undone());
+        ed.execute(Command::Undo);
+        ed.execute(Command::Undo);
+        assert!(ed.reload_undone());
+        assert_eq!(ed.recovery_base(), base, "a restored tab would ask");
+        ed.execute(Command::Redo);
+        assert!(ed.reload_undone());
+        ed.execute(Command::Redo);
+        assert!(!ed.reload_undone());
+        assert_eq!(ed.document().text(), "three");
     }
 
     #[test]
