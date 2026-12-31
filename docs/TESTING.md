@@ -129,6 +129,60 @@ release on a real GNOME (Mutter) and a KDE Plasma (KWin) Wayland session:
 Record the desktop, its version, the GPU driver and the result in the
 issue.
 
+## Linux machine (#1215)
+
+The owner's Ubuntu server, for tests and measurements on real hardware.
+`scripts/bench/linux_machine.py` runs them; it never installs anything or
+uses sudo. Ubuntu 22.04 or later, x86-64 or ARM64 (our packages need
+glibc 2.35).
+
+The owner prepares:
+- SSH access with a key; no GitHub credentials, tokens or signing keys on
+  the machine;
+- the `sudo apt-get install` line that `check` prints (also kept in
+  `target/linux-machine/apt.txt`), and `rustup` where that line cannot
+  add it (before 24.04: https://rustup.rs);
+- optional, for the comparison: Sublime Text and VS Code from their own
+  `.deb` packages (not snaps);
+- with a GPU, its driver and an Xorg session on the machine's console
+  (`startx /usr/bin/openbox-session`, monitor or dummy plug connected;
+  not Wayland), left running and unused. Without it only software drawing
+  is measured.
+
+From the Mac, on the commit to test (`user@machine` is the owner's):
+
+```sh
+git archive --format=tar.gz --add-virtual-file=.source-commit:$(git rev-parse --short HEAD) -o /tmp/src.tgz HEAD
+scp /tmp/src.tgz user@machine:
+ssh user@machine 'mkdir -p text3 && tar xzf src.tgz -C text3 && cd text3 &&
+  python3 scripts/bench/linux_machine.py check'
+# after the apt line: everything, in a tmux session that outlives SSH
+ssh user@machine 'cd text3 && tmux new -d -s t3 "python3 scripts/bench/linux_machine.py all --release v0.2.7 2>&1 | tee -a run.log"'
+ssh user@machine 'tail -n 20 text3/run.log'    # progress; or: ssh -t ... tmux attach -t t3
+scp -r user@machine:text3/target/linux-machine/publish /tmp/linux-run
+```
+
+`all` runs these steps in order; each runs alone too, also after a failure:
+
+| Step | What it does |
+|---|---|
+| `info` | processor, memory, disks, graphics and driver, kernel, Ubuntu, display, CPU governor, load; the busiest programs only in `processes.txt`, which is not published |
+| `check` | missing packages, tools and editors, and the apt line |
+| `test` | workspace tests, `check.sh --full`, script tests, `--features extension-code`, CI's Linux steps that need no root |
+| `package` | the `.tar.xz` and `.deb`, size budget, both unpacked and started (open, type, save, quit) |
+| `measure` | the editor comparison; main against `--release` (tag or `text3` binary); `extension-code` on against off |
+| `summary` | what passed, failed or was skipped, and the `publish/` folder without host and user names |
+
+A step that is running holds a lock, so tests and measurements never
+overlap. `measure` waits for a 1-minute load below 5 before each workload
+and sets one aside that ends at 10 or more (docs/BENCHMARKS.md); running
+`measure` again does the missing and set-aside workloads only, for the same
+commit, release and `--runs`. Nothing else heavy should run meanwhile.
+Each drawing mode (`software`, `gpu`) has its own folder; to make a table
+result, copy its `comparison/` folder to `bench/results/parts/<run>/` and
+run `scripts/bench/compose.py` on its manifest. AppImage is not shipped,
+and installing and removing the `.deb` need root: by hand.
+
 ## Virtual machines (#206)
 
 Linux and Windows are tested on the Mac in UTM virtual machines, besides
