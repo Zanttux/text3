@@ -1,24 +1,51 @@
-//! Explicit bracket navigation. The visible outline uses a short bounded
-//! search; navigation may need to reach across a whole file, so it runs on
-//! an immutable rope snapshot off the UI thread.
+//! Go to Matching Bracket and Select Inside Brackets (#1196). A near pair
+//! is found at once, so that the next key acts on the new place; a far one
+//! is searched for on a thread, and dropped if the person has moved on.
+
+use std::sync::Arc;
+use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::mpsc::{self, Receiver, TryRecvError};
+
+use text3_core::selection::{BracketPair, BracketStop, bracket_pairs};
 
 use super::*;
-use std::sync::mpsc::{self, Receiver, TryRecvError};
-use std::sync::{
-    Arc,
-    atomic::{AtomicBool, Ordering},
-};
+use text3_app::editor::BRACKET_LIMIT;
 
-const MAX_SCAN_CHARS: usize = 10_000_000;
+/// Characters looked at in the frame of the command itself: well under a
+/// millisecond.
+const NEAR: usize = 100_000;
 
+type Found = Result<Vec<BracketPair>, BracketStop>;
+
+/// A search on its way, and where the person was when asking for it.
 pub(super) struct Pending {
     tab: TabId,
     revision: Revision,
     selections: text3_core::Selections,
     pane: Option<usize>,
-    rx: Receiver<Option<Vec<(usize, usize)>>>,
-    cancelled: Arc<AtomicBool>,
     select_inside: bool,
+    rx: Receiver<Found>,
+    cancelled: Arc<AtomicBool>,
+}
+
+impl Drop for Pending {
+    fn drop(&mut self) {
+        self.cancelled.store(true, Ordering::Relaxed);
+    }
+}
+
+/// Whether `event` is the person typing or pointing at something else.
+fn moves_on(event: &egui::Event) -> bool {
+    use egui::Event as E;
+    matches!(
+        event,
+        E::Key { pressed: true, .. }
+            | E::PointerButton { pressed: true, .. }
+            | E::Text(_)
+            | E::Paste(_)
+            | E::Cut
+            | E::Ime(_)
+    )
 }
 
 impl Shell {
@@ -26,150 +53,73 @@ impl Shell {
         if !self.enabled(MenuAction::GoToMatchingBracket) {
             return;
         }
-        if let Some(old) = self.bracket_jump.take() {
-            old.cancelled.store(true, Ordering::Relaxed);
-        }
+        self.bracket_jump = None;
+        self.focus_active();
         let ed = self.editor();
         let rope = ed.document().rope().clone();
         let selections = ed.selections().clone();
         let carets: Vec<_> = selections.iter().map(|s| s.head).collect();
-        let (tx, rx) = mpsc::channel();
-        let wake = ctx.clone();
         let cancelled = Arc::new(AtomicBool::new(false));
-        let worker_cancelled = Arc::clone(&cancelled);
+        match bracket_pairs(&rope, &carets, NEAR, &cancelled) {
+            Err(BracketStop::Limit) => {}
+            found => return self.finish_bracket_jump(found, select_inside),
+        }
+        let (tx, rx) = mpsc::channel();
+        let (wake, stop) = (ctx.clone(), Arc::clone(&cancelled));
         std::thread::spawn(move || {
-            let result = text3_core::selection::bracket_pairs(
-                &rope,
-                &carets,
-                MAX_SCAN_CHARS,
-                &worker_cancelled,
-            );
-            let _ = tx.send(result);
+            let _ = tx.send(bracket_pairs(&rope, &carets, BRACKET_LIMIT, &stop));
             wake.request_repaint();
         });
         self.bracket_jump = Some(Pending {
             tab: self.ws.active().id,
-            revision: ed.document().revision(),
+            revision: self.editor().document().revision(),
             selections,
             pane: self.split.as_ref().map(|split| split.focused().slot),
+            select_inside,
             rx,
             cancelled,
-            select_inside,
         });
-        self.focus_active();
     }
 
-    pub(super) fn poll_bracket_jump(&mut self) {
+    /// Once a frame, before this frame's input is handled.
+    pub(super) fn poll_bracket_jump(&mut self, ctx: &egui::Context) {
         let Some(pending) = &self.bracket_jump else {
             return;
         };
-        let target = match pending.rx.try_recv() {
-            Ok(target) => target,
+        if ctx.input(|i| i.events.iter().any(moves_on)) {
+            self.bracket_jump = None;
+            return;
+        }
+        let found = match pending.rx.try_recv() {
+            Ok(found) => found,
             Err(TryRecvError::Empty) => return,
-            Err(TryRecvError::Disconnected) => None,
+            Err(TryRecvError::Disconnected) => Err(BracketStop::Limit),
         };
         let Some(pending) = self.bracket_jump.take() else {
             return;
         };
-        if self.ws.active().id != pending.tab
-            || self.editor().document().revision() != pending.revision
-            || self.editor().selections() != &pending.selections
-            || self.split.as_ref().map(|split| split.focused().slot) != pending.pane
-            || !self.open_floating().is_empty()
-            || self.palette.open
+        if self.dialog.is_none()
+            && self.ws.active().id == pending.tab
+            && self.editor().document().revision() == pending.revision
+            && self.editor().selections() == &pending.selections
+            && self.split.as_ref().map(|split| split.focused().slot) == pending.pane
         {
-            return;
+            self.finish_bracket_jump(found, pending.select_inside);
         }
-        if let Some(pairs) = target {
-            self.editor_mut()
-                .apply_bracket_pairs(&pairs, pending.select_inside);
-            self.active_view(pending.tab).reveal();
-        } else {
-            self.status = Some((self.t("bracket-no-match", &[]), false));
+    }
+
+    fn finish_bracket_jump(&mut self, found: Found, select_inside: bool) {
+        match found {
+            Ok(pairs) => {
+                self.editor_mut().apply_bracket_pairs(&pairs, select_inside);
+                let id = self.ws.active().id;
+                self.active_view(id).reveal();
+            }
+            Err(_) => self.status = Some((self.t("bracket-no-match", &[]), false)),
         }
     }
 }
 
 #[cfg(test)]
-mod tests {
-    use super::*;
-
-    fn shell(text: &str) -> Shell {
-        let mut shell = Shell::new(
-            Workspace::new(None),
-            Localizer::new(&["en-US"]).unwrap(),
-            Vec::new(),
-            0,
-            None,
-            Settings::default(),
-            None,
-        );
-        shell.editor_mut().execute(Command::Insert(text.into()));
-        shell
-    }
-
-    fn finish(shell: &mut Shell) {
-        let deadline = std::time::Instant::now() + std::time::Duration::from_secs(2);
-        while shell.bracket_jump.is_some() && std::time::Instant::now() < deadline {
-            shell.poll_bracket_jump();
-            std::thread::sleep(std::time::Duration::from_millis(1));
-        }
-        assert!(
-            shell.bracket_jump.is_none(),
-            "bracket search did not finish"
-        );
-    }
-
-    #[test]
-    fn commands_jump_back_and_select_inside_without_editing() {
-        let mut shell = shell("(abc)");
-        let ctx = egui::Context::default();
-        let before = shell.editor().document().text();
-        shell.editor_mut().select(0..0);
-        shell.start_bracket_jump(false, &ctx);
-        finish(&mut shell);
-        assert_eq!(shell.editor().selections().primary().head, 4);
-        shell.start_bracket_jump(false, &ctx);
-        finish(&mut shell);
-        assert_eq!(shell.editor().selections().primary().head, 0);
-        shell.start_bracket_jump(true, &ctx);
-        finish(&mut shell);
-        assert_eq!(shell.editor().selections().primary().range(), 1..4);
-        assert_eq!(shell.editor().document().text(), before);
-    }
-
-    #[test]
-    fn stale_result_and_missing_pair_leave_selection_unchanged() {
-        let mut shell = shell("(abc)");
-        let ctx = egui::Context::default();
-        shell.editor_mut().select(0..0);
-        shell.start_bracket_jump(false, &ctx);
-        shell.editor_mut().execute(Command::Insert("x".into()));
-        let after_edit = shell.editor().selections().primary();
-        finish(&mut shell);
-        assert_eq!(shell.editor().selections().primary(), after_edit);
-
-        let mut no_pair = self::shell("abc");
-        no_pair.editor_mut().select(1..1);
-        no_pair.start_bracket_jump(false, &ctx);
-        finish(&mut no_pair);
-        assert_eq!(no_pair.editor().selections().primary().head, 1);
-        assert_eq!(
-            no_pair.status.as_ref().map(|s| s.0.as_str()),
-            Some("No matching bracket found.")
-        );
-    }
-
-    #[test]
-    fn multi_caret_jump_uses_each_pair() {
-        let mut shell = shell("(a)(b)");
-        shell
-            .editor_mut()
-            .execute(Command::SetSelections(vec![(0, 0), (3, 3)]));
-        let ctx = egui::Context::default();
-        shell.start_bracket_jump(false, &ctx);
-        finish(&mut shell);
-        let heads: Vec<_> = shell.editor().selections().iter().map(|s| s.head).collect();
-        assert_eq!(heads, [2, 5]);
-    }
-}
+#[path = "bracket_tests.rs"]
+mod tests;

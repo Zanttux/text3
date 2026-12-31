@@ -1,6 +1,7 @@
 //! One open document plus its view state and file binding. No GUI types.
 
 use std::path::{Path, PathBuf};
+use std::sync::atomic::AtomicBool;
 
 use crate::diskcheck::Reload;
 use text3_core::folding::{self, FoldMap};
@@ -87,6 +88,10 @@ pub enum Command {
     SetSelections(Vec<(usize, usize)>),
     /// Keep only the primary selection.
     SingleSelection,
+    /// Go to Matching Bracket, or Select Inside Brackets (#1196).
+    Brackets {
+        select_inside: bool,
+    },
     /// Indent the selected lines by the given text.
     IndentLines(String),
     /// Remove one indentation level (tab or up to N spaces).
@@ -98,6 +103,11 @@ pub enum Command {
     /// With an empty selection, select the word at the caret; otherwise
     /// add the next occurrence of the selected text (wrapping around).
     SelectNextOccurrence,
+    /// Select every occurrence of the selected text, or of the word at
+    /// the cursor (#1192).
+    SelectAllOccurrences,
+    /// A cursor at the end of every line the selections touch (#1192).
+    CursorsAtLineEnds,
     /// Put the two characters around every selection, which stay selected;
     /// a caret comes between them.
     Pair(char, char),
@@ -126,6 +136,21 @@ impl FileBinding {
         &self.fingerprint
     }
 }
+
+/// Why [`Command::SelectAllOccurrences`] or
+/// [`Command::CursorsAtLineEnds`] changed nothing.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Refusal {
+    NoWord,
+    /// More than [`sel::MAX_CURSORS`] cursors would be needed.
+    TooMany,
+    /// A cursor has no matching bracket within [`BRACKET_LIMIT`].
+    NoBracket,
+}
+
+/// Characters one bracket command may look at, all cursors together
+/// (#1196).
+pub const BRACKET_LIMIT: usize = 10_000_000;
 
 /// One [`Editor::reload`] in the undo history.
 #[derive(Debug)]
@@ -352,6 +377,8 @@ pub struct Editor {
     pub(crate) closers: crate::pairs::Closers,
     /// The bound file is not on disk, as last seen.
     missing: bool,
+    /// See [`Self::take_refusal`].
+    refusal: Option<Refusal>,
     /// Reloads that may still be undone or redone (#1190).
     reloads: Vec<ReloadStep>,
     /// A reload was undone and the file not saved since: the version before
@@ -376,6 +403,9 @@ pub struct VimLayer {
     insert: Option<text3_core::Revision>,
     /// An edit made for the next key, at this undo mark: one step with it.
     joined: Option<usize>,
+    /// The undo mark of a Visual `c` on several selections (#1192): what
+    /// is typed until Insert mode ends is one step with its delete.
+    changed_every: Option<usize>,
 }
 
 /// The layer's own anchor and head, whose head character the real
@@ -448,6 +478,7 @@ impl Editor {
             syntax_folds_as_set: false,
             lines_kept: None,
             missing: false,
+            refusal: None,
             reloads: Vec::new(),
             held: None,
             only_copy: false,
@@ -793,6 +824,7 @@ impl Editor {
             syntax_folds_as_set: false,
             lines_kept: None,
             missing: false,
+            refusal: None,
             reloads: Vec::new(),
             held: None,
             only_copy: false,
@@ -922,6 +954,11 @@ impl Editor {
         }
     }
 
+    /// Why the last command changed nothing, once.
+    pub fn take_refusal(&mut self) -> Option<Refusal> {
+        self.refusal.take()
+    }
+
     /// Run a command. Returns text for the clipboard (Cut) if any.
     pub fn execute(&mut self, cmd: Command) -> Option<String> {
         // With nothing selected, Skip first selects the word like Select Next.
@@ -935,6 +972,7 @@ impl Editor {
         {
             rec.push(cmd.clone());
         }
+        self.refusal = None;
         let goal = self.goal.take();
         let rope = self.doc.rope();
         let (tx, next): (Option<Transaction>, Selections) = match cmd {
@@ -1183,23 +1221,11 @@ impl Editor {
             Command::SelectNextOccurrence => {
                 let primary = self.sels.primary();
                 let len = rope.len_chars();
-                let is_word = |c: char| c.is_alphanumeric() || c == '_';
                 if primary.range().is_empty() {
-                    let at = primary.head;
-                    let mut a = at;
-                    while a > 0 && is_word(rope.char(a - 1)) {
-                        a -= 1;
-                    }
-                    let mut b = at;
-                    while b < len && is_word(rope.char(b)) {
-                        b += 1;
-                    }
-                    if a == b {
-                        return None;
-                    }
+                    let word = word_around(rope, primary.head)?;
                     let mut items: Vec<Selection> = self.sels.iter().copied().collect();
                     let p = items.iter().position(|s| *s == primary).unwrap_or(0);
-                    items[p] = Selection::new(a, b);
+                    items[p] = Selection::new(word.start, word.end);
                     (None, Selections::new(items, p, len))
                 } else {
                     let needle: Vec<char> = rope.slice(primary.range()).chars().collect();
@@ -1224,6 +1250,37 @@ impl Editor {
                     let p = items.len() - 1;
                     (None, Selections::new(items, p, len))
                 }
+            }
+            Command::SelectAllOccurrences | Command::CursorsAtLineEnds => {
+                let primary = self.sels.primary();
+                let next = if cmd == Command::CursorsAtLineEnds {
+                    sel::line_end_cursors(rope, &self.sels).ok_or(Refusal::TooMany)
+                } else if primary.is_empty() {
+                    match word_around(rope, primary.head) {
+                        Some(w) => sel::all_occurrences(rope, Selection::new(w.start, w.end))
+                            .ok_or(Refusal::TooMany),
+                        None => Err(Refusal::NoWord),
+                    }
+                } else {
+                    sel::all_occurrences(rope, primary).ok_or(Refusal::TooMany)
+                };
+                match next {
+                    Ok(next) => {
+                        self.sels = next;
+                        self.unfold_around_selections();
+                    }
+                    Err(why) => self.refusal = Some(why),
+                }
+                return None;
+            }
+            Command::Brackets { select_inside } => {
+                let carets: Vec<usize> = self.sels.iter().map(|s| s.head).collect();
+                let running = AtomicBool::new(false);
+                match sel::bracket_pairs(rope, &carets, BRACKET_LIMIT, &running) {
+                    Ok(pairs) => self.select_brackets(&pairs, select_inside),
+                    Err(_) => self.refusal = Some(Refusal::NoBracket),
+                }
+                return None;
             }
             Command::Undo | Command::Redo => {
                 let carets = if cmd == Command::Undo {
@@ -1646,6 +1703,7 @@ impl Editor {
                 let head = self.sels.primary().head;
                 self.set_selection(head, head);
                 layer.vim.reset();
+                layer.changed_every = None;
             }
             return VimKey {
                 handled: true,
@@ -1657,7 +1715,26 @@ impl Editor {
         let caret = layer.visual.map_or(self.sels.primary().head, |v| v.head);
         let vim = &mut layer.vim;
         let nl = self.newline();
-        let feed = vim.feed(key, self.doc.rope(), caret, nl);
+        // The layer acts on one selection: with several, Visual `d`, `x`
+        // and `c` act on all of them here (#1192), never on one only.
+        let every = self.sels.len() > 1
+            && vim.mode() == text3_core::vim::Mode::Visual
+            && !vim.pending().ends_with('g')
+            && !(key.ctrl || key.alt || key.cmd)
+            && matches!(key.code, KeyCode::Char('d' | 'x' | 'c'));
+        let mut feed = vim.feed(key, self.doc.rope(), caret, nl);
+        if every {
+            // The layer keeps its mode and register; the edit is ours.
+            feed.actions.clear();
+            let mark = self.doc.undo_mark();
+            let (tx, next) = sel::insert(&self.sels, "");
+            self.goal = None;
+            self.commit(tx, next);
+            if vim.mode() == text3_core::vim::Mode::Insert {
+                vim.insert_edited_elsewhere();
+                layer.changed_every = Some(mark);
+            }
+        }
         let mut logical = None;
         for action in feed.actions {
             match action {
@@ -1696,6 +1773,11 @@ impl Editor {
         }
         use text3_core::vim::Mode;
         let mode = vim.mode();
+        if mode != Mode::Insert
+            && let Some(mark) = layer.changed_every.take()
+        {
+            self.doc.merge_undo_since(mark);
+        }
         layer.insert = (mode == Mode::Insert).then(|| self.doc.revision());
         if matches!(mode, Mode::Visual | Mode::VisualLine) {
             let line = mode == Mode::VisualLine;
@@ -1819,9 +1901,14 @@ impl Editor {
     pub fn play_times(&mut self, commands: &[Command], times: usize) {
         let mark = self.doc.undo_mark();
         let rec = self.macro_rec.take();
-        for _ in 0..times {
+        'play: for _ in 0..times {
             for c in commands {
                 self.execute(c.clone());
+                // What follows would act on other cursors than recorded
+                // for: stop where they were refused (#1192).
+                if self.refusal.is_some() {
+                    break 'play;
+                }
             }
         }
         self.macro_rec = rec;
@@ -1835,31 +1922,35 @@ impl Editor {
         self.sels = Selections::single(Selection::new(range.start.min(len), range.end.min(len)));
     }
 
-    /// Apply the bracket pairs found for all carets. The normal command
-    /// toggles between endpoints; Select Inside Brackets takes only the text
-    /// between them, including the empty interior of `()` as one caret.
-    pub fn apply_bracket_pairs(&mut self, pairs: &[(usize, usize)], select_inside: bool) {
-        if pairs.len() != self.sels.len() {
-            return;
+    /// Go to Matching Bracket or Select Inside Brackets (#1196) with pairs
+    /// already found: what [`Command::Brackets`] does after its search, for
+    /// a search run outside this editor. Recorded in a macro as that
+    /// command.
+    pub fn apply_bracket_pairs(&mut self, pairs: &[sel::BracketPair], select_inside: bool) {
+        if let Some(rec) = &mut self.macro_rec {
+            rec.push(Command::Brackets { select_inside });
         }
-        let next = self
-            .sels
+        self.refusal = None;
+        self.goal = None;
+        self.select_brackets(pairs, select_inside);
+    }
+
+    fn select_brackets(&mut self, pairs: &[sel::BracketPair], select_inside: bool) {
+        let rope = self.doc.rope();
+        let items = pairs
             .iter()
-            .zip(pairs)
-            .map(|(sel, &(open, close))| {
+            .map(|p| {
                 if select_inside {
-                    (open + 1, close)
+                    Selection::new(snap(rope, p.open + 1), snap(rope, p.close))
                 } else {
-                    let target = if sel.head == close || sel.head == close + 1 {
-                        open
-                    } else {
-                        close
-                    };
-                    (target, target)
+                    Selection::cursor(snap(rope, p.to))
                 }
             })
             .collect();
-        self.execute(Command::SetSelections(next));
+        // One pair for each selection, in order: the primary stays primary.
+        let primary = self.sels.primary_index();
+        self.sels = Selections::new(items, primary, self.doc.len_chars());
+        self.unfold_around_selections();
     }
 
     /// Replace every match in one undoable step; returns how many.
@@ -2230,6 +2321,34 @@ impl Editor {
         self.folds = folds;
     }
 
+    /// Open every fold that hides a line of a selection, so that nothing
+    /// is edited out of sight.
+    fn unfold_around_selections(&mut self) {
+        if self.folds.is_empty() {
+            return;
+        }
+        let rope = self.doc.rope();
+        // Sorted and apart, as the selections are.
+        let lines: Vec<(usize, usize)> = self
+            .sels
+            .iter()
+            .map(|s| {
+                let r = s.range();
+                (rope.char_to_line(r.start), rope.char_to_line(r.end))
+            })
+            .collect();
+        let tab = self.fold_tab;
+        let mut folds = std::mem::take(&mut self.folds);
+        folds.retain(|&p| {
+            let l = self.doc.rope().char_to_line(p.min(self.doc.len_chars()));
+            !self.fold_range(l, tab).is_some_and(|hidden| {
+                let i = lines.partition_point(|&(_, end)| end < hidden.start);
+                lines.get(i).is_some_and(|&(start, _)| start < hidden.end)
+            })
+        });
+        self.folds = folds;
+    }
+
     pub fn save(&mut self) -> SaveOutcome {
         let Some(file) = &self.file else {
             return SaveOutcome::NeedsPath;
@@ -2325,6 +2444,20 @@ pub fn parse_line_target(s: &str) -> Option<(usize, usize)> {
         None => 1,
     };
     Some((line.max(1) - 1, col.max(1) - 1))
+}
+
+/// The word at or just before `at`: what Select Next and Select All
+/// Occurrences start from.
+fn word_around(rope: &ropey::Rope, at: usize) -> Option<std::ops::Range<usize>> {
+    let is_word = |c: char| c.is_alphanumeric() || c == '_';
+    let (mut a, mut b) = (at, at);
+    while a > 0 && is_word(rope.char(a - 1)) {
+        a -= 1;
+    }
+    while b < rope.len_chars() && is_word(rope.char(b)) {
+        b += 1;
+    }
+    (a < b).then_some(a..b)
 }
 
 impl Command {
@@ -2934,24 +3067,115 @@ mod tests {
         assert_eq!(ed.selections().primary().head, 10, "last line");
     }
 
+    fn brackets(ed: &mut Editor, select_inside: bool) -> Vec<(usize, usize)> {
+        ed.execute(Command::Brackets { select_inside });
+        ed.selections().iter().map(|s| (s.anchor, s.head)).collect()
+    }
+
     #[test]
-    fn bracket_commands_toggle_and_select_only_the_interior() {
+    fn matching_bracket_goes_there_and_back() {
+        for (text, start, there) in [
+            ("(a)(b)", 0, 2),
+            ("(a)(b)", 3, 5),
+            ("()", 0, 1),
+            ("((x))", 0, 4),
+            ("((x))", 1, 3),
+        ] {
+            let mut ed = Editor::new();
+            ed.execute(Command::Insert(text.into()));
+            ed.select(start..start);
+            assert_eq!(brackets(&mut ed, false), [(there, there)], "{text}");
+            assert_eq!(brackets(&mut ed, false), [(start, start)], "{text}");
+            assert_eq!(ed.document().text(), text);
+        }
+    }
+
+    #[test]
+    fn select_inside_brackets_takes_the_text_between_and_repeats() {
+        for (text, start, inside) in [
+            ("(abc)", 0, (1, 4)),
+            ("(abc)", 2, (1, 4)),
+            ("()", 0, (1, 1)),
+            ("((a)(b))", 0, (1, 7)),
+        ] {
+            let mut ed = Editor::new();
+            ed.execute(Command::Insert(text.into()));
+            ed.select(start..start);
+            assert_eq!(brackets(&mut ed, true), [inside], "{text}");
+            assert_eq!(brackets(&mut ed, true), [inside], "{text} again");
+            assert_eq!(ed.document().text(), text);
+        }
+    }
+
+    #[test]
+    fn brackets_keep_every_caret_and_the_primary_one() {
         let mut ed = Editor::new();
-        ed.execute(Command::Insert("(abc) ()".into()));
-        let text = ed.document().text();
+        ed.execute(Command::Insert("(a)(b)".into()));
+        ed.execute(Command::SetSelections(vec![(3, 3), (0, 0)]));
+        assert_eq!(ed.selections().primary().head, 0);
+        assert_eq!(brackets(&mut ed, false), [(2, 2), (5, 5)]);
+        assert_eq!(ed.selections().primary().head, 2);
+    }
+
+    #[test]
+    fn unmatched_bracket_moves_nothing_and_says_so() {
+        let mut ed = Editor::new();
+        ed.execute(Command::Insert("(] x".into()));
+        for select_inside in [false, true] {
+            ed.select(0..0);
+            assert_eq!(brackets(&mut ed, select_inside), [(0, 0)]);
+            assert_eq!(ed.take_refusal(), Some(Refusal::NoBracket));
+        }
+    }
+
+    #[test]
+    fn brackets_open_the_fold_at_the_target() {
+        let mut ed = Editor::new();
+        ed.execute(Command::Insert("a(\n  b\n  c)\nd".into()));
+        ed.select(1..1);
+        assert!(ed.toggle_fold(0, 4));
+        brackets(&mut ed, false);
+        assert!(!ed.unfold_at_caret(), "the fold is open");
+        assert!(!ed.unfold_all());
+    }
+
+    #[test]
+    fn macros_record_and_replay_bracket_commands() {
+        let mut ed = Editor::new();
+        ed.execute(Command::Insert("(ab) (cd) .".into()));
         ed.select(0..0);
-        ed.apply_bracket_pairs(&[(0, 4)], false);
-        assert_eq!(ed.selections().primary(), Selection::cursor(4));
-        ed.apply_bracket_pairs(&[(0, 4)], false);
-        assert_eq!(ed.selections().primary(), Selection::cursor(0));
-        ed.apply_bracket_pairs(&[(0, 4)], true);
-        assert_eq!(ed.selections().primary(), Selection::new(1, 4));
-        ed.apply_bracket_pairs(&[(0, 4)], true);
-        assert_eq!(ed.selections().primary(), Selection::new(1, 4));
-        ed.select(6..6);
-        ed.apply_bracket_pairs(&[(6, 7)], true);
-        assert_eq!(ed.selections().primary(), Selection::cursor(7));
-        assert_eq!(ed.document().text(), text);
+        ed.start_recording();
+        ed.execute(Command::Brackets {
+            select_inside: true,
+        });
+        ed.execute(Command::Insert("x".into()));
+        let found = [sel::BracketPair {
+            open: 0,
+            close: 2,
+            to: 2,
+        }];
+        ed.apply_bracket_pairs(&found, false);
+        let steps = ed.stop_recording();
+        assert_eq!(
+            steps,
+            [
+                Command::Brackets {
+                    select_inside: true
+                },
+                Command::Insert("x".into()),
+                Command::Brackets {
+                    select_inside: false
+                },
+            ]
+        );
+        ed.select(4..4);
+        ed.play(&steps[..2]);
+        assert_eq!(ed.document().text(), "(x) (x) .");
+        // No pair: the rest is not played where it was not meant to.
+        ed.select(9..9);
+        ed.play(&steps[..2]);
+        assert_eq!(ed.document().text(), "(x) (x) .");
+        assert_eq!(ed.take_refusal(), Some(Refusal::NoBracket));
     }
 
     #[test]

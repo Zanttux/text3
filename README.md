@@ -90,7 +90,7 @@ machines and methods: [docs/PERFORMANCE.md](docs/PERFORMANCE.md#all-ranks).
 
 - **Editing:** tabs (drag to reorder, pin, close others), a split editor,
   multiple cursors (Option/Alt+click, Option/Alt+drag for a column
-  selection, Add Cursor Above/Below, Select Next and Skip Occurrence,
+  selection, Add Cursor Above/Below, Select Next, Skip and Select All Occurrences, cursors at line ends,
   move tabs from the keyboard; Insert Text or Numbers puts the same text
   or a sequence such as 1, 10+5, 001, 0x0A or 0b01 at every cursor, in
   document order, like Notepad++'s Column Editor), the usual caret keys (Page Up/Down by
@@ -100,7 +100,7 @@ machines and methods: [docs/PERFORMANCE.md](docs/PERFORMANCE.md#all-ranks).
   indentation, indent/outdent and line comments, bracket matching, word
   and line operations, undo/redo, keyboard macros (also run many times
   in one undo step), word wrap, code
-  folding, Go to Line and Go to Heading, command palette
+  folding, Go to Line, Go to Heading and Go to Matching Bracket, command palette
   (Cmd/Ctrl+Shift+P), Goto Anything (Cmd/Ctrl+T, where Cmd/Ctrl+P prints; Ctrl+P on Linux until it can print: open a file from the
   tabs, recent files or the current folder by a few letters, or jump to
   `:line`, `@symbol` or `#text`).

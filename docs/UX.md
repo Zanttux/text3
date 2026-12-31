@@ -103,7 +103,7 @@ against these before it is built.
    checkmark, exclusive modes are radio items. At most about 15 items per
    menu level; group the rest into submenus (View: 15 since #548, with
    Show holding the window's parts and what is marked in the text, and
-   Panes the focus commands). No
+   Panes the focus commands; Go To: 11 since #1196). No
    feature toolbars; the one compact toolbar (rule 2) holds any menu
    command the user puts there.
 4. **Dialogs only for real decisions** (data could be lost, or leaving
@@ -145,7 +145,10 @@ against these before it is built.
     light, dark and high-contrast settings. Jumps (Find, Go to line,
     Ctrl/Cmd+End, a tab or list row brought into view) land at once
     (#520); only wheel and trackpad scrolling move smoothly, and
-    progress spinners turn. Before merging, check light, dark, high
+    progress spinners turn. Ctrl/Cmd with the wheel, and a pinch,
+    change the zoom in the same whole steps as View › Zoom, only over
+    the editor, the log viewer or the Markdown preview, with the line
+    under the pointer kept in place; momentum never zooms (#1193). Before merging, check light, dark, high
     contrast, 200 % scale, the longest language (de or fi) and a CJK
     language. Claim nothing for an untested platform.
 
@@ -157,6 +160,37 @@ tabs, find, outline, panes, folder search, status bar; arrow keys in
 lists and in the toolbar, shortcut editor with presets); safety in the interface (preview before Replace
 All, confirmation before links, read-only large logs, local history).
 
+
+## Multiple cursors (#1192)
+
+Edit › Multiple Cursors: Add Cursor Above, Add Cursor Below, Add Cursors
+to Line Ends; Select Next Occurrence, Skip to Next Occurrence, Select All
+Occurrences (Cmd/Ctrl+Shift+L, unless the person or their preset already
+bound that chord); Insert Text or Numbers…. Every one is also in the
+palette and the shortcut settings; Add Cursors to Line Ends has no
+default shortcut. Neither new command is greyed out.
+
+- Select All Occurrences matches as Select Next does (the selection, else
+  the word at the cursor; capital and small letters differ; inside words
+  too) without overlaps. The primary selection stays and the view does not
+  scroll.
+- Add Cursors to Line Ends gives one cursor to every line the selections
+  touch; a selection ending at column 0 leaves that line out.
+- At most 10,000 cursors. Over that nothing changes, because a partial set
+  would edit only some matches, and a status message says so.
+- Folds hiding any part of a new selection open; column mode ends.
+- The status bar's number of selections is announced politely; while the
+  bar is hidden these two commands say it as a message.
+
+## Matching bracket (#1196)
+
+Go to Matching Bracket (Ctrl/Cmd+J) lands just before the other bracket of
+the pair the outline shows, so a second press returns. With no bracket next
+to the cursor it goes to the closing one of the pair around it. Select
+Inside Brackets (Ctrl/Cmd+Shift+J) selects the text between. Strings and
+comments are not told apart, as in the outline. Without a pair the status
+bar says so and nothing moves. A shortcut already given to another command
+stays with it.
 
 ## Keyboard in views without a caret (#216)
 

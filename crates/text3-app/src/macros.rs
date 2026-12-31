@@ -331,7 +331,15 @@ fn encode_step(c: &Command) -> Option<String> {
         Command::Markdown(m) => format!("markdown {}", m.word()),
         Command::SelectNextOccurrence => "select-next-occurrence".into(),
         Command::SkipOccurrence => "skip-occurrence".into(),
+        Command::SelectAllOccurrences => "select-all-occurrences".into(),
+        Command::CursorsAtLineEnds => "cursors-at-line-ends".into(),
         Command::Cut => "cut".into(),
+        Command::Brackets {
+            select_inside: false,
+        } => "matching-bracket".into(),
+        Command::Brackets {
+            select_inside: true,
+        } => "select-inside-brackets".into(),
         Command::PlaceCaret { .. }
         | Command::AddCaret { .. }
         | Command::SetSelections(_)
@@ -420,7 +428,15 @@ fn decode_step(line: &str) -> Option<Command> {
         "single-selection" => plain(Command::SingleSelection),
         "select-next-occurrence" => plain(Command::SelectNextOccurrence),
         "skip-occurrence" => plain(Command::SkipOccurrence),
+        "select-all-occurrences" => plain(Command::SelectAllOccurrences),
+        "cursors-at-line-ends" => plain(Command::CursorsAtLineEnds),
         "cut" => plain(Command::Cut),
+        "matching-bracket" => plain(Command::Brackets {
+            select_inside: false,
+        }),
+        "select-inside-brackets" => plain(Command::Brackets {
+            select_inside: true,
+        }),
         _ => None,
     }
 }
@@ -511,6 +527,14 @@ mod tests {
             Command::ToggleComment("// ".into()),
             Command::SelectNextOccurrence,
             Command::SkipOccurrence,
+            Command::SelectAllOccurrences,
+            Command::Brackets {
+                select_inside: false,
+            },
+            Command::Brackets {
+                select_inside: true,
+            },
+            Command::CursorsAtLineEnds,
             Command::Cut,
         ];
         for extend in [false, true] {

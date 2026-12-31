@@ -126,6 +126,7 @@ pub enum MenuAction {
     ImportSettings,
     AddCursorAbove,
     AddCursorBelow,
+    AddCursorsToLineEnds,
     WordWrap,
     CheckSpelling,
     NextSpellingError,
@@ -154,6 +155,7 @@ pub enum MenuAction {
     GotoAnything,
     SelectNextOccurrence,
     SkipOccurrence,
+    SelectAllOccurrences,
     InsertAtCursors,
     RecordMacro,
     PlayMacro,
@@ -217,7 +219,7 @@ pub enum MenuAction {
 }
 
 impl MenuAction {
-    pub const ALL: [MenuAction; 180] = [
+    pub const ALL: [MenuAction; 182] = [
         Self::New,
         Self::Open,
         Self::Save,
@@ -316,6 +318,7 @@ impl MenuAction {
         Self::ImportSettings,
         Self::AddCursorAbove,
         Self::AddCursorBelow,
+        Self::AddCursorsToLineEnds,
         Self::WordWrap,
         Self::CheckSpelling,
         Self::NextSpellingError,
@@ -343,6 +346,7 @@ impl MenuAction {
         Self::GotoAnything,
         Self::SelectNextOccurrence,
         Self::SkipOccurrence,
+        Self::SelectAllOccurrences,
         Self::InsertAtCursors,
         Self::RecordMacro,
         Self::PlayMacro,
@@ -501,6 +505,7 @@ impl MenuAction {
             Self::ImportSettings => "tools.import-settings",
             Self::AddCursorAbove => "edit.add-cursor-above",
             Self::AddCursorBelow => "edit.add-cursor-below",
+            Self::AddCursorsToLineEnds => "edit.add-cursors-to-line-ends",
             Self::WordWrap => "view.word-wrap",
             Self::CheckSpelling => "view.check-spelling",
             Self::NextSpellingError => "edit.next-spelling-error",
@@ -528,6 +533,7 @@ impl MenuAction {
             Self::GotoAnything => "edit.goto-anything",
             Self::SelectNextOccurrence => "edit.select-next-occurrence",
             Self::SkipOccurrence => "edit.skip-occurrence",
+            Self::SelectAllOccurrences => "edit.select-all-occurrences",
             Self::InsertAtCursors => "edit.insert-at-cursors",
             Self::RecordMacro => "tools.record-macro",
             Self::PlayMacro => "tools.play-macro",
@@ -703,6 +709,7 @@ impl MenuAction {
             Self::ImportSettings => "tools-import-settings",
             Self::AddCursorAbove => "edit-add-cursor-above",
             Self::AddCursorBelow => "edit-add-cursor-below",
+            Self::AddCursorsToLineEnds => "edit-add-cursors-to-line-ends",
             Self::WordWrap => "view-word-wrap",
             Self::CheckSpelling => "view-check-spelling",
             Self::NextSpellingError => "edit-next-spelling-error",
@@ -730,6 +737,7 @@ impl MenuAction {
             Self::GotoAnything => "edit-goto-anything",
             Self::SelectNextOccurrence => "edit-select-next-occurrence",
             Self::SkipOccurrence => "edit-skip-occurrence",
+            Self::SelectAllOccurrences => "edit-select-all-occurrences",
             Self::InsertAtCursors => "edit-insert-at-cursors",
             Self::RecordMacro => "tools-record-macro",
             Self::PlayMacro => "tools-play-macro",
@@ -801,25 +809,26 @@ impl MenuAction {
             return None;
         }
         match keymap.binding(self.id()) {
-            // F1 came after users could bind it: a command of theirs on it
-            // keeps it (#1100).
-            Binding::Default if self == Self::Help && binds_f1(keymap) => None,
-            // These defaults are new: an existing custom binding to J or
-            // Shift+J keeps the chord instead of silently changing jobs.
-            Binding::Default
-                if matches!(self, Self::GoToMatchingBracket | Self::SelectInsideBrackets)
-                    && self.default_shortcut().is_some_and(|new| {
-                        keymap.custom.iter().any(|(id, chord)| {
-                            id != self.id() && chord.as_ref().and_then(chord_to_egui) == Some(new)
-                        })
-                    }) =>
-            {
-                None
-            }
+            Binding::Default if self.yields(keymap) => None,
             Binding::Default => self.default_shortcut(),
             Binding::None => None,
             Binding::Chord(c) => chord_to_egui(&c),
         }
+    }
+
+    /// Whether this command's default chord is left to a command already
+    /// bound to it: F1, Mod+Shift+L, Mod+J and Mod+Shift+J came after users
+    /// could bind them (#1100, #1192, #1196). Asked every frame: nothing is parsed or allocated.
+    fn yields(self, keymap: &Keymap) -> bool {
+        let written = match self {
+            Self::Help => "F1",
+            Self::SelectAllOccurrences => "Mod+Shift+L",
+            Self::GoToMatchingBracket => "Mod+J",
+            Self::SelectInsideBrackets => "Mod+Shift+J",
+            _ => return false,
+        };
+        self.default_shortcut()
+            .is_some_and(|s| binds(keymap, s, written))
     }
 
     /// Commands that edit text: in a focused text field other than the
@@ -874,6 +883,7 @@ impl MenuAction {
             Self::GotoAnything => (cmd, Key::P),
             Self::SelectNextOccurrence => (cmd, Key::D),
             Self::SkipOccurrence => (cmd_shift, Key::D),
+            Self::SelectAllOccurrences => (cmd_shift, Key::L),
             Self::ToggleComment => (cmd, Key::Slash),
             // Real Ctrl on macOS too, as in VS Code and Sublime Text
             // (#465); rebind it where Ctrl+Space switches input sources.
@@ -1035,20 +1045,26 @@ impl MenuAction {
             | Self::FocusNextPane
             | Self::FocusPrevPane
             | Self::Toolbar
+            | Self::AddCursorsToLineEnds
             | Self::Outline => return None,
         };
         Some(KeyboardShortcut::new(mods, key))
     }
 }
 
-/// Whether the user bound some command to plain F1.
-fn binds_f1(keymap: &Keymap) -> bool {
-    let f1 = KeyboardShortcut::new(Modifiers::NONE, Key::F1);
+/// Whether the user, or the preset they chose, bound some command to
+/// `shortcut`, which a preset writes as `written`.
+fn binds(keymap: &Keymap, shortcut: KeyboardShortcut, written: &str) -> bool {
     keymap
         .custom
         .values()
         .flatten()
-        .any(|c| chord_to_egui(c) == Some(f1))
+        .any(|c| chord_to_egui(c) == Some(shortcut))
+        || keymap
+            .preset
+            .overrides()
+            .iter()
+            .any(|(id, chord)| *chord == written && !keymap.custom.contains_key(*id))
 }
 
 pub fn chord_to_egui(c: &Chord) -> Option<KeyboardShortcut> {
@@ -1382,9 +1398,11 @@ const LINE_ITEMS: &[Item] = &[
 const CURSOR_ITEMS: &[Item] = &[
     A(MenuAction::AddCursorAbove),
     A(MenuAction::AddCursorBelow),
+    A(MenuAction::AddCursorsToLineEnds),
     Sep,
     A(MenuAction::SelectNextOccurrence),
     A(MenuAction::SkipOccurrence),
+    A(MenuAction::SelectAllOccurrences),
     Sep,
     A(MenuAction::InsertAtCursors),
 ];
@@ -1837,14 +1855,9 @@ mod native {
     /// layouts (e.g. "=" is Shift+0 on Finnish keyboards).
     fn accelerator(action: MenuAction, keymap: &super::Keymap) -> Option<KeyAccelerator> {
         match keymap.binding(action.id()) {
-            super::Binding::Default
-                if matches!(
-                    action,
-                    MenuAction::GoToMatchingBracket | MenuAction::SelectInsideBrackets
-                ) && action.shortcut(keymap).is_none() =>
-            {
-                None
-            }
+            // The menu runs the first item with a key: a command that
+            // leaves its chord to another shows none.
+            super::Binding::Default if action.yields(keymap) => None,
             super::Binding::Default => default_accelerator(action),
             super::Binding::None => None,
             super::Binding::Chord(c) => chord_accelerator(&c),
@@ -1940,6 +1953,7 @@ mod native {
             MenuAction::GotoAnything => (cmd, ch("t")),
             MenuAction::SelectNextOccurrence => (cmd, ch("d")),
             MenuAction::SkipOccurrence => (cmd_shift, ch("d")),
+            MenuAction::SelectAllOccurrences => (cmd_shift, ch("l")),
             MenuAction::ToggleComment => (cmd, ch("/")),
             MenuAction::CompleteWord => (Modifiers::CONTROL, ch(" ")),
             MenuAction::MdBold => (cmd, ch("b")),
@@ -2107,6 +2121,7 @@ mod native {
             | MenuAction::ClosePane
             | MenuAction::FocusNextPane
             | MenuAction::FocusPrevPane
+            | MenuAction::AddCursorsToLineEnds
             | MenuAction::Toolbar
             | MenuAction::Outline => return None,
         };
@@ -2307,20 +2322,54 @@ mod native {
     }
 
     #[cfg(test)]
-    #[test]
-    fn bracket_commands_have_native_keys_and_keep_existing_bindings() {
-        let mut keymap = super::Keymap::default();
-        for action in [
-            MenuAction::GoToMatchingBracket,
-            MenuAction::SelectInsideBrackets,
-        ] {
-            assert!(accelerator(action, &keymap).is_some());
+    mod tests {
+        use super::super::{Keymap, MenuAction};
+        use super::accelerator;
+        use text3_app::keymap::Preset;
+
+        #[test]
+        fn bracket_commands_have_native_keys_and_keep_existing_bindings() {
+            let go = MenuAction::GoToMatchingBracket;
+            let inside = MenuAction::SelectInsideBrackets;
+            let mut own = Keymap::default();
+            assert!(accelerator(go, &own).is_some());
+            assert!(accelerator(inside, &own).is_some());
+            own.read_line("key.edit.join-lines", "Mod+J");
+            assert!(accelerator(go, &own).is_none());
+            assert!(accelerator(inside, &own).is_some());
+            let npp = Keymap {
+                preset: Preset::NotepadPlusPlus,
+                ..Keymap::default()
+            };
+            assert!(accelerator(go, &npp).is_none(), "Join Lines has Mod+J");
         }
-        keymap.custom.insert(
-            "view.zoom-in".into(),
-            Some(super::Chord::parse("Mod+J").unwrap()),
-        );
-        assert!(accelerator(MenuAction::GoToMatchingBracket, &keymap).is_none());
+
+        /// The native menu runs the first item with a key, so a command
+        /// that yields its chord (#1100, #1192) shows none there either.
+        #[test]
+        fn a_chord_already_bound_leaves_the_native_item_without_a_key() {
+            let all = MenuAction::SelectAllOccurrences;
+            let mut own = Keymap::default();
+            assert!(accelerator(all, &own).is_some());
+            own.read_line("key.edit.join-lines", "Mod+Shift+L");
+            assert!(accelerator(all, &own).is_none());
+            assert!(accelerator(MenuAction::JoinLines, &own).is_some());
+
+            let mut npp = Keymap {
+                preset: Preset::NotepadPlusPlus,
+                ..Keymap::default()
+            };
+            assert!(accelerator(all, &npp).is_none());
+            assert!(accelerator(MenuAction::DeleteLine, &npp).is_some());
+            npp.read_line("key.edit.delete-line", "");
+            assert!(accelerator(all, &npp).is_some(), "the chord is free");
+
+            // Help has no key on the Mac, bound F1 or not.
+            assert!(accelerator(MenuAction::Help, &Keymap::default()).is_none());
+            own.read_line("key.edit.join-lines", "F1");
+            assert!(accelerator(MenuAction::Help, &own).is_none());
+            assert!(accelerator(MenuAction::JoinLines, &own).is_some());
+        }
     }
 }
 
@@ -2567,6 +2616,14 @@ mod tests {
             (0, "menu-view") => 15,
             (0, "menu-file") => 22,
             (0, _) => 20,
+            // Go To holds both bracket commands (#1196, G1 review): the one
+            // submenu over 10, within UX rule 3's 15.
+            _ if items
+                .iter()
+                .any(|i| matches!(i, Item::A(MenuAction::SelectInsideBrackets))) =>
+            {
+                11
+            }
             _ => 10,
         };
         assert!(entries <= max, "{entries} entries in {menu} at one level");
@@ -2861,6 +2918,14 @@ mod tests {
             shortcut.modifiers,
             Modifiers::COMMAND.plus(Modifiers::SHIFT)
         );
+        // Ctrl+J is Join Lines in the Notepad++ preset, which keeps it.
+        let npp = Keymap {
+            preset: Preset::NotepadPlusPlus,
+            ..Keymap::default()
+        };
+        assert_eq!(action.shortcut(&npp), None);
+        let join = KeyboardShortcut::new(Modifiers::COMMAND, Key::J);
+        assert_eq!(MenuAction::JoinLines.shortcut(&npp), Some(join));
         let mut own = Keymap::default();
         own.custom
             .insert("view.zoom-in".into(), Some(Chord::parse("Mod+J").unwrap()));

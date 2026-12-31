@@ -2,7 +2,9 @@
 //! filtering (both cancellable), lines read from disk only when visible,
 //! and following a file as it grows.
 
+use crate::surface::Surface;
 use eframe::egui;
+use eframe::egui::{Pos2, Vec2};
 use std::fs::{File, Metadata};
 use std::io::{self, Read, Seek, SeekFrom};
 use std::path::{Path, PathBuf};
@@ -82,6 +84,11 @@ struct Filter {
 }
 
 pub struct LogView {
+    /// What the last frame drew: the rows' place, their scroll offset,
+    /// height and digit width, to keep a row in place over a zoom (#1193).
+    drawn: Option<(Surface, Vec2, f32, f32)>,
+    /// The pointer of a zoom step, for the next frame shown.
+    zoom_at: Option<Pos2>,
     pub path: PathBuf,
     file: File,
     /// The path no longer refers to the displayed file; reopen when regular.
@@ -261,6 +268,8 @@ impl LogView {
         let encoding = logfile::detect(&head);
         let (tx, rx) = channel();
         let mut v = Self {
+            drawn: None,
+            zoom_at: None,
             path: path.to_owned(),
             file,
             file_stale: false,
@@ -299,6 +308,34 @@ impl LogView {
         if let Some(c) = self.filter.as_mut().and_then(|f| f.running.take()) {
             c.store(true, Ordering::Relaxed);
         }
+    }
+
+    /// Where the last frame drew the rows.
+    pub fn surface(&self) -> Option<Surface> {
+        self.drawn.map(|d| d.0)
+    }
+
+    /// The font size changes this frame: keep the row at `pos` there.
+    pub fn zoom_at(&mut self, pos: Pos2) {
+        self.zoom_at = Some(pos);
+    }
+
+    /// The scroll offset that draws what was under the pointer of a zoom
+    /// there again, at the new row height and digit width.
+    pub fn take_zoom(&mut self, row_h: f32, char_w: f32) -> Option<Vec2> {
+        let pos = self.zoom_at.take()?;
+        let (surface, offset, old_h, old_w) = self.drawn?;
+        let at = pos - surface.rect.min;
+        let y = (offset.y + at.y) / old_h * row_h - at.y;
+        let x = (offset.x + at.x) * (char_w / old_w) - at.x;
+        let end = self.rows() as f32 * row_h - surface.rect.height();
+        let x = if offset.x > 0.0 { x.max(0.0) } else { 0.0 };
+        Some(Vec2::new(x, y.min(end).max(0.0)))
+    }
+
+    /// Note where this frame drew the rows.
+    pub fn note_drawn(&mut self, surface: Surface, offset: Vec2, row_h: f32, char_w: f32) {
+        self.drawn = Some((surface, offset, row_h, char_w));
     }
 
     pub fn line_count(&self) -> usize {

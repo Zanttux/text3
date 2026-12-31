@@ -170,6 +170,9 @@ mod vim_line;
 mod window_key_tests;
 mod window_place;
 mod words;
+mod zoom;
+#[cfg(test)]
+mod zoom_tests;
 
 /// A theme choice as applied: Text³ theme, colour theme, and the
 /// system's high-contrast palette under Match system.
@@ -718,6 +721,8 @@ pub struct Shell {
     settings: Settings,
     settings_dir: Option<std::path::PathBuf>,
     settings_open: bool,
+    /// Zoom with the wheel and a pinch (#1193).
+    zoom: zoom::Zoom,
     history: Option<text3_io::history::HistoryStore>,
     /// The latest local-history thread; the next one waits for it.
     history_job: Option<std::thread::JoinHandle<()>>,
@@ -1385,6 +1390,7 @@ impl Shell {
             settings,
             settings_dir,
             settings_open: false,
+            zoom: zoom::Zoom::default(),
             history: None,
             history_job: None,
             purge_job: None,
@@ -1755,6 +1761,7 @@ impl Shell {
     }
 
     fn save_settings(&mut self) {
+        self.zoom.unsaved = false;
         if let Some(dir) = &self.settings_dir
             && let Err(e) = self.settings.save(dir)
         {
@@ -2388,7 +2395,7 @@ impl eframe::App for Shell {
         }
         self.track_window(&ctx);
         self.poll_fonts(&ctx);
-        self.poll_bracket_jump();
+        self.poll_bracket_jump(&ctx);
         self.poll_user_languages();
         self.poll_extensions();
         self.poll_install();
@@ -2431,6 +2438,8 @@ impl eframe::App for Shell {
                 self.request_quit(&ctx);
             }
         }
+
+        self.zoom_input(&ctx);
 
         let mut actions = Vec::new();
         // Cmd/Ctrl+= also zooms in (US layouts), whatever the menu shows.
@@ -2512,7 +2521,25 @@ impl eframe::App for Shell {
                             });
                             consumed
                         } else {
-                            i.consume_shortcut(&s)
+                            // egui's logical match ignores extra Shift and
+                            // Alt: a press that is exactly another command's
+                            // chord is that command's (#1192: Ctrl+Shift+L is
+                            // not Go to Line's Ctrl+L). Looked up only then.
+                            let keymap = &self.settings.keymap;
+                            let others = i.events.iter().any(|event| {
+                                matches!(event, egui::Event::Key {
+                                    key, pressed: true, modifiers, ..
+                                } if *key == s.logical_key
+                                    && !modifiers.matches_exact(s.modifiers)
+                                    && modifiers.matches_logically(s.modifiers)
+                                    && MenuAction::ALL.iter().any(|o| {
+                                        o.shortcut(keymap).is_some_and(|o| {
+                                            o.logical_key == *key
+                                                && modifiers.matches_exact(o.modifiers)
+                                        })
+                                    }))
+                            });
+                            !others && i.consume_shortcut(&s)
                         }
                     })
                 {
@@ -2816,7 +2843,9 @@ impl eframe::App for Shell {
         }
     }
 
-    fn raw_input_hook(&mut self, _ctx: &egui::Context, raw_input: &mut egui::RawInput) {
+    fn raw_input_hook(&mut self, ctx: &egui::Context, raw_input: &mut egui::RawInput) {
+        let key = ctx.options(|o| o.input_options.zoom_modifier);
+        self.zoom.filter(raw_input, key);
         raw_input.max_texture_side = raw_input.max_texture_side.map(atlas_side);
         if self.bench.is_some() {
             self.bench_input(raw_input);
@@ -3156,6 +3185,9 @@ mod ui_font_tests;
 #[cfg(test)]
 mod font_pick_tests;
 
+#[cfg(test)]
+#[path = "shell/every_cursor_tests.rs"]
+mod every_cursor_tests;
 #[cfg(test)]
 mod insert_at_cursors_tests;
 

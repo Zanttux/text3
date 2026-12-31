@@ -52,6 +52,8 @@ without it they are not shown and Go to Anything stays on Ctrl+P (see
 | Go to Anything… | `Ctrl+T` | `Cmd+T` |
 | Go to Line… | `Ctrl+L` | `Cmd+L` |
 | Go to Heading… | `Ctrl+Shift+O` | `Cmd+Shift+O` |
+| Go to Matching Bracket | `Ctrl+J` | `Cmd+J` |
+| Select Inside Brackets | `Ctrl+Shift+J` | `Cmd+Shift+J` |
 | Toggle Bookmark | `Ctrl+F2` | `Cmd+F2` |
 | Next Bookmark | `F2` | `F2` |
 | Previous Bookmark | `Shift+F2` | `Shift+F2` |
@@ -71,6 +73,7 @@ without it they are not shown and Go to Anything stays on Ctrl+P (see
 | Add Cursor Below | `Ctrl+Alt+Down` | `Cmd+Option+Down` |
 | Select Next Occurrence | `Ctrl+D` | `Cmd+D` |
 | Skip to Next Occurrence | `Ctrl+Shift+D` | `Cmd+Shift+D` |
+| Select All Occurrences | `Ctrl+Shift+L` | `Cmd+Shift+L` |
 | Next Spelling Error | `F7` | `Cmd+;` |
 | Previous Spelling Error | `Shift+F7` | `Cmd+Shift+;` |
 
@@ -96,6 +99,9 @@ Bold, Italic, Inline Code and Link work in Markdown files
 | Zoom In | `Ctrl+Plus` | `Cmd+Plus` |
 | Zoom Out | `Ctrl+Minus` | `Cmd+Minus` |
 | Actual Size | `Ctrl+0` | `Cmd+0` |
+
+`Ctrl` (macOS: `Cmd`) with the mouse wheel zooms too, and on macOS so
+does a pinch on the trackpad.
 
 Focus Next Region moves the keyboard focus between the parts of the
 window: the toolbar (when shown), the tab bar, the editor panes, open panels such as the find bar
@@ -145,7 +151,9 @@ familiar shortcuts.
 
 Choose **Settings › Keyboard shortcuts › Preset** and then Notepad++.
 The preset changes only these commands; all others keep the shortcuts
-above. "—" means the command has no shortcut in the preset (Ctrl+D
+above, except that Select All Occurrences has none, because Delete Line
+takes its keys (as with any command you bind to them yourself). Go to Matching
+Bracket likewise has none, because Join Lines takes its keys. "—" means the command has no shortcut in the preset (Ctrl+D
 duplicates the line, as in Notepad++). On macOS, Cmd+H is the system's
 Hide, so Replace keeps `Cmd+Option+F`, and Fold and Unfold use
 `Cmd+Option+Shift+F` and `Cmd+Option+Shift+U`. These are letters, so they

@@ -93,6 +93,7 @@ impl Shell {
                         Ok(n) if (1..=MACRO_TIMES_MAX).contains(&n) => {
                             let cmds = self.macro_cmds.clone();
                             self.editor_mut().play_times(&cmds, n);
+                            self.report_refusal();
                             let id = self.ws.active().id;
                             self.active_view(id).reveal();
                         }
