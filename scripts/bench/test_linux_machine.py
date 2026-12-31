@@ -71,6 +71,7 @@ class Packages(unittest.TestCase):
     def test_older_ubuntu_with_gpu(self):
         _, _, _, line, notes = lm.missing_packages(set(), "22.04", True, False)
         self.assertIn("libgtk-3-0", line.split())
+        self.assertNotIn("dbus-daemon", line.split())  # part of dbus there
         self.assertIn("xserver-xorg", line.split())
         self.assertNotIn("rustup", line.split())
         self.assertIn("rustup.rs", notes[0])
