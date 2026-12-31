@@ -9,17 +9,17 @@ it applies to; the component entries link to it.
 Uses only `cargo metadata` and the local registry sources; needs no
 network access after `cargo fetch`.
 
-Usage: scripts/third-party-notices.py [OUTPUT]   (default: THIRD_PARTY_NOTICES.md)
+Usage: scripts/third-party-notices.py [OUTPUT] [--features LIST]
+OUTPUT defaults to THIRD_PARTY_NOTICES.md. LIST: the app's Cargo features
+the binary is built with, as in scripts/sbom.py.
 Exit status 1 if any crate ships no license text (listed on stderr), so
 the release checklist catches it.
 """
 
-import json
 import os
-import subprocess
 import sys
 
-from sbom import linked
+from sbom import linked, metadata
 
 TEXT_PREFIXES = ("license", "licence", "copying", "notice", "unlicense")
 
@@ -65,15 +65,14 @@ def spdx_ids(expr):
 
 
 def main() -> int:
-    out_path = sys.argv[1] if len(sys.argv) > 1 else "THIRD_PARTY_NOTICES.md"
-    meta = json.loads(
-        subprocess.run(
-            ["cargo", "metadata", "--format-version", "1", "--locked"],
-            check=True,
-            capture_output=True,
-            text=True,
-        ).stdout
-    )
+    args = sys.argv[1:]
+    features = ""
+    if "--features" in args:
+        at = args.index("--features")
+        features = args[at + 1]
+        del args[at : at + 2]
+    out_path = args[0] if args else "THIRD_PARTY_NOTICES.md"
+    meta = metadata(None, features)
     packages = {p["id"]: p for p in meta["packages"]}
     members = set(meta["workspace_members"])
 

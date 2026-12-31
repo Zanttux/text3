@@ -1161,6 +1161,7 @@ extension-command-done = { $name } is klaar.
 extension-command-failed = { $name } is niet uitgevoerd: { $reason }. Je tekst is niet gewijzigd.
 extension-command-message = { $name } heeft niets gewijzigd. Bericht van de extensie: { $message }
 extension-command-stale = Het tabblad of de tekst is gewijzigd terwijl { $name } liep. Je tekst is niet gewijzigd.
+extension-command-dialog = Er was een dialoogvenster open toen { $name } klaar was. Je tekst is niet gewijzigd.
 extension-reason-limit = er is meer tijd of geheugen nodig dan een extensie mag gebruiken
 extension-reason-input = de tekst is groter dan { $max } MB
 extension-reason-result = het resultaat is te groot
@@ -1168,6 +1169,7 @@ extension-reason-code = de code kon niet worden uitgevoerd
 extension-reason-changed = de bestanden zijn gewijzigd; kies de opdracht opnieuw
 extension-reason-encoding = dit bestand is geen UTF-8
 extension-reason-cancelled = de opdracht is geannuleerd
+extension-reason-gone = de extensie is uitgeschakeld of verwijderd
 extension-turned-off = Extensie “{ $name }” is uitgeschakeld nadat ze drie keer een limiet bereikte. Je kunt haar inschakelen in Instellingen › Extensies.
 extension-install-code = Bevat code: { $count ->
         [one] 1 tekstopdracht
