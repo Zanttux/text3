@@ -471,7 +471,10 @@ impl Shell {
                 return;
             };
             self.finish_recipe(run, result);
-            self.focus_active();
+            // A dialog keeps the keyboard.
+            if self.dialog.is_none() {
+                self.focus_active();
+            }
             ctx.request_repaint();
             return;
         }
@@ -529,6 +532,18 @@ impl Shell {
         cancel || !open
     }
 
+    /// Whether the result of a run made from `revision` of `tab` may be
+    /// used now: that text is still in front, and nothing is asking about
+    /// it. A question left open, such as whether to save, would otherwise
+    /// be answered for a text nobody has seen (#1212).
+    pub(super) fn result_fits(&self, tab: TabId, revision: Revision) -> bool {
+        self.dialog.is_none()
+            && self.quit_wait.is_none()
+            && self.encoding_pick.is_none()
+            && self.ws.active().id == tab
+            && self.editor().document().revision() == revision
+    }
+
     pub(super) fn finish_recipe(&mut self, run: Running, result: Result<Done, Failure>) {
         let steps = run.job.steps;
         let Done { after, lines } = match result {
@@ -543,9 +558,7 @@ impl Shell {
                 return;
             }
         };
-        let fresh = self.ws.active().id == run.tab
-            && self.editor().document().revision() == run.input.revision;
-        if !fresh {
+        if !self.result_fits(run.tab, run.input.revision) {
             self.status = Some((self.t("recipe-stale", &[]), true));
             return;
         }
