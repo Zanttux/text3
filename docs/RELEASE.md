@@ -83,7 +83,9 @@ job (the only one with `contents: write`, pushes only) replaces the
 `nightly` pre-release, or creates a pre-release for a `v*` tag, with the
 archives and `SHA256SUMS`. A push to main during a build does not cancel it:
 that build is published and the newest waiting commit is built next, and a
-rerun of an older commit leaves a newer nightly in place (#1101). Since 2026-11-28 (D28, #174) pushes also run a `package (macOS, signed, aarch64|x86_64)`
+rerun of an older commit leaves a newer nightly in place (#1101). The new
+nightly is uploaded as a draft (`nightly-next`) and its tag moved before the
+old one is deleted, so a refused release leaves the old one (#1222). Since 2026-11-28 (D28, #174) pushes also run a `package (macOS, signed, aarch64|x86_64)`
 job in the `signing` environment (main and `v*` tags only). A separate
 job without signing access builds each native macOS executable and passes it
 as a workflow artifact to the signing job; the signing job does not compile.
