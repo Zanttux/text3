@@ -107,7 +107,25 @@ impl Sandbox {
         context: &Context<'_>,
         cancel: &Cancel,
     ) -> Result<Outcome, Error> {
-        self.module
-            .run(command, input, context, cancel, &self.limits)
+        self.run_within(command, input, context, cancel, &self.limits)
+            .map(|(outcome, _)| outcome)
+    }
+
+    /// [`Self::run`] under `limits` in place of those of [`Self::load`], and
+    /// the fuel it used, in whole slices. For several calls that share one
+    /// budget: each is given what is left.
+    ///
+    /// # Errors
+    ///
+    /// As [`Self::run`].
+    pub fn run_within(
+        &self,
+        command: u32,
+        input: &str,
+        context: &Context<'_>,
+        cancel: &Cancel,
+        limits: &Limits,
+    ) -> Result<(Outcome, u64), Error> {
+        self.module.run(command, input, context, cancel, limits)
     }
 }

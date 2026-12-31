@@ -644,3 +644,27 @@ fn a_loaded_module_can_move_to_a_worker_thread() {
     check::<Cancel>();
     check::<Error>();
 }
+
+#[test]
+fn a_call_can_be_given_what_is_left_of_a_shared_budget() {
+    let sandbox = load(UP, small()).unwrap();
+    let text = "a".repeat(2_000);
+    let run = |limits: &Limits| sandbox.run_within(1, &text, &context(), &Cancel::new(), limits);
+    let (outcome, used) = run(&small()).unwrap();
+    assert_eq!(outcome, Outcome::Text("A".repeat(2_000)));
+    assert!(used > 0 && used < small().fuel, "{used}");
+    // What one call used is enough for it again, and half is not.
+    let fuel = |fuel| Limits { fuel, ..small() };
+    assert!(run(&fuel(used)).is_ok());
+    assert_eq!(run(&fuel(used / 2)).unwrap_err(), Error::OutOfFuel);
+    let limits = Limits {
+        output_bytes: 100,
+        ..small()
+    };
+    assert_eq!(run(&limits).unwrap_err(), Error::OutputTooLarge);
+    let limits = Limits {
+        time: Duration::ZERO,
+        ..small()
+    };
+    assert_eq!(run(&limits).unwrap_err(), Error::Timeout);
+}
