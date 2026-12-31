@@ -175,3 +175,57 @@ fn cjk_face_is_independent_of_ime_or_open_order() {
         }
     }
 }
+
+/// What the CJK faces cost at startup in an interface without CJK text
+/// (#1056): fonts set up and the first pass, with and without them.
+#[cfg(target_os = "macos")]
+#[test]
+#[ignore = "measurement; run with --release --ignored --nocapture"]
+fn startup_cost_of_cjk_faces() {
+    let rss = || {
+        let pid = std::process::id().to_string();
+        let args = ["-o", "rss=", "-p", &pid];
+        let out = std::process::Command::new("ps")
+            .args(args)
+            .output()
+            .unwrap();
+        let kib = String::from_utf8(out.stdout).unwrap();
+        kib.trim().parse::<i64>().unwrap()
+    };
+    let setup = |cjk: bool| {
+        let t = std::time::Instant::now();
+        let locale = cjk_locale("en");
+        let face = cjk.then(|| text3_app::fonts::cjk_face(locale)).flatten();
+        let ui = UiFonts {
+            ui: text3_app::fonts::ui_face(),
+            cjk_more: cjk_more(locale, face.as_ref()),
+            cjk: face,
+        };
+        let ctx = egui::Context::default();
+        apply_editor_font(&ctx, None, &ui);
+        let mut out = ctx.run_ui(egui::RawInput::default(), |ui| {
+            ui.label("File");
+        });
+        out.textures_delta.clear();
+        (t.elapsed(), ctx, ui)
+    };
+    // Cold time and memory: one set-up in a process of its own, as what is
+    // shared would count for the first one only. `TEXT3_CJK=0` or `1`.
+    if let Ok(cjk) = std::env::var("TEXT3_CJK") {
+        let before = rss();
+        let (cold, _ctx, _ui) = setup(cjk == "1");
+        println!(
+            "cjk {cjk}: first {cold:?}, resident +{} KiB",
+            rss() - before
+        );
+        return;
+    }
+    let mut times = [Vec::new(), Vec::new()];
+    for i in 0..200 {
+        times[i % 2].push(setup(i % 2 == 1).0);
+    }
+    for (cjk, t) in times.iter_mut().enumerate() {
+        t.sort();
+        println!("cjk {}: median {:?}, p95 {:?}", cjk == 1, t[50], t[95]);
+    }
+}
