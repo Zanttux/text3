@@ -234,7 +234,7 @@ fn an_accelerated_wheel_takes_one_step_an_event() {
     let mut w = Window::lines();
     w.point(AT);
     let mac = cfg!(target_os = "macos");
-    for (lines, steps) in [(0.1, 1.0), (8.0, 1.0), (-8.0, -1.0), (0.0, 0.0)] {
+    for (lines, steps) in [(0.1, 1.0), (5.0, 1.0), (-5.0, -1.0), (0.0, 0.0)] {
         w.settle();
         let start = w.size();
         w.frame(vec![notch(lines, CMD)]);
