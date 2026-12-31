@@ -91,7 +91,7 @@ class NightlyOrderTests(unittest.TestCase):
     """Runs the publish step's own script with stand-ins for gh, git and python3."""
 
     def publish(self, current, order, ref_type="branch", lookup=0,
-                workflow_files="", file_count=0):
+                workflow_files="", previous_workflow_files="", file_count=0):
         step = jobs()["publish"].split("- name: Create or replace the release\n", 1)[1]
         script = textwrap.dedent(step.split("run: |\n", 1)[1])
         with tempfile.TemporaryDirectory() as tmp:
@@ -105,7 +105,8 @@ class NightlyOrderTests(unittest.TestCase):
                     'if [ "$1" = api ]; then\n'
                     '  case "$4" in\n'
                     f'    .status) {order} ;;\n'
-                    "    '.files[].filename') printf '%s\\n' \"$WORKFLOW_FILES\" ;;\n"
+                    "    '.files[] | .filename, (.previous_filename // empty)') "
+                    'printf "%s\\n%s\\n" "$WORKFLOW_FILES" "$PREVIOUS_WORKFLOW_FILES" ;;\n'
                     "    '.files | length') echo \"$FILE_COUNT\" ;;\n"
                     '  esac\n'
                     'fi\n'
@@ -120,6 +121,7 @@ class NightlyOrderTests(unittest.TestCase):
                 "PATH": f"{tmp / 'bin'}{os.pathsep}{os.environ['PATH']}",
                 "LOG": str(tmp / "log"),
                 "WORKFLOW_FILES": workflow_files,
+                "PREVIOUS_WORKFLOW_FILES": previous_workflow_files,
                 "FILE_COUNT": str(file_count),
                 "REPO": "Zanttux/text3",
                 "REF_NAME": "v9.9.9" if ref_type == "tag" else "main",
@@ -155,18 +157,38 @@ class NightlyOrderTests(unittest.TestCase):
         self.assertNotEqual(code, 0)
         self.assertNotIn("gh release", log)
 
-    def test_the_first_nightly_and_a_version_tag_need_no_comparison(self):
-        for args in (("", "exit 1"), ("old\trefs/tags/nightly", "exit 1", "tag")):
-            code, log = self.publish(*args)
-            self.assertEqual(code, 0)
-            self.assertNotIn("gh api", log)
-            self.assertIn("gh release create", log)
+    def test_a_missing_nightly_at_main_can_be_recreated(self):
+        code, log = self.publish("", "echo identical")
+        self.assertEqual(code, 0)
+        self.assertIn("compare/new...main", log)
+        self.assertIn("gh release create nightly", log)
+
+    def test_a_version_tag_needs_no_comparison(self):
+        code, log = self.publish("old\trefs/tags/nightly", "exit 1", "tag")
+        self.assertEqual(code, 0)
+        self.assertNotIn("gh api", log)
+        self.assertIn("gh release create", log)
 
     def test_workflow_change_fails_before_deleting_nightly(self):
         code, log = self.publish("old\trefs/tags/nightly", "echo ahead",
                                  workflow_files=".github/workflows/ci.yml")
         self.assertNotEqual(code, 0)
         self.assertNotIn("gh release delete", log)
+        self.assertNotIn("gh release create", log)
+
+    def test_renamed_workflow_fails_before_deleting_nightly(self):
+        code, log = self.publish("old\trefs/tags/nightly", "echo ahead",
+                                 workflow_files="docs/ci.yml",
+                                 previous_workflow_files=".github/workflows/ci.yml")
+        self.assertNotEqual(code, 0)
+        self.assertNotIn("gh release delete", log)
+        self.assertNotIn("gh release create", log)
+
+    def test_missing_nightly_with_workflow_changes_fails_before_creation(self):
+        code, log = self.publish("", "echo ahead",
+                                 workflow_files=".github/workflows/ci.yml")
+        self.assertNotEqual(code, 0)
+        self.assertIn("compare/new...main", log)
         self.assertNotIn("gh release create", log)
 
     def test_incomplete_comparison_fails_before_deleting_nightly(self):

@@ -4,8 +4,9 @@
   failed at the same call. Workflow changes since the last successful nightly
   are consistent with GitHub's workflow-file permission guard for the
   Actions token.
-  The publish step now fails before deleting an existing nightly when the
-  comparison shows workflow changes (or cannot list all changed files).
-  Headless tests cover both cases. The owner must restore the missing nightly
-  with a workflow-authorized credential; no UI strings, assets or dependencies
-  changed.
+  The publish step now checks an existing nightly against its target and a
+  missing nightly against `main`. It stops before deleting or creating a
+  release if that comparison includes workflow changes, including a rename
+  away from `.github/workflows/`, or cannot list all changed files. A run at
+  the current tip can recreate a missing nightly. Headless tests cover these
+  paths; no UI strings, assets or dependencies changed.

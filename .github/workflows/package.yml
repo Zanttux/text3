@@ -530,32 +530,41 @@ jobs:
           ls -l dist
           if [ "$REF_TYPE" != tag ]; then
             # A rerun of an older commit must not replace a newer nightly
-            # (#1101). No tag yet: nothing to compare with.
+            # (#1101). Without the tag, compare the target with main:
+            # creating a tag at a commit that differs from main's workflows
+            # also needs a workflow-authorized token.
             # Not piped: a failed lookup must stop the step.
             current=$(git ls-remote "https://github.com/$REPO" refs/tags/nightly)
             current=${current%%[[:space:]]*}
             if [ -n "$current" ]; then
               comparison="repos/$REPO/compare/$current...$SHA"
-              order=$(gh api "$comparison" --jq .status)
-              if [ "$order" = behind ]; then
-                echo "::notice::The nightly is already at $current, newer than $SHA; not replaced."
-                exit 0
-              fi
-              # GITHUB_TOKEN cannot move a release tag over workflow-file
-              # changes. Check before deleting the previous nightly.
-              files=$(gh api "$comparison" --jq '.files[].filename')
-              file_count=$(gh api "$comparison" --jq '.files | length')
-              case "$file_count" in
-                ''|*[!0-9]*) echo "::error::Invalid comparison file count; nightly left intact."; exit 1 ;;
-              esac
-              if [ "$file_count" -ge 300 ]; then
-                echo "::error::Cannot verify workflow changes in a large comparison; nightly left intact."
-                exit 1
-              fi
-              if printf '%s\n' "$files" | grep -q '^[.]github/workflows/'; then
-                echo "::error::Workflow files changed since the nightly; GITHUB_TOKEN cannot move its tag. Nightly left intact."
-                exit 1
-              fi
+            else
+              comparison="repos/$REPO/compare/$SHA...main"
+            fi
+            order=$(gh api "$comparison" --jq .status)
+            if [ -n "$current" ] && [ "$order" = behind ]; then
+              echo "::notice::The nightly is already at $current, newer than $SHA; not replaced."
+              exit 0
+            fi
+            case "$order" in
+              ahead|identical) ;;
+              *) echo "::error::Cannot verify the release target against main or nightly; nightly left intact."; exit 1 ;;
+            esac
+            # GITHUB_TOKEN cannot create or move a release tag across
+            # workflow-file changes. Check both sides of renames before
+            # deleting an existing nightly or creating a missing one.
+            files=$(gh api "$comparison" --jq '.files[] | .filename, (.previous_filename // empty)')
+            file_count=$(gh api "$comparison" --jq '.files | length')
+            case "$file_count" in
+              ''|*[!0-9]*) echo "::error::Invalid comparison file count; nightly left intact."; exit 1 ;;
+            esac
+            if [ "$file_count" -ge 300 ]; then
+              echo "::error::Cannot verify workflow changes in a large comparison; nightly left intact."
+              exit 1
+            fi
+            if printf '%s\n' "$files" | grep -q '^[.]github/workflows/'; then
+              echo "::error::Workflow files changed relative to the release target; GITHUB_TOKEN cannot create or move its tag. Nightly left intact."
+              exit 1
             fi
           fi
           header="Development build of Text³ from commit ${SHA}.

@@ -14,11 +14,13 @@ verification and the public launch.
 - The nightly release is missing after Package run 53018717994: its publish
   job deleted the previous nightly, then GitHub rejected release creation
   with HTTP 403. Run 53023721007 failed the same way (#1222). The runs
-  crossed changes to `.github/workflows/`, consistent with GitHub's
-  workflow-file permission guard for the Actions token. A local guard now
-  preserves an existing nightly before that failure. Restoring the tag and
-  release needs an owner-authorized workflow-capable credential. No CI run
-  of the guard yet.
+  targeted commits older than `main` and crossed changes to
+  `.github/workflows/`, consistent with GitHub's workflow-file permission
+  guard for the Actions token. The publish guard now checks against `main`
+  when the nightly tag is missing, so an outdated run stops before release
+  creation; a run at the current tip can recreate it. It also checks a
+  renamed file's previous path before deleting an existing nightly. Local
+  headless tests passed; no CI run of this revision yet.
 - 0.2.7: GitHub pre-release published 2026-12-28 (#1046). The Store API
   upload of it stopped with HTTP 400 (#1053).
 - First outside contributors are in: CONTRIBUTORS.md (#988, #1007, #1034,
