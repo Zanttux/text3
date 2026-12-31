@@ -338,3 +338,80 @@ holds.
 cancel) that names no engine type outside, so that the engine can be
 changed. Parse limits are set too, as parsing is not metered. If tinywasm
 is left without upkeep or fails a check, wasmi takes its place there.
+
+## Amendment 2: API 1 and the sandbox (2026-12-31, #1207)
+The crate `text3-sandbox` runs one command of one module. The app does not
+link it yet. Where this differs from "Host API surface (step 2)" above,
+this holds: there is no `commands()` export and no allocation import.
+Command ids, names and labels belong to the manifest (a later part), so
+nothing runs to list commands.
+
+### Interface
+- The module exports `memory`, `alloc(len: i32) -> i32` and
+  `run(command: i32, input: i32, input_len: i32, context: i32,
+  context_len: i32) -> i64`. It imports nothing: a module with any import
+  is refused. So is one with a start function.
+- The host calls `alloc` for the text and then for the context and writes
+  them there. The two places must not overlap, so `alloc` may not hand one
+  place out twice.
+- The context is UTF-8 `key=value` lines, each ended by a line feed:
+  `language`, `line_ending` (`lf`, `crlf` or `cr`), `tab_width`.
+- `run` returns the result's address in the high 32 bits and its length in
+  the low 32. The first byte of the result is 0 (the rest is the new text)
+  or 1 (the rest is an error message); anything else is refused. The rest
+  must be UTF-8.
+- A module's error message loses control and bidirectional characters
+  (tabs and line breaks become spaces) and is capped. It is the module's
+  text and is never shown as Text³'s own.
+- WebAssembly 2.0 features only. Garbage collection, exceptions, tail
+  calls, threads, 64-bit memory and multiple memories are refused.
+- Every call gets a new instance. Nothing is kept from one text to the
+  next.
+
+### Limits (`Limits`, defaults)
+| Limit | Default |
+|---|---|
+| Module file | 4 MiB |
+| Linear memory | 64 MiB |
+| Tables; elements of the table | 1; 100,000 |
+| Input text | 16 MiB |
+| Result text | 32 MiB, and at most 8 times the input plus 64 KiB |
+| Error message | 500 characters |
+| Call depth | 1,000 (value stacks: the engine's fixed defaults) |
+| Fuel, `alloc` and `run` together | 4,000,000,000 instructions |
+| Wall clock, `alloc` and `run` together | 10 s |
+| Functions | 10,000 |
+| Locals of one function; its operand stack | 4,096; 65,535 |
+| Block nesting; `br_table` targets | 1,024; 4,096 |
+| Parameters; results of one type | 64; 16 |
+| Types, globals, exports, element segments, data segments | 1,000 each |
+
+### What the engine does not bound, and what the host does
+Read in tinywasm 0.11.0's source and probed.
+- **Loading** is not metered and cannot be cancelled. A table of 10 million
+  elements is allocated at once, and there may be 100 of them; lowering a
+  `br_table` costs its targets times the nesting; checking an unbounded
+  operand stack took over 500 MB for a 4 MiB module. The host reads the
+  module first and applies the counts above. The worst module found within
+  them loaded in 0.5 s and 104 MB at its peak (release, Apple M5).
+- **One instruction is one unit of fuel**, also `memory.fill` or
+  `memory.copy` of all of memory, and fuel is counted every 128
+  instructions. A module with bulk operations is run in slices of 128
+  instead of 1,024, so Cancel and the clock are looked at between slices.
+  The overshoot is at most 128 such instructions (about 35 ms of 64 MiB
+  fills on an M5; slower machines take longer). Fuel does not bound the
+  time of such a module; the wall clock does.
+- **The native stack** does not grow with the module's nesting or
+  recursion: parsing, validation and the interpreter keep their own stacks
+  (a test runs both on a thread with 512 KiB).
+- **`alloc`** runs under the same fuel, clock, memory and Cancel as `run`.
+- A panic inside the engine is not caught; it would end the calling thread.
+
+### Left for later parts of #944
+Commands in the package manifest and their hash; the Smart Action with
+preview and one undo step (G1 first); running off the UI thread and
+disabling after repeated limit hits; dropping the module after idle; the
+Cargo feature that keeps it out of the Mac App Store build; G2 size and
+start-up on real machines; fuzzing beyond the bounded tests; an author's
+example and guide. Not measured: a module built by a Rust compiler,
+Windows and Linux, and the transform speed at the default limits.

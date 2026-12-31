@@ -69,6 +69,9 @@ simdutf8.opt-level = 3
 unicode-segmentation.opt-level = 3
 unicode-width.opt-level = 3
 tree-sitter.opt-level = 3
+# The interpreter of extension commands (ADR 0007, Amendment 1). The app
+# does not link it yet (#944).
+tinywasm.opt-level = 3
 tree-sitter-highlight.opt-level = 3
 egui.opt-level = 3
 epaint.opt-level = 3
