@@ -284,3 +284,57 @@ Competitor claims come from the cited sources in docs/PRODUCT.md
 format or source was read to shape the interface here (G10); the WASM
 core specification and the component/WASI documents are the only
 format references, and API 1 does not even use WASI.
+
+## Amendment 1: the engine (2026-12-31, #941, D68)
+**tinywasm 0.11.0, default features off, `std`, `parser` and `validate`
+on, compiled at `opt-level = 3`, version pinned.** wasmi is the fallback.
+Nothing is merged into the app yet; #944 adds it.
+
+| G5 | tinywasm 0.11.0 | wasmi 2.0.6 | wasmtime 52.0.1 (class B) |
+|---|---|---|---|
+| Licence | MIT or Apache-2.0 | MIT/Apache-2.0 | Apache-2.0 with LLVM exception |
+| Upkeep | 0.9 to 0.11 since May 2026; in practice one author | 4 releases in the last 5 weeks; larger project | large project |
+| Unsafe code | the engine crate forbids it with these features | 514 lines with `unsafe` in 8 crates | 6773 in 63 crates |
+| Published security advisories | none | 3: out-of-bounds write (2024-03), use after free in linear memory (2025-12), wrong SIMD decoding (2026-11) | not looked at |
+| Opens files or starts processes | the parser can read a module from a path the host gives; no process | no use found in its own crates | not looked at |
+| New crates in Cargo.lock | 4 | 6 | not counted in the app |
+| App binary (23.66 MB) | +0.86 MB, 3.7 % | +0.95 MB, 4.0 % (at `z`: +0.55 MB, 2.3 %) | small program: +5.3 MB, against +1.1 MB for wasmi |
+| 10 KB / 1 MB / 100 MB | 0.35 / 12.4 / 1210 ms | 0.10 / 5.1 / 340 ms (at `z`: 0.29 / 10.4 / 938 ms) | small program: 0.35 / 0.9 / 64 ms |
+| Memory of the app before and after one command | 108.0 and 108.5 MiB | 107.9 and 108.6 MiB | not measured |
+
+"No advisories" for a small project also means that fewer people have
+looked. The weight is on the first column's unsafe row: memory errors in
+the engine are the way out of the sandbox, and here the compiler rules
+them out in the engine itself. The price is speed, which stays within
+reach: the text shown is a trivial command, byte by byte, off the UI
+thread.
+
+**Limits.** Every engine stopped each probe module with the app of the
+test alive: an endless loop (fuel; 200 million units took 0.15 s in
+tinywasm, 0.06 s in wasmi), memory growth (ends at the 64 MiB limit),
+endless recursion (call depth 1000), and an import of `fd_write` (does not
+load). tinywasm runs in slices of fuel, which gives the place to look at
+Cancel. A wall-clock limit is checked between slices.
+
+**Start-up** (`scripts/measure-startup.py`, Apple M5, against main
+81eb50c2, launches in turns; medians, main and with the engine): wasmi, 20
+runs: empty window 125.3 and 122.8 ms, small file 131.2 and 130.9 ms,
+100 MB (5 runs) 142.3 and 142.5 ms; idle memory within 0.3 %. tinywasm, 8
+runs: empty 125.1 and 119.0 ms, small file 130.9 and 131.1 ms, 100 MB (3
+runs) 145.5 and 153.5 ms; idle memory (1 run) within 1.7 %. The engine
+does nothing at start, so these differences are read as noise, but 5.6 % on
+three runs is not proof: #944 measures it again with 20. Not measured:
+Windows and Linux, and starting with ten packages installed.
+
+**Stores** (rules read 2026-12-31; not legal advice). Microsoft Store
+policies 7.20, 10.2.2: allowed if it does not change what the app is
+described to do; the listing must mention it. Mac App Store guideline
+2.5.2 can be read to rule out running code the user adds, also from a
+local file. So the engine sits behind a Cargo feature that is off in the
+Mac App Store build (decision 2 above); other builds have it on once G2
+holds.
+
+**For #944.** The glue is a small module of our own (load, run, limits,
+cancel) that names no engine type outside, so that the engine can be
+changed. Parse limits are set too, as parsing is not metered. If tinywasm
+is left without upkeep or fails a check, wasmi takes its place there.
