@@ -419,3 +419,43 @@ Cargo feature that keeps it out of the Mac App Store build; G2 size and
 start-up on real machines; fuzzing beyond the bounded tests; an author's
 example and guide. Not measured: a module built by a Rust compiler,
 Windows and Linux, and the transform speed at the default limits.
+
+## Amendment 3: running a command (2026-12-31, #1211)
+The app runs a text command in builds with the Cargo feature
+`extension-code`. The feature is off by default and no release turns it
+on; without it the app has no engine, no command rows and no menu item.
+
+### Where this differs from the design above
+- The undo step has no name of its own (no named undo exists).
+- No first-run question and no store of grants: API 1 can do nothing but
+  change the text it is given.
+- The module is loaded for one command and dropped with it, not after an
+  idle time.
+- The manifest declares no kind of input: every command gets the
+  selections, or the whole document.
+- Command names are not translated by the package.
+- A row is `Extension “Package”: Command`: the first words are Text³'s.
+
+### What the host does
+- The module file is opened without following links, compared with the
+  size and time of the listing, read once and run from those bytes.
+- One Cancel and one budget of time, fuel and result size for all the
+  selections of a command (`Module::run_within`).
+- The command gets the text as the document holds it. A selection edge
+  inside a CRLF keeps its half out of the command and puts it back. In a
+  document with one kind of line end, the breaks of the result are made
+  that kind; in a mixed one they stay as returned and the context says
+  `lf`.
+- A result counts only for the revision it was made from and the tab that
+  was active; a change of either cancels the run. A changed selection is
+  found when the result is applied, and nothing is changed then.
+- Three limit hits in a row turn the package off with its check box. The
+  count is per session.
+
+### Before the feature can be on by default
+- `scripts/sbom.py` and `scripts/third-party-notices.py` read the default
+  features: they must include `text3-sandbox` and tinywasm.
+- G2: binary size, start-up and memory on real machines.
+- A decision for the store builds (`store`).
+- The wiki and the changelog must say so.
+

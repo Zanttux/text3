@@ -37,6 +37,13 @@ jobs:
       - name: text3-app tests, store build
         if: runner.os != 'Linux'
         run: cargo test -p text3-app --locked --features store
+      # Text commands of extensions (#1211): off by default and in no
+      # release yet, so only this step builds them. Both features only add
+      # to text3-app, so the step is its own for the other one.
+      - name: text3-app tests and clippy, extension code
+        run: |
+          cargo clippy -p text3-app --all-targets --locked --features extension-code -- -D warnings
+          cargo test -p text3-app --locked --features extension-code
       # The X11 test of hide_window (#616) needs an X server; without one
       # it skips, so here TEXT3_REQUIRE_X11 makes a skip fail.
       - name: X11 window test (Xvfb)

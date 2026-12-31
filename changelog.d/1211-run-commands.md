@@ -1,0 +1,2 @@
+## Status
+- Running extension commands (#944, #1211): behind the Cargo feature `extension-code`, off by default, so releases are unchanged. Palette rows and Tools › Extensions › Run Extension Command…, the recipe path's progress, preview, Cancel and single undo step, errors in all locales. Before it can be on by default: SBOM and third-party notices, G2 measurement, the store builds (ADR 0007, Amendment 3).

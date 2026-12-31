@@ -213,6 +213,26 @@ command with no address says "No web or mail address at the cursor."; a
 click elsewhere says nothing. With several cursors the primary one counts,
 and column mode ends.
 
+## Text commands of extensions (#1211)
+
+Only in builds with `extension-code` (not released).
+
+- Found in the command palette and in Tools › Extensions › Run Extension
+  Command…, never in a toolbar or with a key of their own. A row is
+  `Extension “Package”: Command`; built-in commands are listed first. Long
+  names are cut, and two packages of one name add their ids.
+- The selections are the input, or the whole document. All or nothing,
+  one undo step, never recorded in a macro.
+- A preview (Apply, Cancel) for the whole document, more than 1 MiB of
+  input or an emptied text.
+- One run at a time, recipes included. After 300 ms the progress window of
+  recipes, announced; editing goes on. Esc or Cancel stops it, also with
+  the keyboard in the editor. A change of the text or tab stops it.
+- Errors are one line in the status bar. A module's own message is said as
+  the module's.
+- Rows are disabled for read-only documents and the log viewer. A file
+  that is not UTF-8 gets the reason when the command is chosen.
+
 ## Keyboard in views without a caret (#216)
 
 "Ctrl" is Cmd on macOS. On Mac laptops, Fn+Up/Down send Page Up/Down and
