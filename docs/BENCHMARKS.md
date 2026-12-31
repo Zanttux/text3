@@ -3258,3 +3258,43 @@ took 2–4 ms for the same sizes. The likely cause is therefore that the
 antivirus reads the whole file at each start, at roughly 5 ms per MiB. Not
 separated: which product does it, and whether a signed file would be spared.
 Processor time inside `text3 --version` was about 50 ms.
+
+## macOS: the wait after an input frame (#1183, 2026-12-31)
+Apple M5, macOS 27.2.1, external 60 Hz display, release builds of main 2e83dbe0
+and of the change, measured in turns.
+
+The wait of D44 (up to a refresh, #751's version) never slept: AppKit was asked
+to wait in a run-loop mode without a source, returned at once and called again.
+Per Page Down in a 140,000-line log (40 keys, 50 / 300 ms between them;
+`proc_pid_rusage`; graphics power is not in these numbers):
+
+| | Processor time | Instructions | Energy of the process |
+|---|---|---|---|
+| main | 42 / 38 ms | 812 / 536 M | 119 / 58 mJ |
+| change | 30 / 25 ms | 43 / 35 M | 8.4 / 5.6 mJ |
+
+main varies: other rounds the same morning gave 21 to 115 mJ.
+
+**Sleeping for the whole wait was slower to the screen.** Typing in a 2000-line
+file (`editors.py --only type`, 80 to 120 keys a round). The delay has two
+humps, about 14 and 24 ms, so the median jumps between rounds and the mean is
+compared. main had a mean of 16.5 to 21.1 ms in 14 rounds; sleeping for the
+whole wait 23.6 ms. With a busy process on another core the sleeping build took
+18.2 ms, so the time is lost in macOS's power saving after the frame is
+presented, not in Text³. A time-constraint policy for the main thread,
+`NSActivityLatencyCritical` and the task's latency tier did not help (22.0 to
+23.1 ms). Staying awake for the first 7 ms of every wait did: 17.1 ms (main
+17.9 in the same round); 10 ms gave 16.2 ms for twice the energy, 2 ms 22.7.
+Only the first wait after a key gave 20.6 and 21.0 ms (main 19.2 and 20.4).
+These trial builds, but for the first and the last, also left out identical
+frames (#650).
+
+The change stays awake for the first 7 ms of each wait within 100 ms of a key,
+click or scroll, in a light loop that looks into the event queue every
+millisecond, and sleeps for the rest. Final build, three rounds of 80 keys,
+with the display in its faster state: mean 12.3, 12.4 and 12.5 ms against
+main's 12.0, 11.9 and 11.9, so typing is about 0.4 ms slower there. Input still
+ends the wait: of 39 waits during fast typing 23 ended early, most of them
+within 0.1 ms.
+
+At 120 Hz the wait is 8.3 ms, so most of it is spent awake; not measured.

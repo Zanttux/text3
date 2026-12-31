@@ -21,6 +21,24 @@ pub(super) const MIN_FRAME: Duration = Duration::from_micros(8_333);
 /// The longest wait after an input frame (a 50 Hz refresh).
 pub(super) const MAX_HOLD: Duration = Duration::from_millis(20);
 
+/// How long each wait soon after a key, a click or scrolling keeps the
+/// processor awake (macOS, #1183): key to screen was 4 ms longer on
+/// average without it, or with less than this.
+const AWAKE: Duration = Duration::from_millis(7);
+
+/// How soon: the key's own frames and, usually, those of its release.
+const AWAKE_AFTER: Duration = Duration::from_millis(100);
+
+/// How long a wait at `now` keeps the processor awake, the last frame with
+/// input from the user ([`user_input`]) having started at `last`. Pointer
+/// moves and animations do not count: their waits only sleep.
+pub(super) fn awake_for(now: Instant, last: Option<Instant>) -> Duration {
+    match last {
+        Some(last) if now.saturating_duration_since(last) < AWAKE_AFTER => AWAKE,
+        _ => Duration::ZERO,
+    }
+}
+
 /// The wait after an input frame on a display refreshing `hz` times a
 /// second: one refresh, from [`MIN_FRAME`] to [`MAX_HOLD`]; [`MIN_FRAME`]
 /// when the rate is unknown.
@@ -60,7 +78,6 @@ pub(super) fn delay(
 /// button releases, modifier changes and focus changes do not count. Keeps
 /// the spare Metal drawable after start-up once somebody has typed or
 /// clicked (#526).
-#[cfg(any(target_os = "macos", test))]
 pub(super) fn user_input(events: &[eframe::egui::Event]) -> bool {
     use eframe::egui::Event;
     events.iter().any(|e| {
@@ -100,10 +117,13 @@ impl super::Shell {
             // A key, click or scroll arriving meanwhile ends the wait: this
             // frame is drawn at once and the input in the next one, instead
             // of a refresh later (#751).
-            text3_platform::wait_for_input(wait);
+            text3_platform::wait_for_input(wait, awake_for(Instant::now(), self.last_user_input));
         }
         self.last_frame = Some(Instant::now());
         self.last_input = input;
+        if ctx.input(|i| user_input(&i.events)) {
+            self.last_user_input = self.last_frame;
+        }
     }
 }
 
@@ -165,6 +185,17 @@ impl super::Shell {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn waits_soon_after_an_input_keep_the_processor_awake() {
+        let t = Instant::now();
+        let ms = Duration::from_millis;
+        assert_eq!(awake_for(t, None), Duration::ZERO);
+        assert_eq!(awake_for(t, Some(t)), AWAKE);
+        assert_eq!(awake_for(t + ms(99), Some(t)), AWAKE);
+        assert_eq!(awake_for(t + ms(100), Some(t)), Duration::ZERO);
+        const { assert!(AWAKE.as_micros() < MIN_FRAME.as_micros()) }
+    }
 
     #[test]
     fn only_typing_clicking_and_scrolling_count_as_user_input() {
