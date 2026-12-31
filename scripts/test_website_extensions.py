@@ -65,6 +65,16 @@ class Rules(Case):
                 self.refused(why)
                 shutil.copy(os.path.join(extensions.PACKAGES, "log-files", "package.toml"), self.dir)
 
+    def test_code_is_not_shared_here_yet(self):
+        # The app installs such a package (#1209); the page shares data only.
+        for old, new in (("format = 1", "format = 1\napi = 1"), ("format = 1", "format = 1\ncommand.1 = Shout")):
+            with self.subTest(new=new):
+                self.change("package.toml", old, new)
+                self.refused("text commands cannot be shared")
+                shutil.copy(os.path.join(extensions.PACKAGES, "log-files", "package.toml"), self.dir)
+        self.put("code/commands.wasm", b"\0asm\x01\0\0\0")
+        self.refused("text commands cannot be shared")
+
     def test_files_that_do_not_belong(self):
         for path in ("run.sh", "languages/x.sh", "languages/A.language", "themes/con.theme", "recipes/a b.t3recipe.json"):
             with self.subTest(path=path):

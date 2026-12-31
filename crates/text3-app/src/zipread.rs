@@ -15,7 +15,7 @@ use miniz_oxide::{DataFormat, MZFlush, MZStatus};
 
 /// Entries in an archive or in a source folder.
 pub const MAX_ENTRIES: usize = 256;
-/// Unpacked bytes of one package, all entries together.
+/// Unpacked bytes of one archive, all entries together ([`Apart`] aside).
 pub const MAX_TOTAL: usize = 8 * 1024 * 1024;
 /// Unpacked bytes for one packed byte, at most.
 pub const MAX_RATIO: usize = 100;
@@ -48,6 +48,8 @@ pub enum Refused {
     TooMany,
     /// More than [`MAX_TOTAL`] bytes, or packed more than [`MAX_RATIO`].
     TooBig,
+    /// An entry with a limit of its own is past it.
+    Apart(String),
 }
 
 /// One entry, checked and unpacked.
@@ -230,10 +232,28 @@ fn check_kind(c: &Central<'_>, path: &str, dir: bool) -> Result<(), Refused> {
     Ok(())
 }
 
+/// A file with room of its own: the one `pick` names, of all the files in
+/// the archive, has `max` unpacked bytes and takes none of [`MAX_TOTAL`].
+#[derive(Debug, Clone, Copy)]
+pub struct Apart {
+    pub pick: fn(&[&str]) -> Option<String>,
+    pub max: usize,
+}
+
 /// Read every entry of the archive `d`. `check` judges each name before
 /// anything of it is unpacked.
 pub fn read(
     d: &[u8],
+    check: impl FnMut(&str, bool) -> Result<(), Refused>,
+) -> Result<Vec<Entry>, Refused> {
+    read_apart(d, None, check)
+}
+
+/// [`read`] with the file of `apart` counted on its own. Every other
+/// check holds for them too.
+pub fn read_apart(
+    d: &[u8],
+    apart: Option<Apart>,
     mut check: impl FnMut(&str, bool) -> Result<(), Refused>,
 ) -> Result<Vec<Entry>, Refused> {
     let end = find_end(d)?;
@@ -267,6 +287,13 @@ pub fn read(
     records.sort_by_key(|c| c.offset);
     let mut next = 0;
     let mut total = 0;
+    let own_path = apart.and_then(|a| {
+        let names = records
+            .iter()
+            .filter_map(|c| std::str::from_utf8(c.name).ok());
+        let files: Vec<&str> = names.filter(|n| !n.ends_with('/')).collect();
+        Some(((a.pick)(&files)?, a.max))
+    });
     let mut out = Vec::with_capacity(count);
     for c in &records {
         if c.offset != next {
@@ -283,16 +310,26 @@ pub fn read(
         };
         check_kind(c, path, dir)?;
         check(path, dir)?;
+        // Two entries of one name are refused by `check`.
+        let own = own_path.as_ref().filter(|(p, _)| !dir && p == path);
+        let left = own.map_or(MAX_TOTAL - total, |(_, max)| *max);
+        let over = || match own {
+            Some(_) => Refused::Apart(path.to_owned()),
+            None => Refused::TooBig,
+        };
         // The declared size first, so a bomb that says so costs nothing.
-        if c.size > MAX_TOTAL - total {
-            return Err(Refused::TooBig);
+        if c.size > left {
+            return Err(over());
         }
         let (packed, after) = local(&d[..dir_at], c)?;
         next = after;
         let data = match c.method {
-            0 if packed.len() <= MAX_TOTAL - total => packed.to_vec(),
-            0 => return Err(Refused::TooBig),
-            8 => inflate_bounded(packed, MAX_TOTAL - total)?,
+            0 if packed.len() <= left => packed.to_vec(),
+            0 => return Err(over()),
+            8 => inflate_bounded(packed, left).map_err(|e| match e {
+                Refused::TooBig => over(),
+                e => e,
+            })?,
             _ => return Err(Refused::Damaged),
         };
         if data.len() > packed.len().saturating_mul(MAX_RATIO) {
@@ -301,7 +338,9 @@ pub fn read(
         if data.len() != c.size || crc32fast::hash(&data) != c.crc || (dir && !data.is_empty()) {
             return Err(Refused::Damaged);
         }
-        total += data.len();
+        if own.is_none() {
+            total += data.len();
+        }
         out.push(Entry {
             path: path.to_owned(),
             dir,

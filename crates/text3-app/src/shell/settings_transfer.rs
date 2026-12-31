@@ -77,7 +77,7 @@ impl Shell {
             Refused::Link(f) => file("extension-error-link", f),
             Refused::Duplicate(f) => file("extension-error-duplicate", f),
             Refused::TooMany => limit(MAX_ENTRIES, What::Files),
-            Refused::TooBig => limit(MAX_TOTAL / 1024 / 1024, What::Mb),
+            Refused::TooBig | Refused::Apart(_) => limit(MAX_TOTAL / 1024 / 1024, What::Mb),
         }
     }
 

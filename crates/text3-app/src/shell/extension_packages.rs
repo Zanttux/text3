@@ -1,4 +1,5 @@
-//! Extension packages in the shell (#942, ADR 0007), step 1: data only.
+//! Extension packages in the shell (#942, ADR 0007): languages, themes and
+//! recipes; commands (#1209) are only named.
 //! The first frame makes one `metadata()` call on `extensions/` (inside
 //! `start_user_languages`); only if the folder exists a `text3-extensions`
 //! thread lists and reads it, and the result is used on the frame its wake
@@ -11,6 +12,7 @@ use std::path::PathBuf;
 use std::sync::mpsc::{Receiver, TryRecvError, channel};
 
 use eframe::egui;
+use text3_app::extinstall::{MAX_MODULE, MODULE};
 
 use crate::extensions::{self, ExtError, Loaded, Options, PackageLanguage, Reason, Stamp, What};
 use crate::themes::ThemeEntry;
@@ -279,6 +281,17 @@ impl Shell {
         match reason {
             Reason::Manifest => self.t("extension-error-manifest", &[]),
             Reason::BadId => self.t("extension-error-id", &[]),
+            Reason::Api => self.t("extension-error-api", &[]),
+            Reason::Commands => self.t("extension-error-commands", &[file(&MODULE.to_owned())]),
+            Reason::Module => self.t(
+                "extension-error-module",
+                &[
+                    file(&MODULE.to_owned()),
+                    ("max", ((MAX_MODULE / 1024 / 1024) as i64).into()),
+                ],
+            ),
+            Reason::NotWasm => self.t("extension-error-wasm", &[file(&MODULE.to_owned())]),
+            Reason::Code { file: f } => self.t("extension-error-entry", &[file(f)]),
             Reason::Limit { max, what } => {
                 let what = match what {
                     What::Packages => self.t("extension-what-packages", &[]),
