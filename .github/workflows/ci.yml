@@ -30,6 +30,14 @@ jobs:
       - run: cargo fmt --all -- --check
       - run: cargo clippy --workspace --all-targets --locked -- -D warnings
       - run: cargo test --workspace --locked
+      # The example extension's code is its own workspace (#1014).
+      - name: example extension code
+        if: runner.os == 'Linux'
+        working-directory: examples/extension-code/sql-format
+        run: |
+          cargo fmt --check
+          cargo clippy --all-targets --locked -- -D warnings
+          cargo test --locked
       # The store builds (#689): the Mac App Store app and the Microsoft
       # Store MSIX are built with `--features store`, which hides and
       # gates code (#687). Only text3-app has the feature, so this rebuilds
