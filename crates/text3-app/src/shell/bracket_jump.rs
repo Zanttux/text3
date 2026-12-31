@@ -19,7 +19,6 @@ type Found = Result<Vec<BracketPair>, BracketStop>;
 
 /// A search on its way, and where the person was when asking for it.
 pub(super) struct Pending {
-    tab: TabId,
     revision: Revision,
     selections: text3_core::Selections,
     pane: Option<usize>,
@@ -60,18 +59,18 @@ impl Shell {
         let selections = ed.selections().clone();
         let carets: Vec<_> = selections.iter().map(|s| s.head).collect();
         let cancelled = Arc::new(AtomicBool::new(false));
-        match bracket_pairs(&rope, &carets, NEAR, &cancelled) {
+        match bracket_pairs(&rope, &carets, &mut { NEAR }, &cancelled) {
             Err(BracketStop::Limit) => {}
             found => return self.finish_bracket_jump(found, select_inside),
         }
         let (tx, rx) = mpsc::channel();
         let (wake, stop) = (ctx.clone(), Arc::clone(&cancelled));
         std::thread::spawn(move || {
-            let _ = tx.send(bracket_pairs(&rope, &carets, BRACKET_LIMIT, &stop));
+            let found = bracket_pairs(&rope, &carets, &mut { BRACKET_LIMIT }, &stop);
+            let _ = tx.send(found);
             wake.request_repaint();
         });
         self.bracket_jump = Some(Pending {
-            tab: self.ws.active().id,
             revision: self.editor().document().revision(),
             selections,
             pane: self.split.as_ref().map(|split| split.focused().slot),
@@ -98,8 +97,9 @@ impl Shell {
         let Some(pending) = self.bracket_jump.take() else {
             return;
         };
+        // Every document has revisions of its own, so this also tells
+        // another tab's text apart.
         if self.dialog.is_none()
-            && self.ws.active().id == pending.tab
             && self.editor().document().revision() == pending.revision
             && self.editor().selections() == &pending.selections
             && self.split.as_ref().map(|split| split.focused().slot) == pending.pane

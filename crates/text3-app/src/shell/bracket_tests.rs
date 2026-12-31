@@ -73,6 +73,17 @@ impl Win {
         }
     }
 
+    /// Take the thread's answer with no frame in between, so that nothing
+    /// puts back what the test switched.
+    fn answer(&mut self) {
+        let started = std::time::Instant::now();
+        while self.shell.bracket_jump.is_some() {
+            std::thread::yield_now();
+            self.shell.poll_bracket_jump(&self.ctx);
+            assert!(started.elapsed().as_secs() < 120, "the search never ended");
+        }
+    }
+
     fn selection(&self) -> (usize, usize) {
         let s = self.shell.editor().selections().primary();
         (s.anchor, s.head)
@@ -179,6 +190,44 @@ fn a_far_search_is_dropped_once_the_person_goes_on() {
         w.wait();
         assert_eq!(w.selection(), before);
     }
+}
+
+/// The other tab has the same text, history and cursor, so only the tab's
+/// identity tells them apart.
+#[test]
+fn a_far_answer_is_not_for_another_tab() {
+    let (text, _) = far();
+    let mut w = Win::new(&text, 0, Settings::default());
+    w.run(MenuAction::New);
+    w.shell.editor_mut().execute(Command::Insert(text));
+    w.shell.editor_mut().set_selection(0, 0);
+    for _ in 0..5 {
+        w.frame(Vec::new());
+    }
+    w.shell.ws.activate(0);
+    w.shell.editor_mut().set_selection(0, 0);
+    w.run(GO);
+    assert!(w.shell.bracket_jump.is_some());
+    w.shell.ws.activate(1);
+    w.answer();
+    assert_eq!(w.selection(), (0, 0));
+}
+
+#[test]
+fn a_far_answer_is_not_for_another_pane() {
+    let (text, _) = far();
+    let mut w = Win::new(&text, 0, Settings::default());
+    w.run(MenuAction::SplitEditor);
+    for _ in 0..5 {
+        w.frame(Vec::new());
+    }
+    w.run(GO);
+    assert!(w.shell.bracket_jump.is_some());
+    let split = w.shell.split.as_mut().unwrap();
+    let other = 1 - split.focus();
+    assert!(split.set_focus(other));
+    w.answer();
+    assert_eq!(w.selection(), (0, 0));
 }
 
 #[test]

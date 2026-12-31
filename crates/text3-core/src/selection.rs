@@ -450,19 +450,19 @@ fn pair_around(rope: &Rope, caret: usize, budget: &mut Budget) -> Result<Bracket
 
 /// The bracket pair of every caret, or why there is none: one caret without
 /// a pair leaves them all without. Looks at `limit` characters at most, all
-/// carets together. The bracket next to a caret is chosen and matched as by
+/// carets together, and takes what it looked at off `limit`. The bracket next to a caret is chosen and matched as by
 /// [`matching_bracket`], which the highlight uses.
 pub fn bracket_pairs(
     rope: &Rope,
     carets: &[usize],
-    limit: usize,
+    limit: &mut usize,
     cancelled: &AtomicBool,
 ) -> Result<Vec<BracketPair>, BracketStop> {
     let mut budget = Budget {
-        left: limit,
+        left: *limit,
         cancelled: Some(cancelled),
     };
-    carets
+    let found = carets
         .iter()
         .map(|&caret| {
             let caret = caret.min(rope.len_chars());
@@ -476,7 +476,9 @@ pub fn bracket_pairs(
                 to,
             })
         })
-        .collect()
+        .collect();
+    *limit = budget.left;
+    found
 }
 
 /// Backspace: delete each selection, or the grapheme before each cursor.
@@ -1114,7 +1116,7 @@ mod tests {
 
     fn pairs(text: &str, carets: &[usize]) -> Result<Vec<(usize, usize, usize)>, BracketStop> {
         let rope = Rope::from_str(text);
-        let found = bracket_pairs(&rope, carets, 1000, &AtomicBool::new(false))?;
+        let found = bracket_pairs(&rope, carets, &mut 1000, &AtomicBool::new(false))?;
         Ok(found.iter().map(|p| (p.open, p.close, p.to)).collect())
     }
 
@@ -1185,14 +1187,18 @@ mod tests {
     fn bracket_pairs_share_one_limit_and_can_be_cancelled() {
         let rope = Rope::from_str(&format!("({})", "x".repeat(10_000)));
         let go = AtomicBool::new(false);
-        let run =
-            |carets: &[usize], limit| bracket_pairs(&rope, carets, limit, &go).map(|p| p.len());
+        let run = |carets: &[usize], mut limit| {
+            bracket_pairs(&rope, carets, &mut limit, &go).map(|p| p.len())
+        };
         assert_eq!(run(&[0], 10_002), Ok(1));
         assert_eq!(run(&[0], 10_001), Err(BracketStop::Limit));
         assert_eq!(run(&[0, 0], 30_000), Ok(2));
         assert_eq!(run(&[0, 0], 15_000), Err(BracketStop::Limit));
         assert_eq!(run(&[5_000], 30_000), Ok(1));
         assert_eq!(run(&[5_000], 6_000), Err(BracketStop::Limit));
+        let mut left = 25_000;
+        assert!(bracket_pairs(&rope, &[0], &mut left, &go).is_ok());
+        assert_eq!(left, 25_000 - 10_002, "what was looked at is taken off");
         go.store(true, Ordering::Relaxed);
         assert_eq!(run(&[0], 20_000), Err(BracketStop::Limit));
     }

@@ -379,6 +379,9 @@ pub struct Editor {
     missing: bool,
     /// See [`Self::take_refusal`].
     refusal: Option<Refusal>,
+    /// What bracket searches may still look at in the running macro
+    /// playback (#1196).
+    playback_brackets: Option<usize>,
     /// Reloads that may still be undone or redone (#1190).
     reloads: Vec<ReloadStep>,
     /// A reload was undone and the file not saved since: the version before
@@ -479,6 +482,7 @@ impl Editor {
             lines_kept: None,
             missing: false,
             refusal: None,
+            playback_brackets: None,
             reloads: Vec::new(),
             held: None,
             only_copy: false,
@@ -825,6 +829,7 @@ impl Editor {
             lines_kept: None,
             missing: false,
             refusal: None,
+            playback_brackets: None,
             reloads: Vec::new(),
             held: None,
             only_copy: false,
@@ -1276,7 +1281,12 @@ impl Editor {
             Command::Brackets { select_inside } => {
                 let carets: Vec<usize> = self.sels.iter().map(|s| s.head).collect();
                 let running = AtomicBool::new(false);
-                match sel::bracket_pairs(rope, &carets, BRACKET_LIMIT, &running) {
+                let mut left = self.playback_brackets.unwrap_or(BRACKET_LIMIT);
+                let found = sel::bracket_pairs(rope, &carets, &mut left, &running);
+                if let Some(shared) = &mut self.playback_brackets {
+                    *shared = left;
+                }
+                match found {
                     Ok(pairs) => self.select_brackets(&pairs, select_inside),
                     Err(_) => self.refusal = Some(Refusal::NoBracket),
                 }
@@ -1901,6 +1911,7 @@ impl Editor {
     pub fn play_times(&mut self, commands: &[Command], times: usize) {
         let mark = self.doc.undo_mark();
         let rec = self.macro_rec.take();
+        self.playback_brackets = Some(BRACKET_LIMIT);
         'play: for _ in 0..times {
             for c in commands {
                 self.execute(c.clone());
@@ -1911,6 +1922,7 @@ impl Editor {
                 }
             }
         }
+        self.playback_brackets = None;
         self.macro_rec = rec;
         self.doc.merge_undo_since(mark);
     }
@@ -1941,7 +1953,14 @@ impl Editor {
             .iter()
             .map(|p| {
                 if select_inside {
-                    Selection::new(snap(rope, p.open + 1), snap(rope, p.close))
+                    // Forward past a combining mark on the opening bracket:
+                    // the bracket itself is never selected.
+                    let end = snap(rope, p.close);
+                    let mut start = p.open + 1;
+                    if !text3_core::grapheme::is_boundary(rope, start) {
+                        start = text3_core::grapheme::next_boundary(rope, start);
+                    }
+                    Selection::new(start.min(end), end)
                 } else {
                     Selection::cursor(snap(rope, p.to))
                 }
@@ -3176,6 +3195,40 @@ mod tests {
         ed.play(&steps[..2]);
         assert_eq!(ed.document().text(), "(x) (x) .");
         assert_eq!(ed.take_refusal(), Some(Refusal::NoBracket));
+    }
+
+    /// One whole playback looks at [`BRACKET_LIMIT`] characters, not each
+    /// step of it: the searches run on the window's thread.
+    #[test]
+    fn one_playback_shares_the_bracket_limit() {
+        let body = BRACKET_LIMIT * 3 / 10;
+        let mut ed = Editor::new();
+        ed.execute(Command::Insert(format!("({})", "x".repeat(body))));
+        ed.select(0..0);
+        let go = [Command::Brackets {
+            select_inside: false,
+        }];
+        ed.play_times(&go, 10);
+        // Three searches fit; the fourth stops the playback.
+        assert_eq!(ed.selections().primary().head, body + 1);
+        assert_eq!(ed.take_refusal(), Some(Refusal::NoBracket));
+        // The next command and the next playback start afresh.
+        ed.execute(go[0].clone());
+        assert_eq!(ed.selections().primary().head, 0);
+        ed.play_times(&go, 3);
+        assert_eq!(ed.selections().primary().head, body + 1);
+        assert_eq!(ed.take_refusal(), None);
+    }
+
+    #[test]
+    fn select_inside_leaves_a_bracket_with_a_combining_mark_alone() {
+        for (text, inside) in [("(\u{301}ab)", (2, 4)), ("(\u{301})", (2, 2))] {
+            let mut ed = Editor::new();
+            ed.execute(Command::Insert(text.into()));
+            ed.select(0..0);
+            assert_eq!(brackets(&mut ed, true), [inside], "{text}");
+            assert_eq!(brackets(&mut ed, true), [inside], "{text} again");
+        }
     }
 
     #[test]
