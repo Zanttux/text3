@@ -1,8 +1,8 @@
 #!/usr/bin/env python3
 """Write a CycloneDX 1.5 software bill of materials (SBOM) for a release.
 
-Lists every crate linked into Text³ (normal dependencies of the workspace
-members, for the given target or all platforms) with its version, license
+Lists every crate linked into Text³ (normal dependencies of the app,
+text3-app, for the given target or all platforms) with its version, license
 expression, Package URL and the Cargo.lock checksum. Uses only
 `cargo metadata` and Cargo.lock; no network access, no extra tools.
 
@@ -29,9 +29,12 @@ def metadata(target):
 
 
 def linked(meta):
-    """Package ids reachable through normal dependencies from the workspace."""
+    """Package ids reachable through normal dependencies from the app. Another
+    workspace member ships only when the app depends on it."""
     nodes = {n["id"]: n for n in meta["resolve"]["nodes"]}
-    seen, stack = set(), list(meta["workspace_members"])
+    seen, stack = set(), [p["id"] for p in meta["packages"] if p["name"] == "text3-app"]
+    if not stack:
+        sys.exit("no package text3-app: the list would be empty")
     while stack:
         pid = stack.pop()
         if pid in seen:

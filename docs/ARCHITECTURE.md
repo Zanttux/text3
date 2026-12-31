@@ -8,7 +8,8 @@ Implemented: `text3-core`, `text3-io`, `text3-i18n`, `text3-tools`
 (comrak, BSD-2-Clause), `text3-language`
 (Tree-sitter grammars, MIT-licensed), `text3-app`
 (GUI-independent `Editor` state in the library; egui shell, editor view
-and theme in the `text3` binary) (see
+and theme in the `text3` binary), `text3-sandbox` (runs a WASM text
+command; tinywasm; not linked into the app yet, ADR 0007) (see
 docs/adr/0002-workspace-and-first-slice.md). The rest are planned and are
 added when a slice needs them.
 - text3-core: document IDs, rope, byte/character/grapheme mappings, transactions, undo, selections; no GUI/network.
@@ -17,6 +18,7 @@ added when a slice needs them.
 - text3-language: syntax grammars, incremental parsing, cancellation.
 - text3-tools: pure transformations, diff, CSV/JSON/XML/YAML adapters.
 - text3-markdown: AST, preview model, source mapping, safe links.
+- text3-sandbox: extension commands in WebAssembly with limits; no GUI, files or network.
 - text3-app: commands, state, settings, task orchestration.
 - text3-ui: rendering, accessibility, platform adapters.
 - text3-cli: open paths, diff, new instance; later tail.

@@ -1,8 +1,8 @@
 #!/usr/bin/env python3
 """Write the third-party notices file shipped with binary releases.
 
-Collects every crate linked into Text³ (normal dependencies of the
-workspace members, all platforms), with its license expression,
+Collects every crate linked into Text³ (normal dependencies of the app,
+text3-app, all platforms; scripts/sbom.py's walk), with its license expression,
 repository and the license/notice texts found in the crate package.
 Each different text is written once, at the end, listing the components
 it applies to; the component entries link to it.
@@ -18,6 +18,8 @@ import json
 import os
 import subprocess
 import sys
+
+from sbom import linked
 
 TEXT_PREFIXES = ("license", "licence", "copying", "notice", "unlicense")
 
@@ -73,19 +75,9 @@ def main() -> int:
         ).stdout
     )
     packages = {p["id"]: p for p in meta["packages"]}
-    nodes = {n["id"]: n for n in meta["resolve"]["nodes"]}
     members = set(meta["workspace_members"])
 
-    # Walk normal (non-dev, non-build) dependencies from the workspace.
-    seen, stack = set(), list(members)
-    while stack:
-        pid = stack.pop()
-        if pid in seen:
-            continue
-        seen.add(pid)
-        for dep in nodes[pid]["deps"]:
-            if any(k["kind"] is None for k in dep["dep_kinds"]):
-                stack.append(dep["pkg"])
+    seen = linked(meta)
 
     crates = sorted(
         (packages[p] for p in seen - members),
