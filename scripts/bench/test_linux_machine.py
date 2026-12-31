@@ -96,6 +96,25 @@ class Scrub(unittest.TestCase):
 
 
 @unittest.skipIf(lm is None, "Linux script")
+class Info(unittest.TestCase):
+    def test_running_programs_are_not_in_the_published_files(self):
+        def fake(cmd, **kw):
+            return "COMMAND %CPU RSS\nprivate-program 9.0 1\n" if cmd[0] == "ps" else ""
+
+        with tempfile.TemporaryDirectory() as temp, \
+                mock.patch.object(lm, "out_of", fake), \
+                mock.patch.object(lm, "facts", lambda: (NOBLE, "x86_64", [], False)), \
+                mock.patch("builtins.print"):
+            out = Path(temp)
+            lm.info(out, None)
+            self.assertIn("private-program", (out / "processes.txt").read_text())
+            lm.summary(out, None)
+            published = [p.read_text() for p in (out / "publish").rglob("*") if p.is_file()]
+            self.assertGreaterEqual(len(published), 3)
+            self.assertNotIn("private-program", "".join(published))
+
+
+@unittest.skipIf(lm is None, "Linux script")
 class CiSteps(unittest.TestCase):
     workflow = lm.read(lm.REPO / ".github" / "workflows" / "ci.yml")
 

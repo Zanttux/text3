@@ -360,8 +360,6 @@ def info(out, a):
                     "session": os.environ.get("XDG_SESSION_TYPE"),
                     "x_sockets": sorted(os.path.basename(p) for p in glob.glob("/tmp/.X11-unix/*")),
                     "renderer": gl_renderer(out_of(["glxinfo", "-B"])) if display else None},
-        # Program names only: no arguments, no owners.
-        "processes": out_of(["ps", "-eo", "comm,pcpu,rss", "--sort=-pcpu"]).splitlines()[:16],
         "load": list(os.getloadavg()),
     }
     text = "\n".join(f"{k}: " + ("\n  " + "\n  ".join(map(str, v)) if isinstance(v, list)
@@ -370,6 +368,10 @@ def info(out, a):
     (out / "info.json").write_text(clean(json.dumps(data, indent=1)) + "\n", encoding="utf-8")
     (out / "info.txt").write_text(clean(text) + "\n", encoding="utf-8")
     print(clean(text))
+    # What else runs is the owner's business: kept here, never published.
+    busy = "\n".join(out_of(["ps", "-eo", "comm,pcpu,rss", "--sort=-pcpu"]).splitlines()[:16])
+    (out / "processes.txt").write_text(busy + "\n", encoding="utf-8")
+    print("\nbusiest programs (processes.txt, not published):\n" + busy)
     step.add("machine written", "passed", log=str(out / "info.txt"))
     if not ok:
         step.add("release packages for this system", "skipped", why)

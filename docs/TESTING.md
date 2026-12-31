@@ -166,7 +166,7 @@ scp -r user@machine:text3/target/linux-machine/publish /tmp/linux-run
 
 | Step | What it does |
 |---|---|
-| `info` | processor, memory, disks, graphics and driver, kernel, Ubuntu, display, CPU governor, running programs, load |
+| `info` | processor, memory, disks, graphics and driver, kernel, Ubuntu, display, CPU governor, load; the busiest programs only in `processes.txt`, which is not published |
 | `check` | missing packages, tools and editors, and the apt line |
 | `test` | workspace tests, `check.sh --full`, script tests, `--features extension-code`, CI's Linux steps that need no root |
 | `package` | the `.tar.xz` and `.deb`, size budget, both unpacked and started (open, type, save, quit) |
