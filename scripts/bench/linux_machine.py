@@ -45,7 +45,7 @@ RELEASES = "https://github.com/Zanttux/text3/releases/download"
 # What the steps need from Ubuntu's archive (the lists of ci.yml,
 # package.yml and editors.yml, and what a server image lacks).
 BASE = """build-essential pkg-config cmake git curl xz-utils dpkg-dev tmux python3-xlib
- xvfb xauth openbox dbus dbus-x11 dbus-daemon xdotool x11-apps x11-utils x11-xkb-utils
+ xvfb xauth openbox dbus dbus-x11 xdotool x11-apps x11-utils x11-xkb-utils
  imagemagick mesa-vulkan-drivers mesa-utils libegl1 libgl1 libgl1-mesa-dri libx11-6
  libx11-xcb1 libxcursor1 libxi6 libxkbcommon0 libxkbcommon-x11-0 libwayland-client0
  libwayland-cursor0 libwayland-egl1 libfontconfig1 weston mutter poppler-utils
@@ -125,7 +125,8 @@ def installed(dpkg):
 def wanted(version, gpu):
     """(apt packages for tests and measurements, comparison editors)."""
     new = tuple(int(x) for x in version.split(".")[:2]) >= (24, 4)
-    need = BASE + ["libgtk-3-0t64" if new else "libgtk-3-0"] + (GPU_PACKAGES if gpu else [])
+    # 22.04 has no dbus-daemon package: dbus holds the program there.
+    need = BASE + (["libgtk-3-0t64", "dbus-daemon"] if new else ["libgtk-3-0"]) + (GPU_PACKAGES if gpu else [])
     return need, EDITORS
 
 
