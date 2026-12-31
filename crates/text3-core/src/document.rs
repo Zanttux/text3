@@ -358,6 +358,12 @@ impl Document {
         if tx.is_empty() {
             return Ok(());
         }
+        self.apply_step(tx)
+    }
+
+    /// [`Self::apply`] that makes an undo step also when `tx` is empty: a
+    /// reload that changed only the file's encoding (#1190).
+    pub fn apply_step(&mut self, tx: &Transaction) -> Result<(), EditError> {
         if self.read_only {
             return Err(EditError::ReadOnly);
         }
@@ -598,6 +604,17 @@ mod tests {
             }
             assert_eq!(scan.finish(), LineEnding::detect(&text), "{text:?}");
         }
+    }
+
+    #[test]
+    fn an_empty_step_is_undone_and_redone_like_any() {
+        let mut doc = Document::from_saved_text("a");
+        doc.apply_step(&Transaction::new()).unwrap();
+        doc.mark_saved();
+        assert!(!doc.is_dirty() && doc.can_undo());
+        assert!(doc.undo() && doc.is_dirty());
+        assert!(doc.redo() && !doc.is_dirty());
+        assert_eq!(doc.text(), "a");
     }
 
     #[test]
