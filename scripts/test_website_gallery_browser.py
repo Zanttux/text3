@@ -128,6 +128,15 @@ class Browser(unittest.TestCase):
             }"""])
         self.assertEqual(end["said"], "name true")
 
+    def test_the_menu_stays_when_the_page_scrolls(self):
+        # #1188; focus in the menu does not move the page.
+        _, end = self.run_page(acts=["""$ => {
+              document.body.style.paddingBottom = "3000px"; scrollTo(0, 900);
+              const y = scrollY; $("header.top nav a").focus();
+              $(".said").textContent = [y, scrollY, $("header.top").getBoundingClientRect().top].join(" ");
+            }"""])
+        self.assertEqual(end["said"], "900 900 0")
+
     def test_the_colours_spread(self):
         start, tried = self.run_page(calm=False, acts=[
             # Headless Chrome draws no transition; what the page asks of it is checked.
