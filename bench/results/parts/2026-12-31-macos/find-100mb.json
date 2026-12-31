@@ -1,0 +1,295 @@
+{
+ "kind": "editors",
+ "tool": "scripts/bench/editors.py",
+ "format": 1,
+ "note": "Apple M5 MacBook, 24 GB, macOS 27.2; each workload a separate editors.py run, the owner away",
+ "commit": "92fe0b6",
+ "date": "2026-12-31",
+ "settle_s": 5,
+ "platform": "macos",
+ "os": "macOS-27.2.1-arm64-arm-64bit-Mach-O",
+ "machine": "arm64",
+ "cpus": 10,
+ "screen": "5120 x 2880 (5K/UHD+ - Ultra High Definition Plus)",
+ "editors": [
+  {
+   "app": "Text³",
+   "version": "0.2.7",
+   "size_mib": 25.5,
+   "size_note": "app bundle"
+  },
+  {
+   "app": "TextEdit",
+   "version": "1.21",
+   "size_mib": 0.9,
+   "size_note": "app bundle"
+  },
+  {
+   "app": "CotEditor",
+   "version": "7.2.1",
+   "size_mib": 136.4,
+   "size_note": "app bundle"
+  },
+  {
+   "app": "Visual Studio Code",
+   "version": "1.138.0",
+   "size_mib": 1464.9,
+   "size_note": "app bundle"
+  }
+ ],
+ "skipped": [
+  "Sublime Text"
+ ],
+ "workloads": {
+  "find-100mb": {
+   "Text³": {
+    "summary": {
+     "runs": 3,
+     "failed": 0,
+     "unavailable": {
+      "find_first_match_ms": "no semantic match observer",
+      "find_count_ms": "no semantic count-completion observer"
+     },
+     "window_ms_median": 341.9,
+     "window_ms_p95": 346.68954089283943,
+     "ready_ms_median": 341.9,
+     "ready_ms_p95": 346.69674979522824,
+     "find_quiet_ms_median": 1402.2427501622587,
+     "find_quiet_ms_p95": 1431.7527499515563,
+     "find_first_match_ms_median": null,
+     "find_first_match_ms_p95": null,
+     "find_count_ms_median": null,
+     "find_count_ms_p95": null
+    },
+    "raw": [
+     {
+      "window_ms": 341.911582974717,
+      "ready_ms": 341.9183751102537,
+      "find_query": "timeout",
+      "find_first_match_ms": null,
+      "find_count_ms": null,
+      "find_quiet_ms": 1431.7527499515563,
+      "unavailable": {
+       "find_first_match_ms": "no semantic match observer",
+       "find_count_ms": "no semantic count-completion observer"
+      }
+     },
+     {
+      "window_ms": 337.04024995677173,
+      "ready_ms": 337.0470409281552,
+      "find_query": "timeout",
+      "find_first_match_ms": null,
+      "find_count_ms": null,
+      "find_quiet_ms": 1402.2427501622587,
+      "unavailable": {
+       "find_first_match_ms": "no semantic match observer",
+       "find_count_ms": "no semantic count-completion observer"
+      }
+     },
+     {
+      "window_ms": 346.68954089283943,
+      "ready_ms": 346.69674979522824,
+      "find_query": "timeout",
+      "find_first_match_ms": null,
+      "find_count_ms": null,
+      "find_quiet_ms": 1393.560874974355,
+      "unavailable": {
+       "find_first_match_ms": "no semantic match observer",
+       "find_count_ms": "no semantic count-completion observer"
+      }
+     }
+    ]
+   },
+   "TextEdit": {
+    "summary": {
+     "runs": 3,
+     "failed": 0,
+     "unavailable": {
+      "find_first_match_ms": "no semantic match observer",
+      "find_count_ms": "no semantic count-completion observer"
+     },
+     "window_ms_median": 546.1,
+     "window_ms_p95": 581.8443337921053,
+     "ready_ms_median": 546.1,
+     "ready_ms_p95": 581.8548339884728,
+     "find_quiet_ms_median": 1850.438625086099,
+     "find_quiet_ms_p95": 1851.5182081609964,
+     "find_first_match_ms_median": null,
+     "find_first_match_ms_p95": null,
+     "find_count_ms_median": null,
+     "find_count_ms_p95": null
+    },
+    "raw": [
+     {
+      "window_ms": 546.0670001339167,
+      "ready_ms": 546.0796251427382,
+      "find_query": "timeout",
+      "find_first_match_ms": null,
+      "find_count_ms": null,
+      "find_quiet_ms": 1850.438625086099,
+      "unavailable": {
+       "find_first_match_ms": "no semantic match observer",
+       "find_count_ms": "no semantic count-completion observer"
+      }
+     },
+     {
+      "window_ms": 581.8443337921053,
+      "ready_ms": 581.8548339884728,
+      "find_query": "timeout",
+      "find_first_match_ms": null,
+      "find_count_ms": null,
+      "find_quiet_ms": 1851.5182081609964,
+      "unavailable": {
+       "find_first_match_ms": "no semantic match observer",
+       "find_count_ms": "no semantic count-completion observer"
+      }
+     },
+     {
+      "window_ms": 541.6828750167042,
+      "ready_ms": 541.6914590168744,
+      "find_query": "timeout",
+      "find_first_match_ms": null,
+      "find_count_ms": null,
+      "find_quiet_ms": 1833.7134160101414,
+      "unavailable": {
+       "find_first_match_ms": "no semantic match observer",
+       "find_count_ms": "no semantic count-completion observer"
+      }
+     }
+    ]
+   },
+   "CotEditor": {
+    "summary": {
+     "runs": 3,
+     "failed": 0,
+     "unavailable": {
+      "find_first_match_ms": "no semantic match observer",
+      "find_count_ms": "no semantic count-completion observer"
+     },
+     "window_ms_median": 930.3,
+     "window_ms_p95": 931.4573330339044,
+     "ready_ms_median": 1663.2,
+     "ready_ms_p95": 1666.3076251279563,
+     "find_quiet_ms_median": 3600.2925420179963,
+     "find_quiet_ms_p95": 3639.7417499683797,
+     "find_first_match_ms_median": null,
+     "find_first_match_ms_p95": null,
+     "find_count_ms_median": null,
+     "find_count_ms_p95": null
+    },
+    "raw": [
+     {
+      "window_ms": 930.2629160229117,
+      "ready_ms": 1663.2029579486698,
+      "find_query": "timeout",
+      "find_first_match_ms": null,
+      "find_count_ms": null,
+      "find_quiet_ms": 3639.7417499683797,
+      "unavailable": {
+       "find_first_match_ms": "no semantic match observer",
+       "find_count_ms": "no semantic count-completion observer"
+      }
+     },
+     {
+      "window_ms": 931.4573330339044,
+      "ready_ms": 1655.3400000557303,
+      "find_query": "timeout",
+      "find_first_match_ms": null,
+      "find_count_ms": null,
+      "find_quiet_ms": 3600.2925420179963,
+      "unavailable": {
+       "find_first_match_ms": "no semantic match observer",
+       "find_count_ms": "no semantic count-completion observer"
+      }
+     },
+     {
+      "window_ms": 920.5357499886304,
+      "ready_ms": 1666.3076251279563,
+      "find_query": "timeout",
+      "find_first_match_ms": null,
+      "find_count_ms": null,
+      "find_quiet_ms": 3500.1085840631276,
+      "unavailable": {
+       "find_first_match_ms": "no semantic match observer",
+       "find_count_ms": "no semantic count-completion observer"
+      }
+     }
+    ]
+   },
+   "Visual Studio Code": {
+    "summary": {
+     "runs": 3,
+     "failed": 0,
+     "unavailable": {
+      "find_first_match_ms": "no semantic match observer",
+      "find_count_ms": "no semantic count-completion observer"
+     },
+     "window_ms_median": 836.2,
+     "window_ms_p95": 861.7047499865294,
+     "ready_ms_median": 2189.5,
+     "ready_ms_p95": 2200.40754112415,
+     "find_quiet_ms_median": 2565.260457806289,
+     "find_quiet_ms_p95": 2599.3170000147074,
+     "find_first_match_ms_median": null,
+     "find_first_match_ms_p95": null,
+     "find_count_ms_median": null,
+     "find_count_ms_p95": null
+    },
+    "raw": [
+     {
+      "window_ms": 836.2064999528229,
+      "ready_ms": 2189.5209159702063,
+      "find_query": "timeout",
+      "find_first_match_ms": null,
+      "find_count_ms": null,
+      "find_quiet_ms": 2599.3170000147074,
+      "unavailable": {
+       "find_first_match_ms": "no semantic match observer",
+       "find_count_ms": "no semantic count-completion observer"
+      }
+     },
+     {
+      "window_ms": 861.7047499865294,
+      "ready_ms": 2186.6041659377515,
+      "find_query": "timeout",
+      "find_first_match_ms": null,
+      "find_count_ms": null,
+      "find_quiet_ms": 2565.260457806289,
+      "unavailable": {
+       "find_first_match_ms": "no semantic match observer",
+       "find_count_ms": "no semantic count-completion observer"
+      }
+     },
+     {
+      "window_ms": 830.3397910203785,
+      "ready_ms": 2200.40754112415,
+      "find_query": "timeout",
+      "find_first_match_ms": null,
+      "find_count_ms": null,
+      "find_quiet_ms": 2501.745500136167,
+      "unavailable": {
+       "find_first_match_ms": "no semantic match observer",
+       "find_count_ms": "no semantic count-completion observer"
+      }
+     }
+    ]
+   }
+  }
+ },
+ "load": {
+  "find-100mb": {
+   "before": [
+    2.66,
+    2.41,
+    2.81
+   ],
+   "after": [
+    3.44,
+    2.71,
+    2.88
+   ],
+   "start": 1798709708,
+   "end": 1798709797
+  }
+ }
+}

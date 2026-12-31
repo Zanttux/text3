@@ -37,9 +37,9 @@ Not measured on this machine (not installed): Sublime Text, Zed, BBEdit.
 
 Machine load average at the end of the run: 6.4. Window time is not the same as the file's text being drawn: it is the one point that can be measured the same way for every app. TextEdit is part of macOS, so its libraries are already loaded and shared, which keeps its size and memory small.
 
-## Compared with other editors: macOS (2026-12-23)
+## Compared with other editors: macOS (2026-12-31)
 
-Apple M5 MacBook, 24 GB, macOS 27.2; each workload a separate editors.py run, started only after the owner had been idle 3 min and host load below 5. Text³ commit `f3ccd54`. Method: `scripts/bench/editors.py`: every editor, Text³ included, is started and driven from outside in the same way, with a fresh scratch profile per launch, one warm-up, and the order of the editors alternating between rounds. *Ready* is from starting the editor with the file until it has finished loading and drawing it (its processes stop using the CPU). *Typing* and *Page Down* are from the synthetic key press until the editor's window changes on screen (read back from the screen, as Typometer does), at the start of the file in a 1000 × 700 window; median / p95 over every key. Files: a 2000-line text file and generated ASCII log files. Memory: resident memory one second after the editor has finished loading the file. Text³ alone is also started with `TEXT3_MEASURE_STARTUP`, which writes its own start-up marks to a file and asks for one more frame after the first to learn when that was shown; every time here is measured from outside, as for the other editors. A key that never changed the window within 2 s is counted as not seen and left out of the latency. Key latency compares the content area only (docs/BENCHMARKS.md, #750): the window without its title bar and without the bytes that changed while it was idle; a key counts at the first frame that changed more than the largest idle change of the content area allows. On macOS a byte that moves by 3 or less does not count: the window server composites an idle window again with such moves (#835).
+Apple M5 MacBook, 24 GB, macOS 27.2; each workload a separate editors.py run, the owner away. Text³ commit `92fe0b6`. Method: `scripts/bench/editors.py`: every editor, Text³ included, is started and driven from outside in the same way, with a fresh scratch profile per launch, one warm-up, and the order of the editors alternating between rounds. *Ready* is from starting the editor with the file until it has finished loading and drawing it (its processes stop using the CPU). *Typing* and *Page Down* are from the synthetic key press until the editor's window changes on screen (read back from the screen, as Typometer does), at the start of the file in a 1000 × 700 window; median / p95 over every key. Files: a 2000-line text file and generated ASCII log files. Memory: resident memory one second after the editor has finished loading the file. Text³ alone is also started with `TEXT3_MEASURE_STARTUP`, which writes its own start-up marks to a file and asks for one more frame after the first to learn when that was shown; every time here is measured from outside, as for the other editors. A key that never changed the window within 2 s is counted as not seen and left out of the latency. Key latency compares the content area only (docs/BENCHMARKS.md, #750): the window without its title bar and without the bytes that changed while it was idle; a key counts at the first frame that changed more than the largest idle change of the content area allows. On macOS a byte that moves by 3 or less does not count: the window server composites an idle window again with such moves (#835).
 
 ![Open a 100 MB file: ready (median)](performance/editors-macos-open-100mb-ready_ms.svg)
 
@@ -49,10 +49,10 @@ Apple M5 MacBook, 24 GB, macOS 27.2; each workload a separate editors.py run, st
 
 | Editor | Start: window | Open 10 MB: ready | Open 100 MB: ready | Memory, 100 MB | Typing | Typing, 10 MB | Page Down, 10 MB |
 |---|---|---|---|---|---|---|---|
-| **Text³** | 286 ms | 279 ms | 323 ms | 261 MiB | 12 ms / 23 ms | 13 ms / 23 ms | 14 ms / 24 ms |
-| TextEdit | 306 ms | 315 ms | 552 ms | 169 MiB | 19 ms / 26 ms | 20 ms / 25 ms | 35 ms / 44 ms |
-| CotEditor | 443 ms | 624 ms | 1,656 ms | 514 MiB | 19 ms / 25 ms | 37 ms / 55 ms | 36 ms / 46 ms |
-| Visual Studio Code | 824 ms | 4,170 ms | 4,311 ms | 1,774 MiB | 24 ms / 38 ms | 24 ms / 40 ms | 27 ms / 42 ms |
+| **Text³** | 296 ms | 282 ms | 350 ms | 261 MiB | 12 ms / 13 ms | 12 ms / 15 ms | 16 ms / 17 ms |
+| TextEdit | 318 ms | 343 ms | 578 ms | 167 MiB | 26 ms / 38 ms | 26 ms / 38 ms | 46 ms / 51 ms |
+| CotEditor | 450 ms | 648 ms | 1,635 ms | 511 MiB | 29 ms / 39 ms | 50 ms / 58 ms | 31 ms / 38 ms |
+| Visual Studio Code | 807 ms | 4,111 ms | 2,180 ms | 1,776 MiB | 37 ms / 45 ms | 38 ms / 48 ms | 39 ms / 47 ms |
 
 ### Long lines, find and idle
 
@@ -60,60 +60,60 @@ Apple M5 MacBook, 24 GB, macOS 27.2; each workload a separate editors.py run, st
 
 | Workload | Editor | Median / p95 |
 |---|---|---|
-| Open 5 MiB single-line JSON: CPU ready | Text³ | not measured yet |
-| Open 5 MiB single-line JSON: CPU ready | TextEdit | not measured yet |
-| Open 5 MiB single-line JSON: CPU ready | CotEditor | not measured yet |
-| Open 5 MiB single-line JSON: CPU ready | Visual Studio Code | not measured yet |
-| Type at end of 5 MiB single-line JSON | Text³ | not measured yet |
-| Type at end of 5 MiB single-line JSON | TextEdit | not measured yet |
-| Type at end of 5 MiB single-line JSON | CotEditor | not measured yet |
-| Type at end of 5 MiB single-line JSON | Visual Studio Code | not measured yet |
-| Page Up from end of 5 MiB single-line JSON | Text³ | not measured yet |
-| Page Up from end of 5 MiB single-line JSON | TextEdit | not measured yet |
-| Page Up from end of 5 MiB single-line JSON | CotEditor | not measured yet |
-| Page Up from end of 5 MiB single-line JSON | Visual Studio Code | not measured yet |
-| Find 100 MB: first match | Text³ | not measured yet |
-| Find 100 MB: first match | TextEdit | not measured yet |
-| Find 100 MB: first match | CotEditor | not measured yet |
-| Find 100 MB: first match | Visual Studio Code | not measured yet |
-| Find 100 MB: count complete | Text³ | not measured yet |
-| Find 100 MB: count complete | TextEdit | not measured yet |
-| Find 100 MB: count complete | CotEditor | not measured yet |
-| Find 100 MB: count complete | Visual Studio Code | not measured yet |
-| Find 100 MB: CPU quiet proxy (includes quiet observation) | Text³ | not measured yet |
-| Find 100 MB: CPU quiet proxy (includes quiet observation) | TextEdit | not measured yet |
-| Find 100 MB: CPU quiet proxy (includes quiet observation) | CotEditor | not measured yet |
-| Find 100 MB: CPU quiet proxy (includes quiet observation) | Visual Studio Code | not measured yet |
-| Idle after open: CPU seconds | Text³ | not measured yet |
-| Idle after open: CPU seconds | TextEdit | not measured yet |
-| Idle after open: CPU seconds | CotEditor | not measured yet |
-| Idle after open: CPU seconds | Visual Studio Code | not measured yet |
-| Idle after open: actual elapsed | Text³ | not measured yet |
-| Idle after open: actual elapsed | TextEdit | not measured yet |
-| Idle after open: actual elapsed | CotEditor | not measured yet |
-| Idle after open: actual elapsed | Visual Studio Code | not measured yet |
-| Idle after open: interrupt wakeups | Text³ | not measured yet |
-| Idle after open: interrupt wakeups | TextEdit | not measured yet |
-| Idle after open: interrupt wakeups | CotEditor | not measured yet |
-| Idle after open: interrupt wakeups | Visual Studio Code | not measured yet |
+| Open 5 MiB single-line JSON: CPU ready | Text³ | 325.000 ms / 351.449 ms |
+| Open 5 MiB single-line JSON: CPU ready | TextEdit | 58808.400 ms / 59285.878 ms |
+| Open 5 MiB single-line JSON: CPU ready | CotEditor | 3714.500 ms / 3717.692 ms |
+| Open 5 MiB single-line JSON: CPU ready | Visual Studio Code | 2368.000 ms / 4320.914 ms |
+| Type at end of 5 MiB single-line JSON | Text³ | 14.200 ms / 24.930 ms |
+| Type at end of 5 MiB single-line JSON | TextEdit | 995.000 ms / 1075.090 ms |
+| Type at end of 5 MiB single-line JSON | CotEditor | 38.800 ms / 49.700 ms |
+| Type at end of 5 MiB single-line JSON | Visual Studio Code | 64.600 ms / 572.400 ms |
+| Page Up from end of 5 MiB single-line JSON | Text³ | 15.400 ms / 17.720 ms |
+| Page Up from end of 5 MiB single-line JSON | TextEdit | 89.300 ms / 128.320 ms |
+| Page Up from end of 5 MiB single-line JSON | CotEditor | 39.600 ms / 50.300 ms |
+| Page Up from end of 5 MiB single-line JSON | Visual Studio Code | 138.300 ms / 184.440 ms |
+| Find 100 MB: first match | Text³ | unavailable: no semantic match observer |
+| Find 100 MB: first match | TextEdit | unavailable: no semantic match observer |
+| Find 100 MB: first match | CotEditor | unavailable: no semantic match observer |
+| Find 100 MB: first match | Visual Studio Code | unavailable: no semantic match observer |
+| Find 100 MB: count complete | Text³ | unavailable: no semantic count-completion observer |
+| Find 100 MB: count complete | TextEdit | unavailable: no semantic count-completion observer |
+| Find 100 MB: count complete | CotEditor | unavailable: no semantic count-completion observer |
+| Find 100 MB: count complete | Visual Studio Code | unavailable: no semantic count-completion observer |
+| Find 100 MB: CPU quiet proxy (includes quiet observation) | Text³ | 1402.243 ms / 1431.753 ms |
+| Find 100 MB: CPU quiet proxy (includes quiet observation) | TextEdit | 1850.439 ms / 1851.518 ms |
+| Find 100 MB: CPU quiet proxy (includes quiet observation) | CotEditor | 3600.293 ms / 3639.742 ms |
+| Find 100 MB: CPU quiet proxy (includes quiet observation) | Visual Studio Code | 2565.260 ms / 2599.317 ms |
+| Idle after open: CPU seconds | Text³ | 0.011 s / 0.016 s |
+| Idle after open: CPU seconds | TextEdit | 0.002 s / 0.002 s |
+| Idle after open: CPU seconds | CotEditor | 0.004 s / 0.004 s |
+| Idle after open: CPU seconds | Visual Studio Code | 2.759 s / 2.826 s |
+| Idle after open: actual elapsed | Text³ | 60.808 s / 60.812 s |
+| Idle after open: actual elapsed | TextEdit | 60.799 s / 60.806 s |
+| Idle after open: actual elapsed | CotEditor | 60.770 s / 60.793 s |
+| Idle after open: actual elapsed | Visual Studio Code | 60.821 s / 60.840 s |
+| Idle after open: interrupt wakeups | Text³ | 35.000 wakeups / 37.000 wakeups |
+| Idle after open: interrupt wakeups | TextEdit | 22.000 wakeups / 22.000 wakeups |
+| Idle after open: interrupt wakeups | CotEditor | 7.000 wakeups / 7.000 wakeups |
+| Idle after open: interrupt wakeups | Visual Studio Code | 5851.000 wakeups / 5970.000 wakeups |
 
 
 | Editor | Version | Size on disk |
 |---|---|---|
-| Text³ | 0.2.6 | 43.2 MiB (app bundle) |
+| Text³ | 0.2.7 | 25.5 MiB (app bundle) |
 | TextEdit | 1.21 | 0.9 MiB (app bundle) |
 | CotEditor | 7.2.1 | 136.4 MiB (app bundle) |
 | Visual Studio Code | 1.138.0 | 1,464.9 MiB (app bundle) |
 
 Not installed here: Sublime Text.
 
-Measured 2026-12-23 evening on the Apple M5 with the owner away (no keyboard or mouse input for 3 minutes and a 1-minute load average under 5 at each workload's start), each workload as its own editors.py run of the release Text³.app built from f3ccd54 (bench/results/parts/2026-12-23-macos/). Host load sampled every 30 s (host-load.log): highest sample 7.5 (end of open-100mb), below the limit of 10, so no workload is set aside. An Android emulator (qemu, about 5 % of a core) was running throughout and was not stopped. Text³ ranks first in start-up, opening both files, typing, typing in the 10 MB file and Page Down, and second in both memory rows behind TextEdit, whose libraries macOS has already loaded. Idle memory was read at the script's default 5 s.
+Measured 2026-12-31 10:09-11:36 on the Apple M5 (external display, 60 Hz) with the owner away, each workload as its own editors.py run of a release Text³.app with the code of 92fe0b6, built from its branch before the merge (bench/results/parts/2026-12-31-macos/). The three long-line workloads ran first, without the host-load log and without --commit and --note, which were filled in afterwards; the load at their ends was 2.2 to 2.7. In the logged workloads no sample reached 10 (highest 7.9). The first find and idle runs are set aside: the load was 105 when find ended. An Android emulator was running throughout and was not stopped. Idle memory was read at the script's default 5 s. Text³'s physical footprint varies in steps of 10 MiB (43.5, 53.6 or 63.9 after a start) with how many of the window's drawables are still allocated at that moment; this morning's main and the measured build, run in turns, both gave 43.6 (median of 5). The table shows resident memory, which is unchanged. The other editors' key times are higher than on 2026-12-23 (typing by 7 to 13 ms) and Text³'s are not; why is not known, so read the distance to them with care. Find has no time to the first match: no editor reports it from outside.
 
-Machine load (1-minute average) before → after each workload: start 3.6 → 2.2, open-10mb 2.0 → 2.6, open-100mb 2.4 → 6.2, type 4.1 → 1.8, type-10mb 2.1 → 2.4, pagedown-10mb 1.5 → 2.0.
+Machine load (1-minute average) before → after each workload: start 3.4 → 4.2, open-10mb 4.5 → 2.8, open-100mb 2.6 → 2.8, type 2.7 → 1.1, type-10mb 1.5 → 0.9, pagedown-10mb 1.1 → 1.4, open-long-line 3.8 → 2.3, type-long-line-end 2.7 → 2.7, scroll-long-line-end 2.7 → 2.2, find-100mb 2.7 → 3.4, idle-60s 1.7 → 1.8.
 
-Load of the host running the VM (1-minute average, sampled every 30 s) during each workload, median / highest: start 2.4 / 4.0, open-10mb 2.7 / 2.9, open-100mb 4.0 / 7.5, type 2.1 / 3.3, type-10mb 2.4 / 3.4, pagedown-10mb 2.2 / 2.7.
+Load of the host running the VM (1-minute average, sampled every 30 s) during each workload, median / highest: start 3.8 / 7.9, open-10mb 3.0 / 4.0, open-100mb 2.7 / 3.3, type 1.2 / 2.4, type-10mb 1.4 / 2.0, pagedown-10mb 1.4 / 3.2, find-100mb 2.7 / 3.3, idle-60s 1.8 / 7.2.
 
-Raw data: `bench/results/2026-12-23-editors-macos.json`.
+Raw data: `bench/results/2026-12-31-editors-macos.json`.
 
 ## Compared with other editors: Linux (2026-12-23)
 
