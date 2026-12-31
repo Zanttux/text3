@@ -535,10 +535,26 @@ jobs:
             current=$(git ls-remote "https://github.com/$REPO" refs/tags/nightly)
             current=${current%%[[:space:]]*}
             if [ -n "$current" ]; then
-              order=$(gh api "repos/$REPO/compare/$current...$SHA" --jq .status)
+              comparison="repos/$REPO/compare/$current...$SHA"
+              order=$(gh api "$comparison" --jq .status)
               if [ "$order" = behind ]; then
                 echo "::notice::The nightly is already at $current, newer than $SHA; not replaced."
                 exit 0
+              fi
+              # GITHUB_TOKEN cannot move a release tag over workflow-file
+              # changes. Check before deleting the previous nightly.
+              files=$(gh api "$comparison" --jq '.files[].filename')
+              file_count=$(gh api "$comparison" --jq '.files | length')
+              case "$file_count" in
+                ''|*[!0-9]*) echo "::error::Invalid comparison file count; nightly left intact."; exit 1 ;;
+              esac
+              if [ "$file_count" -ge 300 ]; then
+                echo "::error::Cannot verify workflow changes in a large comparison; nightly left intact."
+                exit 1
+              fi
+              if printf '%s\n' "$files" | grep -q '^[.]github/workflows/'; then
+                echo "::error::Workflow files changed since the nightly; GITHUB_TOKEN cannot move its tag. Nightly left intact."
+                exit 1
               fi
             fi
           fi

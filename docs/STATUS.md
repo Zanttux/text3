@@ -2,8 +2,8 @@
 
 Updated 2026-12-31. Version 0.2.7 (pre-alpha; released 2026-12-28;
 published in the Microsoft Store by 2026-12-29). `nightly`
-pre-release published automatically from main (D23); its macOS build is
-signed and notarized, Windows and Linux builds are not signed.
+pre-release normally publishes automatically from main (D23); its macOS
+build is signed and notarized, Windows and Linux builds are not signed.
 M0 complete except trademark search. M1 and M2 done. M3–M5 features
 built, exit gates not all met (IME, screen readers, Linux runtime). Now
 in M6 (packaging, docs, beta): store releases, printing, Windows
@@ -11,6 +11,14 @@ verification and the public launch.
 
 
 ## Release and launch state (2026-12-28)
+- The nightly release is missing after Package run 53018717994: its publish
+  job deleted the previous nightly, then GitHub rejected release creation
+  with HTTP 403. Run 53023721007 failed the same way (#1222). The runs
+  crossed changes to `.github/workflows/`, consistent with GitHub's
+  workflow-file permission guard for the Actions token. A local guard now
+  preserves an existing nightly before that failure. Restoring the tag and
+  release needs an owner-authorized workflow-capable credential. No CI run
+  of the guard yet.
 - 0.2.7: GitHub pre-release published 2026-12-28 (#1046). The Store API
   upload of it stopped with HTTP 400 (#1053).
 - First outside contributors are in: CONTRIBUTORS.md (#988, #1007, #1034,

@@ -90,7 +90,8 @@ class ConcurrencyTests(unittest.TestCase):
 class NightlyOrderTests(unittest.TestCase):
     """Runs the publish step's own script with stand-ins for gh, git and python3."""
 
-    def publish(self, current, order, ref_type="branch", lookup=0):
+    def publish(self, current, order, ref_type="branch", lookup=0,
+                workflow_files="", file_count=0):
         step = jobs()["publish"].split("- name: Create or replace the release\n", 1)[1]
         script = textwrap.dedent(step.split("run: |\n", 1)[1])
         with tempfile.TemporaryDirectory() as tmp:
@@ -99,7 +100,16 @@ class NightlyOrderTests(unittest.TestCase):
             (tmp / "dist/text3.zip").touch()
             (tmp / "bin").mkdir()
             stubs = {
-                "gh": f'echo "gh $1 $2 $3" >>"$LOG"\n[ "$1" != api ] || {order}\n',
+                "gh": (
+                    'echo "gh $1 $2 $3" >>"$LOG"\n'
+                    'if [ "$1" = api ]; then\n'
+                    '  case "$4" in\n'
+                    f'    .status) {order} ;;\n'
+                    "    '.files[].filename') printf '%s\\n' \"$WORKFLOW_FILES\" ;;\n"
+                    "    '.files | length') echo \"$FILE_COUNT\" ;;\n"
+                    '  esac\n'
+                    'fi\n'
+                ),
                 "git": f'printf "%s" "{current}"\nexit {lookup}\n',
                 "python3": "echo notes\n",
             }
@@ -109,6 +119,8 @@ class NightlyOrderTests(unittest.TestCase):
             env = {
                 "PATH": f"{tmp / 'bin'}{os.pathsep}{os.environ['PATH']}",
                 "LOG": str(tmp / "log"),
+                "WORKFLOW_FILES": workflow_files,
+                "FILE_COUNT": str(file_count),
                 "REPO": "Zanttux/text3",
                 "REF_NAME": "v9.9.9" if ref_type == "tag" else "main",
                 "REF_TYPE": ref_type,
@@ -149,6 +161,21 @@ class NightlyOrderTests(unittest.TestCase):
             self.assertEqual(code, 0)
             self.assertNotIn("gh api", log)
             self.assertIn("gh release create", log)
+
+    def test_workflow_change_fails_before_deleting_nightly(self):
+        code, log = self.publish("old\trefs/tags/nightly", "echo ahead",
+                                 workflow_files=".github/workflows/ci.yml")
+        self.assertNotEqual(code, 0)
+        self.assertNotIn("gh release delete", log)
+        self.assertNotIn("gh release create", log)
+
+    def test_incomplete_comparison_fails_before_deleting_nightly(self):
+        for count in (300, "null"):
+            code, log = self.publish("old\trefs/tags/nightly", "echo ahead",
+                                     file_count=count)
+            self.assertNotEqual(code, 0)
+            self.assertNotIn("gh release delete", log)
+            self.assertNotIn("gh release create", log)
 
 
 if __name__ == "__main__":
