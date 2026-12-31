@@ -217,6 +217,10 @@ impl Shell {
                                 let mut close_rect: Option<egui::Rect> = None;
                                 let mut close_id = None;
                                 let r = frame.show(ui, |ui| {
+                                    // As high as the close button from the
+                                    // start: what comes before it is centred
+                                    // on the same middle (#1185).
+                                    ui.spacing_mut().interact_size.y = 24.0;
                                     ui.horizontal(|ui| {
                                         ui.spacing_mut().item_spacing.x = 6.0;
                                         let color = if is_active { p.text } else { p.muted };
