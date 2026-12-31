@@ -77,6 +77,7 @@ impl Shell {
 
     pub(super) fn copy_path_of(&mut self, path: &Path) {
         let text = path.to_string_lossy().into_owned();
+        crate::view::mark_line_copy(&self.ctx, None);
         if arboard::Clipboard::new()
             .and_then(|mut c| c.set_text(text))
             .is_ok()

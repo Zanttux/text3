@@ -139,6 +139,52 @@ pub fn delete_lines(rope: &Rope, sels: &Selections) -> (Transaction, Selections)
     apply_blocks(sels, edits)
 }
 
+/// Text of each line containing a caret, once and in document order.
+/// The existing line break belongs to the line; the final line may have none.
+pub fn copied_lines(rope: &Rope, sels: &Selections) -> Option<String> {
+    if rope.len_chars() == 0 {
+        return None;
+    }
+    let mut out = String::new();
+    for (a, b) in blocks(rope, sels) {
+        out.push_str(&text(rope, &span(rope, a, b)));
+    }
+    (!out.is_empty()).then_some(out)
+}
+
+/// Insert a linewise clipboard above each caret's line, leaving each caret
+/// at its former position within that line. One transaction is one undo step.
+pub fn paste_lines(
+    rope: &Rope,
+    sels: &Selections,
+    copied: &str,
+    newline: &str,
+) -> (Transaction, Selections) {
+    let mut insert = copied.to_owned();
+    if split_break(&insert).1.is_empty() {
+        insert.push_str(newline);
+    }
+    let width = insert.chars().count();
+    let mut starts: Vec<usize> = sels
+        .iter()
+        .map(|s| rope.line_to_char(rope.char_to_line(s.head)))
+        .collect();
+    starts.sort_unstable();
+    starts.dedup();
+    let mut tx = Transaction::new();
+    for &at in starts.iter().rev() {
+        tx.push(Change::insert(at, insert.clone()));
+    }
+    let next = sels
+        .iter()
+        .map(|s| {
+            let shift = width * starts.partition_point(|&at| at <= s.head);
+            Selection::cursor(s.head + shift)
+        })
+        .collect();
+    (tx, Selections::new(next, 0, usize::MAX))
+}
+
 /// Copy the touched lines below themselves; carets move into the copy.
 pub fn duplicate_lines(rope: &Rope, sels: &Selections, newline: &str) -> (Transaction, Selections) {
     let edits = blocks(rope, sels)

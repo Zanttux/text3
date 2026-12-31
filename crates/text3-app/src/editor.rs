@@ -13,6 +13,8 @@ use text3_io::{Fingerprint, LoadError, SaveError, SaveMode, TextEncoding};
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum Command {
     Insert(String),
+    /// Paste text copied as whole lines above each caret's line.
+    PasteLines(String),
     NewLine,
     Backspace,
     Delete,
@@ -106,7 +108,7 @@ pub enum Command {
     },
     Undo,
     Redo,
-    /// Remove the selection; returns its text for the clipboard.
+    /// Remove selected text, or whole caret lines when nothing is selected.
     Cut,
 }
 
@@ -703,6 +705,10 @@ impl Editor {
                 let (tx, s) = sel::insert(&self.sels, &text);
                 (Some(tx), s)
             }
+            Command::PasteLines(text) => {
+                let (tx, s) = lines::paste_lines(rope, &self.sels, &text, self.newline());
+                (Some(tx), s)
+            }
             Command::Pair(open, close) => {
                 let (tx, s) = sel::surround(&self.sels, open, close);
                 (Some(tx), s)
@@ -720,6 +726,12 @@ impl Editor {
                 (Some(tx), s)
             }
             Command::Cut => {
+                if self.copy_is_linewise() {
+                    let text = lines::copied_lines(rope, &self.sels)?;
+                    let (tx, s) = lines::delete_lines(rope, &self.sels);
+                    self.commit(tx, s);
+                    return Some(text);
+                }
                 let text = sel::selected_text(rope, &self.sels);
                 if text.is_empty() {
                     return None;
@@ -1622,8 +1634,27 @@ impl Editor {
         }
     }
 
-    /// Text of the current selections for Copy.
+    /// True when Copy/Cut use entire lines rather than selections.
+    pub fn copy_is_linewise(&self) -> bool {
+        self.sels.iter().all(Selection::is_empty)
+    }
+
+    /// Clipboard availability for menu state without materializing line text.
+    pub fn can_copy(&self) -> bool {
+        if !self.copy_is_linewise() {
+            return true;
+        }
+        let rope = self.doc.rope();
+        self.sels
+            .iter()
+            .any(|s| rope.line_to_char(rope.char_to_line(s.head)) < rope.len_chars())
+    }
+
+    /// Text of the current selections, or whole caret lines, for Copy.
     pub fn copy(&self) -> Option<String> {
+        if self.copy_is_linewise() {
+            return lines::copied_lines(self.doc.rope(), &self.sels);
+        }
         let t = sel::selected_text(self.doc.rope(), &self.sels);
         (!t.is_empty()).then_some(t)
     }
@@ -2847,6 +2878,71 @@ mod tests {
         ed.execute(Command::Undo);
         assert_eq!(ed.document().text(), "hello world");
         assert_eq!(ed.selections().primary(), Selection::cursor(11));
+    }
+
+    #[test]
+    fn line_copy_cut_and_paste_keep_breaks_and_undo_as_one_step() {
+        for (original, at, copied, after_cut) in [
+            ("one\r\ntwo\r\nthree", 6, "two\r\n", "one\r\nthree"),
+            ("one\ntwo", 5, "two", "one"),
+            ("single", 3, "single", ""),
+        ] {
+            let mut ed = Editor::new();
+            ed.execute(Command::Insert(original.into()));
+            ed.execute(Command::PlaceCaret { at, extend: false });
+            assert_eq!(ed.copy().as_deref(), Some(copied));
+            assert_eq!(ed.execute(Command::Cut).as_deref(), Some(copied));
+            assert_eq!(ed.document().text(), after_cut);
+            ed.execute(Command::Undo);
+            assert_eq!(ed.document().text(), original);
+            ed.execute(Command::PlaceCaret { at, extend: false });
+            assert_eq!(ed.execute(Command::Cut).as_deref(), Some(copied));
+            ed.execute(Command::PasteLines(copied.into()));
+            let expected = if copied == "two" {
+                "two\none"
+            } else if copied == "single" {
+                "single\n"
+            } else {
+                original
+            };
+            assert_eq!(ed.document().text(), expected);
+        }
+    }
+
+    #[test]
+    fn line_copy_deduplicates_carets_and_line_paste_keeps_columns() {
+        let mut ed = Editor::new();
+        ed.execute(Command::Insert("ab\ncd\nef".into()));
+        ed.execute(Command::SetSelections(vec![(1, 1), (2, 2), (4, 4)]));
+        assert_eq!(ed.copy().as_deref(), Some("ab\ncd\n"));
+        assert_eq!(ed.execute(Command::Cut).as_deref(), Some("ab\ncd\n"));
+        assert_eq!(ed.document().text(), "ef");
+        ed.execute(Command::Undo);
+        assert_eq!(ed.document().text(), "ab\ncd\nef");
+        ed.execute(Command::SetSelections(vec![(1, 1), (4, 4)]));
+        ed.execute(Command::PasteLines("Z\n".into()));
+        assert_eq!(ed.document().text(), "Z\nab\nZ\ncd\nef");
+        assert_eq!(
+            ed.selections().iter().map(|s| s.head).collect::<Vec<_>>(),
+            vec![3, 8]
+        );
+        ed.execute(Command::Undo);
+        assert_eq!(ed.document().text(), "ab\ncd\nef");
+    }
+
+    #[test]
+    fn empty_copy_and_cut_do_not_change_document() {
+        let mut ed = Editor::new();
+        assert!(!ed.can_copy());
+        assert_eq!(ed.copy(), None);
+        assert_eq!(ed.execute(Command::Cut), None);
+        assert!(!ed.document().can_undo());
+
+        ed.execute(Command::Insert("x\n".into()));
+        assert!(!ed.can_copy());
+        assert_eq!(ed.copy(), None);
+        assert_eq!(ed.execute(Command::Cut), None);
+        assert_eq!(ed.document().text(), "x\n");
     }
 
     #[test]
