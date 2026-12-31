@@ -1,9 +1,11 @@
-//! Extension packages, step 1 (#942, ADR 0007): data only. A package is a
-//! folder `<config>/extensions/<id>/` with a `package.toml` and the
-//! folders `languages` (`.language` files), `themes` (`.theme` files) and
-//! `recipes` (`.t3recipe.json` files). No code runs, nothing is fetched and no
-//! path, URL or command in a manifest is ever followed: unknown manifest
-//! keys are an error.
+//! Extension packages (#942, ADR 0007). A package is a folder
+//! `<config>/extensions/<id>/` with a `package.toml` and the folders
+//! `languages` (`.language` files), `themes` (`.theme` files) and
+//! `recipes` (`.t3recipe.json` files). It may also declare text commands:
+//! `api = 1`, `command.N` names and `code/commands.wasm` (#1209). No code
+//! runs yet, nothing is fetched and no path, URL or program named in a
+//! manifest is ever followed: unknown manifest keys are an error. The
+//! module is only listed here (size and time), never read.
 //!
 //! The first frame costs one `metadata()` call on `extensions/`
 //! ([`exists`]); the folder is listed and read on a background thread
@@ -13,14 +15,15 @@
 //! with the user's own; one runs only when the user picks it.
 //!
 //! Limits, G6: manifest 4 KB, 32 packages, 64 files per package, 64 KB
-//! per file, folders two levels deep, and no symbolic links anywhere
+//! per file, one module of 4 MB beside them, folders two levels deep, and no symbolic links anywhere
 //! (never followed; opened with `O_NOFOLLOW` where the system has it).
 
+use std::collections::BTreeMap;
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
 use std::time::SystemTime;
 
-use text3_app::extinstall::{self, KEPT, MANIFEST, open_plain};
+use text3_app::extinstall::{self, CODE, KEPT, MANIFEST, MAX_MODULE, MODULE, open_plain};
 pub use text3_app::extinstall::{FOLDER, MAX_PACKAGES, valid_id};
 use text3_app::languages::{self, FileError};
 use text3_app::recipes;
@@ -41,6 +44,8 @@ const MAX_NAME: usize = 40;
 const MAX_VERSION: usize = 20;
 pub const MAX_DESCRIPTION: usize = 120;
 const MAX_AUTHOR: usize = 60;
+pub const MAX_COMMANDS: u8 = 16;
+pub const MAX_COMMAND_NAME: usize = 40;
 
 /// The first frame's whole cost: is there an extensions folder?
 pub fn exists(config_dir: &Path) -> bool {
@@ -76,6 +81,18 @@ pub enum Reason {
     },
     Language(FileError),
     Theme(ThemeError),
+    /// `api` names a version this Text³ does not know.
+    Api,
+    /// `api`, `command.N` and the module do not fit together.
+    Commands,
+    /// The module is missing or larger than its limit.
+    Module,
+    /// The module does not start as a WebAssembly module does.
+    NotWasm,
+    /// Something else than the module in `code/`.
+    Code {
+        file: String,
+    },
     /// A recipe file that is not UTF-8 text of at most 64 KB.
     Recipe {
         file: String,
@@ -104,6 +121,9 @@ pub struct Manifest {
     pub version: String,
     pub description: String,
     pub author: String,
+    /// Its text commands by their number, 1 to [`MAX_COMMANDS`], in that
+    /// order. Nothing runs them yet (#1209).
+    pub commands: Vec<(u8, String)>,
 }
 
 /// A language from a package, in package and file name order.
@@ -186,6 +206,9 @@ struct PackageScan {
     id: String,
     manifest: PathBuf,
     files: Vec<FileItem>,
+    /// Whether the module is there and within its limit, or why what is
+    /// in `code` cannot be used.
+    module: Result<bool, Reason>,
 }
 
 /// The folder as listed, before anything is read.
@@ -232,6 +255,11 @@ fn sorted_entries(dir: &Path) -> (Vec<PathBuf>, bool) {
 /// Symbolic links are reported and skipped, as are folders deeper than
 /// two levels, past 32 packages and past 64 files in a package.
 pub fn scan(dir: &Path) -> Scan {
+    list(dir, true)
+}
+
+/// [`scan`]; without `code` the module is not looked for.
+fn list(dir: &Path, code: bool) -> Scan {
     let mut out = Scan {
         dir: dir.to_owned(),
         ..Scan::default()
@@ -299,7 +327,10 @@ pub fn scan(dir: &Path) -> Scan {
             });
             continue;
         }
-        let pkg = scan_package(&id, &path, &mut out.errors, &mut out.stamp);
+        let mut pkg = scan_package(&id, &path, &mut out.errors, &mut out.stamp);
+        if code {
+            pkg.module = scan_code(&path, &mut out.stamp);
+        }
         out.packages.push(pkg);
     }
     out
@@ -389,7 +420,77 @@ fn scan_package(
         id: id.to_owned(),
         manifest,
         files,
+        module: Ok(false),
     }
+}
+
+/// Whether `dir` has an entry of exactly this name: a disk that ignores
+/// case also opens `Code` as `code`, and the loader must not.
+fn has_entry(dir: &Path, name: &str) -> bool {
+    std::fs::read_dir(dir).is_ok_and(|entries| {
+        entries
+            .filter_map(Result::ok)
+            .take(MAX_ENTRIES + 1)
+            .any(|e| e.file_name() == name)
+    })
+}
+
+/// The `code` folder of a package: metadata only, the module is not
+/// opened. Everything in it is stamped, so that a change is noticed.
+fn scan_code(package: &Path, stamp: &mut Stamp) -> Result<bool, Reason> {
+    let dir = package.join(CODE);
+    let Ok(meta) = std::fs::symlink_metadata(&dir) else {
+        return Ok(false);
+    };
+    if !has_entry(package, CODE) {
+        return Ok(false);
+    }
+    let link = meta.file_type().is_symlink();
+    stamp
+        .0
+        .push((dir.clone(), if link { u64::MAX } else { 0 }, None));
+    if link {
+        return Err(Reason::Link { file: CODE.into() });
+    }
+    if !meta.is_dir() {
+        return Err(Reason::Code { file: CODE.into() });
+    }
+    let (entries, truncated) = sorted_entries(&dir);
+    if truncated {
+        return Err(Reason::Limit {
+            max: MAX_FILES,
+            what: What::Files,
+        });
+    }
+    let mut found = Ok(false);
+    for path in entries {
+        let name = name_of(&path);
+        // What macOS leaves in a folder.
+        if name == ".DS_Store" || name.starts_with("._") {
+            continue;
+        }
+        let Ok(meta) = std::fs::symlink_metadata(&path) else {
+            continue;
+        };
+        stamp
+            .0
+            .push((path.clone(), meta.len(), meta.modified().ok()));
+        let file = format!("{CODE}/{name}");
+        let wrong = if meta.file_type().is_symlink() {
+            Some(Reason::Link { file })
+        } else if file != MODULE || !meta.is_file() {
+            Some(Reason::Code { file })
+        } else if meta.len() > MAX_MODULE as u64 {
+            Some(Reason::Module)
+        } else {
+            None
+        };
+        // The first thing that is wrong is what is said.
+        if found.is_ok() {
+            found = wrong.map_or(Ok(true), Err);
+        }
+    }
+    found
 }
 
 /// Folders from the extensions folder down to a manifest and to the files.
@@ -412,29 +513,46 @@ fn read_bounded(path: &Path, depth: usize, max_kb: u64) -> std::io::Result<Vec<u
 /// or the same inside one pair of double quotes (no backslash). Exact keys
 /// only, each once; control, bidirectional and invisible characters are
 /// refused. Anything else is an error, never read in some other way.
+///
+/// Text commands (#1209) are `api = 1` and `command.1` to `command.16`,
+/// each a name of 1 to 40 characters; one without the other is an error.
+#[cfg(test)]
 pub fn parse_manifest(text: &str) -> Option<Manifest> {
+    manifest_of(text).ok()
+}
+
+/// The `N` of `command.N`, written plainly: 1 to [`MAX_COMMANDS`].
+fn command_number(n: &str) -> Option<u8> {
+    (1..=MAX_COMMANDS).find(|i| i.to_string() == n)
+}
+
+/// [`parse_manifest`], saying why.
+fn manifest_of(text: &str) -> Result<Manifest, Reason> {
+    const BAD: Reason = Reason::Manifest;
     let text = text.strip_prefix('\u{feff}').unwrap_or(text);
     let (mut format, mut name, mut version, mut description, mut author) =
         (None, None, None, None, None);
+    let mut api = None;
+    let mut commands = BTreeMap::new();
     for line in text.lines() {
         let line = line.trim();
         if line.is_empty() || line.starts_with('#') {
             continue;
         }
-        let (key, value) = line.split_once('=')?;
+        let (key, value) = line.split_once('=').ok_or(BAD)?;
         let (key, value) = (key.trim(), value.trim());
         let value = if let Some(rest) = value.strip_prefix('"') {
-            let inner = rest.strip_suffix('"')?;
+            let inner = rest.strip_suffix('"').ok_or(BAD)?;
             if inner.contains(['"', '\\']) {
-                return None;
+                return Err(BAD);
             }
             inner
         } else {
             if value.starts_with(['\'', '[', '{']) || value.contains(['"', '\\']) {
-                return None;
+                return Err(BAD);
             }
             if value.contains(" #") || value.contains("\t#") {
-                return None;
+                return Err(BAD);
             }
             value
         };
@@ -442,42 +560,64 @@ pub fn parse_manifest(text: &str) -> Option<Manifest> {
             .chars()
             .any(|c| c.is_control() || user::bidi_or_invisible(c))
         {
-            return None;
+            return Err(BAD);
+        }
+        if let Some(n) = key.strip_prefix("command.") {
+            let number = command_number(n).ok_or(Reason::Commands)?;
+            // Like other package text: what hides or looks blank is gone.
+            let name =
+                recipes::clean_label_within(&value.replace('\u{2800}', " "), MAX_COMMAND_NAME);
+            if name.is_empty()
+                || value.chars().count() > MAX_COMMAND_NAME
+                || commands.insert(number, name).is_some()
+            {
+                return Err(Reason::Commands);
+            }
+            continue;
+        }
+        // Said at once: a later `api` brings keys of its own.
+        if key == "api" && value != "1" {
+            return Err(Reason::Api);
         }
         let (slot, max) = match key {
+            "api" => (&mut api, 1),
             "format" => (&mut format, 1),
             "name" => (&mut name, MAX_NAME),
             "version" => (&mut version, MAX_VERSION),
             "description" => (&mut description, MAX_DESCRIPTION),
             "author" => (&mut author, MAX_AUTHOR),
-            _ => return None,
+            _ => return Err(BAD),
         };
         if slot.is_some() || value.chars().count() > max {
-            return None;
+            return Err(BAD);
         }
         *slot = Some(value.to_owned());
     }
     if format.as_deref() != Some("1") {
-        return None;
+        return Err(BAD);
     }
-    let (name, version): (String, String) = (name?, version?);
+    let (name, version): (String, String) = (name.ok_or(BAD)?, version.ok_or(BAD)?);
     if name.is_empty() || version.is_empty() {
-        return None;
+        return Err(BAD);
     }
-    Some(Manifest {
+    if api.is_some() == commands.is_empty() {
+        return Err(Reason::Commands);
+    }
+    Ok(Manifest {
         name,
         version,
         description: description.unwrap_or_default(),
         author: author.unwrap_or_default(),
+        commands: commands.into_iter().collect(),
     })
 }
 
-fn read_manifest(path: &Path) -> Option<Manifest> {
-    let bytes = read_bounded(path, MANIFEST_DEPTH, MAX_MANIFEST_KB).ok()?;
-    if bytes.len() as u64 > MAX_MANIFEST_KB * 1024 {
-        return None;
-    }
-    parse_manifest(&String::from_utf8(bytes).ok()?)
+fn read_manifest(path: &Path) -> Result<Manifest, Reason> {
+    let bytes = read_bounded(path, MANIFEST_DEPTH, MAX_MANIFEST_KB)
+        .ok()
+        .filter(|b| b.len() as u64 <= MAX_MANIFEST_KB * 1024)
+        .and_then(|b| String::from_utf8(b).ok());
+    manifest_of(&bytes.ok_or(Reason::Manifest)?)
 }
 
 /// Read a scan: manifests, then the files of each valid package. A broken
@@ -490,13 +630,30 @@ pub fn read(scan: Scan, options: &Options) -> Loaded {
     };
     let mut recipe_bytes = 0;
     for pkg in scan.packages {
-        let Some(manifest) = read_manifest(&pkg.manifest) else {
-            out.errors.push(ExtError {
-                package: pkg.id,
-                reason: Reason::Manifest,
-            });
-            continue;
+        let manifest = match read_manifest(&pkg.manifest) {
+            Ok(manifest) => manifest,
+            Err(reason) => {
+                out.errors.push(ExtError {
+                    package: pkg.id,
+                    reason,
+                });
+                continue;
+            }
         };
+        // The commands and the module come together; the rest of the
+        // package is used either way.
+        let wrong = match pkg.module {
+            Err(reason) => Some(reason),
+            Ok(false) if !manifest.commands.is_empty() => Some(Reason::Module),
+            Ok(true) if manifest.commands.is_empty() => Some(Reason::Commands),
+            Ok(_) => None,
+        };
+        if let Some(reason) = wrong {
+            out.errors.push(ExtError {
+                package: pkg.id.clone(),
+                reason,
+            });
+        }
         let counts = Kind::ALL.map(|(k, ..)| pkg.files.iter().filter(|f| f.kind == k).count());
         let hash = pkg
             .manifest
@@ -559,6 +716,9 @@ pub fn check_copy(dir: &Path, id: &str) -> Result<Info, Reason> {
             file: name_of(&bad.path),
         });
     }
+    if !package.manifest.commands.is_empty() && !starts_as_wasm(&dir.join(id).join(MODULE)) {
+        return Err(Reason::NotWasm);
+    }
     Ok(Info {
         languages: loaded.languages.len(),
         themes: loaded.themes.len(),
@@ -568,9 +728,22 @@ pub fn check_copy(dir: &Path, id: &str) -> Result<Info, Reason> {
     })
 }
 
+/// Whether the file starts as a WebAssembly module of version 1 does
+/// (WebAssembly Core Specification 2.0, 5.5 "Modules": magic and version).
+/// Nothing more is looked at, and only when a package is installed.
+fn starts_as_wasm(module: &Path) -> bool {
+    use std::io::Read;
+    let mut start = [0; 8];
+    open_plain(module, FILE_DEPTH)
+        .and_then(|mut f| f.read_exact(&mut start))
+        .is_ok_and(|()| start == *b"\0asm\x01\0\0\0")
+}
+
 /// The version of the package in `folder`, if its manifest is valid.
 pub fn version_in(folder: &Path) -> Option<String> {
-    read_manifest(&folder.join(MANIFEST)).map(|m| m.version)
+    read_manifest(&folder.join(MANIFEST))
+        .ok()
+        .map(|m| m.version)
 }
 
 /// List and read `dir`.
@@ -778,7 +951,7 @@ pub fn chosen_theme(config_dir: Option<&Path>, id: Option<&str>) -> Option<Theme
     // The same listing as a full read, so the same caps and the same
     // refusal of links hold: the package and the file must be in it.
     // Only when a package theme is chosen; metadata only.
-    let scan = scan(&config_dir?.join(FOLDER));
+    let scan = list(&config_dir?.join(FOLDER), false);
     let pkg = scan.packages.iter().find(|p| p.id == package)?;
     let item = pkg.files.iter().find(|f| {
         f.kind == Kind::Theme
@@ -786,7 +959,7 @@ pub fn chosen_theme(config_dir: Option<&Path>, id: Option<&str>) -> Option<Theme
                 .file_stem()
                 .is_some_and(|s| s == std::ffi::OsStr::new(stem))
     })?;
-    read_manifest(&pkg.manifest)?;
+    read_manifest(&pkg.manifest).ok()?;
     let file = open_plain(&item.path, FILE_DEPTH).ok()?;
     let theme = themes::load_from(file, item.name.clone()).ok()?;
     theme_entry(package, stem, theme).ok()
@@ -1662,6 +1835,246 @@ mod tests {
             let d = pkg(&cfg.join(FOLDER), "demo");
             std::os::unix::fs::symlink(outside.path(), d.join("themes")).unwrap();
             assert!(chosen_theme(Some(cfg), Some("ext:demo/night")).is_none());
+        }
+    }
+
+    const WASM: &[u8] = b"\0asm\x01\0\0\0";
+    const CODE_MANIFEST: &str =
+        "format = 1\nname = Demo\nversion = 1.0\napi = 1\ncommand.1 = Shout\n";
+
+    /// A package `demo` in `root` with one command and its module.
+    fn code_pkg(root: &Path) -> PathBuf {
+        let d = pkg(root, "demo");
+        fs::write(d.join(MANIFEST), CODE_MANIFEST).unwrap();
+        put(&d, "code", "commands.wasm", WASM);
+        d
+    }
+
+    fn reasons(l: &Loaded) -> Vec<Reason> {
+        l.errors.iter().map(|e| e.reason.clone()).collect()
+    }
+
+    #[test]
+    fn commands_are_declared_by_number() {
+        let text = "format = 1\r\nname = A\r\nversion = 1\r\n\
+                    command.16 = Last one\r\ncommand.2 = \"Second  one\"\r\napi = 1\r\n";
+        let m = manifest_of(text).unwrap();
+        assert_eq!(
+            m.commands,
+            [(2, "Second one".to_owned()), (16, "Last one".to_owned())]
+        );
+        // Sixteen, the longest names, in characters of four bytes.
+        let long = "\u{1F600}".repeat(MAX_COMMAND_NAME);
+        let mut all = "format = 1\nname = A\nversion = 1\napi = 1\n".to_owned();
+        for n in 1..=16 {
+            all.push_str(&format!("command.{n} = {long}\n"));
+        }
+        assert!(all.len() < MAX_MANIFEST_KB as usize * 1024);
+        let m = manifest_of(&all).unwrap();
+        assert_eq!(m.commands.len(), 16);
+        assert!(m.commands.iter().all(|(_, name)| *name == long));
+        let data = manifest_of("format = 1\nname = A\nversion = 1").unwrap();
+        assert!(data.commands.is_empty());
+    }
+
+    #[test]
+    fn commands_that_do_not_fit_are_refused_with_their_reason() {
+        let head = "format = 1\nname = A\nversion = 1\n";
+        let of = |tail: &str| manifest_of(&format!("{head}{tail}")).unwrap_err();
+        for api in ["2", "0", "", "1.0", "01"] {
+            assert_eq!(
+                of(&format!("api = {api}\ncommand.1 = X")),
+                Reason::Api,
+                "{api:?}"
+            );
+        }
+        for tail in [
+            "command.1 = X",
+            "api = 1",
+            "api = 1\ncommand.1 = X\ncommand.1 = Y",
+            "api = 1\ncommand.0 = X",
+            "api = 1\ncommand.17 = X",
+            "api = 1\ncommand.01 = X",
+            "api = 1\ncommand.+1 = X",
+            "api = 1\ncommand. = X",
+            "api = 1\ncommand.one = X",
+            "api = 1\ncommand.1 =",
+            "api = 1\ncommand.1 = \"\"",
+            "api = 1\ncommand.1 = \"   \"",
+            // Looks empty, though no rule calls it white space.
+            "api = 1\ncommand.1 = \u{2800}\u{2800}",
+            &format!("api = 1\ncommand.1 = {}", "n".repeat(41)),
+            &format!("api = 1\ncommand.1 = {}", "\u{e9}".repeat(41)),
+        ] {
+            assert_eq!(of(tail), Reason::Commands, "{tail:?}");
+        }
+        for name in ["n".repeat(40), "\u{e9}".repeat(40), "\u{65e5}".repeat(40)] {
+            assert!(manifest_of(&format!("{head}api = 1\ncommand.1 = {name}")).is_ok());
+        }
+        // As in every value: a character that reorders or hides.
+        for c in [
+            '\u{202E}',
+            '\u{200B}',
+            '\u{2066}',
+            '\u{FEFF}',
+            '\u{E0041}',
+            '\u{7}',
+        ] {
+            assert_eq!(
+                of(&format!("api = 1\ncommand.1 = a{c}b")),
+                Reason::Manifest,
+                "{c:?}"
+            );
+        }
+        // No key asks for a permission, or for anything else.
+        for key in ["permissions", "net", "fs.read", "commands", "api.1"] {
+            let tail = format!("api = 1\ncommand.1 = X\n{key} = 1");
+            assert_eq!(of(&tail), Reason::Manifest, "{key}");
+        }
+        assert_eq!(of("api = 1\napi = 1\ncommand.1 = X"), Reason::Manifest);
+    }
+
+    #[test]
+    fn a_module_that_does_not_fit_is_reported_and_the_data_stays() {
+        let t = tempfile::tempdir().unwrap();
+        let d = code_pkg(t.path());
+        put(&d, "themes", "night.theme", "name = Night");
+        let l = load(t.path());
+        assert!(l.errors.is_empty(), "{:?}", l.errors);
+        assert_eq!(l.packages[0].manifest.commands.len(), 1);
+        let module = d.join("code/commands.wasm");
+
+        // Exactly the limit, then one byte more.
+        let file = fs::File::create(&module).unwrap();
+        file.set_len(extinstall::MAX_MODULE as u64).unwrap();
+        assert!(load(t.path()).errors.is_empty());
+        file.set_len(extinstall::MAX_MODULE as u64 + 1).unwrap();
+        let l = load(t.path());
+        assert_eq!(reasons(&l), [Reason::Module]);
+        assert_eq!((l.packages.len(), l.themes.len()), (1, 1));
+
+        fs::remove_file(&module).unwrap();
+        assert_eq!(reasons(&load(t.path())), [Reason::Module]);
+        fs::create_dir(&module).unwrap();
+        let code = |file: &str| Reason::Code { file: file.into() };
+        assert_eq!(reasons(&load(t.path())), [code("code/commands.wasm")]);
+        fs::remove_dir(&module).unwrap();
+        fs::write(&module, WASM).unwrap();
+
+        put(&d, "code", "extra.wasm", WASM);
+        assert_eq!(reasons(&load(t.path())), [code("code/extra.wasm")]);
+        fs::remove_file(d.join("code/extra.wasm")).unwrap();
+        // What macOS leaves in a folder is no file of the package.
+        put(&d, "code", ".DS_Store", "x");
+        put(&d, "code", "._commands.wasm", "x");
+        assert!(load(t.path()).errors.is_empty());
+
+        // The file without commands.
+        fs::write(d.join(MANIFEST), MANIFEST_OK).unwrap();
+        assert_eq!(reasons(&load(t.path())), [Reason::Commands]);
+        fs::remove_dir_all(d.join("code")).unwrap();
+        assert!(load(t.path()).errors.is_empty());
+        fs::write(d.join("code"), "x").unwrap();
+        assert_eq!(reasons(&load(t.path())), [code("code")]);
+    }
+
+    /// Exact names only, also where the disk ignores case.
+    #[test]
+    fn the_module_is_found_by_its_exact_name() {
+        let other = Reason::Code {
+            file: "code/Commands.WASM".into(),
+        };
+        for (dir, file, why) in [
+            ("Code", "commands.wasm", Reason::Module),
+            ("code", "Commands.WASM", other),
+        ] {
+            let t = tempfile::tempdir().unwrap();
+            let d = pkg(t.path(), "demo");
+            fs::write(d.join(MANIFEST), CODE_MANIFEST).unwrap();
+            put(&d, dir, file, WASM);
+            let l = load(t.path());
+            assert_eq!(reasons(&l), [why], "{dir}/{file}");
+        }
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn listing_does_not_open_the_module() {
+        use std::os::unix::fs::PermissionsExt;
+        let t = tempfile::tempdir().unwrap();
+        let d = code_pkg(t.path());
+        let module = d.join("code/commands.wasm");
+        fs::set_permissions(&module, fs::Permissions::from_mode(0o000)).unwrap();
+        let l = load(t.path());
+        assert!(l.errors.is_empty(), "{:?}", l.errors);
+        assert_eq!(l.packages[0].manifest.commands.len(), 1);
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn a_link_for_the_code_folder_or_the_module_is_not_followed() {
+        use std::os::unix::fs::symlink;
+        for linked in ["code", "code/commands.wasm"] {
+            let t = tempfile::tempdir().unwrap();
+            let outside = tempfile::tempdir().unwrap();
+            fs::write(outside.path().join("commands.wasm"), WASM).unwrap();
+            let d = code_pkg(t.path());
+            let at = d.join(linked);
+            let target = if linked == "code" {
+                fs::remove_dir_all(&at).unwrap();
+                outside.path().to_owned()
+            } else {
+                fs::remove_file(&at).unwrap();
+                outside.path().join("commands.wasm")
+            };
+            symlink(target, &at).unwrap();
+            let l = load(t.path());
+            assert_eq!(
+                reasons(&l),
+                [Reason::Link {
+                    file: linked.into()
+                }]
+            );
+        }
+    }
+
+    #[test]
+    fn the_stamp_covers_the_module() {
+        let t = tempfile::tempdir().unwrap();
+        let d = code_pkg(t.path());
+        let one = scan(t.path()).stamp().clone();
+        assert_eq!(scan(t.path()).stamp(), &one);
+        put(&d, "code", "commands.wasm", [WASM, b"\0"].concat());
+        let two = scan(t.path()).stamp().clone();
+        assert_ne!(two, one);
+        put(&d, "code", "other", "x");
+        let three = scan(t.path()).stamp().clone();
+        assert_ne!(three, two);
+        fs::remove_dir_all(d.join("code")).unwrap();
+        assert_ne!(scan(t.path()).stamp(), &three);
+    }
+
+    /// Install looks at the module's first bytes; listing does not.
+    #[test]
+    fn a_copy_must_start_as_a_module_does() {
+        let t = tempfile::tempdir().unwrap();
+        let d = code_pkg(t.path());
+        let info = check_copy(t.path(), "demo").unwrap();
+        assert_eq!(info.manifest.commands, [(1, "Shout".to_owned())]);
+        for bad in [
+            &b""[..],
+            b"\0asm",
+            b"\0asm\x02\0\0\0",
+            b"MZ\x90\0\x03\0\0\0",
+            b"(module)",
+        ] {
+            put(&d, "code", "commands.wasm", bad);
+            assert_eq!(
+                check_copy(t.path(), "demo").unwrap_err(),
+                Reason::NotWasm,
+                "{bad:?}"
+            );
+            assert!(load(t.path()).errors.is_empty(), "{bad:?}");
         }
     }
 }

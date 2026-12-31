@@ -578,6 +578,7 @@ fn localized_shell(locale: &str) -> Shell {
             version: "2026.12.30-beta.1".into(),
             description: String::new(),
             author: "The people who made these languages and colours".into(),
+            commands: Vec::new(),
         },
         recipes: Vec::new(),
         counts: [12, 34, 56],

@@ -1,8 +1,9 @@
 # Extension packages
 
 An extension package adds syntax languages, colour themes and recipes
-to Text³. A package is only data: no code runs, nothing is downloaded,
-and a package cannot read or change your files.
+to Text³. It may also declare [text commands](#text-commands-not-usable-yet),
+which cannot be run yet. No code runs, nothing is downloaded, and a
+package cannot read or change your files.
 
 ## Install
 
@@ -15,16 +16,19 @@ local: nothing runs and nothing goes to the network.
 In a `.zip`, `package.toml` is at the root (the package id is then the
 file's name without `.zip` and without a browser's copy number such as
 " (1)") or in one top folder (the folder's name). Only
-`package.toml`, `languages/*.language`, `themes/*.theme` and
-`recipes/*.t3recipe.json` are installed. The whole package is refused if
+`package.toml`, `languages/*.language`, `themes/*.theme`,
+`recipes/*.t3recipe.json` and `code/commands.wasm` are installed. The whole package is refused if
 anything in it could not be loaded, or if the source has a link, a device
 or other special file, a path that is absolute or has `..` or a backslash,
 a device name or a character Windows refuses in names (`: < > " | ? *`),
 two names that differ only in the case of a to z, an installed file whose
-name is not ASCII, more than 256 entries or 8 MB, or, in a `.zip`, data
+name is not ASCII, anything else than `commands.wasm` in `code` (also
+`Code`, in other letters), more than 256 entries or 8 MB (the module has
+its own 4 MB on top), or, in a `.zip`, data
 packed more than 100 to 1, encryption, a compression other than deflate,
 ZIP64 or headers that disagree. In a folder, only its own entries and the
-three folders above are looked at.
+four folders above are looked at. The `.DS_Store` and `._` files macOS
+leaves in `code` are ignored.
 
 Installing the same id again shows both versions and both hashes, and
 **Replace** removes the installed files. If Text³ stops half way, the old
@@ -86,14 +90,51 @@ author = Optional, up to 60 characters
 ```
 
 `format`, `name` (1 to 40 characters) and `version` (up to 20) are
-required. Any other key is an error, so a manifest cannot name paths,
-addresses or commands.
+required. Besides the keys of [text commands](#text-commands-not-usable-yet),
+any other key is an error, so a manifest cannot name paths, addresses or
+programs, or ask for a permission.
 
 The file is a strict subset of TOML, not full TOML: one `key = value` per
 line, `#` comment lines on their own line, a value as plain text or inside
 one pair of double quotes. Tables, arrays, single quotes, backslash
 escapes, a comment after a value and invisible or direction-changing
 characters are errors, never read some other way.
+
+## Text commands (not usable yet)
+
+This describes the format so that it can be checked. **Text³ does not run
+extension commands yet**: a package that has them installs, the install
+dialog and Settings › Extensions show their names and say that they are
+not available, and there is no way to run one. The format may still change.
+
+```
+format = 1
+name = My pack
+version = 1.0
+api = 1
+command.1 = Sort by date
+command.2 = Remove accents
+```
+
+```
+my-pack/
+  package.toml
+  code/commands.wasm
+```
+
+- `api = 1` is the only version. Another value is refused.
+- `command.1` to `command.16` are the command names, in English, 1 to 40
+  characters. The number is what the module is given to say which command
+  was chosen. Each number is used once; numbers may be left out.
+- The code is one WebAssembly module, `code/commands.wasm`, at most 4 MB.
+  Nothing else may be in `code`.
+- `api`, the commands and the module come together: one without the others
+  is refused.
+- A command asks for no permission; there is none to ask.
+
+The install checks only that the file starts as a WebAssembly module of
+version 1 does. It is not parsed or run. When the folder is listed, only
+its size and time are looked at; the SHA-256 covers it like the other files.
 
 ## A minimal package
 
@@ -199,7 +240,8 @@ another app or project are not added, whatever their licence.
 ## Limits
 
 At most 32 packages, 64 files per package, 4 KB for `package.toml` and
-4 MB of recipe files in all, 64 KB per file. Folders are read two levels deep and symbolic links are
+4 MB of recipe files in all, 64 KB per file. The module of text commands
+is counted apart: one file of at most 4 MB. Folders are read two levels deep and symbolic links are
 never followed. Anything over a limit is skipped and reported as
 "package: reason" in the language menu or under Open Themes Folder; other
 packages still load. At most 32 lines are shown, then "and N more".

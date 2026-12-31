@@ -1178,3 +1178,234 @@ fn remove_with_a_kept_copy_alone_and_a_trash_that_fails_half_way() {
     assert!(matches!(half, Err(RemoveError::Trash(_))));
     assert!(ext.join("demo").exists());
 }
+
+const WASM: &[u8] = b"\0asm\x01\0\0\0";
+
+fn refused_entry(data: &[u8], name: &str) {
+    assert_eq!(Home::new().refused(data), entry(name), "{name}");
+}
+
+/// A package folder `demo` beside the settings folder, with a module.
+fn code_folder(home: &Home) -> PathBuf {
+    let d = home.path().join("demo");
+    fs::create_dir_all(d.join("code")).unwrap();
+    fs::write(d.join(MANIFEST), MANIFEST_1).unwrap();
+    fs::write(d.join(MODULE), WASM).unwrap();
+    d
+}
+
+#[test]
+fn the_module_is_installed_replaced_and_removed_with_its_package() {
+    let home = Home::new();
+    let d = code_folder(&home);
+    // What macOS leaves beside it stays behind.
+    fs::write(d.join("code/.DS_Store"), "x").unwrap();
+    fs::write(d.join("code/._commands.wasm"), "x").unwrap();
+    let ready = home.prepare(&Source::Folder(d.clone())).unwrap();
+    let first = ready.hash;
+    commit(ready).unwrap();
+    let live = home.config().join("extensions/demo");
+    assert_eq!(fs::read(live.join(MODULE)).unwrap(), WASM);
+    assert_eq!(fs::read_dir(live.join(CODE)).unwrap().count(), 1);
+    assert_eq!(hash_folder(&live), Some(first));
+
+    // Only the module differs: another package.
+    let other = [WASM, b"\0"].concat();
+    fs::write(d.join(MODULE), &other).unwrap();
+    let ready = home.prepare(&Source::Folder(d)).unwrap();
+    assert_ne!(ready.hash, first);
+    assert!(matches!(&ready.installed, Installed::Other { hash: Some(h), .. } if *h == first));
+    commit(ready).unwrap();
+    assert_eq!(fs::read(live.join(MODULE)).unwrap(), other);
+
+    let bin = home.path().join("bin");
+    fs::create_dir(&bin).unwrap();
+    remove(&home.config(), "demo", |p| fs::rename(p, bin.join("demo"))).unwrap();
+    assert!(!live.exists() && bin.join("demo/code/commands.wasm").exists());
+}
+
+#[test]
+fn a_module_swapped_behind_the_dialog_is_noticed() {
+    let home = Home::new();
+    let d = code_folder(&home);
+    commit(home.prepare(&Source::Folder(d.clone())).unwrap()).unwrap();
+    fs::write(d.join(MODULE), [WASM, b"\x01"].concat()).unwrap();
+    let ready = home.prepare(&Source::Folder(d)).unwrap();
+    let live = home.config().join("extensions/demo");
+    fs::write(live.join(MODULE), [WASM, b"\x02"].concat()).unwrap();
+    assert!(matches!(commit(ready), Err(CommitError::Changed)));
+}
+
+#[test]
+fn an_archive_installs_its_module_and_the_hash_covers_it() {
+    for top in ["", "demo/"] {
+        let home = Home::new();
+        let module = [WASM, &[7; 100][..]].concat();
+        let data = zip(&[
+            stored(&format!("{top}package.toml"), MANIFEST_1),
+            stored(&format!("{top}code/"), b""),
+            deflated(&format!("{top}code/commands.wasm"), &module),
+            stored(&format!("{top}code/._commands.wasm"), b"apple"),
+        ]);
+        let ready = home.prepare(&home.archive("demo.zip", &data)).unwrap();
+        let shown = ready.hash;
+        commit(ready).unwrap();
+        let live = home.config().join("extensions/demo");
+        let files = from_folder(&live).unwrap();
+        assert_eq!(files.keys().collect::<Vec<_>>(), [MODULE, MANIFEST]);
+        assert_eq!(files[MODULE], module);
+        assert_eq!(hash(&files), shown);
+    }
+}
+
+#[test]
+fn nothing_but_the_module_is_in_code() {
+    for name in [
+        "code/extra.wasm",
+        "code/commands.wat",
+        "code/sub/commands.wasm",
+        "code/Commands.WASM",
+        "Code/Commands.WASM",
+        "CODE/commands.wasm",
+        "Code/",
+    ] {
+        let shown = name.trim_end_matches('/');
+        refused_entry(&zip(&[base(), stored(name, b"")]), shown);
+    }
+    refused_entry(&zip(&[base(), stored("code", WASM)]), "code");
+    refused_entry(
+        &zip(&[
+            stored("demo/package.toml", MANIFEST_1),
+            stored("demo/code/a.txt", b"x"),
+        ]),
+        "code/a.txt",
+    );
+    let link = E {
+        attributes: 0o120_777 << 16,
+        ..stored(MODULE, b"/etc/passwd")
+    };
+    assert_eq!(with(link), Error::Refused(Refused::Link(MODULE.into())));
+    let link = E {
+        attributes: 0o120_777 << 16,
+        ..stored("code", b"/etc")
+    };
+    assert_eq!(with(link), Error::Refused(Refused::Link("code".into())));
+
+    // The same from a folder.
+    let folder_refusal = |make: fn(&Path)| {
+        let home = Home::new();
+        let d = code_folder(&home);
+        make(&d);
+        let error = home.prepare(&Source::Folder(d)).unwrap_err();
+        assert!(!home.config().join(FOLDER).exists());
+        error
+    };
+    let extra = folder_refusal(|d| fs::write(d.join("code/x"), "x").unwrap());
+    assert_eq!(extra, entry("code/x"));
+    let deeper = folder_refusal(|d| fs::create_dir(d.join("code/sub")).unwrap());
+    assert_eq!(deeper, entry("code/sub"));
+    let case = folder_refusal(|d| {
+        fs::remove_file(d.join(MODULE)).unwrap();
+        fs::write(d.join("code/Commands.WASM"), WASM).unwrap();
+    });
+    assert_eq!(case, entry("code/Commands.WASM"));
+    let case = folder_refusal(|d| {
+        fs::remove_dir_all(d.join(CODE)).unwrap();
+        fs::create_dir(d.join("Code")).unwrap();
+        fs::write(d.join("Code/Commands.WASM"), WASM).unwrap();
+    });
+    assert_eq!(case, entry("Code"));
+    let file = folder_refusal(|d| {
+        fs::remove_dir_all(d.join(CODE)).unwrap();
+        fs::write(d.join(CODE), WASM).unwrap();
+    });
+    assert_eq!(file, entry(CODE));
+}
+
+#[cfg(unix)]
+#[test]
+fn a_link_in_place_of_code_or_the_module_is_refused_from_a_folder() {
+    use std::os::unix::fs::symlink;
+    for linked in [CODE, MODULE] {
+        let home = Home::new();
+        let d = code_folder(&home);
+        let real = home.path().join("real");
+        fs::rename(d.join(linked), &real).unwrap();
+        symlink(&real, d.join(linked)).unwrap();
+        let error = home.prepare(&Source::Folder(d)).unwrap_err();
+        assert_eq!(error, Error::Refused(Refused::Link(linked.into())));
+    }
+}
+
+/// The module has its own 4 MB; the other files keep their 8 MB.
+#[test]
+fn the_module_and_the_other_files_have_their_own_limits() {
+    let module = |n: usize| vec![0x61; n];
+    let apart = || Error::<()>::Refused(Refused::Apart(MODULE.into()));
+    let fill = vec![b'x'; MAX_TOTAL - MANIFEST_1.len()];
+    // Both full, from an archive and from a folder.
+    let home = Home::new();
+    let data = zip(&[
+        base(),
+        stored(MODULE, &module(MAX_MODULE)),
+        stored("README", &fill),
+    ]);
+    let ready = home.prepare(&home.archive("demo.zip", &data)).unwrap();
+    drop(ready);
+    let d = code_folder(&home);
+    fs::write(d.join(MODULE), module(MAX_MODULE)).unwrap();
+    fs::write(d.join("README"), &fill).unwrap();
+    drop(home.prepare(&Source::Folder(d.clone())).unwrap());
+
+    // One byte more of either.
+    let over = [&fill[..], b"x"].concat();
+    fs::write(d.join("README"), &over).unwrap();
+    assert_eq!(
+        home.prepare(&Source::Folder(d.clone())).unwrap_err(),
+        TOO_BIG
+    );
+    fs::write(d.join("README"), "x").unwrap();
+    fs::write(d.join(MODULE), module(MAX_MODULE + 1)).unwrap();
+    assert_eq!(home.prepare(&Source::Folder(d)).unwrap_err(), apart());
+    let data = zip(&[base(), stored(MODULE, &module(MAX_MODULE + 1))]);
+    assert_eq!(Home::new().refused(&data), apart());
+    let data = zip(&[base(), stored("README", &over)]);
+    assert_eq!(Home::new().refused(&data), TOO_BIG);
+    // Room the module leaves is not room for other files, nor the reverse.
+    let data = zip(&[base(), stored("README", &over), stored(MODULE, WASM)]);
+    assert_eq!(Home::new().refused(&data), TOO_BIG);
+    // One module's room for an archive, not one for each folder in it.
+    let data = zip(&[
+        stored("demo/package.toml", MANIFEST_1),
+        stored("demo/code/commands.wasm", &module(MAX_MODULE)),
+        stored("other/code/commands.wasm", b"x"),
+    ]);
+    assert_eq!(
+        Home::new().refused(&data),
+        Error::Refused(Refused::Apart("other/code/commands.wasm".into()))
+    );
+}
+
+/// The expansion checks hold for the module too.
+#[test]
+fn a_module_that_lies_or_expands_too_much_is_refused() {
+    let apart = Error::Refused(Refused::Apart(MODULE.into()));
+    let big = vec![0; MAX_MODULE + 1];
+    // Says it is small, unpacks past the limit.
+    let lie = E {
+        size: 10,
+        local_size: 10,
+        ..deflated(MODULE, &big)
+    };
+    assert_eq!(with(lie), apart);
+    // Says it is huge.
+    let claim = E {
+        size: u32::MAX,
+        local_size: u32::MAX,
+        ..stored(MODULE, WASM)
+    };
+    assert_eq!(with(claim), apart);
+    let zeros = vec![0; MAX_MODULE];
+    assert!(compress_to_vec(&zeros, 6).len() * MAX_RATIO < zeros.len());
+    assert_eq!(with(deflated(MODULE, &zeros)), TOO_BIG);
+}

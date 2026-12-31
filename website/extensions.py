@@ -30,6 +30,8 @@ DEVICE_RE = re.compile(r"con|prn|aux|nul|com[0-9]|lpt[0-9]")
 FILE_RE = re.compile(r"[a-z0-9]+(?:[-_][a-z0-9]+)*", re.ASCII)
 PARTS = {"languages": ".language", "themes": ".theme", "recipes": ".t3recipe.json"}
 KEYS = ("format", "name", "version", "description", "author")
+# The app knows text commands (#1209), but cannot run them yet.
+NO_CODE = "text commands cannot be shared on this page yet"
 LANGUAGE_KEYS = (
     "name", "extensions", "filenames", "case_sensitive", "line_comment", "line_comment_at", "block_comment",
     "nested_comments", "string", "keywords", "types", "constants", "functions", "folds", "fold_open", "fold_close",
@@ -80,6 +82,8 @@ def pairs(path, text):
 def manifest(text):
     values, comments = pairs("package.toml", text)
     info = dict(values)
+    if any(k == "api" or k.startswith("command.") for k in info):
+        raise Bad(f"package.toml: {NO_CODE}")
     if len(info) != len(values) or any(k not in KEYS for k in info):
         raise Bad("package.toml: a key is unknown or given twice")
     for key, value in info.items():
@@ -108,6 +112,8 @@ def read_files(folder):
         if name == ".DS_Store":
             continue
         path = os.path.join(folder, name)
+        if name.lower() == "code":
+            raise Bad(f"{name}: {NO_CODE}")
         if name == "package.toml":
             found = [(name, path, MAX_MANIFEST)]
         elif name in PARTS and os.path.isdir(path) and not os.path.islink(path):

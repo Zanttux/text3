@@ -505,3 +505,47 @@ fn extension_page_pictures() {
         }
     }
 }
+
+/// #1209: the row of a package with commands says their names and that
+/// they are not available, also in the description and when it is off.
+#[test]
+fn a_package_with_commands_says_so_on_the_page() {
+    let mut h = Harness::new(&[("demo", "Demo")]);
+    let d = h.config().join("extensions/demo");
+    std::fs::write(
+        d.join("package.toml"),
+        "format = 1\r\nname = Demo\r\nversion = 2.5\r\napi = 1\r\ncommand.1 = Shout\r\n",
+    )
+    .unwrap();
+    std::fs::create_dir(d.join("code")).unwrap();
+    std::fs::write(d.join("code/commands.wasm"), b"\0asm\x01\0\0\0").unwrap();
+    let update = h.open();
+    let hash = text3_app::extinstall::hash_folder(&d).unwrap();
+    let lines = "Languages: 1, themes: 1, recipes: 1\n\
+                 This version of Text³ does not run extension code, so its commands are \
+                 not available.\n\
+                 Commands: Shout";
+    let (_, row) = find(&update, Role::CheckBox, "Demo");
+    assert_eq!(
+        row.description().unwrap(),
+        format!("Version 2.5\n{lines}\nSHA-256 {}", grouped(&hash))
+    );
+    assert!(shows(&update, "Commands: Shout"));
+    assert_eq!(h.languages(), ["Lang-demo"], "the data works");
+    let update = h.click(Role::CheckBox, "Demo");
+    let (_, row) = find(&update, Role::CheckBox, "Demo");
+    assert!(row.description().unwrap().contains(lines), "still said");
+
+    // A module that is gone is said on the row.
+    std::fs::remove_file(d.join("code/commands.wasm")).unwrap();
+    h.s.extensions_changed();
+    let update = h.settle();
+    let (_, row) = find(&update, Role::CheckBox, "Demo");
+    assert!(
+        row.description()
+            .unwrap()
+            .ends_with("\ncode/commands.wasm is missing or larger than 4 MB"),
+        "{:?}",
+        row.description()
+    );
+}
