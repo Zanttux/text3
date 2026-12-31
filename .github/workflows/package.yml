@@ -570,7 +570,25 @@ jobs:
             tag="$REF_NAME"; title="Text³ $REF_NAME (pre-release)"
           else
             tag=nightly; title="Text³ nightly"
-            gh release delete nightly --repo "$REPO" --cleanup-tag --yes || true
+            # The tag moves first: GitHub refused it with 403 for commits that
+            # main had left behind, after the old nightly was deleted (#1222).
+            # The likely reason: the token may not tag a commit whose workflow
+            # files differ from main's.
+            if [ -n "$current" ]; then
+              set -- -X PATCH "repos/$REPO/git/refs/tags/nightly" -F force=true
+            else
+              set -- -X POST "repos/$REPO/git/refs" -f ref=refs/tags/nightly
+            fi
+            if ! gh api --silent "$@" -f sha="$SHA"; then
+              main=$(gh api "repos/$REPO/commits/main" --jq .sha)
+              if [ "$main" != "$SHA" ]; then
+                echo "::notice::No nightly from $SHA: the tag was refused, and the run for $main makes a newer one."
+                exit 0
+              fi
+              echo "::error::The nightly tag could not be moved to $SHA; the old nightly is kept."
+              exit 1
+            fi
+            gh release delete nightly --repo "$REPO" --yes || true
           fi
           gh release create "$tag" dist/* --repo "$REPO" --target "$SHA" \
             --prerelease --title "$title" --notes "$notes"

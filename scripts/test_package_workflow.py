@@ -90,7 +90,7 @@ class ConcurrencyTests(unittest.TestCase):
 class NightlyOrderTests(unittest.TestCase):
     """Runs the publish step's own script with stand-ins for gh, git and python3."""
 
-    def publish(self, current, order, ref_type="branch", lookup=0):
+    def publish(self, current, order, ref_type="branch", lookup=0, tag="exit 0", main="new"):
         step = jobs()["publish"].split("- name: Create or replace the release\n", 1)[1]
         script = textwrap.dedent(step.split("run: |\n", 1)[1])
         with tempfile.TemporaryDirectory() as tmp:
@@ -99,7 +99,8 @@ class NightlyOrderTests(unittest.TestCase):
             (tmp / "dist/text3.zip").touch()
             (tmp / "bin").mkdir()
             stubs = {
-                "gh": f'echo "gh $1 $2 $3" >>"$LOG"\n[ "$1" != api ] || {order}\n',
+                "gh": 'echo "gh $*" >>"$LOG"\ncase "$*" in\n'
+                f"api*git/refs*) {tag} ;;\napi*commits/main*) echo {main} ;;\napi*) {order} ;;\nesac\n",
                 "git": f'printf "%s" "{current}"\nexit {lookup}\n',
                 "python3": "echo notes\n",
             }
@@ -147,8 +148,27 @@ class NightlyOrderTests(unittest.TestCase):
         for args in (("", "exit 1"), ("old\trefs/tags/nightly", "exit 1", "tag")):
             code, log = self.publish(*args)
             self.assertEqual(code, 0)
-            self.assertNotIn("gh api", log)
+            self.assertNotIn("compare", log)
             self.assertIn("gh release create", log)
+
+    def test_the_tag_moves_before_the_old_nightly_is_deleted(self):
+        for current, call in (
+            ("old\trefs/tags/nightly", "PATCH repos/Zanttux/text3/git/refs/tags/nightly"),
+            ("", "POST repos/Zanttux/text3/git/refs"),
+        ):
+            code, log = self.publish(current, "echo ahead")
+            self.assertEqual(code, 0)
+            self.assertIn("sha=new", log)
+            self.assertLess(log.index(call), log.index("gh release delete"))
+            self.assertNotIn("--cleanup-tag", log)
+
+    def test_a_refused_tag_leaves_the_nightly_alone(self):
+        """#1222: only a run for main's newest commit fails; that commit's own run publishes."""
+        for main, fails in (("newer", False), ("new", True)):
+            for current in ("old\trefs/tags/nightly", ""):
+                code, log = self.publish(current, "echo ahead", tag="exit 1", main=main)
+                self.assertEqual(code != 0, fails)
+                self.assertNotIn("gh release", log)
 
 
 class ToolchainTests(unittest.TestCase):
