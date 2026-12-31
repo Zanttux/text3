@@ -81,7 +81,9 @@ class Zip(unittest.TestCase):
         with mock.patch.object(package.shutil, "which", lambda tool: "/bin/" + tool):
             self.assertEqual(package.seven_zip(), "/bin/7z")
         with mock.patch.object(package.shutil, "which", lambda tool: None):
-            self.assertIsNone(package.seven_zip())
+            with mock.patch.dict(os.environ):
+                os.environ.pop("CI", None)
+                self.assertIsNone(package.seven_zip())
             # A runner without it would make a larger package unnoticed.
             with mock.patch.dict(os.environ, {"CI": "true"}):
                 self.assertRaisesRegex(SystemExit, "7-Zip", package.seven_zip)
