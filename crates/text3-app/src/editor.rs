@@ -2890,13 +2890,16 @@ mod tests {
 
     #[test]
     fn line_copy_cut_and_paste_keep_breaks_and_undo_as_one_step() {
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("a.txt");
         for (original, at, copied, after_cut) in [
             ("one\r\ntwo\r\nthree", 6, "two\r\n", "one\r\nthree"),
             ("one\ntwo", 5, "two", "one"),
             ("single", 3, "single", ""),
         ] {
-            let mut ed = Editor::new();
-            ed.execute(Command::Insert(original.into()));
+            // A file keeps its own line ending on every platform.
+            fs::write(&path, original).unwrap();
+            let mut ed = Editor::open(&path).unwrap();
             ed.execute(Command::PlaceCaret { at, extend: false });
             assert_eq!(ed.copy().as_deref(), Some(copied));
             assert_eq!(ed.execute(Command::Cut).as_deref(), Some(copied));
@@ -2907,11 +2910,12 @@ mod tests {
             assert_eq!(ed.execute(Command::Cut).as_deref(), Some(copied));
             ed.execute(Command::PasteLines(copied.into()));
             let expected = if copied == "two" {
-                "two\none"
+                "two\none".to_owned()
             } else if copied == "single" {
-                "single\n"
+                // No line ending of its own: the platform's.
+                format!("single{}", platform_newline())
             } else {
-                original
+                original.to_owned()
             };
             assert_eq!(ed.document().text(), expected);
         }
