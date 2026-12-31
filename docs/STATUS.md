@@ -58,6 +58,13 @@ verification and the public launch.
   available to the account); the loop falls back to Claude.
 
 ## Done
+- #1216 review fix: Package toolchain retry now starts rustup from the
+  runner's absolute Cargo-home path, including `rustup.exe` on Windows.
+  Regression tests cover a checkout-local executable, default Cargo home,
+  and rejection of a relative `CARGO_HOME`; the earlier retry tests still
+  pass. G6 security review found no issues. `scripts/check.sh` passed with
+  a writable copy of the advisory database (the sandbox denied the
+  original cache lock). No Windows runner execution was available.
 - #1191 review follow-up: Cut with carets on a line and the empty line after
   a trailing newline now preserves the uncut line's break; Find and Replace
   seed only from selected text, so a caret line is never materialized for

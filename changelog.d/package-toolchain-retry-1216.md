@@ -1,2 +1,2 @@
 ## Status
-- #1216: A Package runner's temporary DNS failure while downloading Rust now gets two bounded retries. A persistent install failure still fails the job. The original macOS failure was in toolchain setup, before compilation; no product strings, locales, assets or dependencies changed.
+- #1216: A Package runner's temporary DNS failure while downloading Rust now gets two bounded retries. A persistent install failure still fails the job. The helper starts rustup by its absolute path in the runner's Cargo home, so a Windows checkout-local executable cannot take its place. The original macOS failure was in toolchain setup, before compilation; no product strings, locales, assets or dependencies changed.
