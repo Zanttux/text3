@@ -19,6 +19,7 @@ pub const MAC_STORE: bool = STORE && cfg!(target_os = "macos");
 pub mod counts;
 pub mod damage;
 pub mod defaults;
+pub mod diskcheck;
 pub mod editor;
 pub mod editorconfig;
 pub mod extinstall;

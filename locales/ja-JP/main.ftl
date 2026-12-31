@@ -533,6 +533,11 @@ auto-save-disk-full = ディスクに空きがありません
 auto-save-permission = 書き込み権限がありません
 auto-save-missing = ディスク上にありません
 auto-save-encoding = { $encoding } で表せない文字があります
+disk-reloaded = { $name } はディスク上で変更されたため再読み込みしました。取り消すと元に戻せます。
+disk-changed = ディスク上で変更されています
+disk-unreadable = ディスクから読み込めませんでした
+disk-gone = ディスク上にありません
+disk-keep = 自分の版を残す
 replace-preview-title = { $count ->
    *[other] { $count } 件を置換しますか？
     }
@@ -575,7 +580,7 @@ file-revert = 保存された状態に戻す
 recent-hint = 入力して最近使ったファイルを絞り込み
 recent-none = 最近使ったファイルはまだありません。
 revert-title = { $name } への変更を破棄しますか?
-revert-body = ファイルをディスクから再読み込みします。保存されていない変更は失われ、取り消すことはできません。
+revert-body = ファイルをディスクから再読み込みします。取り消すと変更内容が戻ります。
 revert-confirm = 破棄して再読み込み
 revert-done = { $name } をディスクから再読み込みしました。
 status-saved-all = { $count ->
