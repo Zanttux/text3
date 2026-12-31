@@ -1,9 +1,10 @@
 # Extension packages
 
 An extension package adds syntax languages, colour themes and recipes
-to Text³. It may also declare [text commands](#text-commands-not-usable-yet),
-which cannot be run yet. No code runs, nothing is downloaded, and a
-package cannot read or change your files.
+to Text³. It may also declare
+[text commands](#text-commands-not-in-the-released-versions-yet), which the
+released versions do not run yet. No code runs, nothing is downloaded, and
+a package cannot read or change your files.
 
 ## Install
 
@@ -100,12 +101,22 @@ one pair of double quotes. Tables, arrays, single quotes, backslash
 escapes, a comment after a value and invisible or direction-changing
 characters are errors, never read some other way.
 
-## Text commands (not usable yet)
+## Text commands (not in the released versions yet)
 
-This describes the format so that it can be checked. **Text³ does not run
-extension commands yet**: a package that has them installs, the install
-dialog and Settings › Extensions show their names and say that they are
-not available, and there is no way to run one. The format may still change.
+**The released versions of Text³ do not run extension commands**: a package
+that has them installs, the install dialog and Settings › Extensions show
+their names and say that they are not available, and there is no way to
+run one. The format may still change.
+
+A build made with `cargo build -p text3-app --features extension-code` runs them, for
+trying a module out. There the commands are in the command palette, as
+`Extension “Package”: Command`. A command gets the selections, or the whole
+document, as UTF-8, with the language (`text` when there is none; otherwise
+its name in lower case), the line ending and the tab width. Its result
+replaces what it was given in one undo step; for the whole document you see
+a preview first. Esc or Cancel stops it. It has at most 10 seconds, 16 MB
+of input and 32 MB of result, and after three limit hits in a row the
+package is turned off.
 
 ```
 format = 1

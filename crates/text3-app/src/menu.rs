@@ -124,6 +124,9 @@ pub enum MenuAction {
     InstallExtensionFile,
     /// Settings › Extensions (#945).
     ManageExtensions,
+    /// Pick a text command of an installed extension and run it (#1211).
+    #[cfg(feature = "extension-code")]
+    RunExtensionCommand,
     ExportSettings,
     ImportSettings,
     AddCursorAbove,
@@ -221,7 +224,7 @@ pub enum MenuAction {
 }
 
 impl MenuAction {
-    pub const ALL: [MenuAction; 183] = [
+    pub const ALL: [MenuAction; 183 + cfg!(feature = "extension-code") as usize] = [
         Self::New,
         Self::Open,
         Self::Save,
@@ -317,6 +320,8 @@ impl MenuAction {
         Self::InstallExtensionFolder,
         Self::InstallExtensionFile,
         Self::ManageExtensions,
+        #[cfg(feature = "extension-code")]
+        Self::RunExtensionCommand,
         Self::ExportSettings,
         Self::ImportSettings,
         Self::AddCursorAbove,
@@ -505,6 +510,8 @@ impl MenuAction {
             Self::InstallExtensionFolder => "tools.install-extension-folder",
             Self::InstallExtensionFile => "tools.install-extension-file",
             Self::ManageExtensions => "tools.manage-extensions",
+            #[cfg(feature = "extension-code")]
+            Self::RunExtensionCommand => "tools.run-extension-command",
             Self::ExportSettings => "tools.export-settings",
             Self::ImportSettings => "tools.import-settings",
             Self::AddCursorAbove => "edit.add-cursor-above",
@@ -710,6 +717,8 @@ impl MenuAction {
             Self::InstallExtensionFolder => "extensions-install-folder",
             Self::InstallExtensionFile => "extensions-install-file",
             Self::ManageExtensions => "extensions-manage",
+            #[cfg(feature = "extension-code")]
+            Self::RunExtensionCommand => "tools-run-extension-command",
             Self::ExportSettings => "tools-export-settings",
             Self::ImportSettings => "tools-import-settings",
             Self::AddCursorAbove => "edit-add-cursor-above",
@@ -1053,6 +1062,8 @@ impl MenuAction {
             | Self::Toolbar
             | Self::AddCursorsToLineEnds
             | Self::Outline => return None,
+            #[cfg(feature = "extension-code")]
+            Self::RunExtensionCommand => return None,
         };
         Some(KeyboardShortcut::new(mods, key))
     }
@@ -1306,6 +1317,8 @@ const RECIPE_ITEMS: &[Item] = &[
     A(MenuAction::OpenRecipesFolder),
 ];
 const EXTENSION_ITEMS: &[Item] = &[
+    #[cfg(feature = "extension-code")]
+    A(MenuAction::RunExtensionCommand),
     A(MenuAction::ManageExtensions),
     A(MenuAction::InstallExtensionFolder),
     A(MenuAction::InstallExtensionFile),
@@ -2132,6 +2145,8 @@ mod native {
             | MenuAction::AddCursorsToLineEnds
             | MenuAction::Toolbar
             | MenuAction::Outline => return None,
+            #[cfg(feature = "extension-code")]
+            MenuAction::RunExtensionCommand => return None,
         };
         Some(KeyAccelerator::new(m, k))
     }

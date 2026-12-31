@@ -39,6 +39,7 @@ editor-accessible-name = Editor de text
 button-save = Salvează
 button-dont-save = Nu salva
 button-cancel = Anulează
+button-apply = Aplică
 button-ok = OK
 button-overwrite = Suprascrie
 button-save-as = Salvează ca…
@@ -1178,6 +1179,27 @@ extension-error-commands = comenzile necesită „api = 1”, cheile de la „co
 extension-error-clash = „{ $name }” este deja folosit; acesta nu a fost încărcat
 extension-error-claimed = „{ $name }” folosește tipuri de fișiere pe care un limbaj încorporat le tratează deja; acesta nu a fost încărcat
 extension-error-more = și încă { $count } probleme
+tools-run-extension-command = Rulează comandă de extensie…
+extension-command-entry = Extensia „{ $package }”: { $command }
+extension-command-hint = Alegeți o comandă de extensie
+extension-command-none = Nu există comenzi de extensie. Instalați o extensie care are.
+extension-command-done = { $name } – terminat.
+extension-command-failed = { $name } nu a rulat: { $reason }. Textul dvs. nu a fost modificat.
+extension-command-message = { $name } nu a modificat nimic. Mesajul extensiei: { $message }
+extension-command-stale = Fila sau textul s-a schimbat în timp ce rula { $name }. Textul dvs. nu a fost modificat.
+extension-reason-limit = are nevoie de mai mult timp sau memorie decât poate folosi o extensie
+extension-reason-input = textul depășește { $max } MB
+extension-reason-result = rezultatul este prea mare
+extension-reason-code = codul nu a putut fi rulat
+extension-reason-changed = fișierele s-au schimbat; alegeți din nou
+extension-reason-encoding = acest fișier nu este UTF-8
+extension-reason-cancelled = a fost anulată
+extension-turned-off = Extensia „{ $name }” a fost dezactivată după ce a atins o limită de trei ori. O puteți activa în Setări › Extensii.
+extension-install-code = Conține cod: { $count ->
+        [one] 1 comandă de text
+        [few] { $count } comenzi de text
+       *[other] { $count } de comenzi de text
+    }. Codul primește doar textul pe care îl rulați și câteva informații despre el (limbaj, sfârșit de linie, lățimea tabulatorului). Nu are acces la fișierele dvs. și nici la rețea.
 extension-what-recipe-mb = MB de fișiere de rețete
 
 settings-icons = Pictograme

@@ -37,6 +37,7 @@ editor-accessible-name = Teksteditor
 button-save = Gem
 button-dont-save = Gem ikke
 button-cancel = Annuller
+button-apply = Anvend
 button-ok = OK
 button-overwrite = Overskriv
 button-save-as = Gem som…
@@ -1156,6 +1157,26 @@ extension-error-commands = kommandoer kræver “api = 1”, nøglerne “comman
 extension-error-clash = “{ $name }” bruges allerede; denne blev ikke indlæst
 extension-error-claimed = “{ $name }” bruger filtyper, som et indbygget sprog allerede håndterer; denne blev ikke indlæst
 extension-error-more = og { $count } problemer mere
+tools-run-extension-command = Kør udvidelseskommando…
+extension-command-entry = Udvidelsen “{ $package }”: { $command }
+extension-command-hint = Vælg en udvidelseskommando
+extension-command-none = Ingen udvidelseskommandoer. Installer en udvidelse, der har nogen.
+extension-command-done = { $name } er færdig.
+extension-command-failed = { $name } blev ikke kørt: { $reason }. Din tekst blev ikke ændret.
+extension-command-message = { $name } ændrede intet. Besked fra udvidelsen: { $message }
+extension-command-stale = Fanen eller teksten blev ændret, mens { $name } kørte. Din tekst blev ikke ændret.
+extension-reason-limit = den kræver mere tid eller hukommelse, end en udvidelse må bruge
+extension-reason-input = teksten er større end { $max } MB
+extension-reason-result = resultatet er for stort
+extension-reason-code = koden kunne ikke køres
+extension-reason-changed = filerne er ændret; vælg kommandoen igen
+extension-reason-encoding = filen er ikke UTF-8
+extension-reason-cancelled = den blev annulleret
+extension-turned-off = Udvidelsen “{ $name }” blev slået fra efter at have nået en grænse tre gange. Du kan slå den til i Indstillinger › Udvidelser.
+extension-install-code = Den indeholder kode: { $count ->
+        [one] 1 tekstkommando
+       *[other] { $count } tekstkommandoer
+    }. Koden får kun den tekst, du kører den på, og nogle få oplysninger om den (sprog, linjeskift, tabulatorbredde). Den har ikke adgang til dine filer eller netværket.
 extension-what-recipe-mb = MB opskriftsfiler
 
 settings-icons = Ikoner

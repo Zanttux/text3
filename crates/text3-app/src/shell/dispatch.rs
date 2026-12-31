@@ -175,7 +175,15 @@ impl Shell {
                 }
                 MenuAction::SaveMacro | MenuAction::PlaySavedMacro => !self.editor().is_recording(),
                 MenuAction::RunRecipe => {
-                    !self.editor().document().is_read_only() && self.recipe_job.is_none()
+                    !self.editor().document().is_read_only()
+                        && self.recipe_job.is_none()
+                        && !self.extension_running()
+                }
+                #[cfg(feature = "extension-code")]
+                MenuAction::RunExtensionCommand => {
+                    !self.editor().document().is_read_only()
+                        && self.recipe_job.is_none()
+                        && !self.extension_running()
                 }
                 MenuAction::NewRecipe
                 | MenuAction::EditRecipe
@@ -198,6 +206,13 @@ impl Shell {
                 }
                 _ => true,
             }
+    }
+
+    /// A command of an extension is running (#1211): no run of another, or
+    /// of a recipe, meanwhile.
+    #[cfg(not(feature = "extension-code"))]
+    pub(super) fn extension_running(&self) -> bool {
+        false
     }
 
     /// Whether a text field other than the editor has keyboard focus. The
@@ -1063,6 +1078,12 @@ impl Shell {
             }
             MenuAction::RunRecipe => {
                 self.palette.open(crate::palette::Mode::Recipes);
+                return;
+            }
+            #[cfg(feature = "extension-code")]
+            MenuAction::RunExtensionCommand => {
+                self.refresh_extensions();
+                self.palette.open(crate::palette::Mode::ExtensionCommands);
                 return;
             }
             MenuAction::NewRecipe => {

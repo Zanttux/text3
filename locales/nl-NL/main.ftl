@@ -37,6 +37,7 @@ editor-accessible-name = Teksteditor
 button-save = Bewaar
 button-dont-save = Niet bewaren
 button-cancel = Annuleer
+button-apply = Toepassen
 button-ok = OK
 button-overwrite = Overschrijf
 button-save-as = Bewaar als…
@@ -1152,6 +1153,26 @@ extension-error-commands = opdrachten vereisen ‘api = 1’, de sleutels ‘com
 extension-error-clash = “{ $name }” is al in gebruik; deze is niet geladen
 extension-error-claimed = “{ $name }” gebruikt bestandstypen die een ingebouwde taal al afhandelt; deze is niet geladen
 extension-error-more = en nog { $count } problemen
+tools-run-extension-command = Extensieopdracht uitvoeren…
+extension-command-entry = Extensie “{ $package }”: { $command }
+extension-command-hint = Kies een extensieopdracht
+extension-command-none = Geen extensieopdrachten. Installeer een extensie die ze heeft.
+extension-command-done = { $name } is klaar.
+extension-command-failed = { $name } is niet uitgevoerd: { $reason }. Je tekst is niet gewijzigd.
+extension-command-message = { $name } heeft niets gewijzigd. Bericht van de extensie: { $message }
+extension-command-stale = Het tabblad of de tekst is gewijzigd terwijl { $name } liep. Je tekst is niet gewijzigd.
+extension-reason-limit = er is meer tijd of geheugen nodig dan een extensie mag gebruiken
+extension-reason-input = de tekst is groter dan { $max } MB
+extension-reason-result = het resultaat is te groot
+extension-reason-code = de code kon niet worden uitgevoerd
+extension-reason-changed = de bestanden zijn gewijzigd; kies de opdracht opnieuw
+extension-reason-encoding = dit bestand is geen UTF-8
+extension-reason-cancelled = de opdracht is geannuleerd
+extension-turned-off = Extensie “{ $name }” is uitgeschakeld nadat ze drie keer een limiet bereikte. Je kunt haar inschakelen in Instellingen › Extensies.
+extension-install-code = Bevat code: { $count ->
+        [one] 1 tekstopdracht
+       *[other] { $count } tekstopdrachten
+    }. De code krijgt alleen de tekst waarop je haar uitvoert en enkele gegevens daarover (taal, regeleinde, tabbreedte). Ze heeft geen toegang tot je bestanden of het netwerk.
 extension-what-recipe-mb = MB aan receptbestanden
 
 settings-icons = Pictogrammen

@@ -17,6 +17,10 @@ path = "src/main.rs"
 # scripts/make-msix.py): no update check, no default-app offer or shell
 # registration (the store handles updates and installs).
 store = []
+# Run the text commands of extension packages (#1211, ADR 0007): brings in
+# the WebAssembly interpreter. Off until it is measured (G2); the Mac App
+# Store build keeps it off.
+extension-code = ["dep:text3-sandbox"]
 
 [dependencies]
 text3-core = { path = "../text3-core" }
@@ -26,6 +30,7 @@ text3-i18n = { path = "../text3-i18n" }
 text3-language = { path = "../text3-language" }
 text3-markdown = { path = "../text3-markdown" }
 text3-tools = { path = "../text3-tools" }
+text3-sandbox = { path = "../text3-sandbox", optional = true }
 ropey.workspace = true
 eframe = { version = "0.37", default-features = false, features = ["accesskit", "clipboard", "links", "default_fonts", "wgpu_no_default_features", "wayland", "x11"] }
 # The system font fallback, installed by Text³ itself with the interface
@@ -108,6 +113,9 @@ libc = "0.2"
 
 [dev-dependencies]
 tempfile.workspace = true
+# Probe modules of the extension-code tests, kept as text; the same pin as
+# the sandbox's.
+wat = "=1.259.0"
 # The PDF readers that tests/print_pdf.rs checks printed pages with (#544);
 # cargo builds the feature only for tests, never into the text3 binary.
 text3-platform = { path = "../text3-platform", features = ["test-support"] }

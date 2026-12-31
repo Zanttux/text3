@@ -17,6 +17,9 @@ use text3_tools::recipe::{MAX_STEPS, RecipeError, RunError, Step, StepFailure};
 pub(super) enum PaletteCmd {
     Menu(MenuAction),
     Recipe(usize),
+    /// The n-th listed command of an extension (#1211).
+    #[cfg(feature = "extension-code")]
+    Extension(usize),
 }
 
 /// A recipe running: which tab and text it started on.
@@ -52,6 +55,9 @@ pub(super) struct Pending {
     pub after: Vec<String>,
     pub name: String,
     pub steps: usize,
+    /// The result of an extension's command, not of a recipe (#1211).
+    #[cfg(feature = "extension-code")]
+    pub command: Option<String>,
 }
 
 impl Shell {
@@ -424,7 +430,8 @@ impl Shell {
 
     /// Run `entry` on the selections, or the whole document.
     pub(super) fn start_recipe(&mut self, entry: &RecipeEntry) {
-        if self.recipe_job.is_some() {
+        // One run at a time, commands of extensions included.
+        if self.recipe_job.is_some() || self.extension_running() {
             return;
         }
         let recipe = match &entry.recipe {
@@ -464,7 +471,10 @@ impl Shell {
                 return;
             };
             self.finish_recipe(run, result);
-            self.focus_active();
+            // A dialog keeps the keyboard.
+            if self.dialog.is_none() {
+                self.focus_active();
+            }
             ctx.request_repaint();
             return;
         }
@@ -474,13 +484,31 @@ impl Shell {
             ctx.request_repaint_after(recipes::PROGRESS_AFTER);
             return;
         }
-        let title = self.t("recipe-running", &[("name", run.name.clone().into())]);
+        let name = run.name.clone();
+        if self.running_window(ctx, "text3-recipe-progress", &name, false)
+            && let Some(run) = &self.recipe_job
+        {
+            run.job.cancel();
+        }
+    }
+
+    /// The progress window of a run off the UI thread, "Running {name}…"
+    /// with Cancel; `announce` has screen readers say so. Returns whether
+    /// the run is to be cancelled.
+    pub(super) fn running_window(
+        &self,
+        ctx: &egui::Context,
+        id: &str,
+        name: &str,
+        announce: bool,
+    ) -> bool {
+        let title = self.t("recipe-running", &[("name", name.to_owned().into())]);
         let (cancel_l, close_l) = (self.t("button-cancel", &[]), self.t("window-close", &[]));
         let mut open = true;
         let mut cancel = false;
         crate::floating::window(
             ctx,
-            "text3-recipe-progress",
+            id,
             &title,
             crate::floating::INSPECTOR,
             &mut open,
@@ -489,16 +517,31 @@ impl Shell {
             |ui| {
                 ui.horizontal(|ui| {
                     ui.spinner();
-                    ui.label(&title);
+                    let label = ui.add(egui::Label::new(&title).wrap());
+                    if announce {
+                        ui.ctx().accesskit_node_builder(label.id, |n| {
+                            n.set_live(egui::accesskit::Live::Polite);
+                        });
+                    }
                 });
                 if ui.button(cancel_l).clicked() {
                     cancel = true;
                 }
             },
         );
-        if cancel || !open {
-            run.job.cancel();
-        }
+        cancel || !open
+    }
+
+    /// Whether the result of a run made from `revision` of `tab` may be
+    /// used now: that text is still in front, and nothing is asking about
+    /// it. A question left open, such as whether to save, would otherwise
+    /// be answered for a text nobody has seen (#1212).
+    pub(super) fn result_fits(&self, tab: TabId, revision: Revision) -> bool {
+        self.dialog.is_none()
+            && self.quit_wait.is_none()
+            && self.encoding_pick.is_none()
+            && self.ws.active().id == tab
+            && self.editor().document().revision() == revision
     }
 
     pub(super) fn finish_recipe(&mut self, run: Running, result: Result<Done, Failure>) {
@@ -515,9 +558,7 @@ impl Shell {
                 return;
             }
         };
-        let fresh = self.ws.active().id == run.tab
-            && self.editor().document().revision() == run.input.revision;
-        if !fresh {
+        if !self.result_fits(run.tab, run.input.revision) {
             self.status = Some((self.t("recipe-stale", &[]), true));
             return;
         }
@@ -536,6 +577,8 @@ impl Shell {
                     after,
                     name: run.name,
                     steps,
+                    #[cfg(feature = "extension-code")]
+                    command: None,
                 }),
                 count: lines.len(),
                 lines,

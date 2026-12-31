@@ -156,6 +156,25 @@ jobs:
           cargo test -p text3-app --test disk_full --locked -- --nocapture
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
 
+  # Text commands of extensions (#1211): off by default and in no release
+  # yet, so only this job builds them. A job of its own, beside `rust`: in
+  # there it took the Windows job past its time limit.
+  extension-code:
+    name: extension code (${{ matrix.os }})
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-latest, windows-latest, macos-latest]
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - run: rustup toolchain install
+      - run: cargo clippy -p text3-app --all-targets --locked --features extension-code -- -D warnings
+      - run: cargo test -p text3-app --locked --features extension-code
+
   # Large-file workloads (#206, scripts/bench/workloads.py): the release
   # build opens, filters, searches, types into and scrolls generated files
   # through its own UI code and must stay within bench/budgets.json. The

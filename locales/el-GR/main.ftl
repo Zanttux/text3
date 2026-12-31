@@ -37,6 +37,7 @@ editor-accessible-name = Επεξεργαστής κειμένου
 button-save = Αποθήκευση
 button-dont-save = Να μην αποθηκευτεί
 button-cancel = Ακύρωση
+button-apply = Εφαρμογή
 button-ok = OK
 button-overwrite = Αντικατάσταση
 button-save-as = Αποθήκευση ως…
@@ -1152,6 +1153,26 @@ extension-error-commands = οι εντολές χρειάζονται «api = 1�
 extension-error-clash = το «{ $name }» χρησιμοποιείται ήδη· αυτό δεν φορτώθηκε
 extension-error-claimed = το «{ $name }» χρησιμοποιεί τύπους αρχείων που τους χειρίζεται ήδη ενσωματωμένη γλώσσα· δεν φορτώθηκε
 extension-error-more = και { $count } ακόμη προβλήματα
+tools-run-extension-command = Εκτέλεση εντολής επέκτασης…
+extension-command-entry = Επέκταση «{ $package }»: { $command }
+extension-command-hint = Επιλέξτε εντολή επέκτασης
+extension-command-none = Δεν υπάρχουν εντολές επεκτάσεων. Εγκαταστήστε μια επέκταση που έχει.
+extension-command-done = { $name }: ολοκληρώθηκε.
+extension-command-failed = { $name }: δεν εκτελέστηκε, επειδή { $reason }. Το κείμενό σας δεν άλλαξε.
+extension-command-message = { $name }: δεν έγινε καμία αλλαγή. Μήνυμα της επέκτασης: { $message }
+extension-command-stale = Η καρτέλα ή το κείμενο άλλαξε ενώ εκτελούνταν: { $name }. Το κείμενό σας δεν άλλαξε.
+extension-reason-limit = χρειάζεται περισσότερο χρόνο ή μνήμη από όσα επιτρέπονται σε επέκταση
+extension-reason-input = το κείμενο είναι μεγαλύτερο από { $max } MB
+extension-reason-result = το αποτέλεσμά της είναι πολύ μεγάλο
+extension-reason-code = ο κώδικάς της δεν μπόρεσε να εκτελεστεί
+extension-reason-changed = τα αρχεία της άλλαξαν· επιλέξτε την ξανά
+extension-reason-encoding = αυτό το αρχείο δεν είναι UTF-8
+extension-reason-cancelled = ακυρώθηκε
+extension-turned-off = Η επέκταση «{ $name }» απενεργοποιήθηκε αφού έφτασε τρεις φορές σε όριο. Μπορείτε να την ενεργοποιήσετε στις Ρυθμίσεις › Επεκτάσεις.
+extension-install-code = Περιέχει κώδικα: { $count ->
+        [one] 1 εντολή κειμένου
+       *[other] { $count } εντολές κειμένου
+    }. Ο κώδικας λαμβάνει μόνο το κείμενο στο οποίο τον εκτελείτε και λίγα στοιχεία γι’ αυτό (γλώσσα, τέλος γραμμής, πλάτος στηλοθέτη). Δεν έχει πρόσβαση στα αρχεία σας ή στο δίκτυο.
 extension-what-recipe-mb = MB αρχείων συνταγών
 
 settings-icons = Εικονίδια

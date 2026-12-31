@@ -41,6 +41,7 @@ editor-accessible-name = Edytor tekstu
 button-save = Zapisz
 button-dont-save = Nie zapisuj
 button-cancel = Anuluj
+button-apply = Zastosuj
 button-ok = OK
 button-overwrite = Zastąp
 button-save-as = Zapisz jako…
@@ -1206,6 +1207,28 @@ extension-error-commands = polecenia wymagają „api = 1”, kluczy od „comma
 extension-error-clash = „{ $name }” jest już używana; ta nie została wczytana
 extension-error-claimed = „{ $name }” używa typów plików, które obsługuje już język wbudowany; ten nie został wczytany
 extension-error-more = i jeszcze { $count } problemów
+tools-run-extension-command = Uruchom polecenie rozszerzenia…
+extension-command-entry = Rozszerzenie „{ $package }”: { $command }
+extension-command-hint = Wybierz polecenie rozszerzenia
+extension-command-none = Brak poleceń rozszerzeń. Zainstaluj rozszerzenie, które je ma.
+extension-command-done = { $name } – zakończono.
+extension-command-failed = { $name } – nie uruchomiono: { $reason }. Twój tekst nie został zmieniony.
+extension-command-message = { $name } – bez zmian. Komunikat rozszerzenia: { $message }
+extension-command-stale = Karta lub tekst zmieniły się podczas działania polecenia { $name }. Twój tekst nie został zmieniony.
+extension-reason-limit = potrzebuje więcej czasu lub pamięci, niż może użyć rozszerzenie
+extension-reason-input = tekst jest większy niż { $max } MB
+extension-reason-result = wynik jest zbyt duży
+extension-reason-code = nie udało się uruchomić kodu
+extension-reason-changed = pliki się zmieniły; wybierz polecenie ponownie
+extension-reason-encoding = ten plik nie jest w UTF-8
+extension-reason-cancelled = zostało anulowane
+extension-turned-off = Rozszerzenie „{ $name }” wyłączono po trzykrotnym osiągnięciu limitu. Możesz je włączyć w Ustawienia › Rozszerzenia.
+extension-install-code = Zawiera kod: { $count ->
+        [one] 1 polecenie tekstowe
+        [few] { $count } polecenia tekstowe
+        [many] { $count } poleceń tekstowych
+       *[other] { $count } polecenia tekstowego
+    }. Kod dostaje tylko tekst, na którym go uruchamiasz, i kilka informacji o nim (język, zakończenie wierszy, szerokość tabulatora). Nie ma dostępu do Twoich plików ani do sieci.
 extension-what-recipe-mb = MB plików przepisów
 
 settings-icons = Ikony

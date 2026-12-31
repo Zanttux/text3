@@ -37,6 +37,7 @@ editor-accessible-name = Texteditor
 button-save = Sichern
 button-dont-save = Nicht sichern
 button-cancel = Abbrechen
+button-apply = Anwenden
 button-ok = OK
 button-overwrite = Überschreiben
 button-save-as = Sichern unter…
@@ -1152,6 +1153,26 @@ extension-error-commands = Befehle brauchen „api = 1“, die Schlüssel „com
 extension-error-clash = „{ $name }“ wird bereits verwendet; dieses wurde nicht geladen
 extension-error-claimed = „{ $name }“ nutzt Dateitypen, die eine eingebaute Sprache schon abdeckt; diese wurde nicht geladen
 extension-error-more = und { $count } weitere Probleme
+tools-run-extension-command = Erweiterungsbefehl ausführen…
+extension-command-entry = Erweiterung „{ $package }“: { $command }
+extension-command-hint = Erweiterungsbefehl wählen
+extension-command-none = Keine Erweiterungsbefehle. Installieren Sie eine Erweiterung, die welche enthält.
+extension-command-done = { $name } abgeschlossen.
+extension-command-failed = { $name } wurde nicht ausgeführt: { $reason }. Ihr Text wurde nicht geändert.
+extension-command-message = { $name } hat nichts geändert. Meldung der Erweiterung: { $message }
+extension-command-stale = Der Tab oder der Text hat sich geändert, während { $name } lief. Ihr Text wurde nicht geändert.
+extension-reason-limit = der Befehl braucht mehr Zeit oder Speicher, als eine Erweiterung nutzen darf
+extension-reason-input = der Text ist größer als { $max } MB
+extension-reason-result = das Ergebnis ist zu groß
+extension-reason-code = der Code konnte nicht ausgeführt werden
+extension-reason-changed = die Dateien wurden geändert; wählen Sie den Befehl erneut
+extension-reason-encoding = diese Datei ist nicht UTF-8
+extension-reason-cancelled = der Befehl wurde abgebrochen
+extension-turned-off = Die Erweiterung „{ $name }“ wurde ausgeschaltet, nachdem sie dreimal ein Limit erreicht hatte. Sie können sie unter Einstellungen › Erweiterungen wieder einschalten.
+extension-install-code = Sie enthält Code: { $count ->
+        [one] 1 Textbefehl
+       *[other] { $count } Textbefehle
+    }. Der Code erhält nur den Text, auf dem Sie ihn ausführen, und einige Angaben dazu (Sprache, Zeilenende, Tabulatorbreite). Er hat keinen Zugriff auf Ihre Dateien oder das Netzwerk.
 extension-what-recipe-mb = MB Rezeptdateien
 
 settings-icons = Symbole

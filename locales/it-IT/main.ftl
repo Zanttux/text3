@@ -37,6 +37,7 @@ editor-accessible-name = Editor di testo
 button-save = Salva
 button-dont-save = Non salvare
 button-cancel = Annulla
+button-apply = Applica
 button-ok = OK
 button-overwrite = Sovrascrivi
 button-save-as = Salva con nome…
@@ -1153,6 +1154,26 @@ extension-error-commands = i comandi richiedono “api = 1”, le chiavi da “c
 extension-error-clash = «{ $name }» è già in uso; questo non è stato caricato
 extension-error-claimed = «{ $name }» usa tipi di file che un linguaggio integrato gestisce già; questo non è stato caricato
 extension-error-more = e altri { $count } problemi
+tools-run-extension-command = Esegui comando di estensione…
+extension-command-entry = Estensione «{ $package }»: { $command }
+extension-command-hint = Scegli un comando di estensione
+extension-command-none = Nessun comando di estensione. Installa un’estensione che ne abbia.
+extension-command-done = { $name } completato.
+extension-command-failed = { $name } non è stato eseguito: { $reason }. Il tuo testo non è stato modificato.
+extension-command-message = { $name } non ha modificato nulla. Messaggio dell’estensione: { $message }
+extension-command-stale = La scheda o il testo sono cambiati durante l’esecuzione di { $name }. Il tuo testo non è stato modificato.
+extension-reason-limit = richiede più tempo o memoria di quanto un’estensione possa usare
+extension-reason-input = il testo supera { $max } MB
+extension-reason-result = il risultato è troppo grande
+extension-reason-code = non è stato possibile eseguirne il codice
+extension-reason-changed = i suoi file sono cambiati; sceglilo di nuovo
+extension-reason-encoding = questo file non è in UTF-8
+extension-reason-cancelled = è stato annullato
+extension-turned-off = L’estensione «{ $name }» è stata disattivata dopo aver raggiunto tre volte un limite. Puoi riattivarla in Impostazioni › Estensioni.
+extension-install-code = Contiene codice: { $count ->
+        [one] 1 comando di testo
+       *[other] { $count } comandi di testo
+    }. Il codice riceve solo il testo su cui lo esegui e alcune informazioni su di esso (linguaggio, fine riga, larghezza delle tabulazioni). Non ha accesso ai tuoi file né alla rete.
 extension-what-recipe-mb = MB di file di ricette
 
 settings-icons = Icone

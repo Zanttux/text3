@@ -255,7 +255,8 @@ impl Shell {
     }
 
     /// For a package with text commands (#1209), in place of the line that
-    /// says it holds only data: they are not available, and their names.
+    /// says it holds only data: what their code gets, or that this build
+    /// does not run it, and their names.
     pub(super) fn code_lines(&self, m: &Manifest) -> Option<[String; 2]> {
         let names: Vec<String> = m
             .commands
@@ -266,8 +267,15 @@ impl Shell {
             })
             .collect();
         (!names.is_empty()).then(|| {
+            #[cfg(feature = "extension-code")]
+            let code = {
+                let count = ("count", (names.len() as i64).into());
+                self.t("extension-install-code", &[count])
+            };
+            #[cfg(not(feature = "extension-code"))]
+            let code = self.t("extension-code-unavailable", &[]);
             [
-                self.t("extension-code-unavailable", &[]),
+                code,
                 self.t(
                     "extension-install-commands",
                     &[("names", names.join(", ").into())],
@@ -297,6 +305,8 @@ impl Shell {
             return;
         };
         let name = package_text(&p.meta.manifest.name);
+        #[cfg(feature = "extension-code")]
+        self.forget_strikes(&p.id);
         // Turned off earlier and then deleted by hand: a new one is on.
         if p.installed == Installed::Nothing && self.settings.extensions_off.ids.remove(&p.id) {
             self.save_settings();
