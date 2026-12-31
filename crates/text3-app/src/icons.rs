@@ -958,6 +958,13 @@ pub fn of(action: MenuAction) -> Option<&'static [Seg]> {
             Line(&[(8.0, 7.5), (8.0, 12.5)]),
             Line(&[(5.5, 10.0), (8.0, 12.5), (10.5, 10.0)]),
         ],
+        // A block of code's angle brackets and the arrow that runs it.
+        #[cfg(feature = "extension-code")]
+        A::RunExtensionCommand => &[
+            Line(&[(5.0, 4.5), (2.0, 8.0), (5.0, 11.5)]),
+            Line(&[(8.0, 4.0), (6.5, 12.0)]),
+            Line(&[(10.0, 5.0), (14.0, 8.0), (10.0, 11.0)]),
+        ],
         A::ManageExtensions => &[
             Closed(&[(2.0, 3.0), (5.0, 3.0), (5.0, 6.0), (2.0, 6.0)]),
             Line(&[(7.5, 4.5), (14.0, 4.5)]),

@@ -252,6 +252,11 @@ impl Shell {
                 }
                 None
             }
+            #[cfg(feature = "extension-code")]
+            Mode::ExtensionCommands => {
+                self.extension_picker(ctx);
+                None
+            }
             Mode::Recipes => {
                 self.recipe_picker(ctx);
                 None

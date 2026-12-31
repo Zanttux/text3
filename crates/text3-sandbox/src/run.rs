@@ -173,7 +173,7 @@ impl Module {
         context: &Context<'_>,
         cancel: &Cancel,
         limits: &Limits,
-    ) -> Result<Outcome, Error> {
+    ) -> Result<(Outcome, u64), Error> {
         if input.len() > limits.input_bytes || i32::try_from(input.len()).is_err() {
             return Err(Error::InputTooLarge);
         }
@@ -208,7 +208,9 @@ impl Module {
             context.len() as i32,
         );
         let packed = budget.call(&instance.run, &mut instance.store, params)? as u64;
-        instance.outcome(packed >> 32, packed & 0xffff_ffff, input.len(), limits)
+        let used = limits.fuel - budget.fuel;
+        let outcome = instance.outcome(packed >> 32, packed & 0xffff_ffff, input.len(), limits)?;
+        Ok((outcome, used))
     }
 }
 

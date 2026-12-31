@@ -734,3 +734,37 @@ fn example_names_are_valid_in_every_language() {
     }
     assert_eq!(seen, 26);
 }
+
+/// #1212: a run that ends while a question is open changes nothing, so
+/// that Save never writes text nobody has seen.
+#[test]
+fn a_recipe_that_ends_behind_a_dialog_changes_nothing() {
+    for (action, selected) in [
+        (MenuAction::CloseTab, true),
+        (MenuAction::CloseTab, false),
+        (MenuAction::Revert, true),
+    ] {
+        let (d, mut s) = with_recipe();
+        let path = d.path().join("a.txt");
+        std::fs::write(&path, "aGk").unwrap();
+        s.open(&path);
+        let decode = entry(&mut s, "Decode");
+        // Changed, so that closing and reverting ask.
+        s.editor_mut().select(3..3);
+        s.editor_mut().execute(Command::Insert("=".into()));
+        s.editor_mut().select(0..if selected { 4 } else { 0 });
+        s.start_recipe(&decode);
+        assert!(s.recipe_job.is_some());
+        s.dispatch(action, &egui::Context::default());
+        assert!(s.dialog.is_some(), "{action:?}");
+        finish(&mut s);
+        assert_eq!(s.editor().document().text(), "aGk=", "{action:?}");
+        assert!(s.replace_preview.is_none(), "{action:?} {selected}");
+        assert_eq!(
+            s.status.as_ref().unwrap().0,
+            s.t("recipe-stale", &[]),
+            "{action:?} {selected}"
+        );
+        assert!(s.dialog.is_some(), "the question stays");
+    }
+}

@@ -41,6 +41,7 @@ editor-accessible-name = Textový editor
 button-save = Uložit
 button-dont-save = Neukládat
 button-cancel = Zrušit
+button-apply = Použít
 button-ok = OK
 button-overwrite = Přepsat
 button-save-as = Uložit jako…
@@ -1214,6 +1215,27 @@ extension-error-commands = příkazy vyžadují „api = 1“, klíče „comman
 extension-error-clash = „{ $name }“ se už používá; tento nebyl načten
 extension-error-claimed = „{ $name }“ používá typy souborů, které už zpracovává vestavěný jazyk; tento nebyl načten
 extension-error-more = a dalších problémů: { $count }
+tools-run-extension-command = Spustit příkaz rozšíření…
+extension-command-entry = Rozšíření „{ $package }“: { $command }
+extension-command-hint = Zvolte příkaz rozšíření
+extension-command-none = Žádné příkazy rozšíření. Nainstalujte rozšíření, které je má.
+extension-command-done = { $name } – dokončeno.
+extension-command-failed = { $name } – příkaz neproběhl: { $reason }. Váš text nebyl změněn.
+extension-command-message = { $name } – beze změny. Zpráva rozšíření: { $message }
+extension-command-stale = Během běhu příkazu { $name } se změnila karta nebo text. Váš text nebyl změněn.
+extension-reason-limit = potřebuje více času nebo paměti, než smí rozšíření použít
+extension-reason-input = text je větší než { $max } MB
+extension-reason-result = výsledek je příliš velký
+extension-reason-code = jeho kód se nepodařilo spustit
+extension-reason-changed = jeho soubory se změnily; zvolte ho znovu
+extension-reason-encoding = tento soubor není v UTF-8
+extension-reason-cancelled = byl zrušen
+extension-turned-off = Rozšíření „{ $name }“ bylo vypnuto, protože třikrát narazilo na limit. Zapnout ho můžete v Nastavení › Rozšíření.
+extension-install-code = Obsahuje kód: { $count ->
+        [one] 1 textový příkaz
+        [few] { $count } textové příkazy
+       *[other] { $count } textových příkazů
+    }. Kód dostane jen text, na kterém ho spustíte, a několik údajů o něm (jazyk, konce řádků, šířku tabulátoru). Nemá přístup k vašim souborům ani k síti.
 extension-what-recipe-mb = MB souborů receptů
 
 settings-icons = Ikony

@@ -558,8 +558,22 @@ fn buttons_are_whole_in_the_smallest_window() {
     }
 }
 
-const NO_RUN: &str = "This version of Text³ does not run extension code, \
-                      so its commands are not available.";
+/// The line over the command names: what this build does with the code.
+#[cfg(not(feature = "extension-code"))]
+fn code_line(_: usize) -> String {
+    "This version of Text³ does not run extension code, so its commands are not available.".into()
+}
+
+#[cfg(feature = "extension-code")]
+fn code_line(commands: usize) -> String {
+    let noun = if commands == 1 { "command" } else { "commands" };
+    format!(
+        "It contains code: {commands} text {noun}. The code gets only the text you \
+         run it on and a few facts about it (language, line ending, tab width). It \
+         has no access to your files or the network."
+    )
+}
+
 const WASM: &[u8] = b"\0asm\x01\0\0\0";
 
 /// The harness's package with the commands of `manifest_tail` and a module.
@@ -583,9 +597,10 @@ fn a_package_with_commands_says_their_names_and_that_they_are_not_available() {
     let update = h.choose(Source::Folder(source.clone()));
     let (_, body) = dialog(&update).expect("a dialog");
     let names = "Commands: “Shout”, “Sort, Delete all”";
-    assert!(body.contains(&format!("{NO_RUN}\n{names}\n")), "{body}");
+    let line = code_line(2);
+    assert!(body.contains(&format!("{line}\n{names}\n")), "{body}");
     assert!(!body.contains("No code is run"), "{body}");
-    for line in [NO_RUN, names] {
+    for line in [line.as_str(), names] {
         assert!(
             update.nodes.iter().any(|(_, n)| n.value() == Some(line)),
             "{line}"
@@ -599,7 +614,7 @@ fn a_package_with_commands_says_their_names_and_that_they_are_not_available() {
     let update = h.choose(Source::Folder(source));
     let (_, body) = dialog(&update).expect("a dialog");
     assert!(
-        body.contains(&format!("{NO_RUN}\nCommands: “Hum”\n")),
+        body.contains(&format!("{}\nCommands: “Hum”\n", code_line(1))),
         "{body}"
     );
 }

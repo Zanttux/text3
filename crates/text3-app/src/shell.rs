@@ -111,6 +111,10 @@ pub(crate) mod end_session;
 mod extension_install;
 mod extension_packages;
 mod extension_page;
+#[cfg(feature = "extension-code")]
+mod extension_run;
+#[cfg(all(test, feature = "extension-code"))]
+mod extension_run_tests;
 mod file_ops;
 mod floating_windows;
 mod fonts_glue;
@@ -768,6 +772,9 @@ pub struct Shell {
     user_langs: user_languages::UserLanguages,
     /// Extension packages, data only (#942).
     ext: extension_packages::Extensions,
+    /// Their text commands (#1211): the run and what it counts.
+    #[cfg(feature = "extension-code")]
+    code: extension_run::Code,
     /// Indentation chosen in the status bar for one tab, over
     /// `.editorconfig` and the settings (#194). Not kept across restarts.
     indent_override: HashMap<TabId, text3_app::editorconfig::Indent>,
@@ -1401,6 +1408,8 @@ impl Shell {
             saved_macros,
             replace_preview: None,
             recipe_job: None,
+            #[cfg(feature = "extension-code")]
+            code: Default::default(),
             recipe_list: None,
             recipe_listing: None,
             install: None,
@@ -2413,6 +2422,8 @@ impl eframe::App for Shell {
             self.poll_print(&ctx);
         }
         self.focus_frame_start(&ctx);
+        #[cfg(feature = "extension-code")]
+        self.extension_escape(&ctx);
         // Files dropped onto the window open in tabs.
         // Files opened from the system (Finder on macOS) are handled the same way.
         let dropped: Vec<std::path::PathBuf> = ctx.input(|i| {
@@ -2741,6 +2752,8 @@ impl eframe::App for Shell {
         self.history_window(&ctx);
         self.replace_preview_window(&ctx);
         self.recipe_frame(&ctx);
+        #[cfg(feature = "extension-code")]
+        self.extension_frame(&ctx);
         self.recipe_editor_window(&ctx);
         self.about_window(&ctx);
         self.support_window(&ctx);
@@ -2783,12 +2796,27 @@ impl eframe::App for Shell {
                     enabled: self.enabled(a),
                 })
                 .collect();
+            // Built-in commands come first: they win a tie of names.
+            #[cfg(feature = "extension-code")]
+            let commands = self.extension_rows();
+            #[cfg(feature = "extension-code")]
+            {
+                let can_run = self.enabled(MenuAction::RunExtensionCommand);
+                entries.extend(commands.iter().enumerate().map(|(i, c)| Entry {
+                    action: PaletteCmd::Extension(i),
+                    label: c.label.clone(),
+                    shortcut: String::new(),
+                    enabled: can_run,
+                }));
+            }
             entries.extend(self.recipe_palette_entries());
             let hint = self.t("palette-placeholder", &[]);
             if let Some(a) = self.palette.show(&ctx, &entries, &hint) {
                 match a {
                     PaletteCmd::Menu(a) => self.dispatch(a, &ctx),
                     PaletteCmd::Recipe(i) => self.run_listed_recipe(i),
+                    #[cfg(feature = "extension-code")]
+                    PaletteCmd::Extension(i) => self.run_extension_command(&commands[i]),
                 }
                 self.refocus = true;
                 ctx.request_repaint();

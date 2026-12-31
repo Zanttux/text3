@@ -41,6 +41,7 @@ editor-accessible-name = Текстовий редактор
 button-save = Зберегти
 button-dont-save = Не зберігати
 button-cancel = Скасувати
+button-apply = Застосувати
 button-ok = OK
 button-overwrite = Перезаписати
 button-save-as = Зберегти як…
@@ -1214,6 +1215,28 @@ extension-error-commands = для команд потрібні «api = 1», к�
 extension-error-clash = «{ $name }» уже використовується; цей не завантажено
 extension-error-claimed = «{ $name }» використовує типи файлів, які вже обробляє вбудована мова; цей не завантажено
 extension-error-more = і ще проблем: { $count }
+tools-run-extension-command = Виконати команду розширення…
+extension-command-entry = Розширення «{ $package }»: { $command }
+extension-command-hint = Виберіть команду розширення
+extension-command-none = Немає команд розширень. Встановіть розширення, у якому вони є.
+extension-command-done = { $name }: виконано.
+extension-command-failed = { $name }: не виконано: { $reason }. Ваш текст не змінено.
+extension-command-message = { $name }: нічого не змінено. Повідомлення розширення: { $message }
+extension-command-stale = Поки виконувалася команда { $name }, змінилася вкладка або текст. Ваш текст не змінено.
+extension-reason-limit = потрібно більше часу або пам’яті, ніж дозволено розширенню
+extension-reason-input = текст більший за { $max } МБ
+extension-reason-result = результат завеликий
+extension-reason-code = не вдалося виконати код
+extension-reason-changed = файли змінилися; виберіть команду ще раз
+extension-reason-encoding = цей файл не в UTF-8
+extension-reason-cancelled = команду скасовано
+extension-turned-off = Розширення «{ $name }» вимкнено після трьох перевищень обмеження. Увімкнути його можна в «Налаштування › Розширення».
+extension-install-code = Містить код: { $count ->
+        [one] { $count } текстова команда
+        [few] { $count } текстові команди
+        [many] { $count } текстових команд
+       *[other] { $count } текстової команди
+    }. Код отримує лише текст, для якого ви його запускаєте, і кілька відомостей про нього (мова, кінець рядка, ширина табуляції). Він не має доступу до ваших файлів і мережі.
 extension-what-recipe-mb = МБ файлів рецептів
 
 settings-icons = Значки

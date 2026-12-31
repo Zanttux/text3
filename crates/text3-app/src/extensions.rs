@@ -2,8 +2,8 @@
 //! `<config>/extensions/<id>/` with a `package.toml` and the folders
 //! `languages` (`.language` files), `themes` (`.theme` files) and
 //! `recipes` (`.t3recipe.json` files). It may also declare text commands:
-//! `api = 1`, `command.N` names and `code/commands.wasm` (#1209). No code
-//! runs yet, nothing is fetched and no path, URL or program named in a
+//! `api = 1`, `command.N` names and `code/commands.wasm` (#1209). Code runs
+//! only in a build with `extension-code`, when a command is picked (#1211); nothing is fetched and no path, URL or program named in a
 //! manifest is ever followed: unknown manifest keys are an error. The
 //! module is only listed here (size and time), never read.
 //!
@@ -23,6 +23,8 @@ use std::path::{Path, PathBuf};
 use std::sync::Arc;
 use std::time::SystemTime;
 
+#[cfg(feature = "extension-code")]
+use text3_app::extcode::Listed;
 use text3_app::extinstall::{self, CODE, KEPT, MANIFEST, MAX_MODULE, MODULE, open_plain};
 pub use text3_app::extinstall::{FOLDER, MAX_PACKAGES, valid_id};
 use text3_app::languages::{self, FileError};
@@ -146,6 +148,9 @@ pub struct Package {
     /// Over the files, when [`Options::hash`] asked for it: `None` inside
     /// when an install would not take the folder as it is.
     pub hash: Option<Option<extinstall::Hash>>,
+    /// The package as it was listed, when its commands can be run (#1211).
+    #[cfg(feature = "extension-code")]
+    pub code: Option<Listed>,
 }
 
 /// A folder that is no package Text³ can use (#945).
@@ -719,6 +724,10 @@ pub fn read(scan: Scan, options: &Options) -> Loaded {
             Ok(true) if manifest.commands.is_empty() => Some(Reason::Commands),
             Ok(_) => None,
         };
+        #[cfg(feature = "extension-code")]
+        let code = (wrong.is_none() && !manifest.commands.is_empty())
+            .then(|| listed(&pkg.manifest, &out.stamp))
+            .flatten();
         if let Some(reason) = wrong {
             out.errors.push(ExtError {
                 package: pkg.id.clone(),
@@ -743,6 +752,8 @@ pub fn read(scan: Scan, options: &Options) -> Loaded {
             recipes: found,
             counts,
             hash,
+            #[cfg(feature = "extension-code")]
+            code,
         });
     }
     for e in &out.errors {
@@ -760,6 +771,22 @@ pub fn read(scan: Scan, options: &Options) -> Loaded {
         }
     }
     out
+}
+
+/// The package whose manifest is at `manifest`, with its two files as
+/// the listing saw them: a run is refused when they changed since (#1211).
+#[cfg(feature = "extension-code")]
+fn listed(manifest: &Path, stamp: &Stamp) -> Option<Listed> {
+    let dir = manifest.parent()?;
+    let of = |path: &Path| {
+        let found = stamp.0.iter().find(|(p, ..)| p == path);
+        found.map(|(_, len, time)| (*len, *time))
+    };
+    Some(Listed {
+        dir: dir.to_owned(),
+        manifest: of(manifest),
+        module: Some(of(&dir.join(MODULE))?),
+    })
 }
 
 /// What the install dialog says about a copy that passed.

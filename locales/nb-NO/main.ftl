@@ -37,6 +37,7 @@ editor-accessible-name = Tekstredigeringsprogram
 button-save = Lagre
 button-dont-save = Ikke lagre
 button-cancel = Avbryt
+button-apply = Bruk
 button-ok = OK
 button-overwrite = Overskriv
 button-save-as = Lagre som…
@@ -1152,6 +1153,26 @@ extension-error-commands = kommandoer krever «api = 1», nøklene «command.1»
 extension-error-clash = «{ $name }» er allerede i bruk; denne ble ikke lastet
 extension-error-claimed = «{ $name }» bruker filtyper som et innebygd språk allerede håndterer; denne ble ikke lastet
 extension-error-more = og { $count } problemer til
+tools-run-extension-command = Kjør utvidelseskommando…
+extension-command-entry = Utvidelsen «{ $package }»: { $command }
+extension-command-hint = Velg en utvidelseskommando
+extension-command-none = Ingen utvidelseskommandoer. Installer en utvidelse som har noen.
+extension-command-done = { $name } er ferdig.
+extension-command-failed = { $name } ble ikke kjørt: { $reason }. Teksten din ble ikke endret.
+extension-command-message = { $name } endret ingenting. Melding fra utvidelsen: { $message }
+extension-command-stale = Fanen eller teksten ble endret mens { $name } kjørte. Teksten din ble ikke endret.
+extension-reason-limit = den trenger mer tid eller minne enn en utvidelse kan bruke
+extension-reason-input = teksten er større enn { $max } MB
+extension-reason-result = resultatet er for stort
+extension-reason-code = koden kunne ikke kjøres
+extension-reason-changed = filene er endret; velg kommandoen på nytt
+extension-reason-encoding = denne filen er ikke UTF-8
+extension-reason-cancelled = den ble avbrutt
+extension-turned-off = Utvidelsen «{ $name }» ble slått av etter å ha nådd en grense tre ganger. Du kan slå den på i Innstillinger › Utvidelser.
+extension-install-code = Den inneholder kode: { $count ->
+        [one] 1 tekstkommando
+       *[other] { $count } tekstkommandoer
+    }. Koden får bare teksten du kjører den på, og noen få opplysninger om den (språk, linjeskift, tabulatorbredde). Den har ikke tilgang til filene dine eller nettverket.
 extension-what-recipe-mb = MB oppskriftsfiler
 
 settings-icons = Ikoner
