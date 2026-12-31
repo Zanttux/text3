@@ -728,7 +728,7 @@ impl Editor {
             Command::Cut => {
                 if self.copy_is_linewise() {
                     let text = lines::copied_lines(rope, &self.sels)?;
-                    let (tx, s) = lines::delete_lines(rope, &self.sels);
+                    let (tx, s) = lines::cut_lines(rope, &self.sels);
                     self.commit(tx, s);
                     return Some(text);
                 }
@@ -2947,6 +2947,20 @@ mod tests {
         assert_eq!(ed.document().text(), "b\n");
         ed.execute(Command::Undo);
         assert_eq!(ed.document().text(), "a\nb\n");
+    }
+
+    /// #1201: Delete Line there takes the break before it; Cut, which has
+    /// nothing to copy, changes nothing.
+    #[test]
+    fn delete_line_works_on_the_empty_last_line() {
+        let mut ed = Editor::new();
+        ed.execute(Command::Insert("a\r\nb\r\n".into()));
+        assert_eq!(ed.execute(Command::Cut), None);
+        assert_eq!(ed.document().text(), "a\r\nb\r\n");
+        ed.execute(Command::DeleteLine);
+        assert_eq!(ed.document().text(), "a\r\nb");
+        ed.execute(Command::Undo);
+        assert_eq!(ed.document().text(), "a\r\nb\r\n");
     }
 
     #[test]

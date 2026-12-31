@@ -111,19 +111,27 @@ fn apply_blocks(sels: &Selections, edits: Vec<BlockEdit>) -> (Transaction, Selec
 }
 
 pub fn delete_lines(rope: &Rope, sels: &Selections) -> (Transaction, Selections) {
+    remove_lines(rope, sels, false)
+}
+
+/// Remove just what [`copied_lines`] copies: the empty last line has no
+/// text of its own, so the break before it stays (#1191).
+pub fn cut_lines(rope: &Rope, sels: &Selections) -> (Transaction, Selections) {
+    remove_lines(rope, sels, true)
+}
+
+fn remove_lines(rope: &Rope, sels: &Selections, cut: bool) -> (Transaction, Selections) {
     let len = rope.len_chars();
-    let trailing_empty_line = rope.line_to_char(last_line(rope)) == len;
+    let keep_last_break = cut && rope.line_to_char(last_line(rope)) == len;
     let edits = blocks(rope, sels)
         .into_iter()
         .filter_map(|(a, b)| {
             let block = span(rope, a, b);
-            if block.is_empty() {
+            if cut && block.is_empty() {
                 return None;
             }
             // Deleting the last line also removes the break before it.
-            // After a trailing break, the empty last line has no text to
-            // delete; that break belongs to the preceding copied line.
-            let remove_previous_break = b >= last_line(rope) && a > 0 && !trailing_empty_line;
+            let remove_previous_break = b >= last_line(rope) && a > 0 && !keep_last_break;
             let range = if remove_previous_break {
                 line_content_end(rope, a - 1)..len
             } else {
@@ -595,7 +603,7 @@ mod tests {
     }
 
     #[test]
-    fn delete_mixed_carets_keeps_the_break_before_an_empty_eof_line() {
+    fn cut_mixed_carets_keeps_the_break_before_an_empty_eof_line() {
         let rope = Rope::from_str("a\nb\n");
         let sels = Selections::new(
             vec![Selection::cursor(0), Selection::cursor(4)],
@@ -603,7 +611,7 @@ mod tests {
             rope.len_chars(),
         );
         assert_eq!(copied_lines(&rope, &sels).as_deref(), Some("a\n"));
-        let (tx, _) = delete_lines(&rope, &sels);
+        let (tx, _) = cut_lines(&rope, &sels);
         let mut after = rope;
         tx.apply(&mut after).unwrap();
         assert_eq!(after.to_string(), "b\n");
@@ -611,7 +619,7 @@ mod tests {
         let (t, _) = run(
             "a\nb\n",
             vec![Selection::cursor(2), Selection::cursor(4)],
-            delete_lines,
+            cut_lines,
         );
         assert_eq!(
             t, "a\n",
