@@ -171,10 +171,7 @@ pub fn external_address(url: &str) -> Option<External> {
 /// Whether a `mailto:` address names a file to attach. Escapes are read
 /// first, so a separator written as one counts too.
 fn asks_to_attach(address: &str) -> bool {
-    let Some((_, fields)) = address.split_once('?') else {
-        return false;
-    };
-    percent_decoded(fields)
+    percent_decoded(address)
         .split(['&', ';', '?', '#'])
         .any(|field| {
             let name = field.split('=').next().unwrap_or("").trim();
@@ -588,6 +585,8 @@ mod external_tests {
             "relative/path",
             "",
             "mailto:a@b.example?attach=x",
+            "mailto:a@b.example%3Fattach=x",
+            "mailto:a@b.example&Attachment=x",
             "mailto:a@b.example?Attachment=x",
             "mailto:a@b.example?a=1&%41TTACH=x",
             "mailto:a@b.example?a=1%26attach%3Dx",

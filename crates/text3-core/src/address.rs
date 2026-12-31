@@ -67,9 +67,11 @@ pub fn address_at(rope: &Rope, at: usize, caret: bool) -> Option<String> {
 }
 
 /// The length of `run` up to the first `]` or `)` that nothing in it
-/// opened: the end of what was written around the address.
+/// opened, or a `|` that is a table's rule: the end of what was written
+/// around the address. Inside a query a `|` is part of it.
 fn cut_len(run: &[char]) -> usize {
     let (mut round, mut square) = (0usize, 0usize);
+    let mut query = false;
     for (i, c) in run.iter().enumerate() {
         let open = match c {
             '(' => {
@@ -78,6 +80,18 @@ fn cut_len(run: &[char]) -> usize {
             }
             '[' => {
                 square += 1;
+                continue;
+            }
+            '?' => {
+                query = true;
+                continue;
+            }
+            '|' => {
+                let after = &run[i + 1..];
+                let rule = matches!(after.first(), None | Some('|')) || scheme_len(after).is_some();
+                if rule || !query {
+                    return i;
+                }
                 continue;
             }
             ')' => &mut round,
@@ -142,13 +156,13 @@ fn trimmed_len(run: &[char]) -> usize {
 }
 
 /// Whether an address cannot go on past `c`: what does not show, brackets
-/// written around one, table rules and quotes.
+/// written around one and quotes.
 fn ends_address(c: char) -> bool {
     c.is_whitespace()
         || is_hidden(c)
         || matches!(
             c,
-            '<' | '>' | '|' | '"' | '\'' | '`' | '«' | '»' | '‹' | '›' | '\u{2018}'
+            '<' | '>' | '"' | '\'' | '`' | '«' | '»' | '‹' | '›' | '\u{2018}'
                 ..='\u{201f}' | '「' | '」' | '『' | '』'
         )
 }
@@ -190,6 +204,21 @@ mod tests {
             .collect();
         assert!(found.windows(2).all(|w| w[0] == w[1]), "{found:?}");
         found.into_iter().next()
+    }
+
+    #[test]
+    fn a_bar_belongs_to_a_query_and_not_to_a_table() {
+        let fonts = "https://a.example/css?family=Lato|Inter";
+        assert_eq!(only(fonts).as_deref(), Some(fonts));
+        assert_eq!(on(&format!("|{fonts}|"), "Lato").as_deref(), Some(fonts));
+        assert_eq!(on(&format!("|{fonts}||x"), "Lato").as_deref(), Some(fonts));
+        let two = "|https://a.example/?q=1|https://b.example/|";
+        assert_eq!(on(two, "q=1").as_deref(), Some("https://a.example/?q=1"));
+        assert_eq!(on(two, "b.").as_deref(), Some("https://b.example/"));
+        assert_eq!(
+            on("https://a.example/x|y", "x|").as_deref(),
+            Some("https://a.example/x")
+        );
     }
 
     #[test]
