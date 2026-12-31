@@ -898,6 +898,9 @@ fn a_package_turned_off_or_removed_during_a_run_changes_nothing() {
         w.endless();
         w.start("Loop");
         let failed = w.failed("Loop", "extension-reason-cancelled");
+        // Past the reading of the module: a package removed before that is
+        // reported as changed.
+        w.until(|w| w.engines() == 1);
         w.tick();
         assert!(w.s.extension_running(), "{change}");
         match change {
