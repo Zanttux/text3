@@ -168,6 +168,10 @@ impl Shell {
                     });
                 });
         });
+        let surface = crate::surface::Surface::new(ui, shown.response.rect);
+        if let Some(layout) = self.md_layout.get_mut(&(id, pane)) {
+            layout.surface = Some(surface);
+        }
         self.md_speaks = self
             .md_layout
             .get(&(id, pane))

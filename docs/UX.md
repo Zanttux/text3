@@ -135,7 +135,10 @@ against these before it is built.
     light, dark and high-contrast settings. Jumps (Find, Go to line,
     Ctrl/Cmd+End, a tab or list row brought into view) land at once
     (#520); only wheel and trackpad scrolling move smoothly, and
-    progress spinners turn. Before merging, check light, dark, high
+    progress spinners turn. Ctrl/Cmd with the wheel, and a pinch,
+    change the zoom in the same whole steps as View › Zoom, only over
+    the editor, the log viewer or the Markdown preview, with the line
+    under the pointer kept in place; momentum never zooms (#1193). Before merging, check light, dark, high
     contrast, 200 % scale, the longest language (de or fi) and a CJK
     language. Claim nothing for an untested platform.
 

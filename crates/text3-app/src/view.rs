@@ -1,6 +1,7 @@
 //! The text editing surface: renders only visible lines from the rope and
 //! translates input into editor commands.
 
+use crate::surface::Surface;
 use eframe::egui::{
     self, Align2, CursorIcon, Event, EventFilter, FontId, Galley, ImeEvent, Key, Pos2, Rect, Sense,
     Stroke, Ui, Vec2, pos2, text::CCursor, vec2,
@@ -667,8 +668,33 @@ fn primary_last(
     pairs
 }
 
+/// What the last frame drew, to keep a line in place over a zoom.
+#[derive(Debug, Clone, Copy)]
+struct Drawn {
+    surface: Surface,
+    offset: Vec2,
+    row_h: f32,
+    char_w: f32,
+    gutter_w: f32,
+}
+
+/// The place in the text under the pointer of a zoom (#1193): the row's
+/// line and first column, how far down the row, and where in the view.
+#[derive(Debug, Clone, Copy)]
+struct ZoomAnchor {
+    line: usize,
+    col: usize,
+    down: f32,
+    at: Vec2,
+}
+
 #[derive(Debug, Default)]
 pub struct EditorView {
+    drawn: Option<Drawn>,
+    /// The pointer of a zoom step, for the next frame shown.
+    zoom_at: Option<Pos2>,
+    /// The line a zoom keeps in place while a large document wraps again.
+    zoom_hold: Option<(usize, usize)>,
     /// The scroll offset (points) of the last frame, for tests.
     #[cfg(test)]
     scroll_top: f32,
@@ -1127,7 +1153,14 @@ impl EditorView {
         let top = self.page_offset.unwrap_or(prev.top);
         let caret = prev.rows.row_of(line, col);
         let y = caret as f32 * row_h - top;
-        let (line, col, row) = if y >= -0.5 && y + row_h <= prev.height + 0.5 {
+        let held = self.zoom_hold.and_then(|(line, col)| {
+            let row = prev.rows.row_of(line, col);
+            let y = row as f32 * row_h - top;
+            (y > -row_h && y < prev.height).then_some((line, col, row))
+        });
+        let (line, col, row) = if let Some(held) = held {
+            held
+        } else if y >= -0.5 && y + row_h <= prev.height + 0.5 {
             (line, col, caret)
         } else {
             let seg = prev.rows.at((top / row_h).floor().max(0.0) as usize);
@@ -1139,6 +1172,9 @@ impl EditorView {
         self.anchor_line = line;
         let y = row as f32 * row_h - top;
         let now = self.rows(editor, tab, wrap_cols).row_of(line, col);
+        if self.wrap_job.is_none() {
+            self.zoom_hold = None;
+        }
         (now != row).then(|| (now as f32 * row_h - y).max(0.0))
     }
 
@@ -1361,6 +1397,65 @@ impl EditorView {
         self.caret_shown
     }
 
+    /// Where the last frame drew this view.
+    pub fn surface(&self) -> Option<Surface> {
+        self.drawn.map(|d| d.surface)
+    }
+
+    /// The font size changes this frame: keep the line at `pos` there.
+    pub fn zoom_at(&mut self, pos: Pos2) {
+        self.zoom_at = Some(pos);
+    }
+
+    /// The place at `pos` in the last frame's rows.
+    fn anchor_at(&self, editor: &mut Editor, tab: usize, pos: Pos2) -> Option<ZoomAnchor> {
+        let d = self.drawn?;
+        let rows = match &self.shown {
+            Some(s) => s.rows.clone(),
+            None => Rows::Folds(
+                editor.fold_map(tab).clone(),
+                editor.document().rope().len_lines(),
+            ),
+        };
+        let at = pos - d.surface.rect.min;
+        let y = (d.offset.y + at.y) / d.row_h;
+        let row = (y.floor().max(0.0) as usize).min(rows.count().saturating_sub(1));
+        let seg = rows.at(row);
+        Some(ZoomAnchor {
+            line: seg.line,
+            col: seg.start,
+            down: y - row as f32,
+            at,
+        })
+    }
+
+    /// The scroll offset that draws `a` where it was, as far as the
+    /// document allows.
+    fn zoom_offset(
+        &mut self,
+        editor: &mut Editor,
+        a: ZoomAnchor,
+        tab: usize,
+        wrap_cols: Option<usize>,
+        (row_h, char_w, gutter_w): (f32, f32, f32),
+    ) -> Option<Vec2> {
+        let d = self.drawn?;
+        self.anchor_line = a.line;
+        let rows = self.rows(editor, tab, wrap_cols);
+        self.zoom_hold = wrap_cols.map(|_| (a.line, a.col));
+        let row = rows.row_of(a.line, a.col) as f32 + a.down;
+        let end = (rows.count() + END_ROWS) as f32 * row_h - d.surface.rect.height();
+        let top = (row * row_h - a.at.y).min(end).max(0.0);
+        let ratio = char_w / d.char_w;
+        self.max_width *= ratio;
+        let left = if wrap_cols.is_none() && d.offset.x > 0.0 {
+            ((d.offset.x + a.at.x - d.gutter_w) * ratio + gutter_w - a.at.x).max(0.0)
+        } else {
+            0.0
+        };
+        Some(vec2(left, top))
+    }
+
     /// Scroll the primary caret into view on the next frame.
     pub fn reveal(&mut self) {
         self.reveal_requested = true;
@@ -1460,13 +1555,27 @@ impl EditorView {
         // theme's) takes one frame more: it reaches its target only after
         // that frame's viewport is fixed. Wheel scrolling is not affected.
         let scroll = scroll.animated(false);
+        // A zoom at the pointer (#1193): read the last frame's rows
+        // before they are let go.
+        let tab_w = opts.tab_width.max(1);
+        let anchor = match self.zoom_at.take() {
+            Some(pos) => self.anchor_at(editor, tab_w, pos),
+            None => None,
+        };
         let kept = self.keep_in_place(editor, opts.tab_width.max(1), wrap_cols, row_h);
+        let zoomed = anchor
+            .and_then(|a| self.zoom_offset(editor, a, tab_w, wrap_cols, (row_h, char_w, gutter_w)));
+        let kept = zoomed.map(|o| o.y).or(kept);
         let scroll = match kept.or(self.page_offset.take()) {
             Some(top) => {
                 self.page_offset = None;
                 scroll.vertical_scroll_offset(top)
             }
             None => scroll,
+        };
+        let scroll = match zoomed {
+            Some(o) if wrap_cols.is_none() => scroll.horizontal_scroll_offset(o.x),
+            _ => scroll,
         };
         // Rows that grew (the wrap thread's) put the kept offset past the
         // last frame's end of the content, where egui would spring it
@@ -3067,6 +3176,13 @@ impl EditorView {
         if let Some(s) = &mut self.shown {
             s.top = out.state.clamped_offset().y;
         }
+        self.drawn = Some(Drawn {
+            surface: Surface::new(ui, out.inner_rect),
+            offset: out.state.clamped_offset(),
+            row_h,
+            char_w,
+            gutter_w,
+        });
         changed
     }
 
