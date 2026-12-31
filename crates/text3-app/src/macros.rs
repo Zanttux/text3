@@ -289,6 +289,7 @@ fn encode_step(c: &Command) -> Option<String> {
     let s = match c {
         Command::Insert(t) if t.is_empty() => "insert".into(),
         Command::Insert(t) => format!("insert {}", escape(t)),
+        Command::PasteLines(t) => format!("paste-lines {}", escape(t)),
         Command::NewLine => "newline".into(),
         Command::Backspace => "backspace".into(),
         Command::Delete => "delete".into(),
@@ -356,6 +357,7 @@ fn decode_step(line: &str) -> Option<Command> {
     let text = || unescape(arg.unwrap_or(""));
     match word {
         "insert" => text().map(Command::Insert),
+        "paste-lines" => text().map(Command::PasteLines),
         "indent" => text().filter(|t| !t.is_empty()).map(Command::IndentLines),
         "toggle-comment" => text().filter(|t| !t.is_empty()).map(Command::ToggleComment),
         "markdown" => crate::editor::MdCmd::ALL
@@ -490,6 +492,7 @@ mod tests {
             Command::Insert(String::new()),
             Command::Insert(" lead, trail ".into()),
             Command::Insert("a\\b\nc\r\nd\te\u{1}f\u{2028}ä😀 \\s".into()),
+            Command::PasteLines("line\r\n".into()),
             Command::NewLine,
             Command::Backspace,
             Command::Delete,

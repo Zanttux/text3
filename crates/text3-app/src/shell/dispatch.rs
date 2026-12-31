@@ -78,7 +78,7 @@ impl Shell {
             && match action {
                 MenuAction::Undo => doc.can_undo(),
                 MenuAction::Redo => doc.can_redo(),
-                MenuAction::Cut | MenuAction::Copy => self.editor().copy().is_some(),
+                MenuAction::Cut | MenuAction::Copy => self.editor().can_copy(),
                 MenuAction::NextTab | MenuAction::PrevTab => self.ws.len() > 1,
                 MenuAction::MoveTabLeft | MenuAction::MoveTabRight => {
                     let i = self.ws.active_index();
@@ -271,6 +271,7 @@ impl Shell {
                 .lock()
                 .has_selection()
         {
+            crate::view::mark_line_copy(ctx, None);
             ctx.input_mut(|i| i.events.push(egui::Event::Copy));
             return;
         }
@@ -303,6 +304,9 @@ impl Shell {
         // focus: hand clipboard and undo there instead of to the document.
         if self.text_field_focused(ctx) {
             use egui::{Event, Key, Modifiers};
+            if matches!(action, MenuAction::Copy | MenuAction::Cut) {
+                crate::view::mark_line_copy(ctx, None);
+            }
             let key = |key, modifiers| Event::Key {
                 key,
                 physical_key: None,
@@ -395,7 +399,7 @@ impl Shell {
                 None
             }
             MenuAction::Find | MenuAction::Replace => {
-                let seed = self.editor().copy();
+                let seed = self.editor().selected_text();
                 self.find.open(action == MenuAction::Replace, seed);
                 return;
             }
@@ -1238,12 +1242,18 @@ impl Shell {
             MenuAction::MoveLineDown => editor_cmd(Command::MoveLineDown),
             MenuAction::Copy => {
                 if let Some(t) = self.editor().copy() {
+                    crate::view::mark_line_copy(
+                        ctx,
+                        self.editor().copy_is_linewise().then_some(&t),
+                    );
                     ctx.copy_text(t);
                 }
                 None
             }
             MenuAction::Cut => {
+                let linewise = self.editor().copy_is_linewise();
                 if let Some(t) = self.editor_mut().execute(Command::Cut) {
+                    crate::view::mark_line_copy(ctx, linewise.then_some(&t));
                     ctx.copy_text(t);
                 }
                 None
@@ -1252,7 +1262,13 @@ impl Shell {
                 .and_then(|mut c| c.get_text())
                 .ok()
                 .filter(|t| !t.is_empty())
-                .map(Command::Insert),
+                .map(|t| {
+                    if crate::view::is_line_paste(ctx, &t) {
+                        Command::PasteLines(t)
+                    } else {
+                        Command::Insert(t)
+                    }
+                }),
         };
         if let Some(cmd) = cmd {
             self.editor_mut().execute(cmd);

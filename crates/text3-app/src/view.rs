@@ -5,7 +5,12 @@ use eframe::egui::{
     self, Align2, CursorIcon, Event, EventFilter, FontId, Galley, ImeEvent, Key, Pos2, Rect, Sense,
     Stroke, Ui, Vec2, pos2, text::CCursor, vec2,
 };
-use std::{cell::RefCell, rc::Rc, sync::Arc};
+use std::{
+    cell::RefCell,
+    hash::{Hash, Hasher},
+    rc::Rc,
+    sync::Arc,
+};
 use text3_app::syntax::CharSpan;
 use text3_app::{Command, Editor};
 use text3_core::selection::{LineAt, LineSpan, LineWalker, line_content_end};
@@ -19,6 +24,46 @@ use crate::invisibles::{Marks, joins, line_end as end_name, mark_of};
 use crate::tabstops::{Moved, Stops};
 use crate::theme;
 use crate::wordlist::{ListKey, WordList};
+
+/// Keep linewise provenance only for text this app put on the clipboard.
+/// Clipboard events carry plain text, so a later paste must also match it.
+pub(crate) fn mark_line_copy(ctx: &egui::Context, text: Option<&str>) {
+    let signature = text.map(|text| {
+        let mut hasher = std::collections::hash_map::DefaultHasher::new();
+        text.hash(&mut hasher);
+        (text.len(), hasher.finish())
+    });
+    ctx.data_mut(|d| {
+        d.insert_temp(egui::Id::unique("linewise-clipboard"), signature);
+    });
+}
+
+pub(crate) fn is_line_paste(ctx: &egui::Context, text: &str) -> bool {
+    ctx.data(|d| {
+        d.get_temp::<Option<(usize, u64)>>(egui::Id::unique("linewise-clipboard"))
+            .flatten()
+            .is_some_and(|(len, digest)| {
+                if len != text.len() {
+                    return false;
+                }
+                let mut hasher = std::collections::hash_map::DefaultHasher::new();
+                text.hash(&mut hasher);
+                digest == hasher.finish()
+            })
+    })
+}
+
+/// A copy made while another window owns focus has no linewise provenance.
+pub(crate) fn forget_line_copy_when_unfocused(ctx: &egui::Context) {
+    if ctx.input(|i| {
+        !i.focused
+            || i.events
+                .iter()
+                .any(|e| matches!(e, Event::WindowFocused(false)))
+    }) {
+        mark_line_copy(ctx, None);
+    }
+}
 
 /// Per-frame options from user settings.
 #[derive(Debug, Clone)]
@@ -1734,7 +1779,7 @@ impl EditorView {
                     changed = true;
                 }
             }
-            let has_selection = editor.selections().iter().any(|s| !s.is_empty());
+            let can_copy = editor.can_copy();
             let caret = editor.selections().primary().head;
             let mut spell_action = None;
             let mut change_action = None;
@@ -1791,19 +1836,22 @@ impl EditorView {
                     ui.separator();
                 }
                 if ui
-                    .add_enabled(has_selection, egui::Button::new(&labels.cut))
+                    .add_enabled(can_copy, egui::Button::new(&labels.cut))
                     .clicked()
                 {
+                    let linewise = editor.copy_is_linewise();
                     if let Some(t) = editor.execute(Command::Cut) {
+                        mark_line_copy(ui.ctx(), linewise.then_some(&t));
                         ui.ctx().copy_text(t);
                     }
                     done = true;
                 }
                 if ui
-                    .add_enabled(has_selection, egui::Button::new(&labels.copy))
+                    .add_enabled(can_copy, egui::Button::new(&labels.copy))
                     .clicked()
                 {
                     if let Some(t) = editor.copy() {
+                        mark_line_copy(ui.ctx(), editor.copy_is_linewise().then_some(&t));
                         ui.ctx().copy_text(t);
                     }
                     done = true;
@@ -1814,7 +1862,12 @@ impl EditorView {
                         .ok()
                         .filter(|t| !t.is_empty())
                     {
-                        editor.execute(Command::Insert(t));
+                        let cmd = if is_line_paste(ui.ctx(), &t) {
+                            Command::PasteLines(t)
+                        } else {
+                            Command::Insert(t)
+                        };
+                        editor.execute(cmd);
                     }
                     done = true;
                 }
@@ -3279,7 +3332,13 @@ impl EditorView {
     ) -> Option<bool> {
         let cmd = match event {
             Event::Text(t) if !t.is_empty() => Command::Insert(t.clone()),
-            Event::Paste(t) if !t.is_empty() => Command::Insert(t.clone()),
+            Event::Paste(t) if !t.is_empty() => {
+                if is_line_paste(ui.ctx(), t) {
+                    Command::PasteLines(t.clone())
+                } else {
+                    Command::Insert(t.clone())
+                }
+            }
             Event::Ime(ImeEvent::Preedit { text: t, .. }) => {
                 self.preedit = t.clone();
                 return Some(false);
@@ -3309,12 +3368,15 @@ impl EditorView {
             }
             Event::Copy => {
                 if let Some(t) = editor.copy() {
+                    mark_line_copy(ui.ctx(), editor.copy_is_linewise().then_some(&t));
                     ui.ctx().copy_text(t);
                 }
                 return None;
             }
             Event::Cut => {
+                let linewise = editor.copy_is_linewise();
                 let t = editor.execute(Command::Cut)?;
+                mark_line_copy(ui.ctx(), linewise.then_some(&t));
                 ui.ctx().copy_text(t);
                 return Some(true);
             }
@@ -6243,8 +6305,56 @@ mod tests {
         type_str(&mut p, "h");
         assert_eq!(p.editor.copy().as_deref(), Some("abc"));
         type_str(&mut p, "y");
-        assert_eq!(p.editor.copy(), None);
+        assert_eq!(p.editor.copy().as_deref(), Some("abcdef\n"));
         assert_eq!(p.head(), 0);
+    }
+
+    #[test]
+    fn clipboard_events_distinguish_line_copy_from_plain_paste() {
+        let mut p = Probe::new("alpha\nbeta", false, SCREEN);
+        p.place(0, 2);
+        p.frame(vec![Event::Copy]);
+        assert!(is_line_paste(&p.ctx, "alpha\n"));
+        p.place(1, 2);
+        p.frame(vec![Event::Paste("alpha\n".into())]);
+        assert_eq!(p.editor.document().text(), "alpha\nalpha\nbeta");
+        assert_eq!(p.line_col(), (2, 2));
+
+        mark_line_copy(&p.ctx, None);
+        p.frame(vec![Event::Paste("other\n".into())]);
+        assert_eq!(p.editor.document().text(), "alpha\nalpha\nbeother\nta");
+    }
+
+    #[test]
+    fn cut_and_paste_events_move_a_whole_line() {
+        let mut p = Probe::new("one\ntwo", false, SCREEN);
+        p.place(0, 1);
+        p.frame(vec![Event::Cut]);
+        assert_eq!(p.editor.document().text(), "two");
+        assert!(is_line_paste(&p.ctx, "one\n"));
+        p.frame(vec![Event::Paste("one\n".into())]);
+        assert_eq!(p.editor.document().text(), "one\ntwo");
+        assert_eq!(p.line_col(), (1, 0));
+        p.editor.execute(Command::Undo);
+        assert_eq!(p.editor.document().text(), "two");
+        p.editor.execute(Command::Undo);
+        assert_eq!(p.editor.document().text(), "one\ntwo");
+    }
+
+    #[test]
+    fn focus_loss_forgets_linewise_clipboard_provenance() {
+        let ctx = egui::Context::default();
+        mark_line_copy(&ctx, Some("same\n"));
+        assert!(is_line_paste(&ctx, "same\n"));
+        let mut out = ctx.run_ui(
+            egui::RawInput {
+                focused: false,
+                ..Default::default()
+            },
+            |ui| forget_line_copy_when_unfocused(ui.ctx()),
+        );
+        out.textures_delta.clear();
+        assert!(!is_line_paste(&ctx, "same\n"));
     }
 
     #[test]
@@ -6356,7 +6466,7 @@ mod tests {
             // Undo brings the text back and leaves a caret in Normal mode.
             type_str(&mut p, "u");
             assert_eq!(p.editor.document().text(), "abcdef");
-            assert_eq!(p.editor.copy(), None);
+            assert_eq!(p.editor.copy().as_deref(), Some("abcdef"));
             assert_eq!(p.view.vim_state().unwrap().0, Mode::Normal);
         }
         // In Insert mode the editor replaces or deletes the selection.
@@ -6371,7 +6481,7 @@ mod tests {
         p.editor.set_selection(0, 2);
         p.frame(vec![key_event(Key::Escape, NONE)]);
         assert_eq!(p.view.vim_state().unwrap().0, Mode::Normal);
-        assert_eq!(p.editor.copy(), None);
+        assert_eq!(p.editor.copy().as_deref(), Some("aZ"));
     }
 
     #[test]
