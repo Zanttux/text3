@@ -104,6 +104,7 @@ mod chrome;
 mod compare;
 mod default_apps;
 mod dialogs;
+mod disk;
 mod dispatch;
 pub(crate) mod end_session;
 mod extension_install;
@@ -865,6 +866,7 @@ pub struct Shell {
     /// The status message shown as a chip in distraction-free mode, and
     /// when it appeared (shown for a few seconds).
     status_chip: Option<(String, f64)>,
+    disk: disk::DiskState,
     /// The folder sidebar (roadmap); listed only while shown.
     sidebar: crate::sidebar::Sidebar,
     /// The floating window with keyboard focus, this frame and the last
@@ -1443,6 +1445,7 @@ impl Shell {
             focus_mode: None,
             focus_fullscreen_seen: false,
             status_chip: None,
+            disk: Default::default(),
             sidebar: crate::sidebar::Sidebar::default(),
             spell: Default::default(),
             floating_now: None,
@@ -2594,6 +2597,8 @@ impl eframe::App for Shell {
                 self.find_event(e);
             }
         }
+        // Before the editor draws, so it shows what was reloaded.
+        self.poll_disk(&ctx);
         self.update_syntax(&ctx);
         self.update_words();
         self.update_changes();
@@ -3155,6 +3160,8 @@ mod markdown_command_tests;
 mod bookmark_tests;
 #[cfg(test)]
 mod change_tests;
+#[cfg(test)]
+mod disk_tests;
 
 #[cfg(test)]
 mod focus_mode_tests;

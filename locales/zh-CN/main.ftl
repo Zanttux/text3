@@ -533,6 +533,11 @@ auto-save-disk-full = 磁盘已满
 auto-save-permission = 没有写入权限
 auto-save-missing = 已不在磁盘上
 auto-save-encoding = 有字符不在 { $encoding } 中
+disk-reloaded = { $name } 在磁盘上已更改，现已重新载入。撤销可还原。
+disk-changed = 磁盘上的文件已更改
+disk-unreadable = 无法从磁盘读取
+disk-gone = 已不在磁盘上
+disk-keep = 保留我的版本
 replace-preview-title = { $count ->
    *[other] 替换 { $count } 个匹配项？
     }
@@ -575,7 +580,7 @@ file-revert = 复原到存储的版本
 recent-hint = 键入以过滤最近使用的文件
 recent-none = 尚无最近使用的文件。
 revert-title = 要放弃对“{ $name }”的更改吗？
-revert-body = 将从磁盘重新载入文件。未存储的更改将丢失且无法撤销。
+revert-body = 将从磁盘重新载入文件。撤销可找回您的更改。
 revert-confirm = 放弃并重新载入
 revert-done = 已从磁盘重新载入“{ $name }”。
 status-saved-all = { $count ->

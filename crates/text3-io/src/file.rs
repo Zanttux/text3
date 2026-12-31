@@ -58,6 +58,12 @@ impl Fingerprint {
     pub fn same_content(&self, other: &Self) -> bool {
         self.len == other.len && self.hash == other.hash
     }
+
+    /// The file's size and modification time are still these: it is taken
+    /// to be unchanged without reading it (#1190). Saving reads it anyway.
+    pub fn same_stamp(&self, meta: &fs::Metadata) -> bool {
+        self.modified.is_some() && self.len == meta.len() && self.modified == meta.modified().ok()
+    }
 }
 
 #[derive(Debug)]
@@ -399,6 +405,29 @@ fn read_loadable(path: &Path) -> io::Result<(Vec<u8>, fs::Metadata)> {
     file.read_to_end(&mut bytes)?;
     let meta = file.metadata()?;
     Ok((bytes, meta))
+}
+
+/// The bytes of a regular file and their fingerprint, or `None` when the
+/// file was written while it was read (its size or time changed), so the
+/// bytes may be half of it (#1190).
+///
+/// # Errors
+///
+/// As [`read_file`].
+pub fn read_settled(path: &Path) -> io::Result<Option<(Vec<u8>, Fingerprint)>> {
+    use std::io::Read;
+    let mut file = open_loadable(path)?;
+    let before = file.metadata()?;
+    let mut bytes = Vec::new();
+    file.read_to_end(&mut bytes)?;
+    let after = file.metadata()?;
+    let settled = before.len() == after.len()
+        && after.len() == bytes.len() as u64
+        && before.modified().ok() == after.modified().ok();
+    Ok(settled.then(|| {
+        let fingerprint = Fingerprint::of(&bytes, &after);
+        (bytes, fingerprint)
+    }))
 }
 
 /// The bytes of a regular file, read as [`load_into`] does: a FIFO, a

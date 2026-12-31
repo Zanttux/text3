@@ -19,11 +19,11 @@ pub mod logfile;
 pub mod recovery;
 
 pub use encoding::{
-    DecodeError, EncodeError, EncodedLen, LEGACY, TextEncoding, decode, decode_as, encode, guess,
-    guess_head, is_confident,
+    DecodeError, EncodeError, EncodedLen, LEGACY, TextEncoding, decode, decode_again, decode_as,
+    encode, guess, guess_head, is_confident,
 };
 pub use file::{
     Fingerprint, LoadError, LoadInfo, Loaded, SaveError, SaveMode, Written, load, load_as,
-    load_into, load_with_bytes, new_partial, open_loadable, read_file, replace_with_flushed,
-    resolve_target, save, save_replacing, write_atomic, write_new,
+    load_into, load_with_bytes, new_partial, open_loadable, read_file, read_settled,
+    replace_with_flushed, resolve_target, save, save_replacing, write_atomic, write_new,
 };

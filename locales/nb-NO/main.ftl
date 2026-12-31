@@ -549,6 +549,11 @@ auto-save-disk-full = disken er full
 auto-save-permission = ingen skrivetillatelse
 auto-save-missing = finnes ikke lenger på disken
 auto-save-encoding = et tegn finnes ikke i { $encoding }
+disk-reloaded = { $name } ble endret på disken og lastet inn på nytt. Angre tilbakestiller det.
+disk-changed = Endret på disken
+disk-unreadable = Kunne ikke lese fra disken
+disk-gone = Finnes ikke lenger på disken
+disk-keep = Behold min versjon
 replace-preview-title = { $count ->
     [one] Erstatte 1 treff?
    *[other] Erstatte { $count } treff?
@@ -593,7 +598,7 @@ file-revert = Tilbakestill til lagret versjon
 recent-hint = Skriv for å filtrere nylig brukte filer
 recent-none = Ingen nylig brukte filer ennå.
 revert-title = Forkaste endringene i { $name }?
-revert-body = Filen lastes inn på nytt fra disken. Ulagrede endringer går tapt og kan ikke angres.
+revert-body = Filen lastes inn på nytt fra disken. Angre henter endringene dine tilbake.
 revert-confirm = Forkast og last inn på nytt
 revert-done = { $name } er lastet inn på nytt fra disken.
 status-saved-all = { $count ->

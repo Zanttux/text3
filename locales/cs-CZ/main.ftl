@@ -579,6 +579,11 @@ auto-save-disk-full = plný disk
 auto-save-permission = chybí oprávnění k zápisu
 auto-save-missing = už není na disku
 auto-save-encoding = { $encoding } neobsahuje některý znak
+disk-reloaded = Soubor { $name } se na disku změnil a byl znovu načten. Příkaz Zpět to vrátí.
+disk-changed = Změněn na disku
+disk-unreadable = Nelze přečíst z disku
+disk-gone = Už není na disku
+disk-keep = Ponechat mou verzi
 replace-preview-title = { $count ->
     [one] Nahradit 1 shodu?
     [few] Nahradit { $count } shody?
@@ -627,7 +632,7 @@ file-revert = Vrátit k uloženému
 recent-hint = Pište pro filtrování nedávných souborů
 recent-none = Zatím žádné nedávné soubory.
 revert-title = Zahodit změny v souboru { $name }?
-revert-body = Soubor bude znovu načten z disku. Neuložené změny budou ztraceny a nelze je vrátit zpět.
+revert-body = Soubor bude znovu načten z disku. Příkaz Zpět vrátí vaše změny.
 revert-confirm = Zahodit a znovu načíst
 revert-done = Soubor { $name } byl znovu načten z disku.
 status-saved-all = { $count ->

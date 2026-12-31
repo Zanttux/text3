@@ -549,6 +549,11 @@ auto-save-disk-full = disco lleno
 auto-save-permission = sin permiso de escritura
 auto-save-missing = ya no está en el disco
 auto-save-encoding = un carácter no existe en { $encoding }
+disk-reloaded = { $name } ha cambiado en el disco y se ha vuelto a cargar. Deshacer lo revierte.
+disk-changed = Ha cambiado en el disco
+disk-unreadable = No se pudo leer del disco
+disk-gone = Ya no está en el disco
+disk-keep = Conservar mi versión
 replace-preview-title = { $count ->
     [one] ¿Reemplazar 1 coincidencia?
    *[other] ¿Reemplazar { $count } coincidencias?
@@ -593,7 +598,7 @@ file-revert = Volver a la versión guardada
 recent-hint = Escribe para filtrar los archivos recientes
 recent-none = Aún no hay archivos recientes.
 revert-title = ¿Descartar los cambios en { $name }?
-revert-body = El archivo se vuelve a cargar desde el disco. Los cambios no guardados se pierden y no se pueden deshacer.
+revert-body = El archivo se vuelve a cargar desde el disco. Deshacer recupera sus cambios.
 revert-confirm = Descartar y volver a cargar
 revert-done = { $name } se ha vuelto a cargar desde el disco.
 status-saved-all = { $count ->

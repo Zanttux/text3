@@ -121,6 +121,39 @@ pub fn decode(bytes: &[u8]) -> Result<(String, TextEncoding), DecodeError> {
     Ok((text, TextEncoding::Utf8))
 }
 
+/// Decode a file that was read before as `before`, after another program
+/// wrote it (#1190): a byte order mark decides as on opening; an encoding
+/// that cannot be detected (legacy, UTF-16 without a mark) is kept unless
+/// the bytes show they are in another one now.
+///
+/// # Errors
+///
+/// As [`decode`] and [`decode_as`].
+pub fn decode_again(
+    bytes: &[u8],
+    before: TextEncoding,
+) -> Result<(String, TextEncoding), DecodeError> {
+    let marked = [BOM_UTF8, BOM_UTF16LE, BOM_UTF16BE]
+        .iter()
+        .any(|bom| bytes.starts_with(bom));
+    let keep = !marked
+        && match before {
+            // Plain UTF-8 text never holds a NUL; UTF-16 lines always do.
+            TextEncoding::Utf16Le | TextEncoding::Utf16Be => bytes.contains(&0),
+            // ASCII reads the same either way; other bytes that are valid
+            // UTF-8 are next to never legacy text.
+            TextEncoding::Legacy(_) => {
+                bytes.is_ascii() || bytes.contains(&0) || std::str::from_utf8(bytes).is_err()
+            }
+            _ => false,
+        };
+    if keep {
+        decode_as(bytes, before).map(|text| (text, before))
+    } else {
+        decode(bytes)
+    }
+}
+
 /// UTF-16 without a BOM, judged by where the zero bytes are in the first
 /// 64 KiB (most bytes of one parity are zero, as in mostly ASCII text).
 /// `complete`: `bytes` is the whole file, so its length must be even.
@@ -758,5 +791,33 @@ mod tests {
             decode(b"\xFF\xFEa\x00\x00\xD8"),
             Err(DecodeError::UnpairedSurrogate { offset: 4 })
         );
+    }
+}
+
+#[cfg(test)]
+mod decode_again_tests {
+    use super::*;
+
+    const LATIN: TextEncoding = TextEncoding::Legacy(encoding_rs::WINDOWS_1252);
+
+    fn again(bytes: &[u8], before: TextEncoding) -> (String, TextEncoding) {
+        decode_again(bytes, before).unwrap()
+    }
+
+    /// #1190: what cannot be detected is kept, until the bytes say else.
+    #[test]
+    fn a_chosen_encoding_is_kept_unless_the_bytes_changed_it() {
+        assert_eq!(again(b"caf\xe9", LATIN), ("café".into(), LATIN));
+        assert_eq!(again(b"cafe", LATIN).1, LATIN);
+        assert_eq!(
+            again("café".as_bytes(), LATIN),
+            ("café".into(), TextEncoding::Utf8)
+        );
+        assert_eq!(again(b"\xef\xbb\xbfa", LATIN).1, TextEncoding::Utf8Bom);
+        let le = TextEncoding::Utf16Le;
+        assert_eq!(again(b"\x0a\x4e\n\0", le), ("\u{4e0a}\n".into(), le));
+        assert_eq!(again(b"a\n", le), ("a\n".into(), TextEncoding::Utf8));
+        assert_eq!(again(b"a", TextEncoding::Utf8Bom).1, TextEncoding::Utf8);
+        assert!(decode_again(b"caf\xe9", TextEncoding::Utf8).is_err());
     }
 }
