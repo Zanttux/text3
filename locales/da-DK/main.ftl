@@ -550,6 +550,11 @@ auto-save-disk-full = disken er fuld
 auto-save-permission = ingen skrivetilladelse
 auto-save-missing = findes ikke længere på disken
 auto-save-encoding = et tegn findes ikke i { $encoding }
+disk-reloaded = { $name } blev ændret på disken og er genindlæst. Fortryd tilbagefører det.
+disk-changed = Ændret på disken
+disk-unreadable = Kunne ikke læse fra disken
+disk-gone = Findes ikke længere på disken
+disk-keep = Behold min version
 replace-preview-title = { $count ->
     [one] Erstat 1 forekomst?
    *[other] Erstat { $count } forekomster?
@@ -594,7 +599,7 @@ file-revert = Gendan gemt version
 recent-hint = Skriv for at filtrere seneste filer
 recent-none = Ingen seneste filer endnu.
 revert-title = Kassér ændringer i { $name }?
-revert-body = Filen genindlæses fra disken. Ikke-gemte ændringer går tabt og kan ikke fortrydes.
+revert-body = Filen genindlæses fra disken. Fortryd henter dine ændringer tilbage.
 revert-confirm = Kassér og genindlæs
 revert-done = { $name } er genindlæst fra disken.
 status-saved-all = { $count ->

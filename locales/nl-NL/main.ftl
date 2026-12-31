@@ -550,6 +550,11 @@ auto-save-disk-full = schijf vol
 auto-save-permission = geen schrijfrechten
 auto-save-missing = niet meer op schijf
 auto-save-encoding = een teken komt niet voor in { $encoding }
+disk-reloaded = { $name } is op schijf gewijzigd en opnieuw geladen. Herstel maakt het ongedaan.
+disk-changed = Gewijzigd op schijf
+disk-unreadable = Kan niet van schijf lezen
+disk-gone = Niet meer op schijf
+disk-keep = Mijn versie behouden
 replace-preview-title = { $count ->
     [one] 1 overeenkomst vervangen?
    *[other] { $count } overeenkomsten vervangen?
@@ -594,7 +599,7 @@ file-revert = Zet terug naar bewaarde versie
 recent-hint = Typ om recente bestanden te filteren
 recent-none = Nog geen recente bestanden.
 revert-title = Wijzigingen in { $name } weggooien?
-revert-body = Het bestand wordt opnieuw van schijf geladen. Niet-bewaarde wijzigingen gaan verloren en kunnen niet ongedaan worden gemaakt.
+revert-body = Het bestand wordt opnieuw van schijf geladen. Herstel haalt je wijzigingen terug.
 revert-confirm = Gooi weg en laad opnieuw
 revert-done = { $name } is opnieuw van schijf geladen.
 status-saved-all = { $count ->

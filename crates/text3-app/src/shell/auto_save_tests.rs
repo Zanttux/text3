@@ -324,12 +324,15 @@ fn a_changed_or_missing_file_is_left_alone() {
         h.focused = true;
         h.pass(0.0);
         assert_eq!(h.path(name).exists(), !gone);
-        // An ordinary save asks as ever, and settles it.
-        assert!(!h.shell.save());
-        assert!(matches!(h.shell.dialog, Some(Dialog::Conflict)));
-        h.shell.dialog = None;
-        let outcome = h.shell.editor_mut().save_overwrite();
-        assert!(h.shell.handle_save(outcome));
+        // An ordinary save settles it: seen gone as the window came back,
+        // it makes the file again (#1190); a changed one asks as ever.
+        assert_eq!(h.shell.save(), gone);
+        if !gone {
+            assert!(matches!(h.shell.dialog, Some(Dialog::Conflict)));
+            h.shell.dialog = None;
+            let outcome = h.shell.editor_mut().save_overwrite();
+            assert!(h.shell.handle_save(outcome));
+        }
         assert!(h.said("Not saved automatically").is_empty());
         h.type_in("z");
         h.pass(PAUSE + 0.1);

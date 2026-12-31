@@ -550,6 +550,11 @@ auto-save-disk-full = levy on täynnä
 auto-save-permission = ei kirjoitusoikeutta
 auto-save-missing = ei enää levyllä
 auto-save-encoding = merkki puuttuu koodauksesta { $encoding }
+disk-reloaded = { $name } muuttui levyllä ja ladattiin uudelleen. Kumoa palauttaa muutoksen.
+disk-changed = Muuttunut levyllä
+disk-unreadable = Levyltä ei voitu lukea
+disk-gone = Ei enää levyllä
+disk-keep = Pidä oma versioni
 replace-preview-title = { $count ->
     [one] Korvataanko 1 osuma?
    *[other] Korvataanko { $count } osumaa?
@@ -594,7 +599,7 @@ file-revert = Palauta tallennettu versio
 recent-hint = Suodata viimeaikaisia tiedostoja kirjoittamalla
 recent-none = Viimeaikaisia tiedostoja ei vielä ole.
 revert-title = Hylätäänkö tiedoston { $name } muutokset?
-revert-body = Tiedosto ladataan uudelleen levyltä. Tallentamattomat muutokset menetetään, eikä niitä voi kumota.
+revert-body = Tiedosto ladataan uudelleen levyltä. Kumoa palauttaa muutoksesi.
 revert-confirm = Hylkää ja lataa uudelleen
 revert-done = { $name } ladattiin uudelleen levyltä.
 status-saved-all = { $count ->

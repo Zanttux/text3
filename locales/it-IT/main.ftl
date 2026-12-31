@@ -550,6 +550,11 @@ auto-save-disk-full = disco pieno
 auto-save-permission = nessun permesso di scrittura
 auto-save-missing = non è più sul disco
 auto-save-encoding = un carattere non esiste in { $encoding }
+disk-reloaded = { $name } è stato modificato sul disco e ricaricato. Annulla ripristina lo stato precedente.
+disk-changed = Modificato sul disco
+disk-unreadable = Impossibile leggere dal disco
+disk-gone = Non è più sul disco
+disk-keep = Mantieni la mia versione
 replace-preview-title = { $count ->
     [one] Sostituire 1 corrispondenza?
    *[other] Sostituire { $count } corrispondenze?
@@ -594,7 +599,7 @@ file-revert = Ripristina versione salvata
 recent-hint = Digita per filtrare i file recenti
 recent-none = Ancora nessun file recente.
 revert-title = Scartare le modifiche a { $name }?
-revert-body = Il file viene ricaricato dal disco. Le modifiche non salvate vanno perse e non possono essere annullate.
+revert-body = Il file viene ricaricato dal disco. Annulla ripristina le tue modifiche.
 revert-confirm = Scarta e ricarica
 revert-done = { $name } è stato ricaricato dal disco.
 status-saved-all = { $count ->

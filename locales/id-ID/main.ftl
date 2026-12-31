@@ -534,6 +534,11 @@ auto-save-disk-full = disk penuh
 auto-save-permission = tidak ada izin menulis
 auto-save-missing = tidak ada lagi di disk
 auto-save-encoding = ada karakter yang tidak tersedia di { $encoding }
+disk-reloaded = { $name } berubah di disk dan dimuat ulang. Urungkan akan membatalkannya.
+disk-changed = Berubah di disk
+disk-unreadable = Tidak dapat membaca dari disk
+disk-gone = Tidak ada lagi di disk
+disk-keep = Pertahankan Versi Saya
 replace-preview-title = { $count ->
    *[other] Ganti { $count } kecocokan?
     }
@@ -576,7 +581,7 @@ file-revert = Kembalikan ke Versi Tersimpan
 recent-hint = Ketik untuk memfilter berkas terbaru
 recent-none = Belum ada berkas terbaru.
 revert-title = Buang perubahan pada { $name }?
-revert-body = Berkas dimuat ulang dari disk. Perubahan yang belum disimpan akan hilang dan tidak dapat diurungkan.
+revert-body = Berkas dimuat ulang dari disk. Urungkan akan mengembalikan perubahan Anda.
 revert-confirm = Buang dan Muat Ulang
 revert-done = { $name } dimuat ulang dari disk.
 status-saved-all = { $count ->

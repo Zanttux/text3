@@ -558,9 +558,7 @@ impl Workspace {
     }
 
     pub fn first_dirty(&self) -> Option<usize> {
-        self.tabs
-            .iter()
-            .position(|t| t.editor.document().is_dirty())
+        self.tabs.iter().position(|t| t.editor.has_unkept_text())
     }
 
     /// Advance every tab's checkpoints. Returns the soonest due time.
@@ -630,7 +628,7 @@ impl Workspace {
             out: HotExit::default(),
         };
         for tab in &mut self.tabs {
-            if !tab.editor.document().is_dirty() {
+            if !tab.editor.has_unkept_text() {
                 continue;
             }
             let result = match &mut tab.recovery {
@@ -710,8 +708,7 @@ impl Workspace {
     /// about, or kept again.
     pub fn first_unkept(&self, kept: &[(TabId, Revision)]) -> Option<usize> {
         self.tabs.iter().position(|t| {
-            t.editor.document().is_dirty()
-                && !kept.contains(&(t.id, t.editor.document().revision()))
+            t.editor.has_unkept_text() && !kept.contains(&(t.id, t.editor.document().revision()))
         })
     }
 
@@ -1818,5 +1815,32 @@ mod tests {
             crate::SaveOutcome::Saved
         ));
         assert_eq!(fs::read(&f).unwrap(), b"more text\n");
+    }
+
+    /// #1190: a clean tab whose file is gone holds the only copy: hot exit
+    /// keeps it and it comes back at the next start.
+    #[test]
+    fn hot_exit_keeps_a_tab_whose_file_is_gone() {
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("a.txt");
+        std::fs::write(&path, "only copy\r\n").unwrap();
+        let store = RecoveryStore::open(dir.path().join("recovery")).unwrap();
+        let mut ws = Workspace::new(Some(store.clone()));
+        ws.open(&path).unwrap();
+        std::fs::remove_file(&path).unwrap();
+        ws.tab_mut(0).unwrap().editor.mark_missing();
+        assert_eq!(ws.first_unkept(&[]), Some(0));
+        let out = ws.hot_exit(MAX_TEXT, Duration::from_secs(10));
+        assert!(out.failed.is_empty() && out.kept.len() == 1);
+        assert_eq!(ws.first_unkept(&out.kept), None);
+        let snapshots = store
+            .list()
+            .unwrap()
+            .into_iter()
+            .filter_map(Result::ok)
+            .collect();
+        let (ws, ..) = Workspace::startup(Some(store), snapshots, &[]);
+        assert_eq!(ws.active().editor.document().text(), "only copy\r\n");
+        assert!(ws.active().editor.is_missing());
     }
 }

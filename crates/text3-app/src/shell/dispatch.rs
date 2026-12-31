@@ -866,7 +866,8 @@ impl Shell {
                 let enc = self.editor().encoding();
                 let text = text3_io::read_file(&path)
                     .map_err(|e| e.to_string())
-                    .and_then(|b| text3_io::decode_as(&b, enc).map_err(|e| e.to_string()));
+                    .and_then(|b| text3_io::decode_again(&b, enc).map_err(|e| e.to_string()))
+                    .map(|(text, _)| text);
                 match text {
                     Ok(text) => {
                         let label = self.t(

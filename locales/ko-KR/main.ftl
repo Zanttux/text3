@@ -534,6 +534,11 @@ auto-save-disk-full = 디스크 공간 부족
 auto-save-permission = 쓰기 권한 없음
 auto-save-missing = 디스크에 더 이상 없음
 auto-save-encoding = { $encoding }에 없는 문자가 있음
+disk-reloaded = { $name } 파일이 디스크에서 변경되어 다시 불러왔습니다. 실행 취소로 되돌릴 수 있습니다.
+disk-changed = 디스크에서 변경됨
+disk-unreadable = 디스크에서 읽을 수 없음
+disk-gone = 디스크에 더 이상 없음
+disk-keep = 내 버전 유지
 replace-preview-title = { $count ->
    *[other] 일치 항목 { $count }개를 바꿀까요?
     }
@@ -576,7 +581,7 @@ file-revert = 저장된 상태로 되돌리기
 recent-hint = 입력하여 최근 파일 필터링
 recent-none = 아직 최근 파일이 없습니다.
 revert-title = { $name }의 변경 사항을 버리시겠습니까?
-revert-body = 파일을 디스크에서 다시 불러옵니다. 저장하지 않은 변경 사항은 사라지며 실행 취소할 수 없습니다.
+revert-body = 파일을 디스크에서 다시 불러옵니다. 실행 취소하면 변경 사항이 돌아옵니다.
 revert-confirm = 버리고 다시 불러오기
 revert-done = 디스크에서 { $name }을(를) 다시 불러왔습니다.
 status-saved-all = { $count ->

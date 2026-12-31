@@ -550,6 +550,11 @@ auto-save-disk-full = disken är full
 auto-save-permission = ingen skrivbehörighet
 auto-save-missing = finns inte längre på disken
 auto-save-encoding = ett tecken finns inte i { $encoding }
+disk-reloaded = { $name } ändrades på disken och lästes in på nytt. Ångra återställer det.
+disk-changed = Ändrad på disken
+disk-unreadable = Det gick inte att läsa från disken
+disk-gone = Finns inte längre på disken
+disk-keep = Behåll min version
 replace-preview-title = { $count ->
     [one] Ersätta 1 träff?
    *[other] Ersätta { $count } träffar?
@@ -594,7 +599,7 @@ file-revert = Återgå till sparad version
 recent-hint = Skriv för att filtrera senaste filer
 recent-none = Inga senaste filer ännu.
 revert-title = Vill du ignorera ändringarna i { $name }?
-revert-body = Filen läses in på nytt från disken. Osparade ändringar går förlorade och kan inte ångras.
+revert-body = Filen läses in på nytt från disken. Ångra hämtar tillbaka dina ändringar.
 revert-confirm = Ignorera och läs in igen
 revert-done = { $name } har lästs in på nytt från disken.
 status-saved-all = { $count ->

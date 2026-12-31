@@ -165,7 +165,7 @@ same way.
   before overwriting it.
 - If saving fails, for example because the disk is full, Text³ says why
   and leaves the file on disk unchanged. Use Save As to save elsewhere.
-- **File › Revert to Saved** reloads the file from disk.
+- **File › Revert to Saved** reloads the file from disk. **Edit › Undo** brings your text back.
 - **File › Local History › Local History…** shows earlier saved
   versions of the file. You can open or restore any of them.
 

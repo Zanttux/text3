@@ -565,6 +565,11 @@ auto-save-disk-full = disc plin
 auto-save-permission = fără permisiune de scriere
 auto-save-missing = nu mai este pe disc
 auto-save-encoding = un caracter nu există în { $encoding }
+disk-reloaded = { $name } a fost modificat pe disc și reîncărcat. Anulează revine asupra modificării.
+disk-changed = Modificat pe disc
+disk-unreadable = Nu s-a putut citi de pe disc
+disk-gone = Nu mai este pe disc
+disk-keep = Păstrează versiunea mea
 replace-preview-title = { $count ->
     [one] Se înlocuiește 1 potrivire?
     [few] Se înlocuiesc { $count } potriviri?
@@ -611,7 +616,7 @@ file-revert = Revino la versiunea salvată
 recent-hint = Tastează pentru a filtra fișierele recente
 recent-none = Încă nu există fișiere recente.
 revert-title = Renunți la modificările din { $name }?
-revert-body = Fișierul este reîncărcat de pe disc. Modificările nesalvate se pierd și nu pot fi anulate.
+revert-body = Fișierul este reîncărcat de pe disc. Anulează aduce înapoi modificările dvs.
 revert-confirm = Renunță și reîncarcă
 revert-done = { $name } a fost reîncărcat de pe disc.
 status-saved-all = { $count ->

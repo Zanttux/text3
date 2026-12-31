@@ -1,3 +1,4 @@
+use super::disk::DiskNotice;
 use super::*;
 
 /// The status bar's row, taken before the editor and drawn after it
@@ -262,6 +263,7 @@ impl Shell {
         let id = self.ws.active().id;
         let mut choice: Option<language_pick::LangChoice> = None;
         let mut action: Option<MenuAction> = None;
+        let mut keep = false;
         // Worked out here too, so the first frame shows the file's own.
         self.tab_indent(id);
         let (indent_tabs, indent_width) = self.indent_of(id);
@@ -335,7 +337,13 @@ impl Shell {
             )
         });
         let counts = count_view.as_ref().map(|v| self.count_label(v));
-        let refused = self.auto_save_refused(id);
+        // What happened to the file on disk goes before why it was not
+        // saved: one at a time.
+        let disk = self.disk_notice(id);
+        let refused = match disk {
+            Some(d) => Some(self.t(d.label(), &[])),
+            None => self.auto_save_refused(id),
+        };
         let notice = self.update_notice_text();
         let indent = if indent_tabs {
             self.t("status-indent-tabs", &[])
@@ -493,13 +501,38 @@ impl Shell {
                 count_stop = stop(&r);
             }
             stops.push(count_stop);
-            // Not saved automatically (#1138): click for an ordinary save,
-            // which asks what is needed.
+            // Changed or gone on disk (#1190), or not saved automatically
+            // (#1138): click for what can be done.
             let refused_stop = refused.and_then(|why| {
-                let kind = Segment::Button;
+                let kind = match disk {
+                    Some(DiskNotice::Changed | DiskNotice::Gone) => Segment::Menu,
+                    Some(DiskNotice::Unreadable) | None => Segment::Button,
+                };
                 let r = bw::status_elastic(ui, "refused", &why, p.text, kind, fit.refused);
-                if r.clicked() {
-                    action = Some(MenuAction::Save);
+                if let Some(d) = disk.filter(|_| kind == Segment::Menu) {
+                    bw::status_menu(ui, &r, |ui| {
+                        let items: &[MenuAction] = if d == DiskNotice::Changed {
+                            &[MenuAction::Revert, MenuAction::CompareSaved]
+                        } else {
+                            &[MenuAction::Save, MenuAction::SaveAs]
+                        };
+                        for a in items {
+                            if ui.button(self.t(a.label_id(), &[])).clicked() {
+                                action = Some(*a);
+                                ui.close();
+                            }
+                        }
+                        if d == DiskNotice::Changed && ui.button(self.t("disk-keep", &[])).clicked()
+                        {
+                            keep = true;
+                            ui.close();
+                        }
+                    });
+                } else if r.clicked() {
+                    action = Some(match disk {
+                        Some(_) => MenuAction::SaveAs,
+                        None => MenuAction::Save,
+                    });
                 }
                 fit.refused.and(stop(&r))
             });
@@ -666,6 +699,10 @@ impl Shell {
             stops.push(stop(&r));
         });
         self.focus.now.status = crate::focus::status_bar_stops(stops);
+        if keep {
+            self.keep_my_version(id);
+            ui.ctx().request_repaint();
+        }
         self.counts_open = counts_open;
         // The language menu opened: pick up edited `.language` files.
         if lang_menu_open && !self.user_langs.menu_open {

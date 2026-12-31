@@ -550,6 +550,11 @@ auto-save-disk-full = Datenträger voll
 auto-save-permission = keine Schreibberechtigung
 auto-save-missing = nicht mehr auf dem Datenträger
 auto-save-encoding = ein Zeichen fehlt in { $encoding }
+disk-reloaded = { $name } wurde auf dem Datenträger geändert und neu geladen. Widerrufen macht es rückgängig.
+disk-changed = Auf dem Datenträger geändert
+disk-unreadable = Konnte nicht vom Datenträger gelesen werden
+disk-gone = Nicht mehr auf dem Datenträger
+disk-keep = Meine Version behalten
 replace-preview-title = { $count ->
     [one] 1 Treffer ersetzen?
    *[other] { $count } Treffer ersetzen?
@@ -594,7 +599,7 @@ file-revert = Auf gesicherte Version zurücksetzen
 recent-hint = Tippen, um zuletzt verwendete Dateien zu filtern
 recent-none = Noch keine zuletzt verwendeten Dateien.
 revert-title = Änderungen an { $name } verwerfen?
-revert-body = Die Datei wird erneut vom Datenträger geladen. Nicht gesicherte Änderungen gehen verloren und können nicht widerrufen werden.
+revert-body = Die Datei wird erneut vom Datenträger geladen. Widerrufen holt Ihre Änderungen zurück.
 revert-confirm = Verwerfen und neu laden
 revert-done = { $name } wurde erneut vom Datenträger geladen.
 status-saved-all = { $count ->

@@ -534,6 +534,11 @@ auto-save-disk-full = ổ đĩa đầy
 auto-save-permission = không có quyền ghi
 auto-save-missing = không còn trên ổ đĩa
 auto-save-encoding = có ký tự không thuộc { $encoding }
+disk-reloaded = { $name } đã thay đổi trên ổ đĩa và được tải lại. Có thể hoàn tác bằng Hoàn tác.
+disk-changed = Đã thay đổi trên ổ đĩa
+disk-unreadable = Không đọc được từ ổ đĩa
+disk-gone = Không còn trên ổ đĩa
+disk-keep = Giữ bản của tôi
 replace-preview-title = { $count ->
    *[other] Thay thế { $count } kết quả khớp?
     }
@@ -576,7 +581,7 @@ file-revert = Hoàn nguyên về bản đã lưu
 recent-hint = Nhập để lọc các tệp gần đây
 recent-none = Chưa có tệp gần đây nào.
 revert-title = Hủy các thay đổi trong { $name }?
-revert-body = Tệp được tải lại từ đĩa. Các thay đổi chưa lưu sẽ bị mất và không thể hoàn tác.
+revert-body = Tệp được tải lại từ đĩa. Hoàn tác sẽ khôi phục các thay đổi của bạn.
 revert-confirm = Hủy và tải lại
 revert-done = Đã tải lại { $name } từ đĩa.
 status-saved-all = { $count ->
