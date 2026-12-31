@@ -98,6 +98,9 @@ Bold, Italic, Inline Code and Link work in Markdown files
 | Zoom Out | `Ctrl+Minus` | `Cmd+Minus` |
 | Actual Size | `Ctrl+0` | `Cmd+0` |
 
+`Ctrl` (macOS: `Cmd`) with the mouse wheel zooms too, and on macOS so
+does a pinch on the trackpad.
+
 Focus Next Region moves the keyboard focus between the parts of the
 window: the toolbar (when shown), the tab bar, the editor panes, open panels such as the find bar
 or the folder sidebar, and the status bar.

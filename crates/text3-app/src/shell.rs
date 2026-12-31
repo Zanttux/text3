@@ -169,6 +169,9 @@ mod vim_line;
 mod window_key_tests;
 mod window_place;
 mod words;
+mod zoom;
+#[cfg(test)]
+mod zoom_tests;
 
 /// A theme choice as applied: Text³ theme, colour theme, and the
 /// system's high-contrast palette under Match system.
@@ -714,6 +717,8 @@ pub struct Shell {
     settings: Settings,
     settings_dir: Option<std::path::PathBuf>,
     settings_open: bool,
+    /// Zoom with the wheel and a pinch (#1193).
+    zoom: zoom::Zoom,
     history: Option<text3_io::history::HistoryStore>,
     /// The latest local-history thread; the next one waits for it.
     history_job: Option<std::thread::JoinHandle<()>>,
@@ -1380,6 +1385,7 @@ impl Shell {
             settings,
             settings_dir,
             settings_open: false,
+            zoom: zoom::Zoom::default(),
             history: None,
             history_job: None,
             purge_job: None,
@@ -1750,6 +1756,7 @@ impl Shell {
     }
 
     fn save_settings(&mut self) {
+        self.zoom.unsaved = false;
         if let Some(dir) = &self.settings_dir
             && let Err(e) = self.settings.save(dir)
         {
@@ -2426,6 +2433,8 @@ impl eframe::App for Shell {
             }
         }
 
+        self.zoom_input(&ctx);
+
         let mut actions = Vec::new();
         // Cmd/Ctrl+= also zooms in (US layouts), whatever the menu shows.
         if self.dialog.is_none() {
@@ -2828,7 +2837,9 @@ impl eframe::App for Shell {
         }
     }
 
-    fn raw_input_hook(&mut self, _ctx: &egui::Context, raw_input: &mut egui::RawInput) {
+    fn raw_input_hook(&mut self, ctx: &egui::Context, raw_input: &mut egui::RawInput) {
+        let key = ctx.options(|o| o.input_options.zoom_modifier);
+        self.zoom.filter(raw_input, key);
         raw_input.max_texture_side = raw_input.max_texture_side.map(atlas_side);
         if self.bench.is_some() {
             self.bench_input(raw_input);

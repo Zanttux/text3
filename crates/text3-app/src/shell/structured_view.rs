@@ -100,7 +100,8 @@ impl Shell {
             self.status = Some((e, true));
         }
         let font = egui::FontId::monospace(self.settings.font_size);
-        let row_h = ui.fonts_mut(|f| f.row_height(&font));
+        let (row_h, char_w) = ui.fonts_mut(|f| (f.row_height(&font), f.glyph_width(&font, '0')));
+        let zoomed = log.take_zoom(row_h, char_w);
         let rows = log.rows();
         let digits = log.line_count().max(1).to_string().len();
         let follow = log.follow;
@@ -127,8 +128,10 @@ impl Shell {
             // Like `tail -f`: stay at the end; turn Follow off to scroll.
             let end = rows as f32 * row_h - ui.available_height() + row_h;
             area = area.vertical_scroll_offset(end.max(0.0));
+        } else if let Some(to) = zoomed {
+            area = area.scroll_offset(to);
         }
-        area.show_rows(ui, row_h, rows, |ui, range| {
+        let out = area.show_rows(ui, row_h, rows, |ui, range| {
             if let Some(n) = nav {
                 crate::pagekeys::scroll(ui, n, row_h);
             }
@@ -160,6 +163,8 @@ impl Shell {
                 });
             }
         });
+        let surface = crate::surface::Surface::new(ui, out.inner_rect);
+        log.note_drawn(surface, out.state.clamped_offset(), row_h, char_w);
         true
     }
 

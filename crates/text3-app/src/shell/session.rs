@@ -237,6 +237,10 @@ impl Shell {
         history_wait: std::time::Duration,
         until: Option<std::time::Instant>,
     ) -> bool {
+        // A zoom that had not settled yet (#1193).
+        if self.zoom.unsaved {
+            self.save_settings();
+        }
         let start = std::time::Instant::now();
         let mut hot_exit_deadline = start + HOT_EXIT_WAIT;
         if let Some(until) = until {

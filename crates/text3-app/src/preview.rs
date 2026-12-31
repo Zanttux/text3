@@ -4,6 +4,7 @@
 //! link only reports it; the shell decides what is allowed (confirmation
 //! for web links, never for blocked schemes). Images show their alt text.
 
+use crate::surface::Surface;
 use std::collections::HashMap;
 use std::ops::Range;
 use std::sync::Arc;
@@ -208,6 +209,10 @@ pub struct Layout {
     reveal: Option<egui::Id>,
     /// The widget focused last frame, to tell when focus moved.
     last_focused: Option<egui::Id>,
+    /// Where the last frame drew the preview.
+    pub surface: Option<Surface>,
+    /// The pointer's height in a zoom step (#1193), for the next pass.
+    pub zoom_at: Option<f32>,
     /// Blocks laid out (drawn or measured) last frame.
     pub laid_out: usize,
     /// Plain text of the blocks, for the screen reader text of blocks out
@@ -1127,6 +1132,16 @@ pub fn show(
         None
     };
     layout.carry = carry;
+    // A zoom at the pointer (#1193): the block there and how far down
+    // it, as last drawn.
+    let zoom = layout.zoom_at.take().filter(|_| same && n > 0).map(|y| {
+        let y = y - origin.y;
+        let a = layout.tops[..n]
+            .partition_point(|&top| top - carry <= y)
+            .saturating_sub(1);
+        let height = (layout.tops[a + 1] - layout.tops[a]).max(1.0);
+        (a, (y - layout.tops[a] + carry) / height, y)
+    });
     // While the width keeps changing (a window or divider drag), blocks
     // are measured once it stops, not again each frame.
     let resizing = layout.prepare(blocks, digest, layout_key(ui, st, width)) && same;
@@ -1169,6 +1184,16 @@ pub fn show(
     // A link being scrolled to is first drawn where the heights known so
     // far put it, the view moved there, and then kept in place (`pin`).
     let placing = revealing.is_some() && pin.is_none();
+    // A zoom keeps the pointer's place, also at the end.
+    let at_end = at_end && zoom.is_none();
+    let kept = match zoom {
+        Some((a, down, y)) => {
+            layout.ensure(ui, blocks, st, a);
+            layout.retop(blocks, st.size, stride);
+            Some((a, y - down * (layout.tops[a + 1] - layout.tops[a])))
+        }
+        None => kept,
+    };
     let free = target.is_none() && !placing && !at_end;
     // At the end, it stays the end: the blocks that fill the view from
     // the end up are measured, and drawn so the end is where it was.
