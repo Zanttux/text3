@@ -727,6 +727,13 @@ mod tests {
         );
         // Before a word, in a string and in a comment it is typed plainly.
         assert_eq!(shown(Lang::Html, "<b|word"), "<b>|word");
+        // A component is no void element, whatever its name.
+        assert_eq!(
+            shown(Lang::Html, "<Link a=\"b\"|"),
+            "<Link a=\"b\">|</Link>"
+        );
+        assert_eq!(shown(Lang::Html, "<BR|"), "<BR>|");
+        assert_eq!(shown(Lang::Html, "<input|"), "<input>|");
         // A Vue file: its template, but not the types of its script.
         let vue = "<script setup lang=\"ts\">\nconst a = ref<A|";
         assert_eq!(shown(Lang::Html, vue), vue.replace('|', ">|"));

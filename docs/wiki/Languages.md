@@ -60,7 +60,9 @@ chosen before the built-in ones.
 Vue files (`.vue`) are highlighted as HTML, including the JavaScript or
 TypeScript in `<script>` and the CSS in `<style>`. Vue's own syntax has no
 special support: what is in `{{ }}` and in attributes such as `:class`
-is not coloured as code.
+is not coloured as code, and a `<` in `{{ }}` can be read as a tag.
+Styles in Sass or Less are read as CSS, so parts of them can lose their
+colours, for example after an apostrophe in a `//` comment.
 
 To choose another language for a tab, click the language in the status
 bar. **Detect automatically** goes back to Text³'s own choice.
