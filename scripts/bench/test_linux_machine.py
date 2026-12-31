@@ -148,6 +148,16 @@ class Results(unittest.TestCase):
         self.assertIn("load 10", lm.load_verdict(result(10.0), "start"))
         self.assertEqual(lm.load_verdict({}, "start"), "no result for the workload")
 
+    def test_a_program_is_not_compared_with_itself(self):
+        with tempfile.TemporaryDirectory() as temp, mock.patch("builtins.print"):
+            out = Path(temp)
+            for name, data in (("a", b"1"), ("b", b"1"), ("c", b"2")):
+                (out / name).write_bytes(data)
+            step = lm.Step(out, "measure")
+            self.assertFalse(lm.differ(step, out / "a", out / "b"))
+            self.assertTrue(step.failed())
+            self.assertTrue(lm.differ(lm.Step(out, "measure"), out / "a", out / "c"))
+
     def test_failed_runs(self):
         self.assertEqual(lm.failures(result(1, 2)), (["start Text³ 2/3"], []))
         self.assertEqual(lm.failures(result(1, 1, "gedit")), ([], ["start gedit 1/3"]))
