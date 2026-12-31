@@ -75,15 +75,16 @@ fn turned(i: &egui::InputState, key: egui::Modifiers, notch: f32) -> Turned {
                 TouchPhase::Move
                     if *source != MouseWheelSource::Momentum && modifiers.matches_any(key) =>
                 {
-                    let d = delta.x + delta.y;
+                    let d = delta.y;
                     t.notches += match unit {
-                        // macOS gives a slow notch as a fraction of a line.
+                        // macOS gives a slow notch as a fraction of a line and
+                        // a fast one as many: one step an event.
                         MouseWheelUnit::Line
                             if cfg!(target_os = "macos")
                                 && *source == MouseWheelSource::Wheel
                                 && d != 0.0 =>
                         {
-                            d.signum() * d.abs().max(1.0)
+                            d.signum()
                         }
                         MouseWheelUnit::Line => d,
                         MouseWheelUnit::Point => d / notch.max(1.0),

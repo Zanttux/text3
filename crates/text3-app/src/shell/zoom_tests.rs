@@ -193,7 +193,11 @@ impl Window {
 
     /// The wheel turned by `notches` with the key down, then left to rest.
     fn zoom(&mut self, notches: f32) {
-        self.frame(vec![notch(notches, CMD)]);
+        // One event a notch, as macOS counts events, not lines.
+        let whole = vec![notch(notches.signum(), CMD); notches.abs() as usize];
+        let part = Some(notches.fract()).filter(|p| *p != 0.0);
+        let events = whole.into_iter().chain(part.map(|p| notch(p, CMD)));
+        self.frame(events.collect());
         self.settle();
     }
 
@@ -221,6 +225,45 @@ fn a_wheel_notch_is_one_step() {
     assert_eq!(w.size(), start + 3.0);
     w.shell.dispatch(MenuAction::ZoomReset, &w.ctx.clone());
     assert_eq!(w.size(), FONT_SIZE_DEFAULT);
+}
+
+/// macOS gives a slow notch as a fraction of a line and a fast one as
+/// many lines: each is one step. Elsewhere lines are notches.
+#[test]
+fn an_accelerated_wheel_takes_one_step_an_event() {
+    let mut w = Window::lines();
+    w.point(AT);
+    let mac = cfg!(target_os = "macos");
+    for (lines, steps) in [(0.1, 1.0), (8.0, 1.0), (-8.0, -1.0), (0.0, 0.0)] {
+        w.settle();
+        let start = w.size();
+        w.frame(vec![notch(lines, CMD)]);
+        let wanted = if mac { steps } else { lines.trunc() };
+        assert_eq!(w.size() - start, wanted, "{lines} lines");
+        w.shell.settings.font_size = start;
+    }
+}
+
+/// A sideways swipe or tilt with the key does not zoom.
+#[test]
+fn sideways_does_not_zoom() {
+    let mut w = Window::lines();
+    w.point(AT);
+    let start = w.size();
+    for (unit, source, x) in [
+        (MouseWheelUnit::Line, MouseWheelSource::Wheel, 3.0),
+        (MouseWheelUnit::Point, MouseWheelSource::Trackpad, 200.0),
+    ] {
+        w.frame(vec![Event::MouseWheel {
+            unit,
+            delta: vec2(x, 0.0),
+            phase: TouchPhase::Move,
+            source,
+            modifiers: CMD,
+        }]);
+        w.settle();
+        assert_eq!(w.size(), start);
+    }
 }
 
 /// The commands' limits hold, and the way back starts at once.
@@ -396,9 +439,9 @@ fn the_line_under_the_pointer_stays_in_a_large_file() {
         .unwrap();
     let at = pos2(300.0, rect.center().y);
     w.point(at);
-    for step in [4.0, -7.0] {
+    for step in [4.0_f32, -7.0] {
         let size = w.size();
-        w.frame(vec![notch(step, CMD)]);
+        w.frame(vec![notch(step.signum(), CMD); step.abs() as usize]);
         assert_eq!(w.size(), size + step);
         assert_eq!(&w.text_at(at, "line ")[..10], &line[..10], "{step}");
         wait(&mut w);
