@@ -355,6 +355,9 @@ pub struct Editor {
     /// A reload was undone and the file not saved since: the version before
     /// it, kept from being saved over the other program's by itself.
     held: Option<Fingerprint>,
+    /// The file on disk is there but holds something else that was not
+    /// taken: this buffer may have the only copy of its text (#1190).
+    only_copy: bool,
     /// What the last save replaced and wrote, for local history, until
     /// [`Self::take_saved_bytes`].
     saved_bytes: Option<SavedBytes>,
@@ -445,6 +448,7 @@ impl Editor {
             missing: false,
             reloads: Vec::new(),
             held: None,
+            only_copy: false,
             saved_bytes: None,
             closers: Default::default(),
         }
@@ -542,13 +546,14 @@ impl Editor {
     /// Text that closing would lose: unsaved changes, or all of it when
     /// the file is gone (#1190).
     pub fn has_unkept_text(&self) -> bool {
-        self.doc.is_dirty() || (self.missing && self.doc.len_chars() > 0)
+        self.doc.is_dirty() || ((self.missing || self.only_copy) && self.doc.len_chars() > 0)
     }
 
     /// The file holds the bytes this buffer was read from or saved as,
     /// perhaps with a new time; also when it had been gone.
     pub fn found(&mut self, fingerprint: Fingerprint) {
         self.missing = false;
+        self.only_copy = false;
         if let Some(f) = &mut self.file
             && f.fingerprint.same_content(&fingerprint)
         {
@@ -559,6 +564,12 @@ impl Editor {
     /// The file is there again, whatever it holds.
     pub fn found_changed(&mut self) {
         self.missing = false;
+    }
+
+    /// The file holds something else, which this buffer does not take.
+    pub fn found_not_taken(&mut self) {
+        self.missing = false;
+        self.only_copy = true;
     }
 
     /// An undone [`Self::reload`] that no Save has followed: saving by
@@ -586,10 +597,14 @@ impl Editor {
         if self.doc.is_read_only() {
             return None;
         }
-        let (encoding, fingerprint) = (file.encoding, file.fingerprint.clone());
+        let encoding = file.encoding;
+        // Of a version held back, the state on disk before it.
+        let base = self.recovery_base()?;
         self.missing = false;
+        self.only_copy = false;
         if reload.change.is_none() && reload.encoding == encoding {
             self.doc.mark_saved();
+            self.held = None;
             if let Some(f) = &mut self.file {
                 f.fingerprint = reload.fingerprint;
             }
@@ -606,7 +621,9 @@ impl Editor {
             .map_or_else(Transaction::new, Transaction::single);
         let was = self.newline;
         self.doc.apply_step(&tx).ok()?;
+        self.doc.keep_apart();
         self.doc.mark_saved();
+        self.held = None;
         let rope = self.doc.rope();
         let grown = rope.len_chars() as isize - before.len_chars() as isize;
         let by = rope.len_lines() as isize - before.len_lines() as isize;
@@ -670,7 +687,7 @@ impl Editor {
             self.reloads.push(ReloadStep {
                 edit,
                 applied: true,
-                before: (encoding, was, fingerprint),
+                before: (encoding, was, base),
                 after: (reload.encoding, self.newline),
             });
         }
@@ -776,6 +793,7 @@ impl Editor {
             missing: false,
             reloads: Vec::new(),
             held: None,
+            only_copy: false,
             saved_bytes: None,
             closers: Default::default(),
             doc: Document::from_saved_rope(rope),
@@ -2204,6 +2222,7 @@ impl Editor {
                 self.doc.mark_saved();
                 self.missing = false;
                 self.held = None;
+                self.only_copy = false;
                 // Only what local history would keep outlives the save.
                 let fits = |b: &Vec<u8>| b.len() as u64 <= text3_io::history::MAX_FILE_BYTES;
                 let saved = SavedBytes {
@@ -3058,6 +3077,35 @@ mod tests {
         assert_eq!(s.head, new.find("IDDLE").unwrap());
         // "tail" moved down with its mark, the others stay.
         assert_eq!(moved.apply(&[0, 3, 4]), [0, 3, 5]);
+    }
+
+    /// #1190: typing on in Vim's Insert mode groups with the typing before
+    /// it, but never takes the reload between them in.
+    #[test]
+    fn vim_typing_after_a_reload_leaves_it_a_step_of_its_own() {
+        use text3_core::vim::Key;
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("a.txt");
+        std::fs::write(&path, "one\r\n").unwrap();
+        let mut ed = Editor::open(&path).unwrap();
+        let mut layer = VimLayer::default();
+        ed.vim_key(&mut layer, Key::ch('i'));
+        ed.vim_key(&mut layer, Key::ch('a'));
+        assert!(ed.save().is_saved());
+        std::fs::write(&path, "\u{feff}theirs\n").unwrap();
+        let reload =
+            crate::diskcheck::read_again(&path, ed.encoding(), ed.document().rope()).unwrap();
+        ed.reload(reload).unwrap();
+        assert_ne!(ed.encoding(), TextEncoding::Utf8);
+        ed.vim_sync(&mut layer);
+        ed.vim_key(&mut layer, Key::ch('x'));
+        ed.execute(Command::Undo);
+        assert_eq!(ed.document().text(), "theirs\n");
+        assert!(!ed.reload_undone());
+        ed.execute(Command::Undo);
+        assert_eq!(ed.document().text(), "aone\r\n");
+        assert_eq!(ed.encoding(), TextEncoding::Utf8);
+        assert!(ed.reload_undone(), "auto-save holds");
     }
 
     /// #1190: two reloads undone and one redone still hold.

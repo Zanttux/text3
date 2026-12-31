@@ -96,6 +96,8 @@ against these before it is built.
    "No longer on disk" (menu: Save, Save As…) or "Could not read from
    disk" (Save As…). It goes before auto-save's reason; one at a time.
    Without the status bar each new state is shown once as a message.
+   Closing a tab whose file is gone, unreadable or different asks first.
+   Revert to Saved is one undo step; with unsaved changes it asks first.
 3. **Where things go.** Every command is in a menu and therefore in the
    palette. Settings hold persistent preferences only. Toggles show a
    checkmark, exclusive modes are radio items. At most about 15 items per

@@ -48,6 +48,8 @@ pub enum Found {
     Reload(Reload),
     /// Other bytes, and the tab has unsaved changes.
     Differs(Fingerprint),
+    /// Changed, and too large to read back: told by size and time.
+    TooLarge(Fingerprint),
     Gone,
     /// It is there and cannot be read or decoded.
     Unreadable,
@@ -72,7 +74,11 @@ pub fn check(job: &Job) -> Found {
         return Found::Same;
     }
     if meta.len() >= MAX_RELOAD {
-        return Found::Unreadable;
+        let modified = meta.modified().ok();
+        let stamp = modified
+            .and_then(|t| t.duration_since(std::time::UNIX_EPOCH).ok())
+            .map_or(0, |d| d.as_nanos() as u64);
+        return Found::TooLarge(Fingerprint::from_parts(meta.len(), modified, stamp));
     }
     let (bytes, fingerprint) = match text3_io::read_settled(&job.path) {
         Ok(Some(read)) => read,

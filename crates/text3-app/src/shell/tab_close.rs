@@ -13,7 +13,7 @@ impl Shell {
         let Some(i) = self.ws.position(id) else {
             return;
         };
-        // A file that is gone is asked about too (#1190).
+        // Also when the file is gone or holds something else (#1190).
         if self.ws.tabs()[i].editor.has_unkept_text() && !self.saved_unasked(i) {
             self.ws.activate(i);
             self.dialog = Some(Dialog::Unsaved(Then::CloseTab(id)));
@@ -23,9 +23,11 @@ impl Shell {
     }
 
     /// Whether tab `i` could be saved without a question. A file that is
-    /// gone is never made again by itself.
+    /// gone is never made again by itself, nor one replaced that holds
+    /// something else than this unchanged tab.
     fn saved_unasked(&mut self, i: usize) -> bool {
-        !self.ws.tabs()[i].editor.is_missing() && self.auto_save_tab(i)
+        let ed = &self.ws.tabs()[i].editor;
+        !ed.is_missing() && ed.document().is_dirty() && self.auto_save_tab(i)
     }
 
     /// Close every tab except `keep` (or all), leaving pinned tabs and tabs

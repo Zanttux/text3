@@ -250,6 +250,8 @@ pub struct Document {
     undo: Vec<(u64, Vec<Transaction>)>,
     redo: Vec<(u64, Vec<Transaction>)>,
     next_id: u64,
+    /// Entries no group may take in (see [`Document::keep_apart`]).
+    apart: Vec<u64>,
     /// History position (top undo id, `None` = empty history) of the last
     /// clean state: the loaded file, the last save, or a fresh empty buffer.
     saved: Option<u64>,
@@ -283,6 +285,7 @@ impl Document {
             undo: Vec::new(),
             redo: Vec::new(),
             next_id: 0,
+            apart: Vec::new(),
             saved: None,
             log: std::collections::VecDeque::new(),
             log_bytes: 0,
@@ -397,6 +400,15 @@ impl Document {
         }
     }
 
+    /// The last edit made stays an undo step of its own: later grouping
+    /// does not take it in (a reload from disk, #1190).
+    pub fn keep_apart(&mut self) {
+        let mut apart = std::mem::take(&mut self.apart);
+        apart.retain(|id| self.is_applied(*id).is_some());
+        apart.extend(self.last_edit());
+        self.apart = apart;
+    }
+
     /// Number of undo entries, to pass to [`Document::merge_undo_since`].
     pub fn undo_mark(&self) -> usize {
         self.undo.len()
@@ -406,7 +418,15 @@ impl Document {
     /// edits (a macro run) undoes in one step. Positions inside the group
     /// stop being reachable; a save point among them leaves the document
     /// dirty, as it should.
+    ///
+    /// An entry kept apart stays by itself: only what follows it is grouped.
     pub fn merge_undo_since(&mut self, mark: usize) {
+        let after_apart = self
+            .undo
+            .iter()
+            .rposition(|(id, _)| self.apart.contains(id))
+            .map_or(0, |i| i + 1);
+        let mark = mark.max(after_apart);
         if self.undo.len() <= mark + 1 {
             return;
         }
@@ -604,6 +624,27 @@ mod tests {
             }
             assert_eq!(scan.finish(), LineEnding::detect(&text), "{text:?}");
         }
+    }
+
+    #[test]
+    fn a_step_kept_apart_is_never_grouped() {
+        let mut doc = Document::from_saved_text("");
+        let mark = doc.undo_mark();
+        let add = |doc: &mut Document, t: &str| {
+            let end = doc.len_chars();
+            doc.apply(&Transaction::single(Change::insert(end, t)))
+                .unwrap();
+        };
+        add(&mut doc, "a");
+        add(&mut doc, "R");
+        doc.keep_apart();
+        add(&mut doc, "b");
+        add(&mut doc, "c");
+        doc.merge_undo_since(mark);
+        assert!(doc.undo());
+        assert_eq!(doc.text(), "aR");
+        assert!(doc.undo());
+        assert_eq!(doc.text(), "a");
     }
 
     #[test]

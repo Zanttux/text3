@@ -161,7 +161,10 @@ impl Shell {
         let dirty = tab.editor.document().is_dirty();
         match found {
             Found::Unsettled => return,
-            Found::Same => self.clear_disk_mark(id),
+            Found::Same => {
+                tab.editor.found(job.fingerprint);
+                self.clear_disk_mark(id);
+            }
             Found::Touched(fingerprint) => {
                 tab.editor.found(fingerprint);
                 self.clear_disk_mark(id);
@@ -181,11 +184,13 @@ impl Shell {
                     }
                 }
             }
-            Found::Differs(fingerprint) => {
+            Found::Differs(_) if !dirty => {
                 tab.editor.found_changed();
-                if !dirty {
-                    self.disk.wanted.insert(id);
-                } else if self
+                self.disk.wanted.insert(id);
+            }
+            Found::Differs(fingerprint) | Found::TooLarge(fingerprint) => {
+                tab.editor.found_not_taken();
+                if self
                     .disk
                     .kept
                     .get(&id)
@@ -197,7 +202,7 @@ impl Shell {
                 }
             }
             Found::Unreadable => {
-                tab.editor.found_changed();
+                tab.editor.found_not_taken();
                 self.set_disk_mark(id, DiskNotice::Unreadable, None);
             }
             Found::Gone => {

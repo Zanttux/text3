@@ -371,6 +371,62 @@ fn content_that_cannot_be_read_leaves_the_text() {
 }
 
 #[test]
+fn closing_asks_when_the_file_can_no_longer_be_read() {
+    // The tab may hold the only copy of its text.
+    let mut h = H::new();
+    let id = h.open("a.txt", b"only copy\n");
+    h.write("a.txt", b"caf\xE9\n");
+    h.leave_and_return();
+    assert!(h.says("Could not read from disk"));
+    let ctx = h.ctx.clone();
+    h.shell.request_close_tab(id, &ctx);
+    assert!(matches!(h.shell.dialog, Some(Dialog::Unsaved(_))));
+    h.shell.dialog = None;
+    // Readable again with the same text: nothing to lose.
+    h.write("a.txt", b"only copy\n");
+    h.leave_and_return();
+    assert!(!h.shell.editor().has_unkept_text());
+}
+
+#[test]
+fn a_file_grown_too_large_is_told_as_changed() {
+    for dirty in [false, true] {
+        let mut h = H::new();
+        h.open("a.txt", b"a\n");
+        if dirty {
+            h.type_in("x");
+        }
+        let text = h.text();
+        // Sparse: no 256 MiB are written.
+        let file = std::fs::File::create(h.path("a.txt")).unwrap();
+        file.set_len(256 * 1024 * 1024).unwrap();
+        drop(file);
+        h.leave_and_return();
+        assert!(h.says("Changed on disk"));
+        assert_eq!(h.text(), text);
+        assert!(h.shell.editor().has_unkept_text());
+    }
+}
+
+#[test]
+fn auto_save_goes_on_after_revert_ends_the_hold() {
+    let mut h = H::new();
+    h.open("a.txt", b"one\n");
+    h.write("a.txt", b"two\n");
+    h.leave_and_return();
+    h.run(Command::Undo);
+    assert!(h.shell.editor().reload_undone());
+    h.dispatch(MenuAction::Revert);
+    h.click("Discard and Reload");
+    assert_eq!(h.text(), "two\n");
+    assert!(!h.shell.editor().reload_undone());
+    // Undone again, the version from before is held as at first.
+    h.run(Command::Undo);
+    assert_eq!(h.text(), "one\n");
+    assert!(h.shell.editor().reload_undone());
+}
+
+#[test]
 fn a_gone_file_is_told_kept_and_found_again() {
     let mut h = H::new();
     let id = h.open("a.txt", b"a\n");
