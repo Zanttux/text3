@@ -1161,6 +1161,7 @@ extension-command-done = { $name }: ολοκληρώθηκε.
 extension-command-failed = { $name }: δεν εκτελέστηκε, επειδή { $reason }. Το κείμενό σας δεν άλλαξε.
 extension-command-message = { $name }: δεν έγινε καμία αλλαγή. Μήνυμα της επέκτασης: { $message }
 extension-command-stale = Η καρτέλα ή το κείμενο άλλαξε ενώ εκτελούνταν: { $name }. Το κείμενό σας δεν άλλαξε.
+extension-command-dialog = Ένα παράθυρο διαλόγου ήταν ανοιχτό όταν ολοκληρώθηκε η εκτέλεση: { $name }. Το κείμενό σας δεν άλλαξε.
 extension-reason-limit = χρειάζεται περισσότερο χρόνο ή μνήμη από όσα επιτρέπονται σε επέκταση
 extension-reason-input = το κείμενο είναι μεγαλύτερο από { $max } MB
 extension-reason-result = το αποτέλεσμά της είναι πολύ μεγάλο
@@ -1168,6 +1169,7 @@ extension-reason-code = ο κώδικάς της δεν μπόρεσε να εκ
 extension-reason-changed = τα αρχεία της άλλαξαν· επιλέξτε την ξανά
 extension-reason-encoding = αυτό το αρχείο δεν είναι UTF-8
 extension-reason-cancelled = ακυρώθηκε
+extension-reason-gone = η επέκταση απενεργοποιήθηκε ή αφαιρέθηκε
 extension-turned-off = Η επέκταση «{ $name }» απενεργοποιήθηκε αφού έφτασε τρεις φορές σε όριο. Μπορείτε να την ενεργοποιήσετε στις Ρυθμίσεις › Επεκτάσεις.
 extension-install-code = Περιέχει κώδικα: { $count ->
         [one] 1 εντολή κειμένου

@@ -1172,6 +1172,7 @@ extension-command-done = { $name } valmistui.
 extension-command-failed = { $name } ei suorittunut: { $reason }. Tekstiäsi ei muutettu.
 extension-command-message = { $name } ei muuttanut mitään. Laajennuksen viesti: { $message }
 extension-command-stale = Välilehti tai teksti muuttui, kun { $name } oli käynnissä. Tekstiäsi ei muutettu.
+extension-command-dialog = Valintaikkuna oli auki, kun { $name } valmistui. Tekstiäsi ei muutettu.
 extension-reason-limit = se tarvitsee enemmän aikaa tai muistia kuin laajennus saa käyttää
 extension-reason-input = teksti on suurempi kuin { $max } Mt
 extension-reason-result = tulos on liian suuri
@@ -1179,6 +1180,7 @@ extension-reason-code = sen koodia ei voitu suorittaa
 extension-reason-changed = sen tiedostot muuttuivat; valitse se uudelleen
 extension-reason-encoding = tämä tiedosto ei ole UTF-8-muodossa
 extension-reason-cancelled = se peruutettiin
+extension-reason-gone = laajennus poistettiin käytöstä tai kokonaan
 extension-turned-off = Laajennus ”{ $name }” poistettiin käytöstä, kun raja ylittyi kolme kertaa. Voit ottaa sen käyttöön kohdassa Asetukset › Laajennukset.
 extension-install-code = Sisältää koodia: { $count ->
         [one] 1 tekstikomento

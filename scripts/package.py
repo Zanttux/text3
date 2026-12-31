@@ -12,6 +12,10 @@ Nothing is signed or published: publishing a release needs the owner's
 approval and, for installers, signing certificates (docs/RELEASE.md).
 
 Usage: scripts/package.py [--no-build]
+
+TEXT3_CARGO_FEATURES: the app's Cargo features of the build (as for
+scripts/macos-bundle.sh). With --no-build, set it as it was for the build,
+so the notices and the SBOM list what the binary holds.
 """
 
 import hashlib
@@ -578,6 +582,19 @@ def linux_deb(ver, arch, dist, notices):
     return deb
 
 
+def cargo_features():
+    """`--features` arguments for the build and the lists of its crates."""
+    features = os.environ.get("TEXT3_CARGO_FEATURES", "")
+    return ["--features", features] if features else []
+
+
+def shipped_lists(notices, sbom, host):
+    """Third-party notices and the SBOM of what was built."""
+    features = cargo_features()
+    run(sys.executable, "scripts/third-party-notices.py", notices, *features)
+    run(sys.executable, "scripts/sbom.py", sbom, "--target", host, *features)
+
+
 def main():
     build = "--no-build" not in sys.argv[1:]
     ver = version()
@@ -600,7 +617,7 @@ def main():
         )
     else:
         if build:
-            run("cargo", "build", "--release", "--locked", "-p", "text3-app")
+            run("cargo", "build", "--release", "--locked", "-p", "text3-app", *cargo_features())
         exe = "text3.exe" if system == "windows" else "text3"
         shutil.copy2(os.path.join(ROOT, "target", "release", exe), os.path.join(stage, exe))
         # Bundled editor fonts with their licences (#176); macOS has them in
@@ -610,7 +627,6 @@ def main():
     for doc in DOCS:
         shutil.copy2(os.path.join(ROOT, doc), os.path.join(stage, doc))
     notices = os.path.join(stage, "THIRD_PARTY_NOTICES.md")
-    run(sys.executable, "scripts/third-party-notices.py", notices)
     # Software bill of materials for this platform's build, next to the
     # packages (CycloneDX JSON).
     host = next(
@@ -621,7 +637,7 @@ def main():
         if line.startswith("host:")
     )
     sbom = os.path.join(dist, name + ".cdx.json")
-    run(sys.executable, "scripts/sbom.py", sbom, "--target", host)
+    shipped_lists(notices, sbom, host)
     checksum(sbom)
 
     # Installer first, from the stage without the portable marker.

@@ -1187,6 +1187,7 @@ extension-command-done = { $name } – terminat.
 extension-command-failed = { $name } nu a rulat: { $reason }. Textul dvs. nu a fost modificat.
 extension-command-message = { $name } nu a modificat nimic. Mesajul extensiei: { $message }
 extension-command-stale = Fila sau textul s-a schimbat în timp ce rula { $name }. Textul dvs. nu a fost modificat.
+extension-command-dialog = O casetă de dialog era deschisă când s-a încheiat { $name }. Textul dvs. nu a fost modificat.
 extension-reason-limit = are nevoie de mai mult timp sau memorie decât poate folosi o extensie
 extension-reason-input = textul depășește { $max } MB
 extension-reason-result = rezultatul este prea mare
@@ -1194,6 +1195,7 @@ extension-reason-code = codul nu a putut fi rulat
 extension-reason-changed = fișierele s-au schimbat; alegeți din nou
 extension-reason-encoding = acest fișier nu este UTF-8
 extension-reason-cancelled = a fost anulată
+extension-reason-gone = extensia a fost dezactivată sau eliminată
 extension-turned-off = Extensia „{ $name }” a fost dezactivată după ce a atins o limită de trei ori. O puteți activa în Setări › Extensii.
 extension-install-code = Conține cod: { $count ->
         [one] 1 comandă de text
