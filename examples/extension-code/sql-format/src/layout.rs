@@ -5,8 +5,8 @@
 //! nothing. Only queries are laid out; every other statement keeps its
 //! white space. Nesting is a list, not recursion.
 
-use crate::lex::{Kind, Token};
-use crate::{LineEnding, Options};
+use crate::lex::{Bits, Kind, Lexed, Token};
+use crate::{LineEnding, Options, client};
 
 /// Lines are not indented further than this many levels.
 const DEEPEST: usize = 16;
@@ -37,19 +37,20 @@ enum Frame {
     /// A query: a statement or a subquery. `level` is where its clauses
     /// start, `close` where its `)` goes.
     Query {
-        level: usize,
-        close: usize,
+        level: u32,
+        close: u32,
         clause: Clause,
         between: bool,
     },
-    /// Parentheses that hold no query: nothing inside breaks.
-    Paren,
+    /// Parentheses that hold no query, this many inside each other: nothing
+    /// in them breaks.
+    Paren(u32),
     /// `CASE`, on a line at `level`.
-    Case { level: usize },
+    Case { level: u32 },
 }
 
 impl Frame {
-    fn query(level: usize, close: usize) -> Self {
+    fn query(level: u32, close: u32) -> Self {
         Self::Query {
             level,
             close,
@@ -62,26 +63,49 @@ impl Frame {
 struct Writer<'a> {
     source: &'a str,
     tokens: &'a [Token],
+    kept: &'a Bits,
+    inner: &'a Bits,
+    open: &'a Bits,
+    client: &'a Bits,
+    /// Where the line being written starts, and whether it is so far a `GO`
+    /// or `/` that a new line would leave alone.
+    line_start: usize,
+    bare: bool,
     newline: &'static str,
     width: usize,
     limit: usize,
     out: String,
     /// The level of the line being written.
-    level: usize,
+    level: u32,
     stack: Vec<Frame>,
     /// The level of a line that the next code token starts.
-    pending: Option<usize>,
+    pending: Option<u32>,
     /// The last code tokens, newest first.
     before: [&'a str; 2],
 }
 
-pub(crate) fn lay_out(source: &str, tokens: &[Token], options: Options) -> Result<String, String> {
+pub(crate) fn lay_out(
+    mut out: String,
+    source: &str,
+    lexed: &Lexed,
+    options: Options,
+) -> Result<String, String> {
+    let tokens = lexed.tokens.as_slice();
     let (Some(first), Some(last)) = (tokens.first(), tokens.last()) else {
-        return Ok(source.to_string());
+        out.push_str(source);
+        return Ok(out);
     };
+    out.reserve(source.len() + source.len() / 4);
+    out.push_str(&source[..first.start as usize]);
     let mut writer = Writer {
         source,
         tokens,
+        kept: &lexed.kept,
+        inner: &lexed.inner,
+        open: &lexed.open,
+        client: &lexed.client,
+        line_start: 0,
+        bare: false,
         newline: match options.line_ending {
             LineEnding::Lf => "\n",
             LineEnding::CrLf => "\r\n",
@@ -89,19 +113,19 @@ pub(crate) fn lay_out(source: &str, tokens: &[Token], options: Options) -> Resul
         },
         width: options.tab_width.clamp(1, 16) as usize,
         limit: source.len().saturating_mul(8).saturating_add(64 << 10),
-        out: String::with_capacity(source.len() + source.len() / 4),
+        out,
         level: 0,
         stack: Vec::new(),
         pending: None,
         before: [""; 2],
     };
-    writer.out.push_str(&source[..first.start as usize]);
+    writer.line_start = writer.out.len() - first.start as usize;
     let mut start = 0;
     while start < tokens.len() {
         let end = (start..tokens.len())
             .find_map(|i| {
                 let t = tokens[i];
-                if matches!(t.kind, Kind::Separator | Kind::Data) || t.text(source) == ";" {
+                if t.kind == Kind::Data || t.text(source) == ";" {
                     Some(i + 1)
                 } else {
                     (i > start && writer.begins_unannounced(i)).then_some(i)
@@ -150,14 +174,27 @@ impl<'a> Writer<'a> {
             .find(|&n| self.tokens[n].kind != Kind::Comment && self.is_code(n))
     }
 
-    /// A statement that follows one without a `;`: its first word is in
-    /// the first column, where the layout itself writes none of these.
+    fn on_client_line(&self, i: usize) -> bool {
+        let at = self.tokens[i].start as usize;
+        self.client.any(at, at + 1)
+    }
+
+    /// A statement that follows one without a `;`: a line of a client
+    /// program, or what follows one, or a word in the first column that the
+    /// layout itself does not put there.
     fn begins_unannounced(&self, i: usize) -> bool {
-        const WORDS: [&str; 17] = [
-            "alter", "begin", "commit", "create", "declare", "delete", "drop", "exec", "execute",
-            "grant", "if", "insert", "revoke", "rollback", "truncate", "update", "use",
+        const WORDS: [&str; 13] = [
+            "alter", "begin", "commit", "create", "declare", "delete", "drop", "grant", "if",
+            "insert", "revoke", "rollback", "truncate",
         ];
-        self.gap(i).ends_with(['\n', '\r']) && is(self.text(i), &WORDS)
+        let gap = self.gap(i);
+        if breaks(gap) == 0 {
+            return false;
+        }
+        let word = self.text(i);
+        self.on_client_line(i)
+            || self.on_client_line(i - 1)
+            || (gap.ends_with(['\n', '\r']) && (is(word, &WORDS) || is(word, &["update"])))
     }
 
     fn word_after(&self, i: usize) -> &'a str {
@@ -218,12 +255,12 @@ impl<'a> Writer<'a> {
         while at < from.unwrap_or(end) {
             // After a line comment the break is part of the gap.
             if at > 0 {
-                self.out.push_str(self.gap(at));
+                self.keep(self.gap(at));
             }
-            self.out.push_str(self.text(at));
+            self.push(self.text(at), self.tokens[at].kind);
             at += 1;
         }
-        if from.is_some() && at > 0 {
+        if from.is_some() {
             self.pending = Some(0);
         }
         while at < end {
@@ -247,73 +284,123 @@ impl<'a> Writer<'a> {
         Ok(())
     }
 
+    /// White space as it was.
+    fn keep(&mut self, gap: &str) {
+        self.out.push_str(gap);
+        if let Some(last) = gap.rfind(['\n', '\r']) {
+            self.line_start = self.out.len() - (gap.len() - last - 1);
+        }
+    }
+
+    /// The piece `text`, and what its line is now.
+    fn push(&mut self, text: &str, kind: Kind) {
+        let first = self.out[self.line_start..].trim().is_empty();
+        self.out.push_str(text);
+        if first {
+            self.bare = client::ends_batch(text);
+        } else if !matches!(kind, Kind::Comment | Kind::Line) {
+            self.bare &= text.bytes().all(|b| b.is_ascii_digit() || b == b';');
+        }
+    }
+
     /// Writes token `i`. `want` starts a line before it; `next` is where a
     /// comment on its own line goes.
-    fn write(&mut self, i: usize, want: Option<usize>, next: Option<usize>) {
+    fn write(&mut self, i: usize, want: Option<u32>, next: Option<u32>) {
         let token = self.tokens[i];
         let text = self.text(i);
-        if token.kind == Kind::Data {
-            self.out.push_str(text);
+        if i == 0 || token.kind == Kind::Data {
+            self.push(text, token.kind);
             return;
         }
-        if i > 0 {
-            let gap = self.gap(i);
-            let previous = self.tokens[i - 1];
-            let previous_text = self.text(i - 1);
-            let comment = |kind| matches!(kind, Kind::Comment | Kind::Line | Kind::Separator);
-            let line = matches!(previous.kind, Kind::Line | Kind::Separator | Kind::Data);
-            // Strings on two lines are one string; on one line, two.
-            let quoted = |n: usize| {
-                self.tokens[n].kind == Kind::Quoted
+        let gap = self.gap(i);
+        let previous = self.tokens[i - 1];
+        // A line that is kept keeps its beginning and its end.
+        if self
+            .kept
+            .any(previous.end as usize - 1, token.start as usize + 1)
+        {
+            self.keep(gap);
+            self.push(text, token.kind);
+            return;
+        }
+        let previous_text = self.text(i - 1);
+        let comment = |kind| matches!(kind, Kind::Comment | Kind::Line);
+        let line = matches!(previous.kind, Kind::Line | Kind::Data);
+        // Strings on two lines are one string; on one line, two.
+        let quoted = |n: usize| {
+            self.tokens[n].kind == Kind::Quoted
                     // Or a prefix that touches one: N'...', _utf8'...'.
                     || (self.text(n).ends_with(|c: char| c.is_ascii_alphanumeric() || c == '&')
                         && self.tokens.get(n + 1).is_some_and(|q| {
                             q.kind == Kind::Quoted && q.start == self.tokens[n].end
                         }))
-            };
-            let kept = breaks(gap) > 0
-                && (comment(token.kind)
-                    || previous.kind == Kind::Comment
-                    || (previous.kind == Kind::Quoted && quoted(i)));
-            let joins_nothing = matches!(previous_text, "," | ";" | "(" | ")" | "*")
-                || matches!(previous.kind, Kind::Quoted | Kind::Comment)
-                || text == ")";
-            let allowed = want.filter(|_| !gap.is_empty() || joins_nothing);
-            if line || kept || allowed.is_some() {
-                let level = allowed
-                    .or(if comment(token.kind) { next } else { want })
-                    .unwrap_or(self.level);
-                let blank = breaks(gap) > 1 && previous_text != "(" && text != ")";
-                self.line(level, blank, token.kind == Kind::Separator);
-            } else if !gap.is_empty()
-                || (previous_text == "," && !matches!(text, ")" | ",") && !comment(token.kind))
-            {
-                self.out.push(' ');
-            }
+        };
+        let had_break = breaks(gap) > 0;
+        // After a `#` or `--` the line ends where it did.
+        let open = self
+            .open
+            .any(previous.end as usize - 1, previous.end as usize);
+        let kept = had_break
+            && (open
+                || comment(token.kind)
+                || previous.kind == Kind::Comment
+                || (previous.kind == Kind::Quoted && quoted(i))
+                // SQL*Plus and others have a SET of their own.
+                || is(text, &["set"]));
+        let joins_nothing = matches!(previous_text, "," | ";" | "(" | ")" | "*")
+            || matches!(previous.kind, Kind::Quoted | Kind::Comment)
+            || text == ")";
+        // Where one reading sees two pieces, another may see one.
+        let apart = !gap.is_empty()
+            || !self
+                .inner
+                .any(token.start as usize, token.start as usize + 1);
+        // No line may come to look like a command, or leave a `GO` alone.
+        let harmless = had_break
+            || !(open
+                || self.bare
+                || client::is_command(text)
+                || (text.starts_with(['/', '!']) && !comment(token.kind)));
+        let allowed = want.filter(|_| (!gap.is_empty() || joins_nothing) && apart && harmless);
+        if line || kept || allowed.is_some() {
+            let level = allowed
+                .or(if comment(token.kind) { next } else { want })
+                .unwrap_or(self.level);
+            let blank = breaks(gap) > 1 && previous_text != "(" && text != ")";
+            self.line(level, blank);
+        } else if !gap.is_empty()
+            || (previous_text == "," && apart && !matches!(text, ")" | ",") && !comment(token.kind))
+        {
+            self.out.push(' ');
         }
-        self.out.push_str(text);
+        self.push(text, token.kind);
     }
 
-    fn line(&mut self, level: usize, blank: bool, first_column: bool) {
+    fn line(&mut self, level: u32, blank: bool) {
         if blank {
             self.out.push_str(self.newline);
         }
         self.out.push_str(self.newline);
-        if !first_column {
-            let spaces = level.min(DEEPEST) * self.width;
-            self.out.extend(std::iter::repeat_n(' ', spaces));
-        }
+        self.line_start = self.out.len();
+        let spaces = (level as usize).min(DEEPEST) * self.width;
+        self.out.extend(std::iter::repeat_n(' ', spaces));
         self.level = level;
     }
 
     /// Where a new line starts before code token `i`, and what the token
     /// does to the query.
-    fn wanted(&mut self, i: usize) -> Option<usize> {
+    fn wanted(&mut self, i: usize) -> Option<u32> {
         let pending = self.pending.take();
         let text = self.text(i);
         if text == ")" {
             while matches!(self.stack.last(), Some(Frame::Case { .. })) {
                 self.stack.pop();
+            }
+            if let Some(Frame::Paren(count)) = self.stack.last_mut()
+                && *count > 1
+            {
+                *count -= 1;
+                return pending;
             }
             // The statement's own frame stays.
             if self.stack.len() == 1 {
@@ -337,10 +424,10 @@ impl<'a> Writer<'a> {
             Some(Frame::Case { level }) => {
                 let level = *level;
                 if is(text, &["when", "else"]) {
-                    Some(level + 2)
+                    Some(level + 1)
                 } else if is(text, &["end"]) {
                     self.stack.pop();
-                    Some(level + 1)
+                    Some(level)
                 } else {
                     pending
                 }
@@ -351,7 +438,7 @@ impl<'a> Writer<'a> {
     }
 
     /// The part of [`Self::wanted`] for the words of a query.
-    fn keyword(&mut self, i: usize) -> Option<usize> {
+    fn keyword(&mut self, i: usize) -> Option<u32> {
         const JOINS: [&str; 7] = [
             "natural", "inner", "left", "right", "full", "cross", "outer",
         ];
@@ -453,7 +540,11 @@ impl<'a> Writer<'a> {
                 self.stack.push(Frame::query(level, self.level));
                 self.pending = Some(level);
             } else {
-                self.stack.push(Frame::Paren);
+                if let Some(Frame::Paren(count)) = self.stack.last_mut() {
+                    *count += 1;
+                } else {
+                    self.stack.push(Frame::Paren(1));
+                }
             }
         } else if text == ","
             && let Some(Frame::Query { level, clause, .. }) = self.stack.last()

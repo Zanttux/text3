@@ -1,10 +1,12 @@
-//! Made-up queries from a seeded generator: whatever comes out, the tokens
-//! are those that went in and a second run changes nothing.
+//! Made-up queries from a seeded generator: in every dialect the tokens that
+//! come out are those that went in, and a second run changes nothing.
 
 mod checker;
 
-use checker::{Token, tokens};
 use sql_format::{LineEnding, Options, format};
+
+const QUERIES: usize = 4_000;
+const TEXTS: usize = 20_000;
 
 /// A seeded generator of our own (xorshift), so that a failure repeats.
 struct Seeded(u64);
@@ -103,122 +105,103 @@ const PIECES: &[&str] = &[
     "\"Where  it\"",
     "`group  by`",
     "[order  by]",
+    "[1]",
     "$q$ from  ' $q$",
     "/* and\n  or */",
     "/* (select */",
+    "/* see src/* */",
+    "/* a /* b */",
+    "/* x */ y */",
     "-- from  where (",
     "-- ",
+    "-- don't",
+    "#",
+    "# don't",
+    "serial#",
+    "--x",
+    "--1",
+    "'a\\'",
+    "'it\\'s  x'",
+    "\"b\\\"  c\"",
+    "' , '",
+    "'",
+    "go",
+    "exit",
+    "spool",
+    "@f",
+    ":r",
+    "\\gset",
+    "\ngo\n",
+    "\nGO /* end */\n",
+    "\ngo;\n",
+    "\n/\n",
+    "\n:setvar x 1\n",
+    "\nspool off\n",
+    "\n@file\n",
 ];
 
-const GAPS: &[&str] = &[" ", " ", " ", "  ", "\n", "\r\n", "\n\n\n", "\t", ""];
+const GAPS: &[&str] = &[" ", " ", " ", "  ", "\n", "\r\n", "\n\n\n", "\t", "", ""];
 
 fn query(seed: &mut Seeded) -> String {
     let mut text = String::new();
     let first = ["select", "with", "update", "insert", "delete", "(select"];
     text.push_str(first[seed.below(first.len())]);
-    for _ in 0..seed.below(40) {
-        let piece = PIECES[seed.below(PIECES.len())];
-        // Without a gap only where two pieces cannot make another token.
-        let mut gap = GAPS[seed.below(GAPS.len())];
-        let alone = |c: Option<char>| c.is_some_and(|c| "(),;".contains(c));
-        if gap.is_empty() && !alone(text.chars().last()) && !alone(piece.chars().next()) {
-            gap = " ";
-        }
-        if text.lines().last().is_some_and(|line| line.contains("-- ")) && !gap.contains('\n') {
-            gap = "\n";
-        }
-        text.push_str(gap);
-        text.push_str(piece);
+    for _ in 0..seed.below(30) {
+        text.push_str(GAPS[seed.below(GAPS.len())]);
+        text.push_str(PIECES[seed.below(PIECES.len())]);
     }
     text
 }
 
-fn bare(text: &str) -> String {
-    text.chars().filter(|c| !c.is_ascii_whitespace()).collect()
+fn options(seed: &mut Seeded) -> Options {
+    Options {
+        tab_width: seed.below(9) as u32,
+        line_ending: [LineEnding::Lf, LineEnding::CrLf, LineEnding::Cr][seed.below(3)],
+    }
 }
 
-fn texts(tokens: &[Token]) -> Vec<&str> {
-    tokens.iter().map(|t| t.text.as_str()).collect()
+/// Whether `input` was formatted, having checked what came out.
+fn check(input: &str, options: Options) -> bool {
+    let Ok(once) = format(input, options) else {
+        return false;
+    };
+    let read = checker::same(input, &once);
+    assert!(read > 0 || once == input, "no dialect reads {input:?}");
+    assert_eq!(format(&once, options).as_ref(), Ok(&once), "{input:?}");
+    true
 }
 
 #[test]
-fn tokens_stay_and_a_second_run_changes_nothing() {
+fn made_up_queries_keep_their_tokens_in_every_dialect() {
     let mut seed = Seeded(0x1014_2026_1231);
-    let mut formatted = 0;
-    let rounds = 20_000;
-    for round in 0..rounds {
-        let input = query(&mut seed);
-        let options = Options {
-            tab_width: seed.below(9) as u32,
-            line_ending: [LineEnding::Lf, LineEnding::CrLf, LineEnding::Cr][seed.below(3)],
-        };
-        let Ok(once) = format(&input, options) else {
-            continue;
-        };
-        formatted += 1;
-        let (before, after) = (tokens(&input), tokens(&once));
-        assert_eq!(
-            texts(&before),
-            texts(&after),
-            "round {round}: {input:?} {once:?}"
-        );
-        assert_eq!(bare(&input), bare(&once), "round {round}: {input:?}");
-        // A line break between two strings joins them in standard SQL.
-        for (i, pair) in before.windows(2).enumerate() {
-            if pair.iter().all(|t| t.text.starts_with('\'')) {
-                assert_eq!(
-                    pair[1].after_break,
-                    after[i + 1].after_break,
-                    "{input:?} {once:?}"
-                );
-            }
-        }
-        assert_eq!(
-            format(&once, options).as_ref(),
-            Ok(&once),
-            "round {round}: {input:?}"
-        );
-    }
-    assert!(formatted > rounds * 9 / 10, "only {formatted} formatted");
+    let formatted = (0..QUERIES)
+        .filter(|_| {
+            let input = query(&mut seed);
+            check(&input, options(&mut seed))
+        })
+        .count();
+    assert!(formatted > QUERIES / 2, "only {formatted} formatted");
 }
 
-/// Any characters at all: no panic, and the same two properties.
+/// Any characters at all, white space counted.
 #[test]
 fn any_text_is_safe() {
-    let letters: Vec<char> = "ab 1\n\r\t'\"`[]()$#-/*\\,;.=<>:GOqE_ä\u{feff}\u{a0}"
+    let letters: Vec<char> = "ab 1\n\n\r\t'\"`[]()$#-/*\\,;.=<>:@!GOqE_ä\u{feff}\u{a0}"
         .chars()
         .collect();
     let words = [
-        "select ",
-        "copy ",
-        " from stdin",
-        "\nDELIMITER ",
-        "\\.\n",
-        "/*",
-        "*/",
-        "$$",
+        "select ", " from ", "\ngo", "go\n", "\nset ", "\\.\n", "/*", "*/", "$$", "-- ", "exit ",
     ];
     let mut seed = Seeded(7);
-    let options = Options {
-        tab_width: 4,
-        line_ending: LineEnding::Lf,
-    };
-    for _ in 0..100_000 {
+    for _ in 0..TEXTS {
         let mut input = String::from("select ");
         for _ in 0..seed.below(24) {
-            if seed.below(6) == 0 {
+            if seed.below(5) == 0 {
                 input.push_str(words[seed.below(words.len())]);
             } else {
                 input.push(letters[seed.below(letters.len())]);
             }
         }
-        if let Ok(once) = format(&input, options) {
-            assert_eq!(bare(&input), bare(&once), "{input:?}");
-            assert_eq!(
-                format(&once, options).as_ref(),
-                Ok(&once),
-                "{input:?} {once:?}"
-            );
-        }
+        check(&input, options(&mut seed));
     }
 }

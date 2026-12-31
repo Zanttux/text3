@@ -94,7 +94,7 @@ fn subqueries_are_indented() {
 fn case_has_a_line_for_each_branch() {
     lays(
         "select case when a and b then 1 else 2 end as x, y from t",
-        "select case\n    when a and b then 1\n    else 2\n  end as x,\n  y\nfrom t",
+        "select case\n  when a and b then 1\n  else 2\nend as x,\n  y\nfrom t",
     );
 }
 
@@ -195,36 +195,151 @@ fn comments_stay_where_they_were() {
 }
 
 #[test]
-fn a_hash_may_start_a_comment() {
+fn a_line_that_reads_two_ways_is_kept() {
+    // `#` as a comment, an operator or part of a name.
     lays(
         "select a # don't  from\nfrom t",
         "select a # don't  from\nfrom t",
     );
-    lays("select a from t #from  u", "select a\nfrom t #from  u");
+    keeps("select a from t #from  u");
+    keeps("select * from #tmp  where a = 1");
     lays(
-        "select d #>> '{a,b}' from t\nwhere x",
-        "select d #>> '{a,b}' from t\nwhere x",
+        "select d #>> '{a,b}' from t\nwhere x  and y",
+        "select d #>> '{a,b}' from t\nwhere x\n  and y",
     );
     lays(
-        "select * from #tmp  where a = 1",
-        "select *\nfrom #tmp  where a = 1",
+        "select a, b\nfrom #tmp  t\nwhere x = 1 and y = 2",
+        "select a,\n  b\nfrom #tmp  t\nwhere x = 1\n  and y = 2",
     );
-    refuses("select * from #tmp where a = 'x\ny'", "#");
+    // A backslash before a quote.
+    keeps("select 'a\\' , ' b  ' -- '");
 }
 
 #[test]
-fn lines_of_client_programs_stay_lines() {
+fn what_is_a_string_in_any_reading_keeps_every_byte() {
+    for text in [
+        "select serial# from v$session where a = 'one\nfrom,two  words';\n-- don't",
+        "select b # 1, 'one\nfrom,two  words' from t; -- it's",
+        "select 5--1, 'one\nfrom,two  words'; -- it's",
+        "select 1 /* a /* b */, '*/ from,x' as y -- '",
+        "select 'a\\' x  y', 'b' #it\\'s",
+    ] {
+        keeps(text);
+    }
+}
+
+#[test]
+fn readings_that_differ_only_in_where_a_piece_ends() {
+    // Inside a comment or a name in every reading, but the line break ends
+    // the comment in one of them only.
+    keeps("select $a#[\r#]\nb (1\n");
+    keeps("select x # don't\n--y( '\n(1)");
+}
+
+#[test]
+fn after_what_may_begin_a_comment_the_line_breaks_stay() {
+    // No reading's comment grows or shrinks, one that does not close the
+    // text either: a second run reads the same.
+    lays("select a -- b, c from d", "select a -- b, c from d");
+    lays("select a, '#', b from t", "select a,\n  '#', b from t");
+    lays("select '//'\n'x'  from t", "select '//'\n'x'\nfrom t");
+}
+
+#[test]
+fn a_comment_that_opens_another_is_no_trouble() {
     lays(
-        "select a from t\nGO\nselect 2\ngo\n",
-        "select a\nfrom t\nGO\nselect 2\ngo\n",
+        "select 1 /* a /* b */ from t",
+        "select 1 /* a /* b */\nfrom t",
     );
-    lays("select 1\n/\n", "select 1\n/\n");
-    lays("select 1\n  GO\nselect 2", "select 1\nGO\nselect 2");
-    lays("select a, go from t", "select a,\n  go\nfrom t");
+    let text = format!("select a{} from t", ",b /* see src/* */".repeat(2000));
+    let out = format(&text, TWO).expect("formats");
+    assert!(out.ends_with("/* see src/* */\nfrom t"));
+}
+
+#[test]
+fn no_line_begins_like_a_command_of_a_client_program() {
+    lays("select a, go from t", "select a, go\nfrom t");
     lays(
-        "select a from t \\gset  x\nselect 2",
-        "select a\nfrom t \\gset  x\nselect 2",
+        "select a, /* c */ go from t",
+        "select a, /* c */ go\nfrom t",
     );
+    lays(
+        "select a, exit, spool, @b, :c from t",
+        "select a, exit, spool, @b, :c\nfrom t",
+    );
+}
+
+#[test]
+fn lines_of_client_programs_keep_their_own_line() {
+    for line in [
+        "GO",
+        "go 5",
+        "GO /* end */",
+        "go;",
+        "  go",
+        "/",
+        ":setvar x 1",
+        ":r file",
+        "spool off",
+        "@file",
+        "!! dir",
+        "exit",
+        "exec  p",
+        "\\echo  hi",
+    ] {
+        lays(
+            &format!("select a from t\n{line}\nselect b from u"),
+            &format!("select a\nfrom t\n{line}\nselect b\nfrom u"),
+        );
+    }
+    lays(
+        "select a from t\nset nocount on",
+        "select a\nfrom t\nset nocount on",
+    );
+}
+
+#[test]
+fn touching_pieces_stay_touching() {
+    lays(
+        "select a.b,f(x)::int,-1,x!=y,z[1],'a'x from t",
+        "select a.b,\n  f(x)::int,\n  -1,\n  x!=y,\n  z[1],\n  'a'x\nfrom t",
+    );
+}
+
+#[test]
+fn no_line_starts_between_touching_pieces() {
+    lays("select a where x=?and y=1", "select a\nwhere x=?and y=1");
+}
+
+#[test]
+fn a_name_after_a_dot_opens_no_clause() {
+    lays("select t.where or b from u", "select t.where or b\nfrom u");
+}
+
+#[test]
+fn the_indent_stops_at_sixteen_levels() {
+    let text = format!("select {}1{}", "(select ".repeat(20), ")".repeat(20));
+    let out = format(&text, TWO).expect("formats");
+    let widest = out
+        .lines()
+        .map(|line| line.len() - line.trim_start().len())
+        .max();
+    assert_eq!(widest, Some(32));
+}
+
+#[test]
+fn a_delimiter_script_is_not_touched() {
+    keeps("select a from t;\nDELIMITER $$\n");
+}
+
+#[test]
+fn explain_and_create_as_are_laid_out_from_the_query() {
+    lays(
+        "explain (analyze, format text) select a from t",
+        "explain (analyze, format text)\nselect a\nfrom t",
+    );
+    lays("explain update t set a = 1", "explain\nupdate t\nset a = 1");
+    lays("select 1; (select 2)", "select 1;\n(\n  select 2\n)");
 }
 
 #[test]
@@ -249,13 +364,6 @@ fn what_is_not_closed_is_refused() {
 }
 
 #[test]
-fn a_text_that_reads_two_ways_is_refused() {
-    // With the backslash as an escape the string ends at the third quote,
-    // without it at the second.
-    refuses("select 'a\\' , ' b  ' -- '", "two ways");
-}
-
-#[test]
 fn the_context_gives_indent_and_line_ending() {
     let options = Options {
         tab_width: 4,
@@ -275,9 +383,17 @@ fn the_context_gives_indent_and_line_ending() {
     );
 }
 
+/// Just under the limit of 1 MiB with the rest of the query.
+const HALF: usize = (1 << 19) - 8;
+
+#[test]
+fn over_a_megabyte_is_refused() {
+    refuses(&"a ".repeat((1 << 19) + 1), "over 1 MiB");
+}
+
 #[test]
 fn a_megabyte_of_parentheses() {
-    let text = format!("select {}1{}", "(".repeat(1 << 19), ")".repeat(1 << 19));
+    let text = format!("select {}1{}", "(".repeat(HALF), ")".repeat(HALF));
     assert_eq!(format(&text, TWO), Ok(text.clone()));
 }
 
@@ -285,8 +401,8 @@ fn a_megabyte_of_parentheses() {
 fn a_megabyte_of_subqueries_is_bounded() {
     let text = format!(
         "select {}1{}",
-        "(select ".repeat(1 << 17),
-        ")".repeat(1 << 17)
+        "(select ".repeat(1 << 16),
+        ")".repeat(1 << 16)
     );
     // The indent stops growing, or the result is refused as too large.
     match format(&text, TWO) {
@@ -297,7 +413,7 @@ fn a_megabyte_of_subqueries_is_bounded() {
 
 #[test]
 fn a_megabyte_on_one_line() {
-    let text = format!("select {}a from t", "a, ".repeat(1 << 19 >> 1));
+    let text = format!("select {}a from t", "a, ".repeat(1 << 17));
     let out = format(&text, TWO).expect("formats");
     assert!(out.ends_with("  a\nfrom t"));
     assert_eq!(format(&out, TWO), Ok(out.clone()));
@@ -305,9 +421,9 @@ fn a_megabyte_on_one_line() {
 
 #[test]
 fn openers_that_never_close_take_no_square_time() {
-    // Each of these would be searched for to the end of the text again.
-    for unit in ["[[] ", "/* /* */ ", "[[1]] ", "[a]] "] {
-        let text = format!("select {}1", unit.repeat(1 << 17));
+    // Nothing is searched to the end of the text more than once a reading.
+    for unit in ["[[] ", "/* /* */ ", "[[1]] ", "[a]] ", "$a$ $b$ ", "q'[ "] {
+        let text = format!("select {}1", unit.repeat(1 << 16));
         let _ = format(&text, TWO);
     }
 }

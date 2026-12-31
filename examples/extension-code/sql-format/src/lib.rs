@@ -6,6 +6,8 @@
 
 #![deny(unsafe_code)]
 
+#[forbid(unsafe_code)]
+mod client;
 pub mod glue;
 #[forbid(unsafe_code)]
 mod layout;
@@ -27,15 +29,27 @@ pub struct Options {
     pub line_ending: LineEnding,
 }
 
+/// The largest text taken, so that the worst one fits in the module's memory.
+const MAX_INPUT: usize = 1 << 20;
+
 /// `text` laid out, or why it cannot be.
 pub fn format(text: &str, options: Options) -> Result<String, String> {
+    format_after(String::new(), text, options)
+}
+
+/// `out` with `text` laid out after it.
+fn format_after(mut out: String, text: &str, options: Options) -> Result<String, String> {
+    if text.len() > MAX_INPUT {
+        return Err("The text is over 1 MiB: format a smaller part.".to_string());
+    }
     // The `mysql` client's DELIMITER makes the text a script of lines.
     let delimiter = |line: &str| {
         line.get(..10)
             .is_some_and(|start| start.eq_ignore_ascii_case("delimiter "))
     };
     if text.split(['\n', '\r']).any(delimiter) {
-        return Ok(text.to_string());
+        out.push_str(text);
+        return Ok(out);
     }
-    layout::lay_out(text, &lex::tokens(text)?, options)
+    layout::lay_out(out, text, &lex::lex(text)?, options)
 }

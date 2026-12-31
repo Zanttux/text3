@@ -6,28 +6,25 @@
 
 #![allow(unsafe_code)]
 
-use crate::{LineEnding, Options, format};
+use crate::{LineEnding, Options, format_after};
 
 /// The one command, `command.1` of the package.
 const FORMAT_SQL: i32 = 1;
 
 /// The answer to one call: 0 and the new text, or 1 and a message.
 pub fn respond(command: i32, input: &[u8], context: &[u8]) -> Vec<u8> {
+    // The 0 goes first, so that the text is not copied behind it.
     let result = if command != FORMAT_SQL {
         Err("Unknown command.".to_string())
     } else {
         std::str::from_utf8(input)
             .map_err(|_| "The text is not UTF-8.".to_string())
-            .and_then(|text| format(text, options(context)))
+            .and_then(|text| format_after("\0".to_string(), text, options(context)))
     };
-    let (kind, text) = match result {
-        Ok(text) => (0, text),
-        Err(message) => (1, message),
-    };
-    let mut answer = Vec::with_capacity(text.len() + 1);
-    answer.push(kind);
-    answer.extend_from_slice(text.as_bytes());
-    answer
+    match result {
+        Ok(answer) => answer.into_bytes(),
+        Err(message) => [&[1], message.as_bytes()].concat(),
+    }
 }
 
 /// The `key=value` lines of the context; defaults for what is missing.

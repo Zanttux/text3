@@ -22,3 +22,7 @@ panic = "abort"
 strip = true
 
 [workspace]
+
+# The tests run megabytes through every reading.
+[profile.dev]
+opt-level = 2
