@@ -28,6 +28,9 @@ mkdir -p "$work" target/dist
 cp -R "$app" "$work/"
 app="$work/Text³.app"
 cp "$TEXT3_MAS_PROFILE" "$app/Contents/embedded.provisionprofile"
+# The license texts that the other packages have next to the app.
+cp LICENSE "$app/Contents/Resources/"
+python3 scripts/third-party-notices.py "$app/Contents/Resources/THIRD_PARTY_NOTICES.md" --features store
 # The store app has its own identity (io.github.zanttux.text3, docs/APP_STORE.md);
 # the Developer ID download keeps the earlier versions' id so upgrades keep their settings.
 plist="$app/Contents/Info.plist"
