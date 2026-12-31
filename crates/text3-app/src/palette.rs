@@ -46,6 +46,9 @@ pub enum Mode {
     RecipeStep,
     /// Name for saving the last actions as a recipe (#957).
     RecipeSave,
+    /// Pick a text command of an extension to run (#1211).
+    #[cfg(feature = "extension-code")]
+    ExtensionCommands,
 }
 
 /// One runnable entry as shown in the palette.
@@ -340,9 +343,21 @@ impl Palette {
                                             ui.horizontal(|ui| {
                                                 let color =
                                                     if e.enabled { p.text } else { p.muted };
-                                                ui.label(
+                                                let label = egui::Label::new(
                                                     egui::RichText::new(&e.label).color(color),
                                                 );
+                                                // A command of an extension
+                                                // (#1211) has a long name: on
+                                                // two lines, so that it never
+                                                // pushes the list out of a
+                                                // narrow window.
+                                                if cfg!(feature = "extension-code")
+                                                    && e.shortcut.is_empty()
+                                                {
+                                                    ui.add(label.wrap());
+                                                } else {
+                                                    ui.add(label);
+                                                }
                                                 ui.with_layout(
                                                     egui::Layout::right_to_left(
                                                         egui::Align::Center,

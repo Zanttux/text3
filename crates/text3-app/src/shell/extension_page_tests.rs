@@ -521,10 +521,14 @@ fn a_package_with_commands_says_so_on_the_page() {
     std::fs::write(d.join("code/commands.wasm"), b"\0asm\x01\0\0\0").unwrap();
     let update = h.open();
     let hash = text3_app::extinstall::hash_folder(&d).unwrap();
-    let lines = "Languages: 1, themes: 1, recipes: 1\n\
-                 This version of Text³ does not run extension code, so its commands are \
-                 not available.\n\
-                 Commands: “Shout”";
+    #[cfg(not(feature = "extension-code"))]
+    let code = "This version of Text³ does not run extension code, so its commands are \
+                not available.";
+    #[cfg(feature = "extension-code")]
+    let code = "It contains code: 1 text command. The code gets only the text you run it \
+                on and a few facts about it (language, line ending, tab width). It has no \
+                access to your files or the network.";
+    let lines = format!("Languages: 1, themes: 1, recipes: 1\n{code}\nCommands: “Shout”");
     let (_, row) = find(&update, Role::CheckBox, "Demo");
     assert_eq!(
         row.description().unwrap(),
@@ -534,7 +538,7 @@ fn a_package_with_commands_says_so_on_the_page() {
     assert_eq!(h.languages(), ["Lang-demo"], "the data works");
     let update = h.click(Role::CheckBox, "Demo");
     let (_, row) = find(&update, Role::CheckBox, "Demo");
-    assert!(row.description().unwrap().contains(lines), "still said");
+    assert!(row.description().unwrap().contains(&lines), "still said");
 
     // A module that is gone is said on the row.
     std::fs::remove_file(d.join("code/commands.wasm")).unwrap();

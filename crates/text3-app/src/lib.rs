@@ -22,6 +22,8 @@ pub mod defaults;
 pub mod diskcheck;
 pub mod editor;
 pub mod editorconfig;
+#[cfg(feature = "extension-code")]
+pub mod extcode;
 pub mod extinstall;
 pub mod fileops;
 pub mod filesearch;

@@ -3791,8 +3791,10 @@ dependencies = [
  "text3-language",
  "text3-markdown",
  "text3-platform",
+ "text3-sandbox",
  "text3-tools",
  "ureq",
+ "wat",
  "wgpu",
 ]
 

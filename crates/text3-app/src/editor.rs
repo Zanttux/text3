@@ -1577,6 +1577,16 @@ impl Editor {
         true
     }
 
+    /// [`Self::apply_recipe`] for the result of an extension command,
+    /// which a macro does not record (#1211).
+    #[cfg(feature = "extension-code")]
+    pub fn apply_unrecorded(&mut self, input: &RecipeInput, after: Vec<String>) -> bool {
+        let recording = self.macro_rec.take();
+        let applied = self.apply_recipe(input, after);
+        self.macro_rec = recording;
+        applied
+    }
+
     /// Replace each range with its text in one edit, keeping the results
     /// selected (the whole document when nothing was selected).
     fn apply_each(

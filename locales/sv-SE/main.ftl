@@ -37,6 +37,7 @@ editor-accessible-name = Textredigerare
 button-save = Spara
 button-dont-save = Spara inte
 button-cancel = Avbryt
+button-apply = Verkställ
 button-ok = OK
 button-overwrite = Skriv över
 button-save-as = Spara som…
@@ -1152,6 +1153,26 @@ extension-error-commands = kommandon kräver ”api = 1”, nycklarna ”command
 extension-error-clash = ”{ $name }” används redan; den här lästes inte in
 extension-error-claimed = ”{ $name }” använder filtyper som ett inbyggt språk redan hanterar; den här lästes inte in
 extension-error-more = och { $count } problem till
+tools-run-extension-command = Kör tilläggskommando…
+extension-command-entry = Tillägget ”{ $package }”: { $command }
+extension-command-hint = Välj ett tilläggskommando
+extension-command-none = Inga tilläggskommandon. Installera ett tillägg som har sådana.
+extension-command-done = { $name } är klart.
+extension-command-failed = { $name } kördes inte: { $reason }. Din text ändrades inte.
+extension-command-message = { $name } ändrade ingenting. Meddelande från tillägget: { $message }
+extension-command-stale = Fliken eller texten ändrades medan { $name } kördes. Din text ändrades inte.
+extension-reason-limit = det kräver mer tid eller minne än ett tillägg får använda
+extension-reason-input = texten är större än { $max } MB
+extension-reason-result = resultatet är för stort
+extension-reason-code = koden kunde inte köras
+extension-reason-changed = filerna har ändrats; välj kommandot igen
+extension-reason-encoding = den här filen är inte UTF-8
+extension-reason-cancelled = det avbröts
+extension-turned-off = Tillägget ”{ $name }” stängdes av efter att ha nått en gräns tre gånger. Du kan slå på det i Inställningar › Tillägg.
+extension-install-code = Det innehåller kod: { $count ->
+        [one] 1 textkommando
+       *[other] { $count } textkommandon
+    }. Koden får bara texten du kör den på och några uppgifter om den (språk, radslut, tabbredd). Den har ingen åtkomst till dina filer eller nätverket.
 extension-what-recipe-mb = MB receptfiler
 
 settings-icons = Ikoner

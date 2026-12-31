@@ -17,6 +17,9 @@ use text3_tools::recipe::{MAX_STEPS, RecipeError, RunError, Step, StepFailure};
 pub(super) enum PaletteCmd {
     Menu(MenuAction),
     Recipe(usize),
+    /// The n-th listed command of an extension (#1211).
+    #[cfg(feature = "extension-code")]
+    Extension(usize),
 }
 
 /// A recipe running: which tab and text it started on.
@@ -52,6 +55,9 @@ pub(super) struct Pending {
     pub after: Vec<String>,
     pub name: String,
     pub steps: usize,
+    /// The result of an extension's command, not of a recipe (#1211).
+    #[cfg(feature = "extension-code")]
+    pub command: bool,
 }
 
 impl Shell {
@@ -424,7 +430,8 @@ impl Shell {
 
     /// Run `entry` on the selections, or the whole document.
     pub(super) fn start_recipe(&mut self, entry: &RecipeEntry) {
-        if self.recipe_job.is_some() {
+        // One run at a time, commands of extensions included.
+        if self.recipe_job.is_some() || self.extension_running() {
             return;
         }
         let recipe = match &entry.recipe {
@@ -474,13 +481,31 @@ impl Shell {
             ctx.request_repaint_after(recipes::PROGRESS_AFTER);
             return;
         }
-        let title = self.t("recipe-running", &[("name", run.name.clone().into())]);
+        let name = run.name.clone();
+        if self.running_window(ctx, "text3-recipe-progress", &name, false)
+            && let Some(run) = &self.recipe_job
+        {
+            run.job.cancel();
+        }
+    }
+
+    /// The progress window of a run off the UI thread, "Running {name}…"
+    /// with Cancel; `announce` has screen readers say so. Returns whether
+    /// the run is to be cancelled.
+    pub(super) fn running_window(
+        &self,
+        ctx: &egui::Context,
+        id: &str,
+        name: &str,
+        announce: bool,
+    ) -> bool {
+        let title = self.t("recipe-running", &[("name", name.to_owned().into())]);
         let (cancel_l, close_l) = (self.t("button-cancel", &[]), self.t("window-close", &[]));
         let mut open = true;
         let mut cancel = false;
         crate::floating::window(
             ctx,
-            "text3-recipe-progress",
+            id,
             &title,
             crate::floating::INSPECTOR,
             &mut open,
@@ -489,16 +514,19 @@ impl Shell {
             |ui| {
                 ui.horizontal(|ui| {
                     ui.spinner();
-                    ui.label(&title);
+                    let label = ui.add(egui::Label::new(&title).wrap());
+                    if announce {
+                        ui.ctx().accesskit_node_builder(label.id, |n| {
+                            n.set_live(egui::accesskit::Live::Polite);
+                        });
+                    }
                 });
                 if ui.button(cancel_l).clicked() {
                     cancel = true;
                 }
             },
         );
-        if cancel || !open {
-            run.job.cancel();
-        }
+        cancel || !open
     }
 
     pub(super) fn finish_recipe(&mut self, run: Running, result: Result<Done, Failure>) {
@@ -536,6 +564,8 @@ impl Shell {
                     after,
                     name: run.name,
                     steps,
+                    #[cfg(feature = "extension-code")]
+                    command: false,
                 }),
                 count: lines.len(),
                 lines,

@@ -39,6 +39,7 @@ editor-accessible-name = Éditeur de texte
 button-save = Enregistrer
 button-dont-save = Ne pas enregistrer
 button-cancel = Annuler
+button-apply = Appliquer
 button-ok = OK
 button-overwrite = Remplacer
 button-save-as = Enregistrer sous…
@@ -1177,6 +1178,26 @@ extension-error-commands = les commandes exigent « api = 1 », des clés « com
 extension-error-clash = « { $name } » est déjà utilisé ; celui-ci n’a pas été chargé
 extension-error-claimed = « { $name } » utilise des types de fichier qu’un langage intégré gère déjà ; celui-ci n’a pas été chargé
 extension-error-more = et { $count } autres problèmes
+tools-run-extension-command = Exécuter une commande d’extension…
+extension-command-entry = Extension « { $package } » : { $command }
+extension-command-hint = Choisir une commande d’extension
+extension-command-none = Aucune commande d’extension. Installez une extension qui en a.
+extension-command-done = { $name } : terminé.
+extension-command-failed = { $name } n’a pas été exécutée : { $reason }. Votre texte n’a pas été modifié.
+extension-command-message = { $name } n’a rien modifié. Message de l’extension : { $message }
+extension-command-stale = L’onglet ou le texte a changé pendant l’exécution de { $name }. Votre texte n’a pas été modifié.
+extension-reason-limit = elle demande plus de temps ou de mémoire qu’une extension ne peut en utiliser
+extension-reason-input = le texte dépasse { $max } Mo
+extension-reason-result = son résultat est trop volumineux
+extension-reason-code = son code n’a pas pu être exécuté
+extension-reason-changed = ses fichiers ont changé ; choisissez-la de nouveau
+extension-reason-encoding = ce fichier n’est pas en UTF-8
+extension-reason-cancelled = elle a été annulée
+extension-turned-off = L’extension « { $name } » a été désactivée après avoir atteint trois fois une limite. Vous pouvez la réactiver dans Réglages › Extensions.
+extension-install-code = Elle contient du code : { $count ->
+        [one] 1 commande de texte
+       *[other] { $count } commandes de texte
+    }. Le code ne reçoit que le texte sur lequel vous l’exécutez et quelques informations à son sujet (langage, fin de ligne, largeur de tabulation). Il n’a accès ni à vos fichiers ni au réseau.
 extension-what-recipe-mb = Mo de fichiers de recettes
 
 settings-icons = Icônes

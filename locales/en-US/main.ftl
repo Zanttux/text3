@@ -36,6 +36,7 @@ editor-accessible-name = Text editor
 button-save = Save
 button-dont-save = Don’t Save
 button-cancel = Cancel
+button-apply = Apply
 button-ok = OK
 button-overwrite = Overwrite
 button-save-as = Save As…
@@ -1239,6 +1240,26 @@ extension-error-commands = commands need “api = 1”, keys “command.1” to 
 extension-error-clash = “{ $name }” is already used; this one was not loaded
 extension-error-claimed = “{ $name }” uses file types that a built-in language already handles; this one was not loaded
 extension-error-more = and { $count } more problems
+tools-run-extension-command = Run Extension Command…
+extension-command-entry = Extension “{ $package }”: { $command }
+extension-command-hint = Choose an extension command
+extension-command-none = No extension commands. Install an extension that has them.
+extension-command-done = { $name } finished.
+extension-command-failed = { $name } did not run: { $reason }. Your text was not changed.
+extension-command-message = { $name } made no change. Its message: { $message }
+extension-command-stale = The tab or the text changed while { $name } ran. Your text was not changed.
+extension-reason-limit = it needs more time or memory than an extension may use
+extension-reason-input = the text is larger than { $max } MB
+extension-reason-result = its result is too large
+extension-reason-code = its code could not be run
+extension-reason-changed = its files changed; choose it again
+extension-reason-encoding = this file is not UTF-8
+extension-reason-cancelled = it was cancelled
+extension-turned-off = Extension “{ $name }” was turned off after reaching a limit three times. You can turn it on in Settings › Extensions.
+extension-install-code = It contains code: { $count ->
+        [one] 1 text command
+       *[other] { $count } text commands
+    }. The code gets only the text you run it on and a few facts about it (language, line ending, tab width). It has no access to your files or the network.
 extension-what-recipe-mb = MB of recipe files
 
 settings-icons = Icons

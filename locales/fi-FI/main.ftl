@@ -37,6 +37,7 @@ editor-accessible-name = Tekstieditori
 button-save = Tallenna
 button-dont-save = Älä tallenna
 button-cancel = Peruuta
+button-apply = Käytä
 button-ok = OK
 button-overwrite = Korvaa
 button-save-as = Tallenna nimellä…
@@ -1163,6 +1164,26 @@ extension-error-commands = komennot vaativat rivin ”api = 1”, avaimet ”com
 extension-error-clash = ”{ $name }” on jo käytössä; tätä ei ladattu
 extension-error-claimed = ”{ $name }” käyttää tiedostotyyppejä, jotka sisäänrakennettu kieli jo hoitaa; tätä ei ladattu
 extension-error-more = ja { $count } muuta ongelmaa
+tools-run-extension-command = Suorita laajennuksen komento…
+extension-command-entry = Laajennus ”{ $package }”: { $command }
+extension-command-hint = Valitse laajennuksen komento
+extension-command-none = Ei laajennuskomentoja. Asenna laajennus, jossa niitä on.
+extension-command-done = { $name } valmistui.
+extension-command-failed = { $name } ei suorittunut: { $reason }. Tekstiäsi ei muutettu.
+extension-command-message = { $name } ei muuttanut mitään. Laajennuksen viesti: { $message }
+extension-command-stale = Välilehti tai teksti muuttui, kun { $name } oli käynnissä. Tekstiäsi ei muutettu.
+extension-reason-limit = se tarvitsee enemmän aikaa tai muistia kuin laajennus saa käyttää
+extension-reason-input = teksti on suurempi kuin { $max } Mt
+extension-reason-result = tulos on liian suuri
+extension-reason-code = sen koodia ei voitu suorittaa
+extension-reason-changed = sen tiedostot muuttuivat; valitse se uudelleen
+extension-reason-encoding = tämä tiedosto ei ole UTF-8-muodossa
+extension-reason-cancelled = se peruutettiin
+extension-turned-off = Laajennus ”{ $name }” poistettiin käytöstä, kun raja ylittyi kolme kertaa. Voit ottaa sen käyttöön kohdassa Asetukset › Laajennukset.
+extension-install-code = Sisältää koodia: { $count ->
+        [one] 1 tekstikomento
+       *[other] { $count } tekstikomentoa
+    }. Koodi saa vain tekstin, jolle suoritat sen, ja muutaman tiedon siitä (kieli, rivinvaihto, sarkaimen leveys). Sillä ei ole pääsyä tiedostoihisi eikä verkkoon.
 extension-what-recipe-mb = Mt reseptitiedostoja
 
 settings-icons = Kuvakkeet

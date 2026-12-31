@@ -334,11 +334,16 @@ fn hidden(c: char) -> bool {
 
 /// `name` cut to [`NAME_SHOWN`] characters with … in the middle.
 pub fn elide(name: &str) -> String {
+    elide_to(name, NAME_SHOWN)
+}
+
+/// `name` cut to `max` characters with … in the middle.
+pub fn elide_to(name: &str, max: usize) -> String {
     let n = name.chars().count();
-    if n <= NAME_SHOWN {
+    if n <= max {
         return name.to_owned();
     }
-    let keep = NAME_SHOWN - 1;
+    let keep = max - 1;
     let head = keep - keep / 2;
     let tail = keep / 2;
     let a: String = name.chars().take(head).collect();

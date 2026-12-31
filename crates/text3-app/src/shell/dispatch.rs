@@ -175,7 +175,15 @@ impl Shell {
                 }
                 MenuAction::SaveMacro | MenuAction::PlaySavedMacro => !self.editor().is_recording(),
                 MenuAction::RunRecipe => {
-                    !self.editor().document().is_read_only() && self.recipe_job.is_none()
+                    !self.editor().document().is_read_only()
+                        && self.recipe_job.is_none()
+                        && !self.extension_running()
+                }
+                #[cfg(feature = "extension-code")]
+                MenuAction::RunExtensionCommand => {
+                    !self.editor().document().is_read_only()
+                        && self.recipe_job.is_none()
+                        && !self.extension_running()
                 }
                 MenuAction::NewRecipe
                 | MenuAction::EditRecipe
@@ -203,6 +211,13 @@ impl Shell {
     /// Whether a text field other than the editor has keyboard focus. The
     /// CSV grid's own focus (not its cell editor) counts as the editor, so
     /// undo and redo reach the document.
+    /// A command of an extension is running (#1211): no run of another, or
+    /// of a recipe, meanwhile.
+    #[cfg(not(feature = "extension-code"))]
+    pub(super) fn extension_running(&self) -> bool {
+        false
+    }
+
     pub(super) fn text_field_focused(&self, ctx: &egui::Context) -> bool {
         let active = self.ws.active().id;
         let editor = self.views.get(&active).and_then(|v| v.widget_id);
@@ -1063,6 +1078,12 @@ impl Shell {
             }
             MenuAction::RunRecipe => {
                 self.palette.open(crate::palette::Mode::Recipes);
+                return;
+            }
+            #[cfg(feature = "extension-code")]
+            MenuAction::RunExtensionCommand => {
+                self.refresh_extensions();
+                self.palette.open(crate::palette::Mode::ExtensionCommands);
                 return;
             }
             MenuAction::NewRecipe => {
