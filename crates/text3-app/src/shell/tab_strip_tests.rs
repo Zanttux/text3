@@ -104,6 +104,31 @@ fn tabs_keep_their_height_with_the_larger_close_target() {
     assert_eq!(tab.height(), 30.0);
 }
 
+/// Tabs of the same bar stand at the same height (#1179): each was centred
+/// on the row as high as it was so far, which put the first one higher.
+#[test]
+fn every_tab_stands_at_the_same_height() {
+    for on in [false, true] {
+        let mut h = arrows(500.0, 1, on);
+        for _ in 0..8 {
+            h.click(h.plus().center());
+            // Tab, close button, ... and "+".
+            let ids = h.shell.focus.last.tabs.clone();
+            let rect = |id| h.ctx.read_response(id).unwrap().rect;
+            let tabs: Vec<_> = ids[..ids.len() - 1]
+                .chunks(2)
+                .map(|t| (rect(t[0]).y_range(), rect(t[1]).y_range()))
+                .collect();
+            assert!(tabs.len() > 1);
+            for t in &tabs {
+                assert_eq!(*t, tabs[0], "of {} tabs", tabs.len());
+            }
+            assert_eq!(h.plus().y_range(), tabs[0].0);
+            assert_eq!(tabs[0].0.span(), 30.0);
+        }
+    }
+}
+
 #[test]
 fn plus_button_opens_a_new_tab_after_the_last_one() {
     let mut h = Harness::new(800.0);
