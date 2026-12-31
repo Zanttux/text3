@@ -56,7 +56,7 @@ machines and methods: [docs/PERFORMANCE.md](docs/PERFORMANCE.md#all-ranks).
 
 <picture>
   <source media="(max-width: 600px)" srcset="docs/performance/readme-macos-phone.svg">
-  <img src="docs/performance/readme-macos.svg" alt="macOS. Start-up: Text³ 286 ms, 1st of 4. Open a 100 MB file: Text³ 323 ms, 1st of 4. Memory, small file: Text³ 106 MiB, 2nd of 4. Typing latency: Text³ 12.3 ms, 1st of 4." width="880">
+  <img src="docs/performance/readme-macos.svg" alt="macOS. Start-up: Text³ 296 ms, 1st of 4. Open a 100 MB file: Text³ 350 ms, 1st of 4. Memory, small file: Text³ 107 MiB, 2nd of 4. Typing latency: Text³ 12.1 ms, 1st of 4." width="880">
 </picture>
 
 <picture>

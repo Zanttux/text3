@@ -96,44 +96,44 @@
    "name": "macOS",
    "editors": 4,
    "machine": "Apple M5 MacBook",
-   "date": "2026-12-23",
-   "version": "0.2.6",
-   "commit": "f3ccd54",
+   "date": "2026-12-31",
+   "version": "0.2.7",
+   "commit": "92fe0b6",
    "cells": {
     "Start-up": {
      "rank": 1,
      "of": 4,
-     "value": "286 ms",
+     "value": "296 ms",
      "other_word": "next",
      "other": "TextEdit",
-     "other_value": "306 ms",
+     "other_value": "318 ms",
      "reason": null
     },
     "Memory, small file": {
      "rank": 2,
      "of": 4,
-     "value": "106 MiB",
+     "value": "107 MiB",
      "other_word": "best",
      "other": "TextEdit",
-     "other_value": "67 MiB",
+     "other_value": "65 MiB",
      "reason": null
     },
     "Open a 10 MB file": {
      "rank": 1,
      "of": 4,
-     "value": "279 ms",
+     "value": "282 ms",
      "other_word": "next",
      "other": "TextEdit",
-     "other_value": "315 ms",
+     "other_value": "343 ms",
      "reason": null
     },
     "Open a 100 MB file": {
      "rank": 1,
      "of": 4,
-     "value": "323 ms",
+     "value": "350 ms",
      "other_word": "next",
      "other": "TextEdit",
-     "other_value": "552 ms",
+     "other_value": "578 ms",
      "reason": null
     },
     "Memory, 100 MB file": {
@@ -142,7 +142,7 @@
      "value": "261 MiB",
      "other_word": "best",
      "other": "TextEdit",
-     "other_value": "169 MiB",
+     "other_value": "167 MiB",
      "reason": null
     },
     "Typing latency": {
@@ -150,26 +150,26 @@
      "of": 4,
      "value": "12 ms",
      "other_word": "next",
-     "other": "CotEditor",
-     "other_value": "19 ms",
+     "other": "TextEdit",
+     "other_value": "26 ms",
      "reason": null
     },
     "Typing, 10 MB file": {
      "rank": 1,
      "of": 4,
-     "value": "13 ms",
+     "value": "12 ms",
      "other_word": "next",
      "other": "TextEdit",
-     "other_value": "20 ms",
+     "other_value": "26 ms",
      "reason": null
     },
     "Page Down, 10 MB file": {
      "rank": 1,
      "of": 4,
-     "value": "14 ms",
+     "value": "16 ms",
      "other_word": "next",
-     "other": "Visual Studio Code",
-     "other_value": "27 ms",
+     "other": "CotEditor",
+     "other_value": "31 ms",
      "reason": null
     }
    }
