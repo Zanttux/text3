@@ -2323,6 +2323,7 @@ impl eframe::App for Shell {
     /// Before every `ui`, and alone while the window is minimized or
     /// hidden: a waiting quit goes on either way (#604).
     fn logic(&mut self, ctx: &egui::Context, _frame: &mut eframe::Frame) {
+        crate::view::forget_line_copy_when_unfocused(ctx);
         self.poll_quit_wait(ctx);
         self.poll_terminate(ctx);
     }
@@ -2330,6 +2331,15 @@ impl eframe::App for Shell {
     fn ui(&mut self, ui: &mut egui::Ui, frame: &mut eframe::Frame) {
         let ctx = ui.ctx().clone();
         self.ctx = ctx.clone();
+        if self.text_field_focused(&ctx)
+            && ctx.input(|i| {
+                i.events
+                    .iter()
+                    .any(|e| matches!(e, egui::Event::Copy | egui::Event::Cut))
+            })
+        {
+            crate::view::mark_line_copy(&ctx, None);
+        }
         if self.native_window.is_none() {
             self.native_window = Some(native_window(frame));
         }
