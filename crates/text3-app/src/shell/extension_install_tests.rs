@@ -557,3 +557,131 @@ fn buttons_are_whole_in_the_smallest_window() {
         h.s.l10n = Localizer::new(&["en-US"]).unwrap();
     }
 }
+
+const NO_RUN: &str = "This version of Text³ does not run extension code, \
+                      so its commands are not available.";
+const WASM: &[u8] = b"\0asm\x01\0\0\0";
+
+/// The harness's package with the commands of `manifest_tail` and a module.
+fn code_package(h: &Harness, version: &str, manifest_tail: &str) -> std::path::PathBuf {
+    let d = h.package(version);
+    let toml = d.join("package.toml");
+    let text = std::fs::read_to_string(&toml).unwrap();
+    std::fs::write(toml, format!("{text}{manifest_tail}")).unwrap();
+    std::fs::create_dir_all(d.join("code")).unwrap();
+    std::fs::write(d.join("code/commands.wasm"), WASM).unwrap();
+    d
+}
+
+/// #1209: the names are shown, and that they are not available; never that
+/// the package is only data.
+#[test]
+fn a_package_with_commands_says_their_names_and_that_they_are_not_available() {
+    let mut h = Harness::new();
+    let tail = "api = 1\ncommand.2 = Sort, Delete all\ncommand.1 = Shout\n";
+    let source = code_package(&h, "1", tail);
+    let update = h.choose(Source::Folder(source.clone()));
+    let (_, body) = dialog(&update).expect("a dialog");
+    let names = "Commands: “Shout”, “Sort, Delete all”";
+    assert!(body.contains(&format!("{NO_RUN}\n{names}\n")), "{body}");
+    assert!(!body.contains("No code is run"), "{body}");
+    for line in [NO_RUN, names] {
+        assert!(
+            update.nodes.iter().any(|(_, n)| n.value() == Some(line)),
+            "{line}"
+        );
+    }
+    h.click(&update, "Install");
+    assert_eq!(h.status(), "Extension installed: Demo");
+
+    // Replace says the same of the new one.
+    let source = code_package(&h, "2", "api = 1\ncommand.3 = Hum\n");
+    let update = h.choose(Source::Folder(source));
+    let (_, body) = dialog(&update).expect("a dialog");
+    assert!(
+        body.contains(&format!("{NO_RUN}\nCommands: “Hum”\n")),
+        "{body}"
+    );
+}
+
+#[test]
+fn sixteen_long_command_names_wrap_in_the_smallest_window() {
+    let mut h = Harness::new();
+    [h.width, h.height] = text3_app::screenfit::MIN_INNER;
+    let name = "\u{65e5}".repeat(40);
+    let tail: String = (1..=16)
+        .map(|n| format!("command.{n} = {name}\n"))
+        .collect();
+    let source = code_package(&h, "1", &format!("api = 1\n{tail}"));
+    h.choose(Source::Folder(source));
+    let update = h.frame(Vec::new());
+    let (_, line) = update
+        .nodes
+        .iter()
+        .find(|(_, n)| n.value().is_some_and(|v| v.starts_with("Commands: ")))
+        .expect("the names");
+    let bounds = line.bounds().unwrap();
+    assert!(bounds.x1 <= f64::from(h.width), "{bounds:?}");
+    assert!(bounds.height() > 100.0, "wraps: {bounds:?}");
+    assert_eq!(line.value().unwrap().matches(&name).count(), 16);
+}
+
+#[test]
+fn a_package_whose_code_does_not_fit_is_said_why() {
+    let cases: [(&str, &str, &[u8], &str); 5] = [
+        (
+            "api = 2\ncommand.1 = X\n",
+            "code/commands.wasm",
+            WASM,
+            "package.toml asks for an “api” that this version of Text³ does not have",
+        ),
+        (
+            "api = 1\ncommand.17 = X\n",
+            "code/commands.wasm",
+            WASM,
+            "commands need “api = 1”, keys “command.1” to “command.16” with a name of \
+             1 to 40 characters each, without quotation marks, and the file code/commands.wasm",
+        ),
+        (
+            "api = 1\ncommand.1 = X\n",
+            "code/commands.wasm",
+            b"hello, world",
+            "code/commands.wasm is not a WebAssembly module",
+        ),
+        (
+            "api = 1\ncommand.1 = X\n",
+            "code/other.wasm",
+            WASM,
+            "“code/other.wasm” has a path that is not allowed",
+        ),
+        ("api = 1\ncommand.1 = X\n", "", WASM, ""),
+    ];
+    let missing = "code/commands.wasm is missing or larger than 4 MB";
+    for (tail, file, bytes, reason) in cases {
+        let mut h = Harness::new();
+        let source = code_package(&h, "1", tail);
+        std::fs::remove_file(source.join("code/commands.wasm")).unwrap();
+        if !file.is_empty() {
+            std::fs::write(source.join(file), bytes).unwrap();
+        }
+        let reason = if reason.is_empty() { missing } else { reason };
+        let update = h.choose(Source::Folder(source));
+        assert!(dialog(&update).is_none(), "{tail}");
+        assert_eq!(
+            h.status(),
+            format!("Not installed: {reason}. Nothing was changed."),
+            "{tail}"
+        );
+        assert!(!h.config().join("extensions").exists() && !h.staging());
+    }
+    // Too large, from the folder.
+    let mut h = Harness::new();
+    let source = code_package(&h, "1", "api = 1\ncommand.1 = X\n");
+    let module = std::fs::File::create(source.join("code/commands.wasm")).unwrap();
+    module.set_len(4 * 1024 * 1024 + 1).unwrap();
+    h.choose(Source::Folder(source));
+    assert_eq!(
+        h.status(),
+        format!("Not installed: {missing}. Nothing was changed.")
+    );
+}

@@ -244,6 +244,7 @@ impl Shell {
                     ("recipes", recipes),
                 ],
             ));
+            lines.extend(self.code_lines(&p.manifest).into_iter().flatten());
             if let Some(hash) = &p.hash {
                 let label = self.t("extension-install-hash", &[]);
                 lines.push(match hash {
