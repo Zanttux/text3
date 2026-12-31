@@ -51,5 +51,21 @@ fn format_after(mut out: String, text: &str, options: Options) -> Result<String,
         out.push_str(text);
         return Ok(out);
     }
-    layout::lay_out(out, text, &lex::lex(text)?, options)
+    if let Some(line) = client::open_quote(text) {
+        return Err(format!(
+            "Line {line} may be a command of a client program and leaves a quotation \
+             mark open on it: format a smaller part."
+        ));
+    }
+    let prefix = out.len();
+    let out = layout::lay_out(out, text, &lex::lex(text)?, options)?;
+    // Splitting a line after a string that ends on it can leave such a line.
+    if client::open_quote(&out[prefix..]).is_some() {
+        return Err(
+            "The result would leave a quotation mark open on a line that a \
+                    client program may read as its command: format a smaller part."
+                .to_string(),
+        );
+    }
+    Ok(out)
 }

@@ -72,14 +72,11 @@ struct Writer<'a> {
     kept: &'a Bits,
     inner: &'a Bits,
     open: &'a Bits,
-    remark: &'a Bits,
     client: &'a Bits,
     /// Whether nothing but white space is on the line being written, and
     /// whether it is so far a `/` that a new line would leave alone.
     fresh: bool,
     bare: bool,
-    /// Where a line could not start for how the text reads.
-    held: Option<u32>,
     newline: &'static str,
     width: usize,
     limit: usize,
@@ -104,7 +101,6 @@ pub(crate) fn lay_out(
         out.push_str(source);
         return Ok(out);
     };
-    let prefix = out.len();
     out.reserve(source.len() + source.len() / 4);
     out.push_str(&source[..first.start as usize]);
     let mut writer = Writer {
@@ -113,11 +109,9 @@ pub(crate) fn lay_out(
         kept: &lexed.kept,
         inner: &lexed.inner,
         open: &lexed.open,
-        remark: &lexed.remark,
         client: &lexed.client,
         fresh: true,
         bare: false,
-        held: None,
         newline: match options.line_ending {
             LineEnding::Lf => "\n",
             LineEnding::CrLf => "\r\n",
@@ -147,15 +141,6 @@ pub(crate) fn lay_out(
         start = end;
     }
     writer.out.push_str(&source[last.end as usize..]);
-    if let Some(at) = writer.held
-        && &writer.out[prefix..] == source
-    {
-        return Err(format!(
-            "Nothing was changed: line {} may be read in more than one way by SQL \
-             dialects or client programs, so its line breaks stay.",
-            1 + breaks(&source[..at as usize])
-        ));
-    }
     Ok(writer.out)
 }
 
@@ -308,13 +293,6 @@ impl<'a> Writer<'a> {
         Ok(())
     }
 
-    /// A line that should have started at `at` did not.
-    fn hold(&mut self, at: u32) {
-        if !self.remark.get(at as usize) {
-            self.held.get_or_insert(at);
-        }
-    }
-
     /// White space as it was.
     fn keep(&mut self, gap: &str) {
         self.out.push_str(gap);
@@ -350,9 +328,6 @@ impl<'a> Writer<'a> {
             .kept
             .any(previous.end as usize - 1, token.start as usize + 1)
         {
-            if want.is_some() && breaks(gap) == 0 {
-                self.hold(token.start);
-            }
             self.keep(gap);
             self.push(text, token.kind);
             return;
@@ -397,9 +372,6 @@ impl<'a> Writer<'a> {
                     || client::is_command(text)
                     || (text.starts_with(['/', '!']) && !comment(token.kind))));
         let allowed = want.filter(|_| may_start && apart && harmless && (had_break || !open));
-        if may_start && !had_break && (open || !apart) {
-            self.hold(token.start);
-        }
         if line || kept || allowed.is_some() {
             let level = allowed
                 .or(if comment(token.kind) { next } else { want })

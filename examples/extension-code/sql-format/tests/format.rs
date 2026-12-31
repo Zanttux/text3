@@ -11,8 +11,7 @@ const TWO: Options = Options {
 #[track_caller]
 fn lays(input: &str, want: &str) {
     assert_eq!(format(input, TWO).as_deref(), Ok(want), "input: {input:?}");
-    // A second run changes nothing, and may say so.
-    unchanged(want);
+    assert_eq!(format(want, TWO).as_deref(), Ok(want), "a second time");
 }
 
 #[track_caller]
@@ -24,15 +23,6 @@ fn keeps(text: &str) {
 fn refuses(input: &str, part: &str) {
     let error = format(input, TWO).expect_err(input);
     assert!(error.contains(part), "{input:?}: {error}");
-}
-
-/// Nothing changes: the same text, or a message that says so.
-#[track_caller]
-fn unchanged(text: &str) {
-    match format(text, TWO) {
-        Ok(out) => assert_eq!(out, text),
-        Err(error) => assert!(error.starts_with("Nothing was changed"), "{error}"),
-    }
 }
 
 #[test]
@@ -225,7 +215,7 @@ fn a_line_that_reads_two_ways_is_kept() {
         "select a,\n  b\nfrom #tmp  t\nwhere x = 1\n  and y = 2",
     );
     // A backslash before a quote.
-    unchanged("select 'a\\' , ' b  ' -- '");
+    keeps("select 'a\\' , ' b  ' -- '");
 }
 
 #[test]
@@ -236,14 +226,8 @@ fn what_is_a_string_in_any_reading_keeps_every_byte() {
         "select 5--1, 'one\nfrom,two  words'; -- it's",
         "select 1 /* a /* b */, '*/ from,x' as y -- '",
         "select 'a\\' x  y', 'b' #it\\'s",
-        // `\` as a client command, or not.
-        "select 1 \\; select 'one\nfrom,two  words' as x; -- it's",
-        "select 1\\G select 'one\nfrom,two  words' as x; -- it's",
-        "select 1 \\; select 'one\r\nfrom,two  words' as x; -- it's",
-        // SQL*Plus reads nothing on a REM line.
-        "rem it's\nselect 'a,  b' from t;\nrem it's",
     ] {
-        unchanged(text);
+        keeps(text);
     }
 }
 
@@ -285,14 +269,59 @@ fn the_part_before_a_mark_is_laid_out() {
 }
 
 #[test]
-fn a_text_that_cannot_change_says_why() {
-    refuses("delete from #t where a = 1", "Nothing was changed: line 1");
-    refuses(
-        "delete from t\nwhere a #1 and b",
-        "Nothing was changed: line 2",
+fn a_text_with_nowhere_to_break_is_returned_without_a_message() {
+    keeps("delete from #t where a = 1");
+    keeps("delete from t\nwhere a #1 and b");
+    // Partly laid out by the first run: the second says the same.
+    lays(
+        "select a, b from #temp where a > 1",
+        "select a,\n  b\nfrom #temp where a > 1",
     );
-    keeps("delete from #t");
-    keeps("select a\nfrom t # where");
+    lays("select serial#, b from t", "select serial#, b from t");
+}
+
+#[test]
+fn an_open_quote_on_a_line_of_a_client_program_is_refused() {
+    for (text, line) in [
+        (
+            "select 1 \\; select 'one\nfrom,two  words';\n\\echo it's done",
+            "Line 1",
+        ),
+        ("select 1;\n\\echo it's done\nselect 'a  b'; -- '", "Line 2"),
+        ("select 1\\G\n\\! echo it's", "Line 2"),
+        ("select 1 \\echo it's\nselect 'a  b';\n-- '", "Line 1"),
+        (
+            "select 'c:\\' as a, 'x  y' as b from dual;\nspool it's",
+            "Line 2",
+        ),
+        ("rem it's\nselect 'a,  b' from t;\nrem it's", "Line 1"),
+        ("prompt say \"a\nselect 1", "Line 1"),
+        ("! echo `date\nselect 1", "Line 1"),
+        (
+            "select 1;\r\nset sqlprompt it's\r\nselect 'a  b'; -- '",
+            "Line 2",
+        ),
+        ("go\n:setvar x it's", "Line 2"),
+        ("select 1\n@it's", "Line 2"),
+    ] {
+        refuses(text, line);
+    }
+    // Also where only the result would have such a line.
+    refuses("select \"\ngo\nset\" from t -- \"", "result would leave");
+    // Closed on the line, SQL that only begins like a command, COPY data.
+    lays(
+        "select a from t where b\n!= 'x\ny'",
+        "select a\nfrom t\nwhere b != 'x\ny'",
+    );
+    keeps("select a\nfrom t\n\\echo 'it''s'");
+    keeps("update t\nset a = 'one\ntwo'");
+    keeps("copy t from stdin;\n1\t\\N\tit's\n\\.\n");
+    keeps("select a -- see \\d, it's\nfrom t");
+    lays("select 'c:\\', 'd' from t", "select 'c:\\',\n  'd'\nfrom t");
+    lays(
+        "select a from t where b = 'it\\'s'",
+        "select a\nfrom t\nwhere b = 'it\\'s'",
+    );
 }
 
 #[test]
@@ -311,7 +340,7 @@ fn a_slash_is_not_left_alone_on_a_line() {
 #[test]
 fn a_line_that_begins_like_a_command_is_not_joined_or_split() {
     // Even where it is inside a string, or not split off as a statement.
-    keeps("select 'a\nexit'\nas b");
+    keeps("select 'a\nexit\n' as b");
     lays(
         "select a from t where\nrem x and y",
         "select a\nfrom t\nwhere\nrem x and y",
@@ -322,7 +351,7 @@ fn a_line_that_begins_like_a_command_is_not_joined_or_split() {
 fn nothing_is_put_inside_what_another_reading_takes_for_one_piece() {
     // Flat: a comment and the string 'a*/'. Nested: one comment to `a*/`.
     // Every byte is protected in both, so only the boundary differs.
-    unchanged("select 1,/* /* */'a*/' -- '");
+    keeps("select 1,/* /* */'a*/' -- '");
 }
 
 #[test]

@@ -96,9 +96,6 @@ pub(crate) struct Lexed {
     /// From what may begin a comment to the end of its line: no line break
     /// is added or removed there.
     pub open: Bits,
-    /// From a `#`, `//` or `--` with white space after it to the end of its
-    /// line: it reads as a remark, and no line is missed inside it.
-    pub remark: Bits,
     /// The lines that a client program could take for a command of its own.
     pub client: Bits,
 }
@@ -193,7 +190,6 @@ pub(crate) fn lex(source: &str) -> Result<Lexed, String> {
 
     let mut kept = Bits::new(len, false);
     let mut open = Bits::new(len, false);
-    let mut remark = Bits::new(len, false);
     let mut commands = Bits::new(len, false);
     let several = some.0 != every.0;
     let bytes = source.as_bytes();
@@ -221,10 +217,6 @@ pub(crate) fn lex(source: &str) -> Result<Lexed, String> {
         let first = marks.starts.any(start, end).then_some(start);
         if let Some(at) = first.and_then(|from| (from..end).find(|&i| marks.starts.get(i))) {
             open.set(at, end);
-            let sign = 1 + usize::from(matches!(bytes[at], b'-' | b'/'));
-            if bytes.get(at + sign).is_some_and(|&b| is_space(b)) {
-                remark.set(at, end);
-            }
         }
         start = end + 1;
     }
@@ -233,7 +225,6 @@ pub(crate) fn lex(source: &str) -> Result<Lexed, String> {
         kept,
         inner: marks.inner,
         open,
-        remark,
         client: commands,
     })
 }

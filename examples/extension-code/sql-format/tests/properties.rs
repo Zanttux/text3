@@ -151,6 +151,19 @@ const PIECES: &[&str] = &[
     "\n@file\n",
 ];
 
+/// Lines of client programs, most of them with an open quote: mostly
+/// refused, so they have their own share of the queries.
+const LINES: &[&str] = &[
+    "\n\\echo it's done\n",
+    "\n\\! echo it's\n",
+    "\n\\echo 'a  b'\n",
+    "\nspool it's\n",
+    "\nprompt it's\n",
+    "\nset x it's\n",
+    "\n:r it's\n",
+    "\n@it's\n",
+];
+
 const GAPS: &[&str] = &[" ", " ", " ", "  ", "\n", "\r\n", "\n\n\n", "\t", "", ""];
 
 fn query(seed: &mut Seeded) -> String {
@@ -178,15 +191,21 @@ fn check(input: &str, options: Options) -> bool {
     };
     let read = checker::same(input, &once);
     assert!(read > 0 || once == input, "no dialect reads {input:?}");
-    match format(&once, options) {
-        Ok(twice) => assert_eq!(twice, once, "{input:?}"),
-        // Where lines are held, a second run says that it changes nothing.
-        Err(error) => assert!(
-            error.starts_with("Nothing was changed"),
-            "{input:?} {error}"
-        ),
-    }
+    assert_eq!(format(&once, options).as_ref(), Ok(&once), "{input:?}");
     true
+}
+
+#[test]
+fn lines_of_client_programs_are_safe() {
+    let mut seed = Seeded(1213);
+    for _ in 0..QUERIES {
+        let mut input = query(&mut seed);
+        for _ in 0..1 + seed.below(3) {
+            input.push_str(LINES[seed.below(LINES.len())]);
+            input.push_str(PIECES[seed.below(PIECES.len())]);
+        }
+        check(&input, options(&mut seed));
+    }
 }
 
 #[test]
@@ -199,6 +218,7 @@ fn made_up_queries_keep_their_tokens_in_every_dialect() {
         })
         .count();
     assert!(formatted > QUERIES / 2, "only {formatted} formatted");
+    println!("formatted {formatted}");
 }
 
 /// Any characters at all, white space counted.

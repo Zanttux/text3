@@ -90,14 +90,35 @@ In addition:
   comment stays the same.
 - Nothing is put between two pieces that any reading takes for one.
 
-If that leaves the whole text as it was although it should have been laid
-out, the answer is a message ("Nothing was changed: line N ...") and not the
-same text. A `#` or `//` followed by white space is taken for a remark: no
-line is missed inside it.
+A text that has nowhere left to break comes back as it is, without a message.
+
+## Lines of client programs with an open quote
+
+A client program may read such a line its own way, so where a string starts
+after it is not known. The whole text is refused, with the line's number, when
+a line leaves a `'`, `"` or backquote open and it
+
+- is one a client program may read as its command (see below; also `!`),
+- begins with `set` where a statement could begin, or
+- has a `\` outside quotation marks, as in `select 1 \echo it's`, with its
+  strings read with and without backslash escapes.
+
+A text whose result would have such a line is refused too.
+
+Quotes are paired on the line alone, so this also refuses some plain SQL, for
+example a line inside a long string that begins with `:` and has one quote.
+The data of `COPY ... FROM stdin` is not checked.
 
 ## Assumed in every reading
 
-A dialect that differs here can have a string changed by the layout.
+A dialect that differs here can have a string changed by the layout. Two of
+these are read as PostgreSQL reads them in every reading:
+
+- `$a$` quotes. In MySQL, where it is a name, in
+  `select $a$, 'x  y', $a$ from t` the middle would be laid out as part of a
+  dollar quote and what follows read wrongly.
+- `e'C:\'` has escapes. Where `e` is a column and `'C:\'` a whole string, what
+  follows is read as inside the string.
 
 - `'` and `"` open a string or a name, and two in a row are one quote inside.
 - A backquoted name has no backslash escapes (BigQuery's are not read).
@@ -130,25 +151,26 @@ A dialect that differs here can have a string changed by the layout.
 
 A text over 1 MiB; one whose readings would read more than 3 MiB in all; a
 string, quoted name, bracket, dollar quote or comment that no reading closes;
-a `*/` or `]` that closes nothing in any reading; a result over 8 times the
+a `*/` or `]` that closes nothing in any reading; an open quote on a line of a
+client program (above); a result over 8 times the
 text plus 64 KiB.
 
 ## Speed and memory
 
-Measured 2026-12-31 on an Apple M5, the module built as above (79 KB, loads
+Measured 2026-12-31 on an Apple M5, the module built as above (81 KB, loads
 in 2 ms) and run in `text3-sandbox` with its default limits (4,000 M fuel,
 10 s, 64 MiB). One run each.
 
 | Text | Size | Time | Fuel |
 |---|---|---|---|
-| One query | 298 B | 0.4 ms | 0.1 M |
-| Queries | 10 KB | 8 ms | 4 M |
-| Queries | 100 KB | 82 ms | 40 M |
-| Queries | 1 MiB | 0.8 s | 406 M |
-| `select a,a,...` | 1 MiB | 3 s | 1,453 M |
-| `(((...` | 1 MiB | 1 s | 766 M |
-| A list read three ways | 1 MiB | 3 s | 1,813 M |
-| A list read four ways | 768 KiB | 3 s | 1,469 M |
+| One query | 298 B | 0.5 ms | 0.1 M |
+| Queries | 10 KB | 9 ms | 4.5 M |
+| Queries | 100 KB | 89 ms | 45 M |
+| Queries | 1 MiB | 0.9 s | 461 M |
+| `select a,a,...` | 1 MiB | 3 s | 1,563 M |
+| `(((...` | 1 MiB | 2 s | 844 M |
+| A list read three ways | 1 MiB | 4 s | 1,875 M |
+| A list read four ways | 768 KiB | 3 s | 1,531 M |
 
 The last but one is the worst found. `opt-level = "z"` made the module 62 KB
 and 4 to 5 times slower. The worst heap peak in `tests/memory.rs`, natively,
