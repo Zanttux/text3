@@ -205,10 +205,20 @@ def add_tree(zf, src, arc):
                 zf.writestr(info, f.read(), compresslevel=9)
 
 
+def seven_zip():
+    """7-Zip, or None. The CI runners of Windows and macOS have it; there
+    its absence is an error, or the packages would grow unnoticed (#1176)."""
+    tool = shutil.which("7z")
+    if not tool and os.environ.get("CI"):
+        raise SystemExit("7-Zip (7z) is not on this runner; the zip would be larger")
+    return tool
+
+
 def zip_with_7zip(tool, src, arc, archive):
     """The same zip as `add_tree` makes, packed harder by 7-Zip (#1150).
-    Deflate still, so that Windows Explorer opens it. The result is read
-    back: the same files with the same content, or it is an error."""
+    Deflate still, so that Windows Explorer opens it, and names in UTF-8 for
+    `Text³.app`. The result is read back: the same files with the same
+    content, programs still executable, or it is an error."""
     parent = tempfile.mkdtemp(dir=os.path.dirname(archive))
     try:
         shutil.copytree(src, os.path.join(parent, arc))
@@ -216,7 +226,7 @@ def zip_with_7zip(tool, src, arc, archive):
         if os.path.exists(archive):
             os.remove(archive)
         subprocess.run(
-            [tool, "a", "-tzip", "-mm=Deflate", "-mx=9", "-mfb=258", "-mpass=15", "-bd", archive, arc],
+            [tool, "a", "-tzip", "-mm=Deflate", "-mx=9", "-mfb=258", "-mpass=15", "-mcu=on", "-bd", archive, arc],
             check=True, cwd=parent)
     finally:
         shutil.rmtree(parent)
@@ -235,6 +245,10 @@ def zip_with_7zip(tool, src, arc, archive):
             with open(wanted[entry.filename], "rb") as f:
                 if f.read() != zf.read(entry):
                     raise SystemExit(f"{entry.filename}: differs from the package's file")
+                # Unix permissions count only in an entry made by Unix (3).
+                mode = entry.external_attr >> 16 if entry.create_system == 3 else 0
+                if os.name != "nt" and os.fstat(f.fileno()).st_mode & 0o111 & ~mode:
+                    raise SystemExit(f"{entry.filename}: not executable in the zip")
 
 
 def checksum(path):
@@ -647,7 +661,7 @@ def main():
             tf.add(stage, arcname=portable)
     else:
         archive = os.path.join(dist, portable + ".zip")
-        seven = shutil.which("7z") if system == "windows" else None
+        seven = seven_zip()
         if seven:
             zip_with_7zip(seven, stage, portable, archive)
         else:
