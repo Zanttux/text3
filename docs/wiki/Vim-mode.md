@@ -82,6 +82,8 @@ The choice is saved. The editor then starts every tab in Normal mode.
   Normal-mode commands act on the main caret, and `Esc` returns to one.
   With several selections (Select All Occurrences, Select Next), Visual
   `d`, `x` and `c` act on every one; `y` copies the main one.
+  `V`, a count, `g` or a motion first drops the other selections, so what
+  follows acts on the main one only.
 
 ## What does not work (yet or at all)
 

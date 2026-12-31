@@ -390,6 +390,9 @@ pub struct VimLayer {
     insert: Option<text3_core::Revision>,
     /// An edit made for the next key, at this undo mark: one step with it.
     joined: Option<usize>,
+    /// The undo mark of a Visual `c` on several selections (#1192): what
+    /// is typed until Insert mode ends is one step with its delete.
+    changed_every: Option<usize>,
 }
 
 /// The layer's own anchor and head, whose head character the real
@@ -1668,6 +1671,7 @@ impl Editor {
                 let head = self.sels.primary().head;
                 self.set_selection(head, head);
                 layer.vim.reset();
+                layer.changed_every = None;
             }
             return VimKey {
                 handled: true,
@@ -1690,11 +1694,13 @@ impl Editor {
         if every {
             // The layer keeps its mode and register; the edit is ours.
             feed.actions.clear();
+            let mark = self.doc.undo_mark();
             let (tx, next) = sel::insert(&self.sels, "");
             self.goal = None;
             self.commit(tx, next);
             if vim.mode() == text3_core::vim::Mode::Insert {
                 vim.insert_edited_elsewhere();
+                layer.changed_every = Some(mark);
             }
         }
         let mut logical = None;
@@ -1735,6 +1741,11 @@ impl Editor {
         }
         use text3_core::vim::Mode;
         let mode = vim.mode();
+        if mode != Mode::Insert
+            && let Some(mark) = layer.changed_every.take()
+        {
+            self.doc.merge_undo_since(mark);
+        }
         layer.insert = (mode == Mode::Insert).then(|| self.doc.revision());
         if matches!(mode, Mode::Visual | Mode::VisualLine) {
             let line = mode == Mode::VisualLine;

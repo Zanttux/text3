@@ -300,6 +300,20 @@ mod tests {
         }
     }
 
+    /// Menus compare a preset's chords as text (#1192), so each is written
+    /// the one way [`Chord::format`] writes it.
+    #[test]
+    fn preset_chords_are_written_one_way() {
+        for mac in [false, true] {
+            for (id, chord) in Preset::NotepadPlusPlus.overrides_for(mac) {
+                if *chord != "none" {
+                    let written = Chord::parse(chord).map(|c| c.format());
+                    assert_eq!(written.as_deref(), Some(*chord), "{id}");
+                }
+            }
+        }
+    }
+
     #[test]
     fn preset_and_overrides() {
         let mut k = Keymap {

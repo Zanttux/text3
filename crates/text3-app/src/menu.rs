@@ -801,15 +801,24 @@ impl MenuAction {
             return None;
         }
         match keymap.binding(self.id()) {
-            // F1 and Mod+Shift+L came after users could bind them: a command
-            // of theirs on the chord keeps it (#1100, #1192).
-            Binding::Default if matches!(self, Self::Help | Self::SelectAllOccurrences) => {
-                self.default_shortcut().filter(|s| !binds(keymap, *s))
-            }
+            Binding::Default if self.yields(keymap) => None,
             Binding::Default => self.default_shortcut(),
             Binding::None => None,
             Binding::Chord(c) => chord_to_egui(&c),
         }
+    }
+
+    /// Whether this command's default chord is left to a command already
+    /// bound to it: F1 and Mod+Shift+L came after users could bind them
+    /// (#1100, #1192). Asked every frame: nothing is parsed or allocated.
+    fn yields(self, keymap: &Keymap) -> bool {
+        let written = match self {
+            Self::Help => "F1",
+            Self::SelectAllOccurrences => "Mod+Shift+L",
+            _ => return false,
+        };
+        self.default_shortcut()
+            .is_some_and(|s| binds(keymap, s, written))
     }
 
     /// Commands that edit text: in a focused text field other than the
@@ -1032,21 +1041,18 @@ impl MenuAction {
 }
 
 /// Whether the user, or the preset they chose, bound some command to
-/// `shortcut`.
-fn binds(keymap: &Keymap, shortcut: KeyboardShortcut) -> bool {
-    let preset = keymap
-        .preset
-        .overrides()
-        .iter()
-        .filter(|(id, _)| !keymap.custom.contains_key(*id))
-        .filter_map(|(_, s)| Chord::parse(s));
+/// `shortcut`, which a preset writes as `written`.
+fn binds(keymap: &Keymap, shortcut: KeyboardShortcut, written: &str) -> bool {
     keymap
         .custom
         .values()
         .flatten()
-        .cloned()
-        .chain(preset)
-        .any(|c| chord_to_egui(&c) == Some(shortcut))
+        .any(|c| chord_to_egui(c) == Some(shortcut))
+        || keymap
+            .preset
+            .overrides()
+            .iter()
+            .any(|(id, chord)| *chord == written && !keymap.custom.contains_key(*id))
 }
 
 pub fn chord_to_egui(c: &Chord) -> Option<KeyboardShortcut> {
@@ -1833,6 +1839,9 @@ mod native {
     /// layouts (e.g. "=" is Shift+0 on Finnish keyboards).
     fn accelerator(action: MenuAction, keymap: &super::Keymap) -> Option<KeyAccelerator> {
         match keymap.binding(action.id()) {
+            // The menu runs the first item with a key: a command that
+            // leaves its chord to another shows none.
+            super::Binding::Default if action.yields(keymap) => None,
             super::Binding::Default => default_accelerator(action),
             super::Binding::None => None,
             super::Binding::Chord(c) => chord_accelerator(&c),
@@ -2291,6 +2300,40 @@ mod native {
                     }
                 }
             }
+        }
+    }
+
+    #[cfg(test)]
+    mod tests {
+        use super::super::{Keymap, MenuAction};
+        use super::accelerator;
+        use text3_app::keymap::Preset;
+
+        /// The native menu runs the first item with a key, so a command
+        /// that yields its chord (#1100, #1192) shows none there either.
+        #[test]
+        fn a_chord_already_bound_leaves_the_native_item_without_a_key() {
+            let all = MenuAction::SelectAllOccurrences;
+            let mut own = Keymap::default();
+            assert!(accelerator(all, &own).is_some());
+            own.read_line("key.edit.join-lines", "Mod+Shift+L");
+            assert!(accelerator(all, &own).is_none());
+            assert!(accelerator(MenuAction::JoinLines, &own).is_some());
+
+            let mut npp = Keymap {
+                preset: Preset::NotepadPlusPlus,
+                ..Keymap::default()
+            };
+            assert!(accelerator(all, &npp).is_none());
+            assert!(accelerator(MenuAction::DeleteLine, &npp).is_some());
+            npp.read_line("key.edit.delete-line", "");
+            assert!(accelerator(all, &npp).is_some(), "the chord is free");
+
+            // Help has no key on the Mac, bound F1 or not.
+            assert!(accelerator(MenuAction::Help, &Keymap::default()).is_none());
+            own.read_line("key.edit.join-lines", "F1");
+            assert!(accelerator(MenuAction::Help, &own).is_none());
+            assert!(accelerator(MenuAction::JoinLines, &own).is_some());
         }
     }
 }

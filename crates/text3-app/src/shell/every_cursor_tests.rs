@@ -236,7 +236,21 @@ fn vim_visual_d_after_the_keys_deletes_every_occurrence() {
         assert_eq!(w.shell.vim_status(id).map(|s| s.0).as_deref(), Some(mode));
         if keys == "c" {
             w.frame(vec![egui::Event::Text("Z".into())]);
-            assert_eq!(w.shell.editor().document().text(), "Z 1\nZ 2\n");
+            w.frame(vec![egui::Event::Text("Q".into())]);
+            assert_eq!(w.shell.editor().document().text(), "ZQ 1\nZQ 2\n");
+            // Esc back to one caret, Esc out of Insert: `u` takes the
+            // whole change back, as with one selection.
+            for _ in 0..2 {
+                w.frame(vec![key(egui::Key::Escape, egui::Modifiers::NONE)]);
+                w.frame(Vec::new());
+            }
+            assert_eq!(
+                w.shell.vim_status(id).map(|s| s.0).as_deref(),
+                Some("NORMAL")
+            );
+            w.frame(vec![egui::Event::Text("u".into())]);
+            w.frame(Vec::new());
+            assert_eq!(w.shell.editor().document().text(), "ab 1\nab 2\n");
         }
     }
 }
