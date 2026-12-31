@@ -99,6 +99,7 @@ use recipes_run::PaletteCmd;
 use window_place::WindowPlace;
 mod auto_save;
 mod bench;
+mod bracket_jump;
 mod changes;
 mod chrome;
 mod compare;
@@ -698,6 +699,9 @@ pub struct Shell {
     /// This frame's Print came from its keyboard shortcut (for the
     /// one-time "Go to Anything moved" notice).
     print_keyed: bool,
+    /// The latest explicit bracket jump; searching a distant pair never
+    /// blocks the editor frame.
+    bracket_jump: Option<bracket_jump::Pending>,
     /// Latest highlight result, with its request's sequence number, and
     /// the request made last, per tab.
     spans: HashMap<TabId, (u64, Vec<CharSpan>)>,
@@ -1371,6 +1375,7 @@ impl Shell {
             changes: changes::ChangeState::default(),
             print: print::PrintState::default(),
             print_keyed: false,
+            bracket_jump: None,
             spans: HashMap::new(),
             span_ids: HashMap::new(),
             requested: HashMap::new(),
@@ -2383,6 +2388,7 @@ impl eframe::App for Shell {
         }
         self.track_window(&ctx);
         self.poll_fonts(&ctx);
+        self.poll_bracket_jump();
         self.poll_user_languages();
         self.poll_extensions();
         self.poll_install();

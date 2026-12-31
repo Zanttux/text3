@@ -500,6 +500,9 @@ settings-close-pairs-detail = Nei file di codice, configurazione e dati. Chiude 
 settings-mark-word = Evidenzia le altre occorrenze della parola selezionata
 edit-go-to-line = Vai alla riga…
 edit-go-to-heading = Vai al titolo…
+edit-go-to-matching-bracket = Vai alla parentesi corrispondente
+edit-select-inside-brackets = Seleziona il contenuto tra parentesi
+bracket-no-match = Nessuna parentesi corrispondente trovata.
 goto-line-hint = Riga o riga:colonna
 goto-line-note = { $count ->
     [one] Il documento ha 1 riga.

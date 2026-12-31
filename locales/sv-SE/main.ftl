@@ -500,6 +500,9 @@ settings-close-pairs-detail = I kod-, konfigurations- och datafiler. Stänger ä
 settings-mark-word = Markera andra förekomster av det valda ordet
 edit-go-to-line = Gå till rad…
 edit-go-to-heading = Gå till rubrik…
+edit-go-to-matching-bracket = Gå till matchande parentes
+edit-select-inside-brackets = Markera innehållet mellan parenteser
+bracket-no-match = Ingen matchande parentes hittades.
 goto-line-hint = Rad eller rad:kolumn
 goto-line-note = { $count ->
     [one] Dokumentet har 1 rad.

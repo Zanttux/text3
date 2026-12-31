@@ -140,6 +140,8 @@ pub enum MenuAction {
     DistractionFree,
     GoToLine,
     GoToHeading,
+    GoToMatchingBracket,
+    SelectInsideBrackets,
     ToggleBookmark,
     NextBookmark,
     PrevBookmark,
@@ -215,7 +217,7 @@ pub enum MenuAction {
 }
 
 impl MenuAction {
-    pub const ALL: [MenuAction; 178] = [
+    pub const ALL: [MenuAction; 180] = [
         Self::New,
         Self::Open,
         Self::Save,
@@ -327,6 +329,8 @@ impl MenuAction {
         Self::DistractionFree,
         Self::GoToLine,
         Self::GoToHeading,
+        Self::GoToMatchingBracket,
+        Self::SelectInsideBrackets,
         Self::ToggleBookmark,
         Self::NextBookmark,
         Self::PrevBookmark,
@@ -510,6 +514,8 @@ impl MenuAction {
             Self::DistractionFree => "view.distraction-free",
             Self::GoToLine => "edit.go-to-line",
             Self::GoToHeading => "edit.go-to-heading",
+            Self::GoToMatchingBracket => "edit.go-to-matching-bracket",
+            Self::SelectInsideBrackets => "edit.select-inside-brackets",
             Self::ToggleBookmark => "edit.toggle-bookmark",
             Self::NextBookmark => "edit.next-bookmark",
             Self::PrevBookmark => "edit.prev-bookmark",
@@ -710,6 +716,8 @@ impl MenuAction {
             Self::DistractionFree => "view-distraction-free",
             Self::GoToLine => "edit-go-to-line",
             Self::GoToHeading => "edit-go-to-heading",
+            Self::GoToMatchingBracket => "edit-go-to-matching-bracket",
+            Self::SelectInsideBrackets => "edit-select-inside-brackets",
             Self::ToggleBookmark => "edit-toggle-bookmark",
             Self::NextBookmark => "edit-next-bookmark",
             Self::PrevBookmark => "edit-prev-bookmark",
@@ -796,6 +804,18 @@ impl MenuAction {
             // F1 came after users could bind it: a command of theirs on it
             // keeps it (#1100).
             Binding::Default if self == Self::Help && binds_f1(keymap) => None,
+            // These defaults are new: an existing custom binding to J or
+            // Shift+J keeps the chord instead of silently changing jobs.
+            Binding::Default
+                if matches!(self, Self::GoToMatchingBracket | Self::SelectInsideBrackets)
+                    && self.default_shortcut().is_some_and(|new| {
+                        keymap.custom.iter().any(|(id, chord)| {
+                            id != self.id() && chord.as_ref().and_then(chord_to_egui) == Some(new)
+                        })
+                    }) =>
+            {
+                None
+            }
             Binding::Default => self.default_shortcut(),
             Binding::None => None,
             Binding::Chord(c) => chord_to_egui(&c),
@@ -844,6 +864,8 @@ impl MenuAction {
             Self::GoToLine => (cmd, Key::L),
             Self::SplitEditor => (cmd, Key::Backslash),
             Self::GoToHeading => (cmd_shift, Key::O),
+            Self::GoToMatchingBracket => (cmd, Key::J),
+            Self::SelectInsideBrackets => (cmd_shift, Key::J),
             // Mod+P prints and Go to Anything moves to Mod+T where Print
             // exists (D46; macOS, Windows, Linux with GTK 3).
             Self::Print if prints() => (cmd, Key::P),
@@ -1392,6 +1414,8 @@ const GO_TO_ITEMS: &[Item] = &[
     A(MenuAction::GotoAnything),
     A(MenuAction::GoToLine),
     A(MenuAction::GoToHeading),
+    A(MenuAction::GoToMatchingBracket),
+    A(MenuAction::SelectInsideBrackets),
     Sep,
     A(MenuAction::NextSpellingError),
     A(MenuAction::PrevSpellingError),
@@ -1406,6 +1430,8 @@ const GO_TO_STORE_ITEMS: &[Item] = &[
     A(MenuAction::GotoAnything),
     A(MenuAction::GoToLine),
     A(MenuAction::GoToHeading),
+    A(MenuAction::GoToMatchingBracket),
+    A(MenuAction::SelectInsideBrackets),
     Sep,
     A(MenuAction::NextSpellingError),
     A(MenuAction::PrevSpellingError),
@@ -1811,6 +1837,14 @@ mod native {
     /// layouts (e.g. "=" is Shift+0 on Finnish keyboards).
     fn accelerator(action: MenuAction, keymap: &super::Keymap) -> Option<KeyAccelerator> {
         match keymap.binding(action.id()) {
+            super::Binding::Default
+                if matches!(
+                    action,
+                    MenuAction::GoToMatchingBracket | MenuAction::SelectInsideBrackets
+                ) && action.shortcut(keymap).is_none() =>
+            {
+                None
+            }
             super::Binding::Default => default_accelerator(action),
             super::Binding::None => None,
             super::Binding::Chord(c) => chord_accelerator(&c),
@@ -1900,6 +1934,8 @@ mod native {
             MenuAction::GoToLine => (cmd, ch("l")),
             MenuAction::SplitEditor => (cmd, ch("\\")),
             MenuAction::GoToHeading => (cmd_shift, ch("o")),
+            MenuAction::GoToMatchingBracket => (cmd, ch("j")),
+            MenuAction::SelectInsideBrackets => (cmd_shift, ch("j")),
             MenuAction::Print => (cmd, ch("p")),
             MenuAction::GotoAnything => (cmd, ch("t")),
             MenuAction::SelectNextOccurrence => (cmd, ch("d")),
@@ -2268,6 +2304,23 @@ mod native {
                 }
             }
         }
+    }
+
+    #[cfg(test)]
+    #[test]
+    fn bracket_commands_have_native_keys_and_keep_existing_bindings() {
+        let mut keymap = super::Keymap::default();
+        for action in [
+            MenuAction::GoToMatchingBracket,
+            MenuAction::SelectInsideBrackets,
+        ] {
+            assert!(accelerator(action, &keymap).is_some());
+        }
+        keymap.custom.insert(
+            "view.zoom-in".into(),
+            Some(super::Chord::parse("Mod+J").unwrap()),
+        );
+        assert!(accelerator(MenuAction::GoToMatchingBracket, &keymap).is_none());
     }
 }
 
@@ -2789,6 +2842,40 @@ mod tests {
         }
     }
 
+    #[test]
+    fn matching_bracket_is_a_palette_and_shortcut_command() {
+        let action = MenuAction::GoToMatchingBracket;
+        assert!(MenuAction::ALL.contains(&action));
+        assert_eq!(MenuAction::from_id(action.id()), Some(action));
+        assert_eq!(action.label_id(), "edit-go-to-matching-bracket");
+        let shortcut = action.shortcut(&Keymap::default()).unwrap();
+        assert_eq!(shortcut.logical_key, Key::J);
+        assert_eq!(shortcut.modifiers, Modifiers::COMMAND);
+        let select = MenuAction::SelectInsideBrackets;
+        assert!(MenuAction::ALL.contains(&select));
+        assert_eq!(MenuAction::from_id(select.id()), Some(select));
+        assert_eq!(select.label_id(), "edit-select-inside-brackets");
+        let shortcut = select.shortcut(&Keymap::default()).unwrap();
+        assert_eq!(shortcut.logical_key, Key::J);
+        assert_eq!(
+            shortcut.modifiers,
+            Modifiers::COMMAND.plus(Modifiers::SHIFT)
+        );
+        let mut own = Keymap::default();
+        own.custom
+            .insert("view.zoom-in".into(), Some(Chord::parse("Mod+J").unwrap()));
+        assert_eq!(action.shortcut(&own), None, "existing binding keeps J");
+        own.custom.insert(
+            "view.zoom-out".into(),
+            Some(Chord::parse("Mod+Shift+J").unwrap()),
+        );
+        assert_eq!(
+            select.shortcut(&own),
+            None,
+            "existing binding keeps Shift+J"
+        );
+    }
+
     /// Edit › Complete Word (#465, placed by #471): at the top level
     /// directly before Lines ▸, which holds Toggle Line Comment; real
     /// Ctrl+Space by default on every platform, Ctrl+Enter in the
@@ -3004,6 +3091,12 @@ mod in_window_tests {
         let nodes = bar.frame(Vec::new());
         let line = find(&nodes, "Go to Line…");
         assert_eq!(line.role(), Role::MenuItem);
+        let bracket = find(&nodes, "Go to Matching Bracket");
+        assert_eq!(bracket.role(), Role::MenuItem);
+        assert!(bracket.bounds().unwrap().y0 > line.bounds().unwrap().y0);
+        let inside = find(&nodes, "Select Inside Brackets");
+        assert_eq!(inside.role(), Role::MenuItem);
+        assert!(inside.bounds().unwrap().y0 > bracket.bounds().unwrap().y0);
         assert_eq!(find(&nodes, "Go To").is_expanded(), Some(true));
         find(&nodes, "Next Spelling Error");
     }

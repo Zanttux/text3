@@ -486,6 +486,9 @@ settings-close-pairs-detail = コード、設定、データのファイルで�
 settings-mark-word = 選択した単語のほかの出現箇所に印を付ける
 edit-go-to-line = 行へ移動…
 edit-go-to-heading = 見出しへ移動…
+edit-go-to-matching-bracket = 対応する括弧へ移動
+edit-select-inside-brackets = 括弧内を選択
+bracket-no-match = 対応する括弧が見つかりません。
 goto-line-hint = 行 または 行:列
 goto-line-note = { $count ->
    *[other] この文書は { $count } 行です。

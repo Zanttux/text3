@@ -1835,6 +1835,33 @@ impl Editor {
         self.sels = Selections::single(Selection::new(range.start.min(len), range.end.min(len)));
     }
 
+    /// Apply the bracket pairs found for all carets. The normal command
+    /// toggles between endpoints; Select Inside Brackets takes only the text
+    /// between them, including the empty interior of `()` as one caret.
+    pub fn apply_bracket_pairs(&mut self, pairs: &[(usize, usize)], select_inside: bool) {
+        if pairs.len() != self.sels.len() {
+            return;
+        }
+        let next = self
+            .sels
+            .iter()
+            .zip(pairs)
+            .map(|(sel, &(open, close))| {
+                if select_inside {
+                    (open + 1, close)
+                } else {
+                    let target = if sel.head == close || sel.head == close + 1 {
+                        open
+                    } else {
+                        close
+                    };
+                    (target, target)
+                }
+            })
+            .collect();
+        self.execute(Command::SetSelections(next));
+    }
+
     /// Replace every match in one undoable step; returns how many.
     pub fn replace_all(&mut self, matcher: &text3_core::search::Matcher, with: &str) -> usize {
         if self.doc.is_read_only() {
@@ -2905,6 +2932,26 @@ mod tests {
         assert_eq!(ed.selections().primary().head, 7, "clamped to line end");
         ed.go_to(99, 2);
         assert_eq!(ed.selections().primary().head, 10, "last line");
+    }
+
+    #[test]
+    fn bracket_commands_toggle_and_select_only_the_interior() {
+        let mut ed = Editor::new();
+        ed.execute(Command::Insert("(abc) ()".into()));
+        let text = ed.document().text();
+        ed.select(0..0);
+        ed.apply_bracket_pairs(&[(0, 4)], false);
+        assert_eq!(ed.selections().primary(), Selection::cursor(4));
+        ed.apply_bracket_pairs(&[(0, 4)], false);
+        assert_eq!(ed.selections().primary(), Selection::cursor(0));
+        ed.apply_bracket_pairs(&[(0, 4)], true);
+        assert_eq!(ed.selections().primary(), Selection::new(1, 4));
+        ed.apply_bracket_pairs(&[(0, 4)], true);
+        assert_eq!(ed.selections().primary(), Selection::new(1, 4));
+        ed.select(6..6);
+        ed.apply_bracket_pairs(&[(6, 7)], true);
+        assert_eq!(ed.selections().primary(), Selection::cursor(7));
+        assert_eq!(ed.document().text(), text);
     }
 
     #[test]

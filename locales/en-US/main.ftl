@@ -516,6 +516,9 @@ settings-close-pairs-detail = In code, configuration and data files. Also closes
 settings-mark-word = Mark other places of the selected word
 edit-go-to-line = Go to Line…
 edit-go-to-heading = Go to Heading…
+edit-go-to-matching-bracket = Go to Matching Bracket
+edit-select-inside-brackets = Select Inside Brackets
+bracket-no-match = No matching bracket found.
 goto-line-hint = Line or line:column
 goto-line-note = { $count ->
     [one] The document has 1 line.

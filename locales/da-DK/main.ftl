@@ -500,6 +500,9 @@ settings-close-pairs-detail = I kode-, konfigurations- og datafiler. Lukker ogs�
 settings-mark-word = Markér andre forekomster af det valgte ord
 edit-go-to-line = Gå til linje…
 edit-go-to-heading = Gå til overskrift…
+edit-go-to-matching-bracket = Gå til matchende parentes
+edit-select-inside-brackets = Markér indholdet mellem parenteser
+bracket-no-match = Ingen matchende parentes fundet.
 goto-line-hint = Linje eller linje:kolonne
 goto-line-note = { $count ->
     [one] Dokumentet har 1 linje.

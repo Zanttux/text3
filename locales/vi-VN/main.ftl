@@ -486,6 +486,9 @@ settings-close-pairs-detail = Trong tệp mã, cấu hình và dữ liệu. Cũn
 settings-mark-word = Đánh dấu các vị trí khác của từ đã chọn
 edit-go-to-line = Đi tới dòng…
 edit-go-to-heading = Đi tới tiêu đề…
+edit-go-to-matching-bracket = Đi tới dấu ngoặc tương ứng
+edit-select-inside-brackets = Chọn nội dung trong dấu ngoặc
+bracket-no-match = Không tìm thấy dấu ngoặc tương ứng.
 goto-line-hint = Dòng hoặc dòng:cột
 goto-line-note = { $count ->
    *[other] Tài liệu có { $count } dòng.

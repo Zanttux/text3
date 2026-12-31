@@ -500,6 +500,9 @@ settings-close-pairs-detail = In Code-, Konfigurations- und Datendateien. Schlie
 settings-mark-word = Andere Stellen des ausgewählten Worts markieren
 edit-go-to-line = Gehe zu Zeile…
 edit-go-to-heading = Gehe zu Überschrift…
+edit-go-to-matching-bracket = Zur passenden Klammer springen
+edit-select-inside-brackets = Inhalt zwischen Klammern auswählen
+bracket-no-match = Keine passende Klammer gefunden.
 goto-line-hint = Zeile oder Zeile:Spalte
 goto-line-note = { $count ->
     [one] Das Dokument hat 1 Zeile.

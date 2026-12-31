@@ -105,6 +105,10 @@ impl Shell {
                     self.settings_dir.is_some() && self.install.is_none()
                 }
                 MenuAction::GoToHeading => Self::is_markdown(self.editor()),
+                MenuAction::GoToMatchingBracket | MenuAction::SelectInsideBrackets => matches!(
+                    self.pane_mode(self.ws.active().id, None),
+                    PaneContent::Editor | PaneContent::EditorAndPreview
+                ),
                 // Not in the grid or tree (F2 edits a cell there) nor in a
                 // preview on its own.
                 MenuAction::ToggleBookmark
@@ -936,6 +940,10 @@ impl Shell {
             }
             MenuAction::GoToLine => {
                 self.palette.open(crate::palette::Mode::GoToLine);
+                return;
+            }
+            MenuAction::GoToMatchingBracket | MenuAction::SelectInsideBrackets => {
+                self.start_bracket_jump(action == MenuAction::SelectInsideBrackets, ctx);
                 return;
             }
             MenuAction::InsertAtCursors => {

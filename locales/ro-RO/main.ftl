@@ -513,6 +513,9 @@ settings-close-pairs-detail = În fișiere de cod, configurare și date. Închid
 settings-mark-word = Marchează celelalte apariții ale cuvântului selectat
 edit-go-to-line = Salt la linia…
 edit-go-to-heading = Salt la titlu…
+edit-go-to-matching-bracket = Salt la paranteza pereche
+edit-select-inside-brackets = Selectează conținutul dintre paranteze
+bracket-no-match = Nu s-a găsit paranteza pereche.
 goto-line-hint = Linie sau linie:coloană
 goto-line-note = { $count ->
     [one] Documentul are 1 linie.
