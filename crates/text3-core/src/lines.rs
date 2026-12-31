@@ -112,28 +112,35 @@ fn apply_blocks(sels: &Selections, edits: Vec<BlockEdit>) -> (Transaction, Selec
 
 pub fn delete_lines(rope: &Rope, sels: &Selections) -> (Transaction, Selections) {
     let len = rope.len_chars();
+    let trailing_empty_line = rope.line_to_char(last_line(rope)) == len;
     let edits = blocks(rope, sels)
         .into_iter()
-        .map(|(a, b)| {
+        .filter_map(|(a, b)| {
             let block = span(rope, a, b);
+            if block.is_empty() {
+                return None;
+            }
             // Deleting the last line also removes the break before it.
-            let range = if b >= last_line(rope) && a > 0 {
+            // After a trailing break, the empty last line has no text to
+            // delete; that break belongs to the preceding copied line.
+            let remove_previous_break = b >= last_line(rope) && a > 0 && !trailing_empty_line;
+            let range = if remove_previous_break {
                 line_content_end(rope, a - 1)..len
             } else {
                 block.clone()
             };
-            let collapse = if b >= last_line(rope) && a > 0 {
+            let collapse = if remove_previous_break {
                 rope.line_to_char(a - 1)
             } else {
                 range.start
             };
-            BlockEdit {
+            Some(BlockEdit {
                 range,
                 text: String::new(),
                 shift: 0,
                 collapse_to: Some(collapse),
                 block,
-            }
+            })
         })
         .collect();
     apply_blocks(sels, edits)
@@ -585,6 +592,31 @@ mod tests {
         assert_eq!(s, vec![Selection::cursor(0)]);
         let (t, _) = run("only", vec![Selection::cursor(2)], delete_lines);
         assert_eq!(t, "");
+    }
+
+    #[test]
+    fn delete_mixed_carets_keeps_the_break_before_an_empty_eof_line() {
+        let rope = Rope::from_str("a\nb\n");
+        let sels = Selections::new(
+            vec![Selection::cursor(0), Selection::cursor(4)],
+            0,
+            rope.len_chars(),
+        );
+        assert_eq!(copied_lines(&rope, &sels).as_deref(), Some("a\n"));
+        let (tx, _) = delete_lines(&rope, &sels);
+        let mut after = rope;
+        tx.apply(&mut after).unwrap();
+        assert_eq!(after.to_string(), "b\n");
+
+        let (t, _) = run(
+            "a\nb\n",
+            vec![Selection::cursor(2), Selection::cursor(4)],
+            delete_lines,
+        );
+        assert_eq!(
+            t, "a\n",
+            "adjacent caret lines merge without losing a break"
+        );
     }
 
     #[test]

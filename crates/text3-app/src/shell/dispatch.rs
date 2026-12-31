@@ -370,7 +370,7 @@ impl Shell {
                 None
             }
             MenuAction::Find | MenuAction::Replace => {
-                let seed = self.editor().copy();
+                let seed = self.editor().selected_text();
                 self.find.open(action == MenuAction::Replace, seed);
                 return;
             }

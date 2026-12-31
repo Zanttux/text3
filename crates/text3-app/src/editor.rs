@@ -1655,6 +1655,14 @@ impl Editor {
         if self.copy_is_linewise() {
             return lines::copied_lines(self.doc.rope(), &self.sels);
         }
+        self.selected_text()
+    }
+
+    /// Selected text only, for actions such as Find that do not use linewise Copy.
+    pub fn selected_text(&self) -> Option<String> {
+        if self.copy_is_linewise() {
+            return None;
+        }
         let t = sel::selected_text(self.doc.rope(), &self.sels);
         (!t.is_empty()).then_some(t)
     }
@@ -2928,6 +2936,17 @@ mod tests {
         );
         ed.execute(Command::Undo);
         assert_eq!(ed.document().text(), "ab\ncd\nef");
+    }
+
+    #[test]
+    fn cut_mixed_carets_at_eof_keeps_unselected_line_break() {
+        let mut ed = Editor::new();
+        ed.execute(Command::Insert("a\nb\n".into()));
+        ed.execute(Command::SetSelections(vec![(0, 0), (4, 4)]));
+        assert_eq!(ed.execute(Command::Cut).as_deref(), Some("a\n"));
+        assert_eq!(ed.document().text(), "b\n");
+        ed.execute(Command::Undo);
+        assert_eq!(ed.document().text(), "a\nb\n");
     }
 
     #[test]

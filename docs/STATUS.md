@@ -1,6 +1,6 @@
 # Status
 
-Updated 2026-12-30. Version 0.2.7 (pre-alpha; released 2026-12-28;
+Updated 2026-12-31. Version 0.2.7 (pre-alpha; released 2026-12-28;
 published in the Microsoft Store by 2026-12-29). `nightly`
 pre-release published automatically from main (D23); its macOS build is
 signed and notarized, Windows and Linux builds are not signed.
@@ -58,6 +58,16 @@ verification and the public launch.
   available to the account); the loop falls back to Claude.
 
 ## Done
+- #1191 review follow-up: Cut with carets on a line and the empty line after
+  a trailing newline now preserves the uncut line's break; Find and Replace
+  seed only from selected text, so a caret line is never materialized for
+  search. Headless regressions cover mixed EOF carets, a final line without
+  a newline, a million-character caret line, and an actual selection.
+  `scripts/check.sh` passed with a writable copy of the advisory database.
+  `cargo test --workspace --locked` passed app and core tests, then reached
+  the previously known sandbox-only `text3-io` mode assertion (requested
+  4755, observed 0755). No GUI, release benchmark or other-platform runtime
+  check was made; no dependency, asset, locale string or outside code added.
 - #1140: Undoing Indent, Outdent or Toggle Comment on a very large
   selection no longer freezes the window. Descending edits and their
   inverses compute caret positions in one pass, and bulk caret mapping
