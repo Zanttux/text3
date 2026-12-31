@@ -2280,3 +2280,35 @@ fn a_comparison_is_a_tab_after_its_left_side() {
     assert_eq!(h.shell.ws.len(), 2);
     assert!(h.shell.compares.is_empty());
 }
+
+#[test]
+fn find_and_replace_seed_only_from_a_selection() {
+    let mut shell = Shell::new(
+        Workspace::new(None),
+        Localizer::new(&["en-US"]).unwrap(),
+        Vec::new(),
+        0,
+        None,
+        Settings::default(),
+        None,
+    );
+    let ctx = egui::Context::default();
+    shell.find.query.pattern = "previous".into();
+    for (text, action) in [
+        ("last line".to_owned(), MenuAction::Find),
+        (format!("{}\n", "x".repeat(1_000_000)), MenuAction::Replace),
+    ] {
+        shell.editor_mut().execute(Command::SelectAll);
+        shell.editor_mut().execute(Command::Insert(text));
+        shell.editor_mut().execute(Command::PlaceCaret {
+            at: 0,
+            extend: false,
+        });
+        shell.dispatch(action, &ctx);
+        assert_eq!(shell.find.query.pattern, "previous");
+    }
+
+    shell.editor_mut().select(0..4);
+    shell.dispatch(MenuAction::Find, &ctx);
+    assert_eq!(shell.find.query.pattern, "xxxx");
+}
