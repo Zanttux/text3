@@ -90,7 +90,7 @@ class ConcurrencyTests(unittest.TestCase):
 class NightlyOrderTests(unittest.TestCase):
     """Runs the publish step's own script with stand-ins for gh, git and python3."""
 
-    def publish(self, current, order, ref_type="branch", lookup=0, tag="exit 0", main="new"):
+    def publish(self, current, order, ref_type="branch", lookup=0, tag="exit 0", main="new", draft="exit 0"):
         step = jobs()["publish"].split("- name: Create or replace the release\n", 1)[1]
         script = textwrap.dedent(step.split("run: |\n", 1)[1])
         with tempfile.TemporaryDirectory() as tmp:
@@ -100,7 +100,9 @@ class NightlyOrderTests(unittest.TestCase):
             (tmp / "bin").mkdir()
             stubs = {
                 "gh": 'echo "gh $*" >>"$LOG"\ncase "$*" in\n'
-                f"api*git/refs*) {tag} ;;\napi*commits/main*) echo {main} ;;\napi*) {order} ;;\nesac\n",
+                f"api*git/refs*) {tag} ;;\napi*commits/main*) echo {main} ;;\n"
+                f"api*releases/7*) ;;\napi*) {order} ;;\n"
+                f"'release create nightly-next'*) {draft} ;;\n'release view nightly-next'*) echo 7 ;;\nesac\n",
                 "git": f'printf "%s" "{current}"\nexit {lookup}\n',
                 "python3": "echo notes\n",
             }
@@ -126,8 +128,8 @@ class NightlyOrderTests(unittest.TestCase):
             code, log = self.publish("old\trefs/tags/nightly", f"echo {order}")
             self.assertEqual(code, 0)
             self.assertIn("compare/old...new", log)
-            self.assertIn("gh release delete nightly", log)
-            self.assertIn("gh release create nightly", log)
+            self.assertIn("gh release delete nightly --repo", log)
+            self.assertIn("releases/7 -f tag_name=nightly -F draft=false", log)
 
     def test_an_older_commit_leaves_the_nightly_alone(self):
         code, log = self.publish("old\trefs/tags/nightly", "echo behind")
@@ -150,25 +152,30 @@ class NightlyOrderTests(unittest.TestCase):
             self.assertEqual(code, 0)
             self.assertNotIn("compare", log)
             self.assertIn("gh release create", log)
+            self.assertEqual("--draft" in log, len(args) == 2)
 
-    def test_the_tag_moves_before_the_old_nightly_is_deleted(self):
-        for current, call in (
+    def test_the_new_nightly_is_ready_before_the_old_one_is_deleted(self):
+        for current, tag in (
             ("old\trefs/tags/nightly", "PATCH repos/Zanttux/text3/git/refs/tags/nightly"),
             ("", "POST repos/Zanttux/text3/git/refs"),
         ):
             code, log = self.publish(current, "echo ahead")
             self.assertEqual(code, 0)
+            steps = ("release create nightly-next dist/text3.zip", tag, "release delete nightly --repo",
+                     "releases/7 -f tag_name=nightly")
+            self.assertEqual(sorted(steps, key=log.index), list(steps))
             self.assertIn("sha=new", log)
-            self.assertLess(log.index(call), log.index("gh release delete"))
-            self.assertNotIn("--cleanup-tag", log)
 
-    def test_a_refused_tag_leaves_the_nightly_alone(self):
+    def test_a_refusal_leaves_the_old_nightly_alone(self):
         """#1222: only a run for main's newest commit fails; that commit's own run publishes."""
-        for main, fails in (("newer", False), ("new", True)):
-            for current in ("old\trefs/tags/nightly", ""):
-                code, log = self.publish(current, "echo ahead", tag="exit 1", main=main)
-                self.assertEqual(code != 0, fails)
-                self.assertNotIn("gh release", log)
+        for refused in ({"draft": "exit 1"}, {"tag": "exit 1"}):
+            for main, fails in (("newer", False), ("new", True)):
+                for current in ("old\trefs/tags/nightly", ""):
+                    code, log = self.publish(current, "echo ahead", main=main, **refused)
+                    self.assertEqual(code != 0, fails)
+                    self.assertNotIn("release delete nightly --repo", log)
+                    self.assertNotIn("draft=false", log)
+                    self.assertTrue(log.rstrip().endswith("commits/main --jq .sha"))
 
 
 class ToolchainTests(unittest.TestCase):

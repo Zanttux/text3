@@ -567,28 +567,35 @@ jobs:
           fi
           notes=$(printf '%s\n\n## Changes\n\n%s\n' "$header" "$changes")
           if [ "$REF_TYPE" = tag ]; then
-            tag="$REF_NAME"; title="Text³ $REF_NAME (pre-release)"
-          else
-            tag=nightly; title="Text³ nightly"
-            # The tag moves first: GitHub refused it with 403 for commits that
-            # main had left behind, after the old nightly was deleted (#1222).
-            # The likely reason: the token may not tag a commit whose workflow
-            # files differ from main's.
-            if [ -n "$current" ]; then
-              set -- -X PATCH "repos/$REPO/git/refs/tags/nightly" -F force=true
-            else
-              set -- -X POST "repos/$REPO/git/refs" -f ref=refs/tags/nightly
-            fi
-            if ! gh api --silent "$@" -f sha="$SHA"; then
-              main=$(gh api "repos/$REPO/commits/main" --jq .sha)
-              if [ "$main" != "$SHA" ]; then
-                echo "::notice::No nightly from $SHA: the tag was refused, and the run for $main makes a newer one."
-                exit 0
-              fi
-              echo "::error::The nightly tag could not be moved to $SHA; the old nightly is kept."
-              exit 1
-            fi
-            gh release delete nightly --repo "$REPO" --yes || true
+            gh release create "$REF_NAME" dist/* --repo "$REPO" --target "$SHA" \
+              --prerelease --title "Text³ $REF_NAME (pre-release)" --notes "$notes"
+            exit 0
           fi
-          gh release create "$tag" dist/* --repo "$REPO" --target "$SHA" \
-            --prerelease --title "$title" --notes "$notes"
+          # The new nightly is complete as a draft, and its tag accepted, before
+          # the old one is deleted. GitHub refused releases of commits that main
+          # had left behind (403, probably because their workflow files differ
+          # from main's), and there was no nightly at all (#1222).
+          refused() {
+            gh release delete nightly-next --repo "$REPO" --yes || true
+            main=$(gh api "repos/$REPO/commits/main" --jq .sha)
+            if [ "$main" != "$SHA" ]; then
+              echo "::notice::No nightly from $SHA: $1 was refused, and the run for $main makes a newer one."
+              exit 0
+            fi
+            echo "::error::No nightly from $SHA: $1 was refused. The old nightly is kept."
+            exit 1
+          }
+          # Left by a run that was stopped.
+          gh release delete nightly-next --repo "$REPO" --yes || true
+          gh release create nightly-next dist/* --repo "$REPO" --target "$SHA" --draft \
+            --prerelease --title "Text³ nightly" --notes "$notes" || refused "the release"
+          id=$(gh release view nightly-next --repo "$REPO" --json databaseId --jq .databaseId)
+          if [ -n "$current" ]; then
+            set -- -X PATCH "repos/$REPO/git/refs/tags/nightly" -F force=true
+          else
+            set -- -X POST "repos/$REPO/git/refs" -f ref=refs/tags/nightly
+          fi
+          gh api --silent "$@" -f sha="$SHA" || refused "the tag"
+          gh release delete nightly --repo "$REPO" --yes || true
+          gh api --silent -X PATCH "repos/$REPO/releases/$id" -f tag_name=nightly \
+            -F draft=false -F prerelease=true
