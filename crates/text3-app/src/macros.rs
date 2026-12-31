@@ -330,6 +330,8 @@ fn encode_step(c: &Command) -> Option<String> {
         Command::Markdown(m) => format!("markdown {}", m.word()),
         Command::SelectNextOccurrence => "select-next-occurrence".into(),
         Command::SkipOccurrence => "skip-occurrence".into(),
+        Command::SelectAllOccurrences => "select-all-occurrences".into(),
+        Command::CursorsAtLineEnds => "cursors-at-line-ends".into(),
         Command::Cut => "cut".into(),
         Command::PlaceCaret { .. }
         | Command::AddCaret { .. }
@@ -418,6 +420,8 @@ fn decode_step(line: &str) -> Option<Command> {
         "single-selection" => plain(Command::SingleSelection),
         "select-next-occurrence" => plain(Command::SelectNextOccurrence),
         "skip-occurrence" => plain(Command::SkipOccurrence),
+        "select-all-occurrences" => plain(Command::SelectAllOccurrences),
+        "cursors-at-line-ends" => plain(Command::CursorsAtLineEnds),
         "cut" => plain(Command::Cut),
         _ => None,
     }
@@ -508,6 +512,8 @@ mod tests {
             Command::ToggleComment("// ".into()),
             Command::SelectNextOccurrence,
             Command::SkipOccurrence,
+            Command::SelectAllOccurrences,
+            Command::CursorsAtLineEnds,
             Command::Cut,
         ];
         for extend in [false, true] {

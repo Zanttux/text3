@@ -176,6 +176,56 @@ impl Selections {
     }
 }
 
+/// The most cursors [`all_occurrences`] and [`line_end_cursors`] make.
+pub const MAX_CURSORS: usize = 10_000;
+
+/// Every occurrence of the text `keep` selects, without overlaps, `keep`
+/// itself staying the primary; `None` when there are more than
+/// [`MAX_CURSORS`].
+pub fn all_occurrences(rope: &Rope, keep: Selection) -> Option<Selections> {
+    let ranges = crate::search::occurrences(rope, keep.range(), MAX_CURSORS)?;
+    let primary = ranges.partition_point(|r| r.start < keep.range().start);
+    let mut items: Vec<Selection> = ranges
+        .into_iter()
+        .map(|r| Selection::new(r.start, r.end))
+        .collect();
+    items[primary] = keep;
+    // Already sorted and apart. [`Selections::new`] would take a match
+    // that ends where the primary begins for the primary.
+    Some(Selections { items, primary })
+}
+
+/// A cursor at the end of each line the selections touch; `None` when
+/// that is more than [`MAX_CURSORS`].
+pub fn line_end_cursors(rope: &Rope, sels: &Selections) -> Option<Selections> {
+    let mut items: Vec<Selection> = Vec::new();
+    let mut primary = 0;
+    // The first line without its cursor.
+    let mut next = 0;
+    for (i, s) in sels.iter().enumerate() {
+        let r = s.range();
+        let first = rope.char_to_line(r.start);
+        let mut last = rope.char_to_line(r.end);
+        // A selection that ends at column 0 leaves that line out.
+        if last > first && r.end == rope.line_to_char(last) {
+            last -= 1;
+        }
+        let from = first.max(next);
+        if items.len() + (last + 1).saturating_sub(from) > MAX_CURSORS {
+            return None;
+        }
+        items.extend((from..=last).map(|l| Selection::cursor(line_content_end(rope, l))));
+        next = next.max(last + 1);
+        if i == sels.primary {
+            // The primary stays on its head's line. The lines from
+            // `first` to `next` are the last ones pushed.
+            let line = rope.char_to_line(s.head).min(last);
+            primary = items.len() - (next - line);
+        }
+    }
+    Some(Selections { items, primary })
+}
+
 /// Replace every selection with `text`; carets land after the insertion.
 pub fn insert(sels: &Selections, text: &str) -> (Transaction, Selections) {
     replace_each(sels, |s| (s.range(), text.to_owned()))
@@ -1314,5 +1364,73 @@ mod tests {
         assert_eq!(l(14), "three");
         assert_eq!(line_at(&Rope::from_str("a\n"), 2), 2..2);
         assert_eq!(line_at(&Rope::from_str(""), 0), 0..0);
+    }
+}
+
+#[cfg(test)]
+mod every_tests {
+    use super::*;
+
+    fn ends(text: &str, sels: &[(usize, usize)], primary: usize) -> Selections {
+        let rope = Rope::from_str(text);
+        let items = sels.iter().map(|&(a, h)| Selection::new(a, h)).collect();
+        let sels = Selections::new(items, primary, rope.len_chars());
+        line_end_cursors(&rope, &sels).unwrap()
+    }
+
+    fn heads(s: &Selections) -> Vec<usize> {
+        assert!(s.iter().all(Selection::is_empty));
+        s.iter().map(|s| s.head).collect()
+    }
+
+    #[test]
+    fn a_cursor_at_the_end_of_every_selected_line() {
+        // CRLF: before the CR. An empty line keeps its cursor.
+        let text = "a\u{e4}\r\n\r\ncc\r\ndd";
+        assert_eq!(heads(&ends(text, &[(1, 9)], 0)), [2, 4, 8]);
+        assert_eq!(heads(&ends(text, &[(9, 1)], 0)), [2, 4, 8], "backwards");
+        // The last line has no break.
+        assert_eq!(heads(&ends(text, &[(0, 12)], 0)), [2, 4, 8, 12]);
+    }
+
+    #[test]
+    fn a_selection_ending_at_column_0_leaves_that_line_out() {
+        assert_eq!(heads(&ends("ab\ncd\nef", &[(0, 6)], 0)), [2, 5]);
+        // A cursor at column 0 is no selection: its own line's end.
+        assert_eq!(heads(&ends("ab\ncd\nef", &[(3, 3)], 0)), [5]);
+        // All of a text that ends in a break.
+        assert_eq!(heads(&ends("ab\ncd\n", &[(0, 6)], 0)), [2, 5]);
+        assert_eq!(heads(&ends("", &[(0, 0)], 0)), [0]);
+    }
+
+    #[test]
+    fn several_selections_give_one_cursor_a_line() {
+        let text = "one two\nthree\nfour\nfive";
+        let s = ends(text, &[(0, 3), (4, 7), (10, 16), (20, 20)], 1);
+        assert_eq!(heads(&s), [7, 13, 18, 23]);
+        assert_eq!(s.primary().head, 7, "on the primary's line");
+        let s = ends(text, &[(0, 3), (4, 7), (10, 16), (20, 20)], 2);
+        assert_eq!(s.primary().head, 18, "where its head was");
+    }
+
+    #[test]
+    fn ten_thousand_lines_and_one_more() {
+        let rope = Rope::from_str(&"x\n".repeat(MAX_CURSORS + 1));
+        let lines = |n: usize| Selections::single(Selection::new(0, 2 * n));
+        assert_eq!(
+            line_end_cursors(&rope, &lines(MAX_CURSORS)).unwrap().len(),
+            MAX_CURSORS
+        );
+        assert_eq!(line_end_cursors(&rope, &lines(MAX_CURSORS + 1)), None);
+    }
+
+    #[test]
+    fn the_primary_stays_beside_an_adjacent_match() {
+        let rope = Rope::from_str("abababab");
+        for primary in [Selection::new(4, 6), Selection::new(6, 4)] {
+            let s = all_occurrences(&rope, primary).unwrap();
+            assert_eq!(s.len(), 4);
+            assert_eq!(s.primary(), primary);
+        }
     }
 }

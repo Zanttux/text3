@@ -90,7 +90,7 @@ machines and methods: [docs/PERFORMANCE.md](docs/PERFORMANCE.md#all-ranks).
 
 - **Editing:** tabs (drag to reorder, pin, close others), a split editor,
   multiple cursors (Option/Alt+click, Option/Alt+drag for a column
-  selection, Add Cursor Above/Below, Select Next and Skip Occurrence,
+  selection, Add Cursor Above/Below, Select Next, Skip and Select All Occurrences, cursors at line ends,
   move tabs from the keyboard; Insert Text or Numbers puts the same text
   or a sequence such as 1, 10+5, 001, 0x0A or 0b01 at every cursor, in
   document order, like Notepad++'s Column Editor), the usual caret keys (Page Up/Down by

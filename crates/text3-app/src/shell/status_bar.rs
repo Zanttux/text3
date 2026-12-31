@@ -469,7 +469,10 @@ impl Shell {
             }
             stops.push(stop(&r));
             if let Some((g, name)) = selections.filter(|_| fit.selections) {
-                bw::status_segment(ui, "selections", g, p.muted, Segment::Static, &name, None);
+                let r =
+                    bw::status_segment(ui, "selections", g, p.muted, Segment::Static, &name, None);
+                // Said when it changes (#1192).
+                crate::structured::announce(ui, r.id);
             }
             // Characters and words: click for the full summary.
             let mut count_stop = None;

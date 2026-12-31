@@ -148,6 +148,27 @@ lists and in the toolbar, shortcut editor with presets); safety in the interface
 All, confirmation before links, read-only large logs, local history).
 
 
+## Multiple cursors (#1192)
+
+Edit › Multiple Cursors: Add Cursor Above, Add Cursor Below, Add Cursors
+to Line Ends; Select Next Occurrence, Skip to Next Occurrence, Select All
+Occurrences (Cmd/Ctrl+Shift+L, unless the person or their preset already
+bound that chord); Insert Text or Numbers…. Every one is also in the
+palette and the shortcut settings; Add Cursors to Line Ends has no
+default shortcut. Neither new command is greyed out.
+
+- Select All Occurrences matches as Select Next does (the selection, else
+  the word at the cursor; capital and small letters differ; inside words
+  too) without overlaps. The primary selection stays and the view does not
+  scroll.
+- Add Cursors to Line Ends gives one cursor to every line the selections
+  touch; a selection ending at column 0 leaves that line out.
+- At most 10,000 cursors. Over that nothing changes, because a partial set
+  would edit only some matches, and a status message says so.
+- Folds hiding any part of a new selection open; column mode ends.
+- The status bar's number of selections is announced politely; while the
+  bar is hidden these two commands say it as a message.
+
 ## Keyboard in views without a caret (#216)
 
 "Ctrl" is Cmd on macOS. On Mac laptops, Fn+Up/Down send Page Up/Down and

@@ -53,6 +53,7 @@ impl Shell {
         };
         let cmds = m.steps.clone();
         self.editor_mut().play(&cmds);
+        self.report_refusal();
         self.macro_cmds = cmds;
         let id = self.ws.active().id;
         self.active_view(id).reveal();

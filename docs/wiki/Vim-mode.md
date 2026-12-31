@@ -80,6 +80,8 @@ The choice is saved. The editor then starts every tab in Normal mode.
   so composed text is never taken for commands.
 - With several carets, Insert mode types at all of them as usual;
   Normal-mode commands act on the main caret, and `Esc` returns to one.
+  With several selections (Select All Occurrences, Select Next), Visual
+  `d`, `x` and `c` act on every one; `y` copies the main one.
 
 ## What does not work (yet or at all)
 

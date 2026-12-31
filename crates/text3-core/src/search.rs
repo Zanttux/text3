@@ -92,6 +92,82 @@ impl Query {
     }
 }
 
+/// Call `f` with the document's text and the char index it starts
+/// at: in pieces of about [`SEGMENT`] bytes, each ending after a line
+/// break, when no match can cross one; otherwise in one piece.
+/// Returns false when `f` cancelled.
+fn segments(rope: &Rope, within_lines: bool, mut f: impl FnMut(&str, usize) -> Seg) -> bool {
+    if !within_lines || rope.len_bytes() <= SEGMENT {
+        return f(&rope.to_string(), 0) != Seg::Cancel;
+    }
+    let mut buf = String::with_capacity(SEGMENT + 64 * 1024);
+    let mut base = 0usize;
+    let mut chunks = rope.chunks().peekable();
+    while let Some(chunk) = chunks.next() {
+        buf.push_str(chunk);
+        let last = chunks.peek().is_none();
+        if buf.len() < SEGMENT && !last {
+            continue;
+        }
+        // Search up to the last line break; carry the rest over.
+        let cut = if last {
+            buf.len()
+        } else {
+            match buf.rfind('\n') {
+                Some(i) => i + 1,
+                None => continue,
+            }
+        };
+        let piece = &buf[..cut];
+        match f(piece, base) {
+            Seg::Next => {}
+            Seg::Stop => return true,
+            Seg::Cancel => return false,
+        }
+        base += piece.chars().count();
+        buf.drain(..cut);
+    }
+    true
+}
+
+/// The non-overlapping, case-sensitive matches of the text in `keep`,
+/// ascending and with `keep` itself among them; `None` when there are
+/// more than `limit`.
+pub fn occurrences(rope: &Rope, keep: Range<usize>, limit: usize) -> Option<Vec<Range<usize>>> {
+    if keep.is_empty() {
+        return Some(vec![keep]);
+    }
+    let needle: String = rope.slice(keep.clone()).into();
+    let (kept_from, kept_to) = (rope.char_to_byte(keep.start), rope.char_to_byte(keep.end));
+    let mut found: Vec<Range<usize>> = Vec::new();
+    // One pass, piece by piece, that stops at the first match too many.
+    let all = segments(rope, !needle.contains('\n'), |text, base| {
+        let base = rope.char_to_byte(base);
+        // The parts of this piece before and after the kept match, so
+        // that no match found overlaps it.
+        let cut = |at: usize| at.saturating_sub(base).min(text.len());
+        for (from, part) in [
+            (0, &text[..cut(kept_from)]),
+            (cut(kept_to), &text[cut(kept_to)..]),
+        ] {
+            for (at, _) in part.match_indices(&needle) {
+                if found.len() + 1 >= limit {
+                    return Seg::Cancel;
+                }
+                let at = base + from + at;
+                found.push(rope.byte_to_char(at)..rope.byte_to_char(at + needle.len()));
+            }
+        }
+        Seg::Next
+    });
+    if !all {
+        return None;
+    }
+    let at = found.partition_point(|r| r.start < keep.start);
+    found.insert(at, keep);
+    Some(found)
+}
+
 impl Matcher {
     /// Non-empty matches in `text` as byte ranges (for searching files
     /// without building a rope).
@@ -100,44 +176,6 @@ impl Matcher {
             .find_iter(text)
             .filter(|m| m.start() != m.end())
             .map(|m| m.range())
-    }
-
-    /// Call `f` with the document's text and the char index it starts
-    /// at: in pieces of about [`SEGMENT`] bytes, each ending after a line
-    /// break, when no match can cross one; otherwise in one piece.
-    /// Returns false when `f` cancelled.
-    fn segments(&self, rope: &Rope, mut f: impl FnMut(&str, usize) -> Seg) -> bool {
-        if !self.within_lines || rope.len_bytes() <= SEGMENT {
-            return f(&rope.to_string(), 0) != Seg::Cancel;
-        }
-        let mut buf = String::with_capacity(SEGMENT + 64 * 1024);
-        let mut base = 0usize;
-        let mut chunks = rope.chunks().peekable();
-        while let Some(chunk) = chunks.next() {
-            buf.push_str(chunk);
-            let last = chunks.peek().is_none();
-            if buf.len() < SEGMENT && !last {
-                continue;
-            }
-            // Search up to the last line break; carry the rest over.
-            let cut = if last {
-                buf.len()
-            } else {
-                match buf.rfind('\n') {
-                    Some(i) => i + 1,
-                    None => continue,
-                }
-            };
-            let piece = &buf[..cut];
-            match f(piece, base) {
-                Seg::Next => {}
-                Seg::Stop => return true,
-                Seg::Cancel => return false,
-            }
-            base += piece.chars().count();
-            buf.drain(..cut);
-        }
-        true
     }
 
     pub fn find_all(&self, rope: &Rope) -> Matches {
@@ -153,7 +191,7 @@ impl Matcher {
         cancel: &std::sync::atomic::AtomicBool,
     ) -> Option<Matches> {
         let mut out = Matches::default();
-        let done = self.segments(rope, |text, base| {
+        let done = segments(rope, self.within_lines, |text, base| {
             // Walk byte offsets and convert to chars incrementally (matches
             // are ascending), avoiding a rope lookup per match.
             let (mut byte, mut chr) = (0usize, base);
@@ -189,7 +227,7 @@ impl Matcher {
     /// inserted literally. Returns the transaction and the number replaced.
     pub fn replace_all(&self, rope: &Rope, replacement: &str) -> (Transaction, usize) {
         let mut edits: Vec<(Range<usize>, String)> = Vec::new();
-        self.segments(rope, |text, base| {
+        segments(rope, self.within_lines, |text, base| {
             let (mut byte, mut chr) = (0usize, base);
             for caps in self.re.captures_iter(text) {
                 let Some(m) = caps.get(0) else { continue };
@@ -613,5 +651,49 @@ mod tests {
             .expect("(a+)+$ finished: no catastrophic backtracking");
         assert_eq!(found.len(), 1);
         assert_eq!(found[0], 5_001..5_004);
+    }
+}
+
+#[cfg(test)]
+mod occurrence_tests {
+    use super::*;
+
+    fn found(text: &str, keep: Range<usize>, limit: usize) -> Option<Vec<usize>> {
+        occurrences(&Rope::from_str(text), keep, limit)
+            .map(|v| v.into_iter().map(|r| r.start).collect())
+    }
+
+    #[test]
+    fn every_match_in_order_case_sensitive_and_inside_words() {
+        assert_eq!(found("ab Ab xaby ab", 11..13, 10), Some(vec![0, 7, 11]));
+    }
+
+    #[test]
+    fn matches_never_overlap_and_keep_the_given_one() {
+        assert_eq!(found("aaaa", 0..2, 10), Some(vec![0, 2]));
+        assert_eq!(found("aaaaa", 1..3, 10), Some(vec![1, 3]));
+        assert_eq!(found("aaaaaaa", 3..5, 10), Some(vec![0, 3, 5]));
+    }
+
+    #[test]
+    fn multi_byte_text_and_crlf_are_counted_in_chars() {
+        let text = "\u{e4}\u{1F600} x\r\n\u{e4}\u{1F600} x\r\n";
+        assert_eq!(found(text, 0..2, 10), Some(vec![0, 6]));
+        // A selection over a line break.
+        assert_eq!(found(text, 3..6, 10), Some(vec![3, 9]));
+    }
+
+    #[test]
+    fn pieces_of_a_long_text_give_the_same_matches() {
+        let text = "ab \u{e4}\n".repeat(200);
+        let starts = found(&text, 5..7, 1000).unwrap();
+        assert_eq!(starts, (0..200).map(|i| i * 5).collect::<Vec<_>>());
+    }
+
+    #[test]
+    fn the_limit_is_the_most_matches_given() {
+        assert_eq!(found("a a a", 2..3, 3), Some(vec![0, 2, 4]));
+        assert_eq!(found("a a a", 2..3, 2), None);
+        assert_eq!(found("a a a", 0..1, 2), None);
     }
 }

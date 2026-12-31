@@ -126,6 +126,7 @@ pub enum MenuAction {
     ImportSettings,
     AddCursorAbove,
     AddCursorBelow,
+    AddCursorsToLineEnds,
     WordWrap,
     CheckSpelling,
     NextSpellingError,
@@ -152,6 +153,7 @@ pub enum MenuAction {
     GotoAnything,
     SelectNextOccurrence,
     SkipOccurrence,
+    SelectAllOccurrences,
     InsertAtCursors,
     RecordMacro,
     PlayMacro,
@@ -215,7 +217,7 @@ pub enum MenuAction {
 }
 
 impl MenuAction {
-    pub const ALL: [MenuAction; 178] = [
+    pub const ALL: [MenuAction; 180] = [
         Self::New,
         Self::Open,
         Self::Save,
@@ -314,6 +316,7 @@ impl MenuAction {
         Self::ImportSettings,
         Self::AddCursorAbove,
         Self::AddCursorBelow,
+        Self::AddCursorsToLineEnds,
         Self::WordWrap,
         Self::CheckSpelling,
         Self::NextSpellingError,
@@ -339,6 +342,7 @@ impl MenuAction {
         Self::GotoAnything,
         Self::SelectNextOccurrence,
         Self::SkipOccurrence,
+        Self::SelectAllOccurrences,
         Self::InsertAtCursors,
         Self::RecordMacro,
         Self::PlayMacro,
@@ -497,6 +501,7 @@ impl MenuAction {
             Self::ImportSettings => "tools.import-settings",
             Self::AddCursorAbove => "edit.add-cursor-above",
             Self::AddCursorBelow => "edit.add-cursor-below",
+            Self::AddCursorsToLineEnds => "edit.add-cursors-to-line-ends",
             Self::WordWrap => "view.word-wrap",
             Self::CheckSpelling => "view.check-spelling",
             Self::NextSpellingError => "edit.next-spelling-error",
@@ -522,6 +527,7 @@ impl MenuAction {
             Self::GotoAnything => "edit.goto-anything",
             Self::SelectNextOccurrence => "edit.select-next-occurrence",
             Self::SkipOccurrence => "edit.skip-occurrence",
+            Self::SelectAllOccurrences => "edit.select-all-occurrences",
             Self::InsertAtCursors => "edit.insert-at-cursors",
             Self::RecordMacro => "tools.record-macro",
             Self::PlayMacro => "tools.play-macro",
@@ -697,6 +703,7 @@ impl MenuAction {
             Self::ImportSettings => "tools-import-settings",
             Self::AddCursorAbove => "edit-add-cursor-above",
             Self::AddCursorBelow => "edit-add-cursor-below",
+            Self::AddCursorsToLineEnds => "edit-add-cursors-to-line-ends",
             Self::WordWrap => "view-word-wrap",
             Self::CheckSpelling => "view-check-spelling",
             Self::NextSpellingError => "edit-next-spelling-error",
@@ -722,6 +729,7 @@ impl MenuAction {
             Self::GotoAnything => "edit-goto-anything",
             Self::SelectNextOccurrence => "edit-select-next-occurrence",
             Self::SkipOccurrence => "edit-skip-occurrence",
+            Self::SelectAllOccurrences => "edit-select-all-occurrences",
             Self::InsertAtCursors => "edit-insert-at-cursors",
             Self::RecordMacro => "tools-record-macro",
             Self::PlayMacro => "tools-play-macro",
@@ -793,9 +801,11 @@ impl MenuAction {
             return None;
         }
         match keymap.binding(self.id()) {
-            // F1 came after users could bind it: a command of theirs on it
-            // keeps it (#1100).
-            Binding::Default if self == Self::Help && binds_f1(keymap) => None,
+            // F1 and Mod+Shift+L came after users could bind them: a command
+            // of theirs on the chord keeps it (#1100, #1192).
+            Binding::Default if matches!(self, Self::Help | Self::SelectAllOccurrences) => {
+                self.default_shortcut().filter(|s| !binds(keymap, *s))
+            }
             Binding::Default => self.default_shortcut(),
             Binding::None => None,
             Binding::Chord(c) => chord_to_egui(&c),
@@ -852,6 +862,7 @@ impl MenuAction {
             Self::GotoAnything => (cmd, Key::P),
             Self::SelectNextOccurrence => (cmd, Key::D),
             Self::SkipOccurrence => (cmd_shift, Key::D),
+            Self::SelectAllOccurrences => (cmd_shift, Key::L),
             Self::ToggleComment => (cmd, Key::Slash),
             // Real Ctrl on macOS too, as in VS Code and Sublime Text
             // (#465); rebind it where Ctrl+Space switches input sources.
@@ -1013,20 +1024,29 @@ impl MenuAction {
             | Self::FocusNextPane
             | Self::FocusPrevPane
             | Self::Toolbar
+            | Self::AddCursorsToLineEnds
             | Self::Outline => return None,
         };
         Some(KeyboardShortcut::new(mods, key))
     }
 }
 
-/// Whether the user bound some command to plain F1.
-fn binds_f1(keymap: &Keymap) -> bool {
-    let f1 = KeyboardShortcut::new(Modifiers::NONE, Key::F1);
+/// Whether the user, or the preset they chose, bound some command to
+/// `shortcut`.
+fn binds(keymap: &Keymap, shortcut: KeyboardShortcut) -> bool {
+    let preset = keymap
+        .preset
+        .overrides()
+        .iter()
+        .filter(|(id, _)| !keymap.custom.contains_key(*id))
+        .filter_map(|(_, s)| Chord::parse(s));
     keymap
         .custom
         .values()
         .flatten()
-        .any(|c| chord_to_egui(c) == Some(f1))
+        .cloned()
+        .chain(preset)
+        .any(|c| chord_to_egui(&c) == Some(shortcut))
 }
 
 pub fn chord_to_egui(c: &Chord) -> Option<KeyboardShortcut> {
@@ -1360,9 +1380,11 @@ const LINE_ITEMS: &[Item] = &[
 const CURSOR_ITEMS: &[Item] = &[
     A(MenuAction::AddCursorAbove),
     A(MenuAction::AddCursorBelow),
+    A(MenuAction::AddCursorsToLineEnds),
     Sep,
     A(MenuAction::SelectNextOccurrence),
     A(MenuAction::SkipOccurrence),
+    A(MenuAction::SelectAllOccurrences),
     Sep,
     A(MenuAction::InsertAtCursors),
 ];
@@ -1904,6 +1926,7 @@ mod native {
             MenuAction::GotoAnything => (cmd, ch("t")),
             MenuAction::SelectNextOccurrence => (cmd, ch("d")),
             MenuAction::SkipOccurrence => (cmd_shift, ch("d")),
+            MenuAction::SelectAllOccurrences => (cmd_shift, ch("l")),
             MenuAction::ToggleComment => (cmd, ch("/")),
             MenuAction::CompleteWord => (Modifiers::CONTROL, ch(" ")),
             MenuAction::MdBold => (cmd, ch("b")),
@@ -2071,6 +2094,7 @@ mod native {
             | MenuAction::ClosePane
             | MenuAction::FocusNextPane
             | MenuAction::FocusPrevPane
+            | MenuAction::AddCursorsToLineEnds
             | MenuAction::Toolbar
             | MenuAction::Outline => return None,
         };
