@@ -1180,7 +1180,7 @@ extension-reason-code = sen koodia ei voitu suorittaa
 extension-reason-changed = sen tiedostot muuttuivat; valitse se uudelleen
 extension-reason-encoding = tämä tiedosto ei ole UTF-8-muodossa
 extension-reason-cancelled = se peruutettiin
-extension-reason-gone = laajennus poistettiin käytöstä tai kokonaan
+extension-reason-gone = laajennus on poistettu käytöstä tai koneelta
 extension-turned-off = Laajennus ”{ $name }” poistettiin käytöstä, kun raja ylittyi kolme kertaa. Voit ottaa sen käyttöön kohdassa Asetukset › Laajennukset.
 extension-install-code = Sisältää koodia: { $count ->
         [one] 1 tekstikomento
