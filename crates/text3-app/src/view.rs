@@ -2592,16 +2592,27 @@ impl EditorView {
                         if a0 >= a1 {
                             continue;
                         }
-                        let height = if palette.high_contrast { 6.0 } else { 5.0 };
+                        // Under the baseline, so that the feet of the letters
+                        // stay clear of it (#1180).
+                        let pixel = 1.0 / ui.pixels_per_point();
+                        let (least, outline) = if palette.high_contrast {
+                            (4.0, 1.0)
+                        } else {
+                            (3.0, pixel)
+                        };
+                        let bottom = y + row_h;
+                        let baseline = galley.rows.first().and_then(|row| {
+                            let glyph = row.row.glyphs.get(a0 - start)?;
+                            Some(y + row.pos.y + glyph.pos.y)
+                        });
+                        let top = baseline.map_or(bottom, |b| (b / pixel).ceil() * pixel);
+                        let top = top.min(bottom - least);
                         let color = egui::Color32::from_rgba_unmultiplied(r, g, b, a);
                         painter.rect(
-                            Rect::from_min_max(
-                                pos2(x_of(a0), y + row_h - height),
-                                pos2(x_of(a1), y + row_h),
-                            ),
+                            Rect::from_min_max(pos2(x_of(a0), top), pos2(x_of(a1), bottom)),
                             0.0,
                             crate::theme::over(color, palette.canvas),
-                            Stroke::new(1.0, palette.control),
+                            Stroke::new(outline, palette.control),
                             egui::StrokeKind::Inside,
                         );
                     }
@@ -4449,6 +4460,63 @@ mod tests {
         let mut p = Probe::new(text, true, vec2(180.0, 400.0));
         p.opts.swatches = Some(css);
         assert!(swatches(&mut p).0.len() > 1);
+    }
+
+    /// The bar is under the baseline, so the feet of the letters stay clear
+    /// of it (#1180).
+    #[test]
+    fn a_colour_bar_leaves_the_letters_alone() {
+        let sizes = [
+            (1.0, 14.0),
+            (2.0, 14.0),
+            (2.0, 6.0),
+            (1.5, 16.0),
+            (2.0, 72.0),
+        ];
+        let cases = [false, true].map(|hc| sizes.map(|(ppp, size)| (hc, ppp, size)));
+        for (hc, ppp, size) in cases.into_iter().flatten() {
+            let mut p = Probe::new("a: #e5a13b;\n", false, SCREEN);
+            crate::theme::set_high_contrast(&p.ctx, hc);
+            p.ctx.set_pixels_per_point(ppp);
+            p.opts.font_size = size;
+            p.opts.swatches = Some(Swatches {
+                lang: text3_language::Lang::Css,
+                spans_at: None,
+            });
+            let out = p.settle();
+            let control = crate::theme::palette(&p.ctx).control;
+            let mut baseline = None;
+            let mut bar = None;
+            for c in &out.shapes {
+                match &c.shape {
+                    egui::Shape::Rect(r) if r.fill == egui::Color32::from_rgb(0xe5, 0xa1, 0x3b) => {
+                        bar = Some((r.rect, r.stroke));
+                    }
+                    egui::Shape::Text(t) if t.galley.text().contains('#') => {
+                        let row = &t.galley.rows[0];
+                        baseline = Some(t.pos.y + row.pos.y + row.row.glyphs[3].pos.y);
+                    }
+                    _ => {}
+                }
+            }
+            let ((bar, stroke), baseline) = (bar.unwrap(), baseline.unwrap());
+            let font = egui::FontId::monospace(size);
+            let row = p.ctx.fonts_mut(|f| f.row_height(&font));
+            let (pixel, at) = (1.0 / ppp, format!("{size} pt at {ppp}, {hc}"));
+            let width = if hc { 1.0 } else { pixel };
+            assert_eq!(stroke, Stroke::new(width, control), "{at}");
+            // From the baseline down, but never too thin to be seen.
+            let want = (bar.bottom() - baseline).max(if hc { 4.0 } else { 3.0 });
+            assert!(
+                (bar.height() - want).abs() <= pixel,
+                "{at}: {bar:?} {baseline}"
+            );
+            if size >= 14.0 && !hc {
+                assert!(bar.top() >= baseline - 0.01, "{at}: {bar:?} {baseline}");
+            }
+            assert!(bar.height() < row * 0.6, "{at}");
+        }
+        crate::theme::set_high_contrast(&egui::Context::default(), false);
     }
 
     #[test]
