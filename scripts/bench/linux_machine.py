@@ -625,6 +625,14 @@ def series(step, folder, mode, display, name, workloads, args, a):
         step.save()
 
 
+def differ(step, plain, other):
+    sizes = f"{plain.stat().st_size} and {other.stat().st_size} bytes"
+    same = plain.read_bytes() == other.read_bytes()
+    step.add("the builds with and without extension-code differ", "failed" if same else "passed",
+             "the same program twice" if same else sizes)
+    return not same
+
+
 def measure(out, a):
     step = Step(out, "measure")
     release, machine, _, gpu = facts()
@@ -648,6 +656,9 @@ def measure(out, a):
         return step
     main = bins / "text3"
     shutil.copy2(built, main)
+    if extension:
+        # Cargo may reuse an earlier build; a program against itself is no A/B.
+        extension = differ(step, main, bins / "text3-extension-code")
 
     old, old_label = None, "none"
     if not a.release:
@@ -712,7 +723,7 @@ def measure(out, a):
                             f"{note}; 'Text³ candidate' is built with extension-code"], a)
             elif mode == "software":
                 step.add("extension-code on against off", "skipped",
-                         NO_FEATURE if not has_feature("extension-code") else "its build failed")
+                         NO_FEATURE if not has_feature("extension-code") else "no build of its own")
         for name in not_installed(base / "comparison"):
             step.add(f"{mode} comparison with {name}", "skipped", "not installed")
         manifest(base, mode)
