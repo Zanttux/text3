@@ -141,6 +141,8 @@ pub enum MenuAction {
     DistractionFree,
     GoToLine,
     GoToHeading,
+    GoToMatchingBracket,
+    SelectInsideBrackets,
     ToggleBookmark,
     NextBookmark,
     PrevBookmark,
@@ -217,7 +219,7 @@ pub enum MenuAction {
 }
 
 impl MenuAction {
-    pub const ALL: [MenuAction; 180] = [
+    pub const ALL: [MenuAction; 182] = [
         Self::New,
         Self::Open,
         Self::Save,
@@ -330,6 +332,8 @@ impl MenuAction {
         Self::DistractionFree,
         Self::GoToLine,
         Self::GoToHeading,
+        Self::GoToMatchingBracket,
+        Self::SelectInsideBrackets,
         Self::ToggleBookmark,
         Self::NextBookmark,
         Self::PrevBookmark,
@@ -515,6 +519,8 @@ impl MenuAction {
             Self::DistractionFree => "view.distraction-free",
             Self::GoToLine => "edit.go-to-line",
             Self::GoToHeading => "edit.go-to-heading",
+            Self::GoToMatchingBracket => "edit.go-to-matching-bracket",
+            Self::SelectInsideBrackets => "edit.select-inside-brackets",
             Self::ToggleBookmark => "edit.toggle-bookmark",
             Self::NextBookmark => "edit.next-bookmark",
             Self::PrevBookmark => "edit.prev-bookmark",
@@ -717,6 +723,8 @@ impl MenuAction {
             Self::DistractionFree => "view-distraction-free",
             Self::GoToLine => "edit-go-to-line",
             Self::GoToHeading => "edit-go-to-heading",
+            Self::GoToMatchingBracket => "edit-go-to-matching-bracket",
+            Self::SelectInsideBrackets => "edit-select-inside-brackets",
             Self::ToggleBookmark => "edit-toggle-bookmark",
             Self::NextBookmark => "edit-next-bookmark",
             Self::PrevBookmark => "edit-prev-bookmark",
@@ -809,12 +817,14 @@ impl MenuAction {
     }
 
     /// Whether this command's default chord is left to a command already
-    /// bound to it: F1 and Mod+Shift+L came after users could bind them
-    /// (#1100, #1192). Asked every frame: nothing is parsed or allocated.
+    /// bound to it: F1, Mod+Shift+L, Mod+J and Mod+Shift+J came after users
+    /// could bind them (#1100, #1192, #1196). Asked every frame: nothing is parsed or allocated.
     fn yields(self, keymap: &Keymap) -> bool {
         let written = match self {
             Self::Help => "F1",
             Self::SelectAllOccurrences => "Mod+Shift+L",
+            Self::GoToMatchingBracket => "Mod+J",
+            Self::SelectInsideBrackets => "Mod+Shift+J",
             _ => return false,
         };
         self.default_shortcut()
@@ -863,6 +873,8 @@ impl MenuAction {
             Self::GoToLine => (cmd, Key::L),
             Self::SplitEditor => (cmd, Key::Backslash),
             Self::GoToHeading => (cmd_shift, Key::O),
+            Self::GoToMatchingBracket => (cmd, Key::J),
+            Self::SelectInsideBrackets => (cmd_shift, Key::J),
             // Mod+P prints and Go to Anything moves to Mod+T where Print
             // exists (D46; macOS, Windows, Linux with GTK 3).
             Self::Print if prints() => (cmd, Key::P),
@@ -1420,6 +1432,8 @@ const GO_TO_ITEMS: &[Item] = &[
     A(MenuAction::GotoAnything),
     A(MenuAction::GoToLine),
     A(MenuAction::GoToHeading),
+    A(MenuAction::GoToMatchingBracket),
+    A(MenuAction::SelectInsideBrackets),
     Sep,
     A(MenuAction::NextSpellingError),
     A(MenuAction::PrevSpellingError),
@@ -1434,6 +1448,8 @@ const GO_TO_STORE_ITEMS: &[Item] = &[
     A(MenuAction::GotoAnything),
     A(MenuAction::GoToLine),
     A(MenuAction::GoToHeading),
+    A(MenuAction::GoToMatchingBracket),
+    A(MenuAction::SelectInsideBrackets),
     Sep,
     A(MenuAction::NextSpellingError),
     A(MenuAction::PrevSpellingError),
@@ -1931,6 +1947,8 @@ mod native {
             MenuAction::GoToLine => (cmd, ch("l")),
             MenuAction::SplitEditor => (cmd, ch("\\")),
             MenuAction::GoToHeading => (cmd_shift, ch("o")),
+            MenuAction::GoToMatchingBracket => (cmd, ch("j")),
+            MenuAction::SelectInsideBrackets => (cmd_shift, ch("j")),
             MenuAction::Print => (cmd, ch("p")),
             MenuAction::GotoAnything => (cmd, ch("t")),
             MenuAction::SelectNextOccurrence => (cmd, ch("d")),
@@ -2309,6 +2327,23 @@ mod native {
         use super::accelerator;
         use text3_app::keymap::Preset;
 
+        #[test]
+        fn bracket_commands_have_native_keys_and_keep_existing_bindings() {
+            let go = MenuAction::GoToMatchingBracket;
+            let inside = MenuAction::SelectInsideBrackets;
+            let mut own = Keymap::default();
+            assert!(accelerator(go, &own).is_some());
+            assert!(accelerator(inside, &own).is_some());
+            own.read_line("key.edit.join-lines", "Mod+J");
+            assert!(accelerator(go, &own).is_none());
+            assert!(accelerator(inside, &own).is_some());
+            let npp = Keymap {
+                preset: Preset::NotepadPlusPlus,
+                ..Keymap::default()
+            };
+            assert!(accelerator(go, &npp).is_none(), "Join Lines has Mod+J");
+        }
+
         /// The native menu runs the first item with a key, so a command
         /// that yields its chord (#1100, #1192) shows none there either.
         #[test]
@@ -2581,6 +2616,14 @@ mod tests {
             (0, "menu-view") => 15,
             (0, "menu-file") => 22,
             (0, _) => 20,
+            // Go To holds both bracket commands (#1196, G1 review): the one
+            // submenu over 10, within UX rule 3's 15.
+            _ if items
+                .iter()
+                .any(|i| matches!(i, Item::A(MenuAction::SelectInsideBrackets))) =>
+            {
+                11
+            }
             _ => 10,
         };
         assert!(entries <= max, "{entries} entries in {menu} at one level");
@@ -2856,6 +2899,48 @@ mod tests {
         }
     }
 
+    #[test]
+    fn matching_bracket_is_a_palette_and_shortcut_command() {
+        let action = MenuAction::GoToMatchingBracket;
+        assert!(MenuAction::ALL.contains(&action));
+        assert_eq!(MenuAction::from_id(action.id()), Some(action));
+        assert_eq!(action.label_id(), "edit-go-to-matching-bracket");
+        let shortcut = action.shortcut(&Keymap::default()).unwrap();
+        assert_eq!(shortcut.logical_key, Key::J);
+        assert_eq!(shortcut.modifiers, Modifiers::COMMAND);
+        let select = MenuAction::SelectInsideBrackets;
+        assert!(MenuAction::ALL.contains(&select));
+        assert_eq!(MenuAction::from_id(select.id()), Some(select));
+        assert_eq!(select.label_id(), "edit-select-inside-brackets");
+        let shortcut = select.shortcut(&Keymap::default()).unwrap();
+        assert_eq!(shortcut.logical_key, Key::J);
+        assert_eq!(
+            shortcut.modifiers,
+            Modifiers::COMMAND.plus(Modifiers::SHIFT)
+        );
+        // Ctrl+J is Join Lines in the Notepad++ preset, which keeps it.
+        let npp = Keymap {
+            preset: Preset::NotepadPlusPlus,
+            ..Keymap::default()
+        };
+        assert_eq!(action.shortcut(&npp), None);
+        let join = KeyboardShortcut::new(Modifiers::COMMAND, Key::J);
+        assert_eq!(MenuAction::JoinLines.shortcut(&npp), Some(join));
+        let mut own = Keymap::default();
+        own.custom
+            .insert("view.zoom-in".into(), Some(Chord::parse("Mod+J").unwrap()));
+        assert_eq!(action.shortcut(&own), None, "existing binding keeps J");
+        own.custom.insert(
+            "view.zoom-out".into(),
+            Some(Chord::parse("Mod+Shift+J").unwrap()),
+        );
+        assert_eq!(
+            select.shortcut(&own),
+            None,
+            "existing binding keeps Shift+J"
+        );
+    }
+
     /// Edit › Complete Word (#465, placed by #471): at the top level
     /// directly before Lines ▸, which holds Toggle Line Comment; real
     /// Ctrl+Space by default on every platform, Ctrl+Enter in the
@@ -3071,6 +3156,12 @@ mod in_window_tests {
         let nodes = bar.frame(Vec::new());
         let line = find(&nodes, "Go to Line…");
         assert_eq!(line.role(), Role::MenuItem);
+        let bracket = find(&nodes, "Go to Matching Bracket");
+        assert_eq!(bracket.role(), Role::MenuItem);
+        assert!(bracket.bounds().unwrap().y0 > line.bounds().unwrap().y0);
+        let inside = find(&nodes, "Select Inside Brackets");
+        assert_eq!(inside.role(), Role::MenuItem);
+        assert!(inside.bounds().unwrap().y0 > bracket.bounds().unwrap().y0);
         assert_eq!(find(&nodes, "Go To").is_expanded(), Some(true));
         find(&nodes, "Next Spelling Error");
     }

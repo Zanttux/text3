@@ -527,6 +527,9 @@ settings-close-pairs-detail = W plikach kodu, konfiguracji i danych. Zamyka też
 settings-mark-word = Oznaczaj inne wystąpienia zaznaczonego słowa
 edit-go-to-line = Przejdź do wiersza…
 edit-go-to-heading = Przejdź do nagłówka…
+edit-go-to-matching-bracket = Przejdź do pasującego nawiasu
+edit-select-inside-brackets = Zaznacz zawartość nawiasów
+bracket-no-match = Nie znaleziono pasującego nawiasu.
 goto-line-hint = Wiersz lub wiersz:kolumna
 goto-line-note = { $count ->
     [one] Dokument ma 1 wiersz.

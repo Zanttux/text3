@@ -487,6 +487,9 @@ settings-close-pairs-detail = 코드, 설정, 데이터 파일에서 작동합�
 settings-mark-word = 선택한 단어의 다른 위치 표시
 edit-go-to-line = 줄로 이동…
 edit-go-to-heading = 제목으로 이동…
+edit-go-to-matching-bracket = 짝이 되는 괄호로 이동
+edit-select-inside-brackets = 괄호 안 선택
+bracket-no-match = 짝이 되는 괄호를 찾지 못했습니다.
 goto-line-hint = 줄 또는 줄:열
 goto-line-note = { $count ->
    *[other] 문서에 { $count }개의 줄이 있습니다.

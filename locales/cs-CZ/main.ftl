@@ -527,6 +527,9 @@ settings-close-pairs-detail = V kódu, konfiguračních a datových souborech. U
 settings-mark-word = Označit další výskyty vybraného slova
 edit-go-to-line = Přejít na řádek…
 edit-go-to-heading = Přejít na nadpis…
+edit-go-to-matching-bracket = Přejít na odpovídající závorku
+edit-select-inside-brackets = Vybrat obsah mezi závorkami
+bracket-no-match = Odpovídající závorka nebyla nalezena.
 goto-line-hint = Řádek nebo řádek:sloupec
 goto-line-note = { $count ->
     [one] Dokument má 1 řádek.

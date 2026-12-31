@@ -103,7 +103,7 @@ against these before it is built.
    checkmark, exclusive modes are radio items. At most about 15 items per
    menu level; group the rest into submenus (View: 15 since #548, with
    Show holding the window's parts and what is marked in the text, and
-   Panes the focus commands). No
+   Panes the focus commands; Go To: 11 since #1196). No
    feature toolbars; the one compact toolbar (rule 2) holds any menu
    command the user puts there.
 4. **Dialogs only for real decisions** (data could be lost, or leaving
@@ -181,6 +181,16 @@ default shortcut. Neither new command is greyed out.
 - Folds hiding any part of a new selection open; column mode ends.
 - The status bar's number of selections is announced politely; while the
   bar is hidden these two commands say it as a message.
+
+## Matching bracket (#1196)
+
+Go to Matching Bracket (Ctrl/Cmd+J) lands just before the other bracket of
+the pair the outline shows, so a second press returns. With no bracket next
+to the cursor it goes to the closing one of the pair around it. Select
+Inside Brackets (Ctrl/Cmd+Shift+J) selects the text between. Strings and
+comments are not told apart, as in the outline. Without a pair the status
+bar says so and nothing moves. A shortcut already given to another command
+stays with it.
 
 ## Keyboard in views without a caret (#216)
 

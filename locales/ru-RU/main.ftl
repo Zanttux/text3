@@ -527,6 +527,9 @@ settings-close-pairs-detail = В файлах кода, конфигурации
 settings-mark-word = Отмечать другие вхождения выделенного слова
 edit-go-to-line = Перейти к строке…
 edit-go-to-heading = Перейти к заголовку…
+edit-go-to-matching-bracket = Перейти к парной скобке
+edit-select-inside-brackets = Выделить содержимое скобок
+bracket-no-match = Парная скобка не найдена.
 goto-line-hint = Строка или строка:столбец
 goto-line-note = { $count ->
     [one] В документе { $count } строка.

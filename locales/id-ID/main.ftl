@@ -487,6 +487,9 @@ settings-close-pairs-detail = Di file kode, konfigurasi, dan data. Juga menutup 
 settings-mark-word = Tandai kemunculan lain dari kata yang dipilih
 edit-go-to-line = Ke Baris…
 edit-go-to-heading = Ke Judul…
+edit-go-to-matching-bracket = Ke tanda kurung yang cocok
+edit-select-inside-brackets = Pilih isi di dalam tanda kurung
+bracket-no-match = Tanda kurung yang cocok tidak ditemukan.
 goto-line-hint = Baris atau baris:kolom
 goto-line-note = { $count ->
    *[other] Dokumen ini memiliki { $count } baris.

@@ -527,6 +527,9 @@ settings-close-pairs-detail = У файлах коду, конфігурації
 settings-mark-word = Позначати інші входження виділеного слова
 edit-go-to-line = Перейти до рядка…
 edit-go-to-heading = Перейти до заголовка…
+edit-go-to-matching-bracket = Перейти до парної дужки
+edit-select-inside-brackets = Виділити вміст дужок
+bracket-no-match = Парну дужку не знайдено.
 goto-line-hint = Рядок або рядок:стовпець
 goto-line-note = { $count ->
     [one] У документі { $count } рядок.

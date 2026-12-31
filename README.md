@@ -100,7 +100,7 @@ machines and methods: [docs/PERFORMANCE.md](docs/PERFORMANCE.md#all-ranks).
   indentation, indent/outdent and line comments, bracket matching, word
   and line operations, undo/redo, keyboard macros (also run many times
   in one undo step), word wrap, code
-  folding, Go to Line and Go to Heading, command palette
+  folding, Go to Line, Go to Heading and Go to Matching Bracket, command palette
   (Cmd/Ctrl+Shift+P), Goto Anything (Cmd/Ctrl+T, where Cmd/Ctrl+P prints; Ctrl+P on Linux until it can print: open a file from the
   tabs, recent files or the current folder by a few letters, or jump to
   `:line`, `@symbol` or `#text`).

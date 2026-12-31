@@ -501,6 +501,9 @@ settings-close-pairs-detail = In code-, configuratie- en gegevensbestanden. Slui
 settings-mark-word = Andere plaatsen van het geselecteerde woord markeren
 edit-go-to-line = Ga naar regel…
 edit-go-to-heading = Ga naar kop…
+edit-go-to-matching-bracket = Ga naar bijbehorend haakje
+edit-select-inside-brackets = Inhoud tussen haakjes selecteren
+bracket-no-match = Geen bijbehorend haakje gevonden.
 goto-line-hint = Regel of regel:kolom
 goto-line-note = { $count ->
     [one] Het document heeft 1 regel.

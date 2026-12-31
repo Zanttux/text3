@@ -1285,6 +1285,11 @@ impl EditorView {
         self.vim.as_ref().map(|v| (v.vim.mode(), v.vim.pending()))
     }
 
+    #[cfg(test)]
+    pub fn in_column_mode(&self) -> bool {
+        self.column_mode.is_some()
+    }
+
     /// Native menu shortcuts may never produce an egui key event.
     pub fn end_column_mode(&mut self) {
         self.column_mode = None;
