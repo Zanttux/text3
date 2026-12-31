@@ -3150,7 +3150,8 @@ Single runs, not baselines:
 `scripts/bench/editors.py` adds the following opt-in selections (also included
 in its default full set). They use the existing alternating editor order,
 fresh scratch profiles, window geometry and external observation method.
-No measurements from these workloads have been published with this change.
+Measured on the Windows PC on 2026-12-28 and on macOS on 2026-12-31
+(docs/PERFORMANCE.md); not yet on Linux.
 
 - `open-long-line`: open exactly 5 MiB of valid, minified, single-line JSON.
   The `long-json-v1` generator writes our own ASCII payload; no downloaded

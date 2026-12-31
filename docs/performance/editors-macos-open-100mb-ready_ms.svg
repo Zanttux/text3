@@ -3,15 +3,15 @@
 <text x="0" y="18" font-weight="600">Open a 100 MB file: ready (median)</text>
 <text x="640" y="18" text-anchor="end" font-size="11">log scale, lower is better</text>
 <text x="162" y="56" text-anchor="end" font-weight="600">Text³</text>
-<rect x="170" y="40" width="248.6" height="22" rx="3" fill="#788B53"/>
-<text x="424.6" y="56">323 ms</text>
+<rect x="170" y="40" width="274.3" height="22" rx="3" fill="#788B53"/>
+<text x="450.3" y="56">350 ms</text>
 <text x="162" y="88" text-anchor="end">TextEdit</text>
-<rect x="170" y="72" width="271.6" height="22" rx="3" fill="#A3A3A3"/>
-<text x="447.6" y="88">552 ms</text>
+<rect x="170" y="72" width="297.8" height="22" rx="3" fill="#A3A3A3"/>
+<text x="473.8" y="88">578 ms</text>
 <text x="162" y="120" text-anchor="end">CotEditor</text>
-<rect x="170" y="104" width="318.9" height="22" rx="3" fill="#A3A3A3"/>
-<text x="494.9" y="120">1,656 ms</text>
+<rect x="170" y="104" width="346.5" height="22" rx="3" fill="#A3A3A3"/>
+<text x="522.5" y="120">1,635 ms</text>
 <text x="162" y="152" text-anchor="end">Visual Studio Code</text>
 <rect x="170" y="136" width="360.0" height="22" rx="3" fill="#A3A3A3"/>
-<text x="536.0" y="152">4,311 ms</text>
+<text x="536.0" y="152">2,180 ms</text>
 </svg>

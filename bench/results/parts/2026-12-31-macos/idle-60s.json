@@ -1,0 +1,243 @@
+{
+ "kind": "editors",
+ "tool": "scripts/bench/editors.py",
+ "format": 1,
+ "note": "Apple M5 MacBook, 24 GB, macOS 27.2; each workload a separate editors.py run, the owner away",
+ "commit": "92fe0b6",
+ "date": "2026-12-31",
+ "settle_s": 5,
+ "platform": "macos",
+ "os": "macOS-27.2.1-arm64-arm-64bit-Mach-O",
+ "machine": "arm64",
+ "cpus": 10,
+ "screen": "5120 x 2880 (5K/UHD+ - Ultra High Definition Plus)",
+ "editors": [
+  {
+   "app": "Text³",
+   "version": "0.2.7",
+   "size_mib": 25.5,
+   "size_note": "app bundle"
+  },
+  {
+   "app": "TextEdit",
+   "version": "1.21",
+   "size_mib": 0.9,
+   "size_note": "app bundle"
+  },
+  {
+   "app": "CotEditor",
+   "version": "7.2.1",
+   "size_mib": 136.4,
+   "size_note": "app bundle"
+  },
+  {
+   "app": "Visual Studio Code",
+   "version": "1.138.0",
+   "size_mib": 1464.9,
+   "size_note": "app bundle"
+  }
+ ],
+ "skipped": [
+  "Sublime Text"
+ ],
+ "workloads": {
+  "idle-60s": {
+   "Text³": {
+    "summary": {
+     "runs": 3,
+     "failed": 0,
+     "window_ms_median": 314.5,
+     "window_ms_p95": 323.99037503637373,
+     "ready_ms_median": 314.6,
+     "ready_ms_p95": 323.9990419242531,
+     "idle_cpu_s_median": 0.011244083333333293,
+     "idle_cpu_s_p95": 0.016129375,
+     "idle_elapsed_s_median": 60.808014292037115,
+     "idle_elapsed_s_p95": 60.811614958103746,
+     "idle_interrupt_wakeups_median": 35,
+     "idle_interrupt_wakeups_p95": 37
+    },
+    "raw": [
+     {
+      "window_ms": 323.99037503637373,
+      "ready_ms": 323.9990419242531,
+      "idle_cpu_s": 0.016129375,
+      "idle_interrupt_wakeups": 37,
+      "unavailable": {},
+      "idle_cpu_scope": "same editor processes at both endpoints; transient children excluded",
+      "idle_elapsed_s": 60.56775191705674
+     },
+     {
+      "window_ms": 314.5440421067178,
+      "ready_ms": 314.5522919949144,
+      "idle_cpu_s": 0.008763791666666687,
+      "idle_interrupt_wakeups": 35,
+      "unavailable": {},
+      "idle_cpu_scope": "same editor processes at both endpoints; transient children excluded",
+      "idle_elapsed_s": 60.811614958103746
+     },
+     {
+      "window_ms": 300.1321670599282,
+      "ready_ms": 300.14020903036,
+      "idle_cpu_s": 0.011244083333333293,
+      "idle_interrupt_wakeups": 34,
+      "unavailable": {},
+      "idle_cpu_scope": "same editor processes at both endpoints; transient children excluded",
+      "idle_elapsed_s": 60.808014292037115
+     }
+    ]
+   },
+   "TextEdit": {
+    "summary": {
+     "runs": 3,
+     "failed": 0,
+     "window_ms_median": 348.9,
+     "window_ms_p95": 363.696499960497,
+     "ready_ms_median": 348.9,
+     "ready_ms_p95": 363.70475008152425,
+     "idle_cpu_s_median": 0.0021438750000000173,
+     "idle_cpu_s_p95": 0.0023655000000000204,
+     "idle_elapsed_s_median": 60.79891433403827,
+     "idle_elapsed_s_p95": 60.806369666941464,
+     "idle_interrupt_wakeups_median": 22,
+     "idle_interrupt_wakeups_p95": 22
+    },
+    "raw": [
+     {
+      "window_ms": 328.6012918688357,
+      "ready_ms": 328.6119590047747,
+      "idle_cpu_s": 0.0021438750000000173,
+      "idle_interrupt_wakeups": 21,
+      "unavailable": {},
+      "idle_cpu_scope": "same editor processes at both endpoints; transient children excluded",
+      "idle_elapsed_s": 60.59530987497419
+     },
+     {
+      "window_ms": 348.93112489953637,
+      "ready_ms": 348.9401671104133,
+      "idle_cpu_s": 0.0023655000000000204,
+      "idle_interrupt_wakeups": 22,
+      "unavailable": {},
+      "idle_cpu_scope": "same editor processes at both endpoints; transient children excluded",
+      "idle_elapsed_s": 60.79891433403827
+     },
+     {
+      "window_ms": 363.696499960497,
+      "ready_ms": 363.70475008152425,
+      "idle_cpu_s": 0.0020910000000000095,
+      "idle_interrupt_wakeups": 22,
+      "unavailable": {},
+      "idle_cpu_scope": "same editor processes at both endpoints; transient children excluded",
+      "idle_elapsed_s": 60.806369666941464
+     }
+    ]
+   },
+   "CotEditor": {
+    "summary": {
+     "runs": 3,
+     "failed": 0,
+     "window_ms_median": 514.6,
+     "window_ms_p95": 528.8799591362476,
+     "ready_ms_median": 651.0,
+     "ready_ms_p95": 681.1157921329141,
+     "idle_cpu_s_median": 0.003600541666666679,
+     "idle_cpu_s_p95": 0.0037162083333333595,
+     "idle_elapsed_s_median": 60.77045370801352,
+     "idle_elapsed_s_p95": 60.793356999987736,
+     "idle_interrupt_wakeups_median": 7,
+     "idle_interrupt_wakeups_p95": 7
+    },
+    "raw": [
+     {
+      "window_ms": 510.9254161361605,
+      "ready_ms": 641.4202910382301,
+      "idle_cpu_s": 0.003600541666666679,
+      "idle_interrupt_wakeups": 7,
+      "unavailable": {},
+      "idle_cpu_scope": "same editor processes at both endpoints; transient children excluded",
+      "idle_elapsed_s": 60.606062959181145
+     },
+     {
+      "window_ms": 528.8799591362476,
+      "ready_ms": 681.1157921329141,
+      "idle_cpu_s": 0.0020392499999999925,
+      "idle_interrupt_wakeups": 7,
+      "unavailable": {},
+      "idle_cpu_scope": "same editor processes at both endpoints; transient children excluded",
+      "idle_elapsed_s": 60.77045370801352
+     },
+     {
+      "window_ms": 514.5682499278337,
+      "ready_ms": 651.0076669510454,
+      "idle_cpu_s": 0.0037162083333333595,
+      "idle_interrupt_wakeups": 7,
+      "unavailable": {},
+      "idle_cpu_scope": "same editor processes at both endpoints; transient children excluded",
+      "idle_elapsed_s": 60.793356999987736
+     }
+    ]
+   },
+   "Visual Studio Code": {
+    "summary": {
+     "runs": 3,
+     "failed": 0,
+     "window_ms_median": 857.8,
+     "window_ms_p95": 882.8172499779612,
+     "ready_ms_median": 2047.0,
+     "ready_ms_p95": 2066.867999965325,
+     "idle_cpu_s_median": 2.758879166666667,
+     "idle_cpu_s_p95": 2.82631,
+     "idle_elapsed_s_median": 60.82124429196119,
+     "idle_elapsed_s_p95": 60.83968887501396,
+     "idle_interrupt_wakeups_median": 5851,
+     "idle_interrupt_wakeups_p95": 5970
+    },
+    "raw": [
+     {
+      "window_ms": 801.8001669552177,
+      "ready_ms": 2018.6375419143587,
+      "idle_cpu_s": 2.82631,
+      "idle_interrupt_wakeups": 5970,
+      "unavailable": {},
+      "idle_cpu_scope": "same editor processes at both endpoints; transient children excluded",
+      "idle_elapsed_s": 60.59787479112856
+     },
+     {
+      "window_ms": 857.8347091097385,
+      "ready_ms": 2047.031917143613,
+      "idle_cpu_s": 2.175148291666666,
+      "idle_interrupt_wakeups": 5774,
+      "unavailable": {},
+      "idle_cpu_scope": "same editor processes at both endpoints; transient children excluded",
+      "idle_elapsed_s": 60.82124429196119
+     },
+     {
+      "window_ms": 882.8172499779612,
+      "ready_ms": 2066.867999965325,
+      "idle_cpu_s": 2.758879166666667,
+      "idle_interrupt_wakeups": 5851,
+      "unavailable": {},
+      "idle_cpu_scope": "same editor processes at both endpoints; transient children excluded",
+      "idle_elapsed_s": 60.83968887501396
+     }
+    ]
+   }
+  }
+ },
+ "load": {
+  "idle-60s": {
+   "before": [
+    1.68,
+    1.62,
+    3.35
+   ],
+   "after": [
+    1.8,
+    2.24,
+    2.76
+   ],
+   "start": 1798708868,
+   "end": 1798709695
+  }
+ }
+}
