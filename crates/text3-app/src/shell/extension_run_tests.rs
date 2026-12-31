@@ -777,7 +777,10 @@ fn a_built_in_command_comes_before_one_of_the_same_name() {
     let selected = w
         .nodes
         .iter()
-        .find(|(_, n)| n.is_selected() == Some(true))
+        // The document's tab is selected too.
+        .find(|(_, n)| {
+            n.role() == egui::accesskit::Role::ListBoxOption && n.is_selected() == Some(true)
+        })
         .and_then(|(_, n)| n.label())
         .unwrap()
         .to_owned();
