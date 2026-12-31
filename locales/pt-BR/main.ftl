@@ -564,6 +564,11 @@ auto-save-disk-full = disco cheio
 auto-save-permission = sem permissão de gravação
 auto-save-missing = não está mais no disco
 auto-save-encoding = um caractere não existe em { $encoding }
+disk-reloaded = { $name } foi alterado no disco e recarregado. Desfazer reverte a alteração.
+disk-changed = Alterado no disco
+disk-unreadable = Não foi possível ler do disco
+disk-gone = Não está mais no disco
+disk-keep = Manter minha versão
 replace-preview-title = { $count ->
     [one] Substituir { $count } ocorrência?
     [many] Substituir { $count } ocorrências?
@@ -610,7 +615,7 @@ file-revert = Reverter para a versão salva
 recent-hint = Digite para filtrar os arquivos recentes
 recent-none = Ainda não há arquivos recentes.
 revert-title = Descartar as alterações em { $name }?
-revert-body = O arquivo é recarregado do disco. As alterações não salvas são perdidas e não podem ser desfeitas.
+revert-body = O arquivo é recarregado do disco. Desfazer traz suas alterações de volta.
 revert-confirm = Descartar e recarregar
 revert-done = { $name } foi recarregado do disco.
 status-saved-all = { $count ->

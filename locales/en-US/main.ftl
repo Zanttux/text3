@@ -565,6 +565,11 @@ auto-save-disk-full = disk full
 auto-save-permission = no permission to write
 auto-save-missing = no longer on disk
 auto-save-encoding = a character is not in { $encoding }
+disk-reloaded = { $name } changed on disk and was reloaded. Undo reverts it.
+disk-changed = Changed on disk
+disk-unreadable = Could not read from disk
+disk-gone = No longer on disk
+disk-keep = Keep My Version
 replace-preview-title = { $count ->
     [one] Replace 1 match?
    *[other] Replace { $count } matches?
@@ -609,7 +614,7 @@ file-revert = Revert to Saved
 recent-hint = Type to filter recent files
 recent-none = No recent files yet.
 revert-title = Discard changes to { $name }?
-revert-body = The file is reloaded from disk. Unsaved changes are lost and cannot be undone.
+revert-body = The file is reloaded from disk. Undo brings your changes back.
 revert-confirm = Discard and Reload
 revert-done = Reloaded { $name } from disk.
 status-saved-all = { $count ->

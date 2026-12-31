@@ -549,6 +549,11 @@ auto-save-disk-full = a lemez megtelt
 auto-save-permission = nincs írási jogosultság
 auto-save-missing = már nincs a lemezen
 auto-save-encoding = egy karakter nem szerepel ebben: { $encoding }
+disk-reloaded = A(z) { $name } megváltozott a lemezen, és újra betöltődött. A Visszavonás visszaállítja.
+disk-changed = Megváltozott a lemezen
+disk-unreadable = Nem sikerült olvasni a lemezről
+disk-gone = Már nincs a lemezen
+disk-keep = Saját változat megtartása
 replace-preview-title = { $count ->
     [one] Lecserél 1 találatot?
    *[other] Lecserél { $count } találatot?
@@ -593,7 +598,7 @@ file-revert = Visszaállítás a mentett változatra
 recent-hint = Gépeljen a legutóbbi fájlok szűréséhez
 recent-none = Még nincsenek legutóbbi fájlok.
 revert-title = Elveti a(z) { $name } módosításait?
-revert-body = A fájl újra betöltődik a lemezről. A nem mentett módosítások elvesznek, és nem vonhatók vissza.
+revert-body = A fájl újra betöltődik a lemezről. A Visszavonás visszahozza a módosításait.
 revert-confirm = Elvetés és újratöltés
 revert-done = A(z) { $name } újra betöltve a lemezről.
 status-saved-all = { $count ->

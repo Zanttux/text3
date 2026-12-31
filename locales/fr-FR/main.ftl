@@ -564,6 +564,11 @@ auto-save-disk-full = disque plein
 auto-save-permission = pas d’autorisation d’écriture
 auto-save-missing = n’est plus sur le disque
 auto-save-encoding = un caractère n’existe pas en { $encoding }
+disk-reloaded = { $name } a été modifié sur le disque et rechargé. Annuler rétablit l’état précédent.
+disk-changed = Modifié sur le disque
+disk-unreadable = Lecture impossible depuis le disque
+disk-gone = N’est plus sur le disque
+disk-keep = Garder ma version
 replace-preview-title = { $count ->
     [one] Remplacer { $count } occurrence ?
     [many] Remplacer { $count } occurrences ?
@@ -610,7 +615,7 @@ file-revert = Revenir à la version enregistrée
 recent-hint = Tapez pour filtrer les fichiers récents
 recent-none = Aucun fichier récent pour le moment.
 revert-title = Abandonner les modifications de { $name } ?
-revert-body = Le fichier est rechargé depuis le disque. Les modifications non enregistrées sont perdues et ne peuvent pas être annulées.
+revert-body = Le fichier est rechargé depuis le disque. Annuler rétablit vos modifications.
 revert-confirm = Abandonner et recharger
 revert-done = { $name } a été rechargé depuis le disque.
 status-saved-all = { $count ->
