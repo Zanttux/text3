@@ -2036,12 +2036,13 @@ impl EditorView {
                     {
                         let rows = self.rows(editor, tab, wrap_cols);
                         let to_end = matches!(key, Key::End | Key::ArrowRight);
+                        let to_text = !to_end && self.home_to_text();
                         let rope = editor.document().rope();
                         let sels = editor.selections();
                         let primary = sels.primary();
                         // No rows at the primary caret yet (a large file
                         // still being wrapped, far from the view): the
-                        // editor's line Home/End below (smart Home).
+                        // editor's line Home/End below.
                         if rows.row_edge(rope, primary.head, to_end).is_some() {
                             let mut list: Vec<_> =
                                 sels.iter().copied().filter(|s| *s != primary).collect();
@@ -2052,16 +2053,27 @@ impl EditorView {
                                 let line = rope.char_to_line(head);
                                 if to_end {
                                     line_content_end(rope, line)
+                                } else if to_text {
+                                    text3_core::selection::line_home(rope, head)
                                 } else {
                                     rope.line_to_char(line)
                                 }
                             };
+                            // On its line's first row Home goes to the
+                            // text first (#1195), if that is on the row.
+                            let edge = |head: usize| {
+                                let at = rows.row_edge(rope, head, to_end)?;
+                                if !to_text || at != rope.line_to_char(rope.char_to_line(head)) {
+                                    return Some(at);
+                                }
+                                let home = text3_core::selection::line_home(rope, head);
+                                let same = rows.row_edge(rope, home, false) == Some(at);
+                                Some(if same { home } else { at })
+                            };
                             let pairs: Vec<(usize, usize)> = list
                                 .iter()
                                 .map(|s| {
-                                    let head = rows
-                                        .row_edge(rope, s.head, to_end)
-                                        .unwrap_or_else(|| line_edge(s.head));
+                                    let head = edge(s.head).unwrap_or_else(|| line_edge(s.head));
                                     (if m.shift { s.anchor } else { head }, head)
                                 })
                                 .collect();
@@ -3248,6 +3260,14 @@ impl EditorView {
         !self.preedit.is_empty()
     }
 
+    /// Whether Home goes to the line's text first (#1195). In Vim's Normal
+    /// and Visual modes it is `0`, the line's start.
+    fn home_to_text(&self) -> bool {
+        self.vim
+            .as_deref()
+            .is_none_or(|l| l.vim.mode() == text3_core::vim::Mode::Insert)
+    }
+
     /// Handle one input event. Returns `Some(scroll)` if it changed state,
     /// where `scroll` asks to bring the caret into view.
     fn handle_event(
@@ -3343,6 +3363,9 @@ impl EditorView {
                     Key::ArrowRight if word => Command::WordRight { extend },
                     Key::Backspace => Command::Backspace,
                     Key::Delete => Command::Delete,
+                    Key::ArrowLeft if m.mac_cmd && self.home_to_text() => {
+                        Command::LineHome { extend }
+                    }
                     Key::ArrowLeft if m.mac_cmd => Command::LineStart { extend },
                     Key::ArrowRight if m.mac_cmd => Command::LineEnd { extend },
                     Key::ArrowLeft => Command::Left { extend },
@@ -3355,6 +3378,7 @@ impl EditorView {
                     Key::End if document_edge_mods(m) => Command::DocumentEnd { extend },
                     Key::ArrowUp => Command::Up { extend },
                     Key::ArrowDown => Command::Down { extend },
+                    Key::Home if self.home_to_text() => Command::LineHome { extend },
                     Key::Home => Command::LineStart { extend },
                     Key::End => Command::LineEnd { extend },
                     Key::A if m.command => Command::SelectAll,
@@ -6619,6 +6643,74 @@ mod tests {
             p.key(Key::Home, M::NONE);
             assert_eq!(p.line_col(), (4, 0));
         }
+    }
+
+    #[test]
+    fn home_goes_to_the_text_then_to_the_line_start() {
+        // #1195, wrapped or not, with Cmd+Left on macOS and with Shift.
+        use egui::Modifiers as M;
+        let text = format!("fn a\n    {}\n", "word ".repeat(200));
+        for wrap in [false, true] {
+            for (key, mods) in [
+                (Key::Home, M::NONE),
+                (Key::ArrowLeft, M::MAC_CMD | M::COMMAND),
+            ] {
+                let mut p = Probe::new(&text, wrap, SCREEN);
+                p.place(1, 12);
+                p.key(key, mods);
+                assert_eq!(p.line_col(), (1, 4), "{wrap} {key:?}");
+                p.key(key, mods);
+                assert_eq!(p.line_col(), (1, 0), "{wrap} {key:?}");
+                p.key(key, mods);
+                assert_eq!(p.line_col(), (1, 4), "{wrap} {key:?}");
+                p.place(1, 12);
+                p.key(key, mods | M::SHIFT);
+                assert_eq!(p.pairs(), [(17, 9)], "{wrap} {key:?}");
+            }
+        }
+        // A later row of the line: the row's start, as before.
+        let mut p = Probe::new(&text, true, SCREEN);
+        p.place(1, 4);
+        p.key(Key::ArrowDown, M::NONE);
+        p.key(Key::ArrowRight, M::NONE);
+        let inside = p.head();
+        p.key(Key::Home, M::NONE);
+        let row = p.head();
+        assert!(row < inside && p.line_col().0 == 1 && p.line_col().1 > 4);
+        p.key(Key::Home, M::NONE);
+        assert_eq!(p.head(), row);
+    }
+
+    #[test]
+    fn home_is_the_line_start_in_vim_normal_mode() {
+        // #1195: Vim's `0`; in Insert mode Home is the editor's.
+        for wrap in [false, true] {
+            let mut p = vim_probe("    abc def");
+            p.opts.wrap = wrap;
+            p.place(0, 6);
+            p.key(Key::Home, NONE);
+            assert_eq!(p.head(), 0, "{wrap}");
+            p.place(0, 6);
+            type_str(&mut p, "i");
+            p.key(Key::Home, NONE);
+            assert_eq!(p.head(), 4, "{wrap}");
+        }
+    }
+
+    #[test]
+    fn wrapped_home_with_several_carets_and_a_wide_indentation() {
+        // #1195: each caret by itself; text beyond the first row is not
+        // where Home goes from that row.
+        let text = format!("    ab\n{}cd\n  ef", " ".repeat(400));
+        let mut p = Probe::new(&text, true, SCREEN);
+        let last = text.len() - 1;
+        p.editor
+            .execute(Command::SetSelections(vec![(6, 6), (last, last)]));
+        p.key(Key::Home, NONE);
+        assert_eq!(p.pairs(), [(4, 4), (text.len() - 2, text.len() - 2)]);
+        p.place(1, 3);
+        p.key(Key::Home, NONE);
+        assert_eq!(p.line_col(), (1, 0));
     }
 
     // Word completion's list (#465).
