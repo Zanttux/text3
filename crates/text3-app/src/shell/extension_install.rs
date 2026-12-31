@@ -10,7 +10,7 @@ use text3_app::extinstall::{self, CommitError, Error, Installed, Prepared, Sourc
 use text3_app::zipread::{MAX_ENTRIES, MAX_TOTAL, Refused};
 
 use super::*;
-use crate::extensions::{self, Info, Reason, What};
+use crate::extensions::{self, Info, Manifest, Reason, What};
 
 /// The copy to confirm, or `None` when it is what is installed already.
 type Checked = Result<Option<Box<Prepared<Info>>>, Error<Reason>>;
@@ -170,6 +170,7 @@ impl Shell {
                 Refused::Entry(f) => self.t("extension-error-entry", &[clean(f)]),
                 Refused::Link(f) => self.t("extension-error-link", &[clean(f)]),
                 Refused::Duplicate(f) => self.t("extension-error-duplicate", &[clean(f)]),
+                Refused::Apart(_) => self.extension_reason(&Reason::Module),
                 Refused::TooMany => limit(MAX_ENTRIES, What::Files),
                 Refused::TooBig if matches!(source, Source::Folder(_)) => {
                     limit(MAX_TOTAL / 1024 / 1024, What::Mb)
@@ -221,7 +222,10 @@ impl Shell {
                 ("recipes", count(info.recipes)),
             ],
         ));
-        line(self.t("extension-install-data-only", &[]));
+        match self.code_lines(m) {
+            Some(code) => code.into_iter().for_each(line),
+            None => line(self.t("extension-install-data-only", &[])),
+        }
         let new_hash = (grouped(&p.hash), true);
         if let Installed::Other { hash, .. } = &p.installed {
             match (hash, &info.old_version) {
@@ -247,6 +251,28 @@ impl Shell {
             title: self.t(title, &[name]),
             lines,
             button: self.t(button, &[]),
+        })
+    }
+
+    /// For a package with text commands (#1209), in place of the line that
+    /// says it holds only data: they are not available, and their names.
+    pub(super) fn code_lines(&self, m: &Manifest) -> Option<[String; 2]> {
+        let names: Vec<String> = m
+            .commands
+            .iter()
+            .map(|(_, name)| {
+                let name = package_text(name).into();
+                self.t("extension-command-name", &[("name", name)])
+            })
+            .collect();
+        (!names.is_empty()).then(|| {
+            [
+                self.t("extension-code-unavailable", &[]),
+                self.t(
+                    "extension-install-commands",
+                    &[("names", names.join(", ").into())],
+                ),
+            ]
         })
     }
 

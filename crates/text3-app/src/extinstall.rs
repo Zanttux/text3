@@ -1,6 +1,10 @@
 //! Installing an extension package from a folder or a `.zip` file (#943,
 //! ADR 0007). Everything in the source is untrusted.
 //!
+//! A package with text commands (#1209) also has its module at
+//! `code/commands.wasm`, with a limit of its own; nothing else may be in
+//! `code`.
+//!
 //! The source is checked whole and read into memory, only the files the
 //! loader uses are written to a work folder of their own under
 //! `extensions-staging/` beside `extensions/`, and that copy is what gets
@@ -42,12 +46,18 @@ const LOCK: &str = "extensions.lock";
 const LOCK_WAIT: Duration = Duration::from_secs(5);
 pub const MANIFEST: &str = "package.toml";
 pub const MAX_PACKAGES: usize = 32;
+/// The folder of a package's code, and the one file it may hold (#1209).
+pub const CODE: &str = "code";
+pub const MODULE: &str = "code/commands.wasm";
+/// The module's own limit, the sandbox's (ADR 0007): not part of
+/// [`MAX_TOTAL`], which the other files share.
+pub const MAX_MODULE: usize = 4 * 1024 * 1024;
 const MAX_ID: usize = 32;
 /// A path inside a package, in bytes: each of its parents is compared, so
 /// the work grows with the square of the length.
 const MAX_PATH: usize = 255;
-/// A `.zip` file itself: the unpacked limit and room for its records.
-const MAX_ARCHIVE: usize = MAX_TOTAL + 1024 * 1024;
+/// A `.zip` file itself: the unpacked limits and room for its records.
+const MAX_ARCHIVE: usize = MAX_TOTAL + MAX_MODULE + 1024 * 1024;
 /// The folders of a package and the files read in each.
 const PARTS: [(&str, &str); 3] = [
     ("languages", ".language"),
@@ -137,6 +147,7 @@ pub fn open_plain(path: &Path, depth: usize) -> io::Result<fs::File> {
 /// Whether the loader reads the file at `path` of a package.
 fn is_package_file(path: &str) -> bool {
     path == MANIFEST
+        || path == MODULE
         || PARTS.iter().any(|(folder, suffix)| {
             path.strip_prefix(folder)
                 .and_then(|p| p.strip_prefix('/'))
@@ -148,6 +159,54 @@ fn is_package_file(path: &str) -> bool {
                         && name.ends_with(suffix)
                 })
         })
+}
+
+/// Refuse whatever else is in `code`, or is that folder in other letters:
+/// a disk that ignores case would take `Code/Commands.WASM` for the
+/// module. What macOS leaves in a folder passes and is not installed.
+fn check_code(path: &str, dir: bool) -> Result<(), Refused> {
+    let (top, rest) = path
+        .split_once('/')
+        .map_or((path, None), |(t, r)| (t, Some(r)));
+    let ok = !top.eq_ignore_ascii_case(CODE)
+        || match rest {
+            None => top == CODE && dir,
+            Some(name) => {
+                top == CODE
+                    && !dir
+                    && (path == MODULE
+                        || name == ".DS_Store"
+                        || (name.starts_with("._") && !name.contains('/')))
+            }
+        };
+    if ok {
+        Ok(())
+    } else {
+        Err(Refused::Entry(path.to_owned()))
+    }
+}
+
+/// Where in an archive the package is, given its files: `""` for a
+/// `package.toml` at the root, else the one top folder with one.
+fn package_prefix(files: &[&str]) -> Option<String> {
+    if files.contains(&MANIFEST) {
+        return Some(String::new());
+    }
+    let tops: Vec<&str> = files
+        .iter()
+        .filter_map(|f| f.strip_suffix(MANIFEST)?.strip_suffix('/'))
+        // What macOS's Archive Utility adds beside the folder.
+        .filter(|top| !top.contains('/') && *top != "__MACOSX")
+        .collect();
+    match tops[..] {
+        [top] => Some(format!("{top}/")),
+        _ => None,
+    }
+}
+
+/// The package's own module in an archive.
+fn own_module(files: &[&str]) -> Option<String> {
+    Some(package_prefix(files)? + MODULE)
 }
 
 /// A relative path that means the same, and only itself, everywhere: no
@@ -256,31 +315,49 @@ impl Folder {
             }
             check_path(&relative)?;
             self.names.add(&relative, meta.is_dir())?;
+            check_code(&relative, meta.is_dir())?;
             if meta.is_dir() {
-                if prefix.is_empty() && PARTS.iter().any(|(f, _)| *f == name) {
+                let looked = name == CODE || PARTS.iter().any(|(f, _)| *f == name);
+                if prefix.is_empty() && looked {
                     self.list(&path, &format!("{name}/"))?;
                 }
                 continue;
             }
-            self.listed = self.listed.saturating_add(meta.len());
-            if self.listed > MAX_TOTAL as u64 {
-                return Err(Refused::TooBig);
+            // The module has its own limit and takes no room from the rest.
+            let module = relative == MODULE;
+            let over = || match module {
+                true => Refused::Apart(MODULE.to_owned()),
+                false => Refused::TooBig,
+            };
+            if module {
+                if meta.len() > MAX_MODULE as u64 {
+                    return Err(over());
+                }
+            } else {
+                self.listed = self.listed.saturating_add(meta.len());
+                if self.listed > MAX_TOTAL as u64 {
+                    return Err(over());
+                }
             }
             if !is_package_file(&relative) {
                 continue;
             }
             let depth = if prefix.is_empty() { 1 } else { 2 };
+            let left = if module {
+                MAX_MODULE
+            } else {
+                MAX_TOTAL - self.read
+            };
             let mut data = Vec::new();
             open_plain(&path, depth)
-                .and_then(|f| {
-                    f.take((MAX_TOTAL - self.read) as u64 + 1)
-                        .read_to_end(&mut data)
-                })
+                .and_then(|f| f.take(left as u64 + 1).read_to_end(&mut data))
                 .map_err(|_| Refused::Entry(relative.clone()))?;
-            if data.len() > MAX_TOTAL - self.read {
-                return Err(Refused::TooBig);
+            if data.len() > left {
+                return Err(over());
             }
-            self.read += data.len();
+            if !module {
+                self.read += data.len();
+            }
             self.files.insert(relative, data);
         }
         Ok(())
@@ -325,41 +402,44 @@ fn without_copy_number(stem: &str) -> &str {
 fn from_archive(path: &Path) -> Result<Option<(String, bool, Files)>, Refused> {
     let data = read_archive(path)?;
     let mut names = Names::default();
-    let entries = zipread::read(&data, |name, dir| {
+    let apart = zipread::Apart {
+        pick: own_module,
+        max: MAX_MODULE,
+    };
+    let entries = zipread::read_apart(&data, Some(apart), |name, dir| {
         check_path(name)?;
         names.add(name, dir)
     })?;
-    let tops: Vec<&str> = entries
-        .iter()
-        .filter(|e| !e.dir)
-        .filter_map(|e| e.path.strip_suffix(MANIFEST)?.strip_suffix('/'))
-        // What macOS's Archive Utility adds beside the folder.
-        .filter(|top| !top.contains('/') && *top != "__MACOSX")
-        .collect();
-    let (id, from_file, prefix) = if entries.iter().any(|e| !e.dir && e.path == MANIFEST) {
-        let name = name_of(path);
-        let stem = match name
-            .len()
-            .checked_sub(4)
-            .and_then(|at| name.split_at_checked(at))
-        {
-            Some((stem, ext)) if ext.eq_ignore_ascii_case(".zip") => stem.to_owned(),
-            _ => name,
-        };
-        (without_copy_number(&stem).to_owned(), true, String::new())
-    } else if let [top] = tops[..] {
-        (top.to_owned(), false, format!("{top}/"))
-    } else {
+    let paths = entries.iter().filter(|e| !e.dir);
+    let paths: Vec<&str> = paths.map(|e| e.path.as_str()).collect();
+    let Some(prefix) = package_prefix(&paths) else {
         return Ok(None);
     };
-    let files = entries
-        .into_iter()
-        .filter(|e| !e.dir)
-        .filter_map(|e| {
-            let relative = e.path.strip_prefix(&prefix)?.to_owned();
-            is_package_file(&relative).then_some((relative, e.data))
-        })
-        .collect();
+    let (id, from_file) = match prefix.strip_suffix('/') {
+        Some(top) => (top.to_owned(), false),
+        None => {
+            let name = name_of(path);
+            let stem = match name
+                .len()
+                .checked_sub(4)
+                .and_then(|at| name.split_at_checked(at))
+            {
+                Some((stem, ext)) if ext.eq_ignore_ascii_case(".zip") => stem.to_owned(),
+                _ => name,
+            };
+            (without_copy_number(&stem).to_owned(), true)
+        }
+    };
+    let mut files = Files::new();
+    for e in entries {
+        let Some(relative) = e.path.strip_prefix(&prefix) else {
+            continue;
+        };
+        check_code(relative, e.dir)?;
+        if !e.dir && is_package_file(relative) {
+            files.insert(relative.to_owned(), e.data);
+        }
+    }
     Ok(Some((id, from_file, files)))
 }
 
@@ -646,7 +726,7 @@ fn write_files(root: &Path, files: &Files) -> io::Result<()> {
         file.write_all(data)?;
         file.sync_all()?;
     }
-    for (folder, _) in PARTS {
+    for folder in PARTS.map(|(folder, _)| folder).into_iter().chain([CODE]) {
         if root.join(folder).is_dir() {
             sync_dir(&root.join(folder))?;
         }
