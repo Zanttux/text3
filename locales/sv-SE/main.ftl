@@ -1161,6 +1161,7 @@ extension-command-done = { $name } är klart.
 extension-command-failed = { $name } kördes inte: { $reason }. Din text ändrades inte.
 extension-command-message = { $name } ändrade ingenting. Meddelande från tillägget: { $message }
 extension-command-stale = Fliken eller texten ändrades medan { $name } kördes. Din text ändrades inte.
+extension-command-dialog = En dialogruta var öppen när { $name } blev klar. Din text ändrades inte.
 extension-reason-limit = det kräver mer tid eller minne än ett tillägg får använda
 extension-reason-input = texten är större än { $max } MB
 extension-reason-result = resultatet är för stort
@@ -1168,6 +1169,7 @@ extension-reason-code = koden kunde inte köras
 extension-reason-changed = filerna har ändrats; välj kommandot igen
 extension-reason-encoding = den här filen är inte UTF-8
 extension-reason-cancelled = det avbröts
+extension-reason-gone = tillägget stängdes av eller togs bort
 extension-turned-off = Tillägget ”{ $name }” stängdes av efter att ha nått en gräns tre gånger. Du kan slå på det i Inställningar › Tillägg.
 extension-install-code = Det innehåller kod: { $count ->
         [one] 1 textkommando

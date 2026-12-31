@@ -1,0 +1,2 @@
+## Status
+- Extension commands (#944, #1219; still behind the Cargo feature `extension-code`, off by default): a row whose extension was turned off or removed says so, a result discarded behind a dialog gives that reason, and the SBOM and third-party notices list the engine's crates only in a build that has it. Left before it can be on by default: G2 measurement and the store builds (ADR 0007, Amendment 3).

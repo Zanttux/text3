@@ -1223,6 +1223,7 @@ extension-command-done = { $name }: виконано.
 extension-command-failed = { $name }: не виконано: { $reason }. Ваш текст не змінено.
 extension-command-message = { $name }: нічого не змінено. Повідомлення розширення: { $message }
 extension-command-stale = Поки виконувалася команда { $name }, змінилася вкладка або текст. Ваш текст не змінено.
+extension-command-dialog = Коли команда { $name } завершилася, було відкрите діалогове вікно. Ваш текст не змінено.
 extension-reason-limit = потрібно більше часу або пам’яті, ніж дозволено розширенню
 extension-reason-input = текст більший за { $max } МБ
 extension-reason-result = результат завеликий
@@ -1230,6 +1231,7 @@ extension-reason-code = не вдалося виконати код
 extension-reason-changed = файли змінилися; виберіть команду ще раз
 extension-reason-encoding = цей файл не в UTF-8
 extension-reason-cancelled = команду скасовано
+extension-reason-gone = розширення вимкнено або вилучено
 extension-turned-off = Розширення «{ $name }» вимкнено після трьох перевищень обмеження. Увімкнути його можна в «Налаштування › Розширення».
 extension-install-code = Містить код: { $count ->
         [one] { $count } текстова команда
