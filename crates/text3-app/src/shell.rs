@@ -2515,7 +2515,25 @@ impl eframe::App for Shell {
                             });
                             consumed
                         } else {
-                            i.consume_shortcut(&s)
+                            // egui's logical match ignores extra Shift and
+                            // Alt: a press that is exactly another command's
+                            // chord is that command's (#1192: Ctrl+Shift+L is
+                            // not Go to Line's Ctrl+L). Looked up only then.
+                            let keymap = &self.settings.keymap;
+                            let others = i.events.iter().any(|event| {
+                                matches!(event, egui::Event::Key {
+                                    key, pressed: true, modifiers, ..
+                                } if *key == s.logical_key
+                                    && !modifiers.matches_exact(s.modifiers)
+                                    && modifiers.matches_logically(s.modifiers)
+                                    && MenuAction::ALL.iter().any(|o| {
+                                        o.shortcut(keymap).is_some_and(|o| {
+                                            o.logical_key == *key
+                                                && modifiers.matches_exact(o.modifiers)
+                                        })
+                                    }))
+                            });
+                            !others && i.consume_shortcut(&s)
                         }
                     })
                 {
@@ -3161,6 +3179,9 @@ mod ui_font_tests;
 #[cfg(test)]
 mod font_pick_tests;
 
+#[cfg(test)]
+#[path = "shell/every_cursor_tests.rs"]
+mod every_cursor_tests;
 #[cfg(test)]
 mod insert_at_cursors_tests;
 

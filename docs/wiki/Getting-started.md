@@ -92,6 +92,9 @@ Text³ has the usual editing commands, plus:
 - Multiple cursors: **Edit › Multiple Cursors** (Alt+click adds a
   cursor; Option+click on macOS), and
   **Edit › Multiple Cursors › Select Next Occurrence** (Ctrl+D).
+  **Select All Occurrences** (Ctrl+Shift+L) selects every one at once, and
+  **Add Cursors to Line Ends** puts a cursor at the end of each selected
+  line. Both stop at 10,000 cursors; past that nothing changes.
 - Line commands in **Edit › Lines**: indent and outdent, comment,
   duplicate, delete, move up and down, and join. **Join Lines** joins the
   selected lines, or the line and the next one, with one space between.

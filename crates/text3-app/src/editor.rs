@@ -98,6 +98,11 @@ pub enum Command {
     /// With an empty selection, select the word at the caret; otherwise
     /// add the next occurrence of the selected text (wrapping around).
     SelectNextOccurrence,
+    /// Select every occurrence of the selected text, or of the word at
+    /// the cursor (#1192).
+    SelectAllOccurrences,
+    /// A cursor at the end of every line the selections touch (#1192).
+    CursorsAtLineEnds,
     /// Put the two characters around every selection, which stay selected;
     /// a caret comes between them.
     Pair(char, char),
@@ -125,6 +130,15 @@ impl FileBinding {
     pub fn fingerprint(&self) -> &Fingerprint {
         &self.fingerprint
     }
+}
+
+/// Why [`Command::SelectAllOccurrences`] or
+/// [`Command::CursorsAtLineEnds`] changed nothing.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Refusal {
+    NoWord,
+    /// More than [`sel::MAX_CURSORS`] cursors would be needed.
+    TooMany,
 }
 
 /// One [`Editor::reload`] in the undo history.
@@ -352,6 +366,8 @@ pub struct Editor {
     pub(crate) closers: crate::pairs::Closers,
     /// The bound file is not on disk, as last seen.
     missing: bool,
+    /// See [`Self::take_refusal`].
+    refusal: Option<Refusal>,
     /// Reloads that may still be undone or redone (#1190).
     reloads: Vec<ReloadStep>,
     /// A reload was undone and the file not saved since: the version before
@@ -376,6 +392,9 @@ pub struct VimLayer {
     insert: Option<text3_core::Revision>,
     /// An edit made for the next key, at this undo mark: one step with it.
     joined: Option<usize>,
+    /// The undo mark of a Visual `c` on several selections (#1192): what
+    /// is typed until Insert mode ends is one step with its delete.
+    changed_every: Option<usize>,
 }
 
 /// The layer's own anchor and head, whose head character the real
@@ -448,6 +467,7 @@ impl Editor {
             syntax_folds_as_set: false,
             lines_kept: None,
             missing: false,
+            refusal: None,
             reloads: Vec::new(),
             held: None,
             only_copy: false,
@@ -793,6 +813,7 @@ impl Editor {
             syntax_folds_as_set: false,
             lines_kept: None,
             missing: false,
+            refusal: None,
             reloads: Vec::new(),
             held: None,
             only_copy: false,
@@ -922,6 +943,11 @@ impl Editor {
         }
     }
 
+    /// Why the last command changed nothing, once.
+    pub fn take_refusal(&mut self) -> Option<Refusal> {
+        self.refusal.take()
+    }
+
     /// Run a command. Returns text for the clipboard (Cut) if any.
     pub fn execute(&mut self, cmd: Command) -> Option<String> {
         // With nothing selected, Skip first selects the word like Select Next.
@@ -935,6 +961,7 @@ impl Editor {
         {
             rec.push(cmd.clone());
         }
+        self.refusal = None;
         let goal = self.goal.take();
         let rope = self.doc.rope();
         let (tx, next): (Option<Transaction>, Selections) = match cmd {
@@ -1183,23 +1210,11 @@ impl Editor {
             Command::SelectNextOccurrence => {
                 let primary = self.sels.primary();
                 let len = rope.len_chars();
-                let is_word = |c: char| c.is_alphanumeric() || c == '_';
                 if primary.range().is_empty() {
-                    let at = primary.head;
-                    let mut a = at;
-                    while a > 0 && is_word(rope.char(a - 1)) {
-                        a -= 1;
-                    }
-                    let mut b = at;
-                    while b < len && is_word(rope.char(b)) {
-                        b += 1;
-                    }
-                    if a == b {
-                        return None;
-                    }
+                    let word = word_around(rope, primary.head)?;
                     let mut items: Vec<Selection> = self.sels.iter().copied().collect();
                     let p = items.iter().position(|s| *s == primary).unwrap_or(0);
-                    items[p] = Selection::new(a, b);
+                    items[p] = Selection::new(word.start, word.end);
                     (None, Selections::new(items, p, len))
                 } else {
                     let needle: Vec<char> = rope.slice(primary.range()).chars().collect();
@@ -1224,6 +1239,28 @@ impl Editor {
                     let p = items.len() - 1;
                     (None, Selections::new(items, p, len))
                 }
+            }
+            Command::SelectAllOccurrences | Command::CursorsAtLineEnds => {
+                let primary = self.sels.primary();
+                let next = if cmd == Command::CursorsAtLineEnds {
+                    sel::line_end_cursors(rope, &self.sels).ok_or(Refusal::TooMany)
+                } else if primary.is_empty() {
+                    match word_around(rope, primary.head) {
+                        Some(w) => sel::all_occurrences(rope, Selection::new(w.start, w.end))
+                            .ok_or(Refusal::TooMany),
+                        None => Err(Refusal::NoWord),
+                    }
+                } else {
+                    sel::all_occurrences(rope, primary).ok_or(Refusal::TooMany)
+                };
+                match next {
+                    Ok(next) => {
+                        self.sels = next;
+                        self.unfold_around_selections();
+                    }
+                    Err(why) => self.refusal = Some(why),
+                }
+                return None;
             }
             Command::Undo | Command::Redo => {
                 let carets = if cmd == Command::Undo {
@@ -1646,6 +1683,7 @@ impl Editor {
                 let head = self.sels.primary().head;
                 self.set_selection(head, head);
                 layer.vim.reset();
+                layer.changed_every = None;
             }
             return VimKey {
                 handled: true,
@@ -1657,7 +1695,26 @@ impl Editor {
         let caret = layer.visual.map_or(self.sels.primary().head, |v| v.head);
         let vim = &mut layer.vim;
         let nl = self.newline();
-        let feed = vim.feed(key, self.doc.rope(), caret, nl);
+        // The layer acts on one selection: with several, Visual `d`, `x`
+        // and `c` act on all of them here (#1192), never on one only.
+        let every = self.sels.len() > 1
+            && vim.mode() == text3_core::vim::Mode::Visual
+            && !vim.pending().ends_with('g')
+            && !(key.ctrl || key.alt || key.cmd)
+            && matches!(key.code, KeyCode::Char('d' | 'x' | 'c'));
+        let mut feed = vim.feed(key, self.doc.rope(), caret, nl);
+        if every {
+            // The layer keeps its mode and register; the edit is ours.
+            feed.actions.clear();
+            let mark = self.doc.undo_mark();
+            let (tx, next) = sel::insert(&self.sels, "");
+            self.goal = None;
+            self.commit(tx, next);
+            if vim.mode() == text3_core::vim::Mode::Insert {
+                vim.insert_edited_elsewhere();
+                layer.changed_every = Some(mark);
+            }
+        }
         let mut logical = None;
         for action in feed.actions {
             match action {
@@ -1696,6 +1753,11 @@ impl Editor {
         }
         use text3_core::vim::Mode;
         let mode = vim.mode();
+        if mode != Mode::Insert
+            && let Some(mark) = layer.changed_every.take()
+        {
+            self.doc.merge_undo_since(mark);
+        }
         layer.insert = (mode == Mode::Insert).then(|| self.doc.revision());
         if matches!(mode, Mode::Visual | Mode::VisualLine) {
             let line = mode == Mode::VisualLine;
@@ -1819,9 +1881,14 @@ impl Editor {
     pub fn play_times(&mut self, commands: &[Command], times: usize) {
         let mark = self.doc.undo_mark();
         let rec = self.macro_rec.take();
-        for _ in 0..times {
+        'play: for _ in 0..times {
             for c in commands {
                 self.execute(c.clone());
+                // What follows would act on other cursors than recorded
+                // for: stop where they were refused (#1192).
+                if self.refusal.is_some() {
+                    break 'play;
+                }
             }
         }
         self.macro_rec = rec;
@@ -2203,6 +2270,34 @@ impl Editor {
         self.folds = folds;
     }
 
+    /// Open every fold that hides a line of a selection, so that nothing
+    /// is edited out of sight.
+    fn unfold_around_selections(&mut self) {
+        if self.folds.is_empty() {
+            return;
+        }
+        let rope = self.doc.rope();
+        // Sorted and apart, as the selections are.
+        let lines: Vec<(usize, usize)> = self
+            .sels
+            .iter()
+            .map(|s| {
+                let r = s.range();
+                (rope.char_to_line(r.start), rope.char_to_line(r.end))
+            })
+            .collect();
+        let tab = self.fold_tab;
+        let mut folds = std::mem::take(&mut self.folds);
+        folds.retain(|&p| {
+            let l = self.doc.rope().char_to_line(p.min(self.doc.len_chars()));
+            !self.fold_range(l, tab).is_some_and(|hidden| {
+                let i = lines.partition_point(|&(_, end)| end < hidden.start);
+                lines.get(i).is_some_and(|&(start, _)| start < hidden.end)
+            })
+        });
+        self.folds = folds;
+    }
+
     pub fn save(&mut self) -> SaveOutcome {
         let Some(file) = &self.file else {
             return SaveOutcome::NeedsPath;
@@ -2298,6 +2393,20 @@ pub fn parse_line_target(s: &str) -> Option<(usize, usize)> {
         None => 1,
     };
     Some((line.max(1) - 1, col.max(1) - 1))
+}
+
+/// The word at or just before `at`: what Select Next and Select All
+/// Occurrences start from.
+fn word_around(rope: &ropey::Rope, at: usize) -> Option<std::ops::Range<usize>> {
+    let is_word = |c: char| c.is_alphanumeric() || c == '_';
+    let (mut a, mut b) = (at, at);
+    while a > 0 && is_word(rope.char(a - 1)) {
+        a -= 1;
+    }
+    while b < rope.len_chars() && is_word(rope.char(b)) {
+        b += 1;
+    }
+    (a < b).then_some(a..b)
 }
 
 impl Command {

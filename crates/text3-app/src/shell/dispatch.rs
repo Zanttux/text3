@@ -2,6 +2,7 @@
 
 use super::recipe_editor::Next;
 use super::*;
+use text3_app::editor::Refusal;
 use text3_app::recipe_save;
 
 impl Shell {
@@ -201,6 +202,34 @@ impl Shell {
         let editor = self.views.get(&active).and_then(|v| v.widget_id);
         ctx.memory(|m| m.focused())
             .is_some_and(|f| Some(f) != editor && f != grid_id(active) && f != tree_id(active))
+    }
+
+    /// Select All Occurrences or Add Cursors to Line Ends (#1192).
+    fn every_cursor(&mut self, cmd: Command) {
+        self.editor_mut().execute(cmd);
+        if self.report_refusal() {
+            return;
+        }
+        // The status bar says the number of selections; without it, a
+        // message does.
+        let count = self.editor().selections().len();
+        if self.focus_mode.is_some() && count > 1 {
+            let args = [("count", (count as i64).into())];
+            self.status = Some((self.t("status-selections", &args), false));
+        }
+    }
+
+    /// Say why the active document's last command made no cursors.
+    pub(super) fn report_refusal(&mut self) -> bool {
+        let Some(why) = self.editor_mut().take_refusal() else {
+            return false;
+        };
+        let id = match why {
+            Refusal::NoWord => "no-word-at-cursor",
+            Refusal::TooMany => "too-many-cursors",
+        };
+        self.status = Some((self.t(id, &[]), false));
+        true
     }
 
     pub(super) fn dispatch(&mut self, action: MenuAction, ctx: &egui::Context) {
@@ -921,6 +950,7 @@ impl Shell {
             MenuAction::PlayMacro => {
                 let cmds = self.macro_cmds.clone();
                 self.editor_mut().play(&cmds);
+                self.report_refusal();
                 let id = self.ws.active().id;
                 self.active_view(id).reveal();
                 self.focus_active();
@@ -1199,6 +1229,14 @@ impl Shell {
             MenuAction::SkipOccurrence => editor_cmd(Command::SkipOccurrence),
             MenuAction::AddCursorAbove => editor_cmd(Command::AddCaretVertical { down: false }),
             MenuAction::AddCursorBelow => editor_cmd(Command::AddCaretVertical { down: true }),
+            MenuAction::SelectAllOccurrences => {
+                self.every_cursor(Command::SelectAllOccurrences);
+                None
+            }
+            MenuAction::AddCursorsToLineEnds => {
+                self.every_cursor(Command::CursorsAtLineEnds);
+                None
+            }
             MenuAction::DeleteLine => editor_cmd(Command::DeleteLine),
             MenuAction::MoveLineUp => editor_cmd(Command::MoveLineUp),
             MenuAction::MoveLineDown => editor_cmd(Command::MoveLineDown),
