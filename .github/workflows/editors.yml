@@ -50,7 +50,9 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
-      - run: rustup toolchain install
+      # Three tries: the download from static.rust-lang.org fails now and then (#1216).
+      - run: rustup toolchain install || { sleep 15; rustup toolchain install; } || { sleep 45; rustup toolchain install; }
+        shell: bash
       - run: cargo build --release --locked -p text3-app
       - name: editors, display server and software renderer
         run: |
@@ -103,7 +105,9 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
-      - run: rustup toolchain install
+      # Three tries: the download from static.rust-lang.org fails now and then (#1216).
+      - run: rustup toolchain install || { sleep 15; rustup toolchain install; } || { sleep 45; rustup toolchain install; }
+        shell: bash
       - run: cargo build --release --locked -p text3-app
       # Notepad++ portable from its GitHub release, checked against the
       # SHA-256 published in the release's checksum file.

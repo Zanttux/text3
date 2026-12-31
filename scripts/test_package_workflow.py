@@ -151,5 +151,44 @@ class NightlyOrderTests(unittest.TestCase):
             self.assertIn("gh release create", log)
 
 
+class ToolchainTests(unittest.TestCase):
+    """A dropped download from static.rust-lang.org does not end a job (#1216)."""
+
+    INSTALL = re.compile(r"^      - run: (.*rustup toolchain install.*)\n((?:        .*\n)*)", re.M)
+
+    def test_every_job_retries_the_toolchain_download(self):
+        steps = [
+            (workflow.name, *step)
+            for workflow in sorted(WORKFLOW.parent.glob("*.yml"))
+            for step in self.INSTALL.findall(workflow.read_text(encoding="utf-8"))
+        ]
+        self.assertGreaterEqual(len(steps), 9)
+        self.assertEqual(len({command for _, command, _ in steps}), 1, "one command everywhere")
+        for name, command, rest in steps:
+            self.assertEqual(command.count("rustup toolchain install"), 3, name)
+            # PowerShell, the default on Windows, reads the line otherwise.
+            self.assertIn("shell: bash", rest, name)
+
+    @unittest.skipIf(os.name == "nt", "a fake rustup needs a POSIX shell")
+    def test_the_step_fails_only_after_the_third_try(self):
+        command = self.INSTALL.search(WORKFLOW.read_text(encoding="utf-8"))[1]
+        for works_on, code, tries in ((1, 0, 1), (2, 0, 2), (3, 0, 3), (4, 1, 3)):
+            with self.subTest(works_on=works_on), tempfile.TemporaryDirectory() as temp:
+                fake = Path(temp)
+                (fake / "rustup").write_text(
+                    f'#!/bin/sh\necho >>"{fake}/tries"\n'
+                    f'[ "$(wc -l <"{fake}/tries")" -ge {works_on} ]\n'
+                )
+                (fake / "sleep").write_text("#!/bin/sh\n")
+                for tool in ("rustup", "sleep"):
+                    (fake / tool).chmod(0o755)
+                done = subprocess.run(
+                    ["bash", "--noprofile", "--norc", "-eo", "pipefail", "-c", command],
+                    env={**os.environ, "PATH": f"{fake}:{os.environ['PATH']}"},
+                )
+                self.assertEqual(done.returncode, code)
+                self.assertEqual(len((fake / "tries").read_text().splitlines()), tries)
+
+
 if __name__ == "__main__":
     unittest.main()

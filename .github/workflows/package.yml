@@ -56,7 +56,9 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
-      - run: rustup toolchain install
+      # Three tries: the download from static.rust-lang.org fails now and then (#1216).
+      - run: rustup toolchain install || { sleep 15; rustup toolchain install; } || { sleep 45; rustup toolchain install; }
+        shell: bash
       - run: cargo install cargo-deny --version 0.22.1 --locked
       - run: cargo deny --locked check
 
@@ -104,7 +106,9 @@ jobs:
             if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
             "$env:USERPROFILE\.cargo\bin" | Out-File -Append -Encoding utf8 $env:GITHUB_PATH
           }
-      - run: rustup toolchain install
+      # Three tries: the download from static.rust-lang.org fails now and then (#1216).
+      - run: rustup toolchain install || { sleep 15; rustup toolchain install; } || { sleep 45; rustup toolchain install; }
+        shell: bash
       # hdiutil until a signed, notarized and laid-out DMG made with
       # `diskutil image` has been checked (#515); package.py logs the tool.
       - run: ${{ matrix.python }} scripts/package.py
@@ -168,7 +172,9 @@ jobs:
             if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
             "$env:USERPROFILE\.cargo\bin" | Out-File -Append -Encoding utf8 $env:GITHUB_PATH
           }
-      - run: rustup toolchain install
+      # Three tries: the download from static.rust-lang.org fails now and then (#1216).
+      - run: rustup toolchain install || { sleep 15; rustup toolchain install; } || { sleep 45; rustup toolchain install; }
+        shell: bash
       - run: python scripts/make-msix.py
         env:
           TEXT3_MSIX_IDENTITY_NAME: ${{ vars.TEXT3_MSIX_IDENTITY_NAME }}
@@ -263,7 +269,9 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
-      - run: rustup toolchain install
+      # Three tries: the download from static.rust-lang.org fails now and then (#1216).
+      - run: rustup toolchain install || { sleep 15; rustup toolchain install; } || { sleep 45; rustup toolchain install; }
+        shell: bash
       - run: cargo build --release --locked -p text3-app
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
@@ -380,7 +388,9 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
-      - run: rustup toolchain install
+      # Three tries: the download from static.rust-lang.org fails now and then (#1216).
+      - run: rustup toolchain install || { sleep 15; rustup toolchain install; } || { sleep 45; rustup toolchain install; }
+        shell: bash
       - run: cargo build --release --locked -p text3-app --features store
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
