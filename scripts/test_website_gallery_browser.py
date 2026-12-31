@@ -60,14 +60,14 @@ class Browser(unittest.TestCase):
         threading.Thread(target=server.serve_forever, daemon=True).start()
         cls.port = server.server_address[1]
 
-    def run_page(self, query="", acts=(), calm=True):
+    def run_page(self, query="", acts=(), calm=True, window="800,600"):
         name = self.id().rsplit(".", 1)[1] + ".html"
         with open(os.path.join(self.dir, name), "w", encoding="utf-8") as f:
             f.write(self.page.replace("</body>", PROBE.replace("ACTS", "[" + ",".join(acts) + "]") + "</body>"))
         with tempfile.TemporaryDirectory(ignore_cleanup_errors=True) as profile:
             dom = subprocess.run(
                 [CHROME, "--headless=new", "--disable-gpu", "--no-sandbox",
-                 *(["--force-prefers-reduced-motion"] if calm else []), f"--user-data-dir={profile}", "--virtual-time-budget=3000", "--dump-dom",
+                 *(["--force-prefers-reduced-motion"] if calm else []), f"--user-data-dir={profile}", f"--window-size={window}", "--virtual-time-budget=3000", "--dump-dom",
                  f"http://127.0.0.1:{self.port}/{name}{query}"],
                 capture_output=True, timeout=60, check=True).stdout.decode()
         found = re.search(r'data-out="([^"]*)"', dom)
@@ -127,6 +127,19 @@ class Browser(unittest.TestCase):
               $(".said").textContent = document.activeElement.className + " " + (scrollY < 200);
             }"""])
         self.assertEqual(end["said"], "name true")
+
+    def test_the_menu_stays_when_the_page_scrolls(self):
+        # #1188; focus in the menu does not move the page. In a window lower
+        # than 30rem the menu scrolls away.
+        act = """$ => {
+              document.body.style.paddingBottom = "3000px"; scrollTo(0, 900);
+              const y = scrollY; $("header.top nav a").focus();
+              $(".said").textContent = [y, scrollY, $("header.top").getBoundingClientRect().top].join(" ");
+            }"""
+        _, end = self.run_page(acts=[act], window="1000,900")
+        self.assertEqual(end["said"], "900 900 0")
+        _, low = self.run_page(acts=[act.replace('$("header.top nav a").focus();', "")], window="1000,450")
+        self.assertEqual(low["said"], "900 900 -900")
 
     def test_the_colours_spread(self):
         start, tried = self.run_page(calm=False, acts=[

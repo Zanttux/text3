@@ -28,13 +28,13 @@ a { color: var(--link); text-underline-offset: .2em; text-decoration-thickness: 
 a:hover { text-decoration-thickness: 2px; }
 :focus-visible { outline: 2px solid var(--ink); outline-offset: 3px; }
 .vh, .tile .gh-word { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }
-.skip { position: absolute; left: var(--s4); top: var(--s2); z-index: 3; padding: var(--s3) var(--s4); background: var(--bg); color: var(--ink); transform: translateY(-150%); }
+.skip { position: absolute; left: var(--s4); top: var(--s2); z-index: 5; padding: var(--s3) var(--s4); background: var(--bg); color: var(--ink); transform: translateY(-150%); }
 .skip:focus { transform: none; }
 .wrap { padding-inline: var(--pad); }
 .mono, .eyebrow, .where, .rank, .ext { font-family: var(--mono); }
 
 /* Header: the app's tab strip. */
-header.top { display: flex; align-items: stretch; gap: var(--s6); padding-inline: var(--pad); background: var(--band); border-bottom: 1px solid var(--line); min-height: 3rem; }
+header.top { display: flex; align-items: stretch; gap: var(--s6); padding-inline: var(--pad); background: var(--band); border-bottom: 1px solid var(--line); min-height: 3rem; view-transition-name: top; }
 .brand { flex: none; display: flex; align-items: center; gap: var(--s2); color: var(--ink); font-weight: 750; font-size: 1.125rem; letter-spacing: -.02em; text-decoration: none; }
 header nav { display: flex; overflow-x: auto; scrollbar-width: none; margin-inline-end: auto; border-inline-start: 1px solid var(--line); }
 header nav a, .gh { display: flex; align-items: center; min-height: 44px; padding: 0 var(--s4); color: var(--ink); font-size: .9375rem; text-decoration: none; white-space: nowrap; border-top: 2px solid transparent; }
@@ -43,6 +43,14 @@ header nav a[aria-current] { border-top-color: var(--link); }
 header nav a:hover, .gh:hover { background: var(--bg); border-top-color: var(--link); }
 .gh { color: var(--mute); }
 header nav a.nav-gh { display: none; }
+/* The menu stays while the page scrolls (#1188), except in a low window,
+   where it would take too much of it. */
+@media (min-height: 30rem) {
+  header.top { position: sticky; top: 0; z-index: 4; }
+  html { scroll-padding-top: 4rem; }
+  /* Without this, focus in the menu scrolls the page back to the top. */
+  header.top a { scroll-margin-top: -4rem; }
+}
 
 /* Buttons. */
 .btn { display: inline-flex; align-items: center; justify-content: center; gap: var(--s2); min-height: 44px; padding: var(--s2) var(--s4); border: 1px solid var(--edge); border-radius: 6px; color: var(--ink); font-weight: 600; font-size: 1rem; text-decoration: none; }

@@ -176,6 +176,30 @@ class NoOtherSites(unittest.TestCase):
                     self.assertIn(url, workflow)
 
 
+class StickyMenu(unittest.TestCase):
+    """The menu stays at the top while the page scrolls (#1188)."""
+
+    def setUp(self):
+        self.css = read_css()
+
+    def test_menu_stays_and_leaves_room_for_headings(self):
+        block = re.search(r"@media \(min-height: 30rem\) \{\n(.*?)\n\}", self.css, re.S)
+        self.assertIsNotNone(block, "only where the window is tall enough")
+        self.assertRegex(block[1], r"header\.top \{ position: sticky; top: 0;")
+        self.assertRegex(block[1], r"html \{ scroll-padding-top: 4rem; \}")
+
+    def test_focus_in_the_menu_does_not_move_the_page(self):
+        self.assertRegex(self.css, r"header\.top a \{ scroll-margin-top: -4rem; \}")
+
+    def test_theme_change_is_drawn_under_the_menu(self):
+        self.assertRegex(self.css, r"header\.top \{[^}]*view-transition-name: top;")
+
+    def test_skip_link_above_the_menu(self):
+        skip = int(re.search(r"\.skip \{[^}]*z-index: (\d+)", self.css)[1])
+        menu = int(re.search(r"position: sticky; top: 0; z-index: (\d+)", self.css)[1])
+        self.assertGreater(skip, menu)
+
+
 class SigningNotes(unittest.TestCase):
     def test_readme_and_website_say_the_same(self):
         """#372: the README's signing list is the website's, per platform."""
