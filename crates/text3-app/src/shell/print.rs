@@ -544,7 +544,7 @@ impl Shell {
         let rope = ed.document().rope().clone();
         let selections = ed.selections().iter().map(|s| s.range()).collect();
         let name = self.name_of(ed);
-        let (_, tab) = self.indent_of(id);
+        let tab = self.tab_width_of(id);
         let spans = current.then(|| self.spans.get(&id).map(|(_, s)| s.clone()));
         let lang = if rope.len_bytes() > MAX_BYTES {
             None
@@ -1430,6 +1430,16 @@ mod tests {
         assert!(!s.printing());
         assert_eq!(s.status, None);
         assert!(!s.settings.goto_moved_notice);
+    }
+
+    #[test]
+    fn print_snapshot_uses_drawn_tab_width() {
+        let mut s = shell(upgraded());
+        s.settings.tab_width = 2;
+        s.editor_mut()
+            .execute(text3_app::Command::Insert("    spaces\nab\tword\n".into()));
+        let taken = s.take_job(&egui::Context::default());
+        assert_eq!(taken.snap.tab, 2);
     }
 
     /// #537 (G1 on #468): the suggested name is the stem with `.pdf`, the

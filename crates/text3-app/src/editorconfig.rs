@@ -32,6 +32,8 @@ pub struct Indent {
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
 pub struct Config {
     pub indent: Indent,
+    /// Columns of a tab character, when set apart from `indent`.
+    pub tab_width: Option<usize>,
     pub max_line: Option<MaxLine>,
 }
 
@@ -153,7 +155,7 @@ fn matches(p: &[u8], s: &[u8], steps: &Cell<u32>) -> bool {
 fn apply(text: &str, rel_path: &str, indent: &mut Indent) -> bool {
     let mut config = Config {
         indent: *indent,
-        max_line: None,
+        ..Config::default()
     };
     let root = apply_in(text, rel_path, &mut config, &Cell::new(MAX_STEPS));
     *indent = config.indent;
@@ -167,6 +169,7 @@ fn apply_in(text: &str, rel_path: &str, config: &mut Config, steps: &Cell<u32>) 
     let mut active = false;
     let mut found = Indent::default();
     let mut max_line = None;
+    let mut tab_width = None;
     for line in text.lines() {
         let line = line.trim();
         if line.is_empty() || line.starts_with('#') || line.starts_with(';') {
@@ -196,7 +199,10 @@ fn apply_in(text: &str, rel_path: &str, config: &mut Config, steps: &Cell<u32>) 
                 }
             }
             "indent_size" if v != "tab" => found.size = v.parse().ok().or(found.size),
-            "tab_width" if found.size.is_none() => found.size = v.parse().ok(),
+            "tab_width" => {
+                tab_width = v.parse().ok().filter(|n| *n > 0).or(tab_width);
+                found.size = found.size.or(tab_width);
+            }
             "max_line_length" => {
                 max_line = match v.as_str() {
                     "off" => Some(MaxLine::Off),
@@ -213,6 +219,7 @@ fn apply_in(text: &str, rel_path: &str, config: &mut Config, steps: &Cell<u32>) 
     // Nearer files (applied first) win over farther ones.
     config.indent.tabs = config.indent.tabs.or(found.tabs);
     config.indent.size = config.indent.size.or(found.size);
+    config.tab_width = config.tab_width.or(tab_width);
     config.max_line = config.max_line.or(max_line);
     root
 }
@@ -254,6 +261,24 @@ pub fn config_for(path: &Path) -> Config {
 mod tests {
     use super::*;
     use text3_core::indent::IndentGuess;
+
+    #[test]
+    fn a_tab_width_of_its_own() {
+        for (lines, want, size) in [
+            ("indent_size = 4\ntab_width = 8", Some(8), Some(4)),
+            ("tab_width = 8\nindent_size = 4", Some(8), Some(4)),
+            ("tab_width = 3", Some(3), Some(3)),
+            ("indent_size = 4", None, Some(4)),
+            ("indent_size = 4\ntab_width = 0", None, Some(4)),
+            ("indent_size = 4\ntab_width = wide", None, Some(4)),
+        ] {
+            let d = tempfile::tempdir().unwrap();
+            let config = format!("root = true\n[*]\n{lines}\n");
+            std::fs::write(d.path().join(".editorconfig"), config).unwrap();
+            let got = config_for(&d.path().join("a.rs"));
+            assert_eq!((got.tab_width, got.indent.size), (want, size), "{lines}");
+        }
+    }
 
     #[test]
     fn editorconfig_comes_before_the_guess() {

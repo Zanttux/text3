@@ -135,7 +135,7 @@ pub struct Changed {
 /// changed: each edit is the char range it replaced (in the text as it was
 /// then) and how many chars it put there, in order, as
 /// `Document::edits_since` gives them. `None` for no edits.
-fn edited_hull(edits: &[(Range<usize>, usize)]) -> Option<Range<usize>> {
+pub(crate) fn edited_hull(edits: &[(Range<usize>, usize)]) -> Option<Range<usize>> {
     let mut hull: Option<Range<usize>> = None;
     for (range, inserted) in edits {
         let put = range.start..range.start + inserted;

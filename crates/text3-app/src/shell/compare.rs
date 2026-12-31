@@ -118,6 +118,13 @@ impl Shell {
             to_left: self.t("compare-to-left", &[]),
             to_right: right_editable.then(|| self.t("compare-to-right", &[])),
         };
+        let tab_widths = (
+            self.tab_width_of(left),
+            match &c.right {
+                Side::Tab(id) => self.tab_width_of(*id),
+                Side::Text { .. } => self.tab_width_of(left),
+            },
+        );
         let action = crate::diffview::show(
             ui,
             &c.diff,
@@ -125,6 +132,7 @@ impl Shell {
             &rtext,
             p,
             self.settings.font_size,
+            tab_widths,
             &labels,
         );
         if let Some(c) = self.compares.get_mut(&tab)

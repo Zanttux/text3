@@ -4,8 +4,8 @@
 //! hit testing and caret placement always agree. Widths are in monospace
 //! columns per grapheme cluster (#624): most characters take 1, East
 //! Asian wide characters 2, an emoji sequence (`❤️`, `👍🏽`, a family, a
-//! flag, a keycap) 2 as a whole, accents nothing on their own, a tab 4
-//! (as the renderer draws it). Lines break after whitespace when possible,
+//! flag, a keycap) 2 as a whole, accents nothing on their own. Tabs reach
+//! the next configured stop from each display row's start. Lines break after whitespace when possible,
 //! otherwise between clusters, never inside one. Whitespace may hang past
 //! the edge.
 
@@ -29,10 +29,11 @@ fn width(c: char) -> usize {
 /// What a line is wrapped by: a grapheme cluster, its length in chars,
 /// its columns, and whether it is whitespace.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
-struct Unit {
-    chars: usize,
-    width: usize,
+pub(crate) struct Unit {
+    pub chars: usize,
+    pub width: usize,
     space: bool,
+    pub tab: bool,
 }
 
 impl Unit {
@@ -41,6 +42,7 @@ impl Unit {
             chars: 1,
             width: width(c),
             space: c.is_whitespace(),
+            tab: c == '\t',
         }
     }
 
@@ -54,6 +56,7 @@ impl Unit {
                 chars: 1,
                 width: 1,
                 space: u == 0xA0,
+                tab: false,
             }
         } else if matches!(u,
             0x4E00..=0x9FFF | 0x3041..=0x3096 | 0x309B..=0x309F | 0x30A1..=0x30FF
@@ -65,6 +68,7 @@ impl Unit {
                 chars: 1,
                 width: 2,
                 space: u == 0x3000,
+                tab: false,
             }
         } else {
             Unit::of_char(c)
@@ -82,6 +86,7 @@ impl Unit {
                 chars: s.chars().count(),
                 width: s.width(),
                 space: s.chars().all(char::is_whitespace),
+                tab: false,
             },
         }
     }
@@ -118,9 +123,18 @@ fn simple(c: char) -> bool {
 /// Char ranges of the display rows of one line (without its line break).
 /// Always at least one range; an empty line gives `[0..0]`.
 pub fn wrap_line(chars: impl Iterator<Item = char>, cols: usize) -> Vec<Range<usize>> {
+    wrap_line_tab(chars, cols, 4)
+}
+
+/// [`wrap_line`] with tab stops every `tab` display columns.
+pub fn wrap_line_tab(
+    chars: impl Iterator<Item = char>,
+    cols: usize,
+    tab: usize,
+) -> Vec<Range<usize>> {
     let text: String = chars.collect();
     let mut rows = Vec::new();
-    let last = wrap_from(std::iter::once(text.as_str()), 0, cols, |r| {
+    let last = wrap_from(std::iter::once(text.as_str()), 0, cols, tab, |r| {
         rows.push(r);
         true
     });
@@ -136,7 +150,7 @@ pub fn wrap_line(chars: impl Iterator<Item = char>, cols: usize) -> Vec<Range<us
 /// cluster longer than that (thousands of marks on one letter) comes in
 /// pieces, so time stays linear (#624).
 #[inline(always)]
-fn units<'a>(chunks: impl Iterator<Item = &'a str>, sink: &mut impl Sink) -> bool {
+pub(crate) fn units<'a>(chunks: impl Iterator<Item = &'a str>, sink: &mut impl Sink) -> bool {
     // Chars that may join others, not segmented yet.
     let mut run = String::new();
     let mut chunks = chunks.peekable();
@@ -182,7 +196,7 @@ fn units<'a>(chunks: impl Iterator<Item = &'a str>, sink: &mut impl Sink) -> boo
 
 /// The columns of an ASCII char and whether it is whitespace.
 #[inline(always)]
-fn ascii_unit(b: u8) -> Unit {
+pub(crate) fn ascii_unit(b: u8) -> Unit {
     let (width, space) = match b {
         b'!'..=b'~' => (1, false),
         b' ' => (1, true),
@@ -194,12 +208,13 @@ fn ascii_unit(b: u8) -> Unit {
         chars: 1,
         width,
         space,
+        tab: b == b'\t',
     }
 }
 
 /// What [`units`] hands clusters to: one at a time, or a run of ASCII
 /// chars (each a cluster) at once.
-trait Sink {
+pub(crate) trait Sink {
     /// False stops [`units`].
     fn unit(&mut self, u: Unit) -> bool;
 
@@ -301,10 +316,12 @@ fn wrap_from<'a>(
     chunks: impl Iterator<Item = &'a str>,
     from: usize,
     cols: usize,
+    tab: usize,
     mut emit: impl FnMut(Range<usize>) -> bool,
 ) -> Option<Range<usize>> {
     let mut w = Wrapper {
         cols: cols.max(1),
+        tab: tab.max(1),
         start: from,
         col: 0,
         i: from,
@@ -386,6 +403,7 @@ pub fn chars_in_clusters(text: RopeSlice<'_>, n: usize) -> usize {
 /// Where [`wrap_from`] is in a line, and who gets the rows.
 struct Wrapper<'e, E> {
     cols: usize,
+    tab: usize,
     /// The current row's first char.
     start: usize,
     /// Its columns so far.
@@ -427,18 +445,23 @@ impl<E: FnMut(Range<usize>) -> bool> Sink for Wrapper<'_, E> {
     /// Add a cluster; false when `emit` stopped the wrap.
     #[inline(always)]
     fn unit(&mut self, u: Unit) -> bool {
+        let width = if u.tab {
+            self.tab - self.col % self.tab
+        } else {
+            u.width
+        };
         #[cfg(test)]
         WRAPPED.with(|w| w.set(w.get() + u.chars));
         if u.space {
-            self.col += u.width;
+            self.col += width;
             self.i += u.chars;
             self.brk = Some((self.i, self.col));
             return true;
         }
-        if self.col + u.width > self.cols && self.i > self.start && !self.break_row() {
+        if self.col + width > self.cols && self.i > self.start && !self.break_row() {
             return false;
         }
-        self.col += u.width;
+        self.col += width;
         self.i += u.chars;
         true
     }
@@ -451,7 +474,10 @@ impl<E: FnMut(Range<usize>) -> bool> Sink for Wrapper<'_, E> {
         #[cfg(test)]
         let i0 = i;
         for &b in bytes {
-            let u = ascii_unit(b);
+            let mut u = ascii_unit(b);
+            if b == b'\t' {
+                u.width = self.tab - col % self.tab;
+            }
             if u.space {
                 col += u.width;
                 i += 1;
@@ -558,6 +584,7 @@ pub struct RowMap {
     line0: usize,
     /// Rows not wrapped yet (#633): see [`Pending`].
     pending: Option<Pending>,
+    tab: usize,
 }
 
 /// After an edit that moved every later row of a long line (text without
@@ -612,12 +639,19 @@ fn fits_one_row(text: RopeSlice, cols: usize) -> bool {
 
 impl Builder {
     /// Push the rows of `line` (none when hidden) and its `first` entry.
-    fn line(&mut self, rope: &Rope, folds: &FoldMap, cols: usize, line: usize) {
-        self.line_slice(rope.line(line), folds, cols, line);
+    fn line(&mut self, rope: &Rope, folds: &FoldMap, cols: usize, tab: usize, line: usize) {
+        self.line_slice(rope.line(line), folds, cols, tab, line);
     }
 
     /// [`Builder::line`] with the line's text (`slice`, with its break).
-    fn line_slice(&mut self, slice: RopeSlice, folds: &FoldMap, cols: usize, line: usize) {
+    fn line_slice(
+        &mut self,
+        slice: RopeSlice,
+        folds: &FoldMap,
+        cols: usize,
+        tab: usize,
+        line: usize,
+    ) {
         if folds.is_hidden(line) {
             self.first.push(self.last_visible);
             return;
@@ -634,14 +668,14 @@ impl Builder {
             });
             return;
         }
-        self.wrapped(text, cols, line);
+        self.wrapped(text, cols, tab, line);
     }
 
     /// Push the rows of `line`, whose text without its break is `text`,
     /// wrapping it char by char.
-    fn wrapped(&mut self, text: RopeSlice, cols: usize, line: usize) {
+    fn wrapped(&mut self, text: RopeSlice, cols: usize, tab: usize, line: usize) {
         let mut segs = Vec::new();
-        let last = wrap_from(text.chunks(), 0, cols, |r| {
+        let last = wrap_from(text.chunks(), 0, cols, tab, |r| {
             segs.push(r);
             true
         });
@@ -748,7 +782,7 @@ fn scan(
                     }
                     b'\t' => {
                         chars += 1;
-                        width += 4;
+                        width += at.tab;
                         continue;
                     }
                     _ => {
@@ -829,6 +863,7 @@ struct LineEnd<'a> {
     rope: &'a Rope,
     hidden: &'a [Range<usize>],
     cols: usize,
+    tab: usize,
     /// The first hidden range not before `line`.
     h: usize,
     line: usize,
@@ -857,7 +892,7 @@ impl LineEnd<'_> {
                 });
             } else {
                 let text = self.rope.slice(self.start..self.start + chars);
-                b.wrapped(text, self.cols, line);
+                b.wrapped(text, self.cols, self.tab, line);
             }
         }
         self.line += 1;
@@ -909,7 +944,12 @@ impl RowMap {
     /// lines that may not fit are wrapped char by char. The rows are the
     /// same as wrapping every line ([`wrap_line`]).
     pub fn build(rope: &Rope, folds: &FoldMap, cols: usize) -> Self {
-        Self::build_unless(rope, folds, cols, &AtomicBool::new(false)).unwrap_or_default()
+        Self::build_tab(rope, folds, cols, 4)
+    }
+
+    /// [`RowMap::build`] with tab stops every `tab` display columns.
+    pub fn build_tab(rope: &Rope, folds: &FoldMap, cols: usize, tab: usize) -> Self {
+        Self::build_unless_tab(rope, folds, cols, tab, &AtomicBool::new(false)).unwrap_or_default()
     }
 
     /// [`RowMap::build`], given up (`None`) once `cancel` is set: a wrap
@@ -924,18 +964,41 @@ impl RowMap {
         cols: usize,
         cancel: &AtomicBool,
     ) -> Option<Self> {
+        Self::build_unless_tab(rope, folds, cols, 4, cancel)
+    }
+
+    /// [`RowMap::build_unless`] with tab stops every `tab` display columns.
+    pub fn build_unless_tab(
+        rope: &Rope,
+        folds: &FoldMap,
+        cols: usize,
+        tab: usize,
+        cancel: &AtomicBool,
+    ) -> Option<Self> {
         let cols = cols.max(1);
+        let tab = tab.max(1);
         let parts = split_parts(rope, folds);
         if parts > 1
             && let Some(_one) = Splitting::take()
         {
-            return Self::build_split(rope, cols, parts, cancel);
+            return Self::build_split_tab(rope, cols, tab, parts, cancel);
         }
-        Self::build_whole(rope, folds, cols, cancel)
+        Self::build_whole_tab(rope, folds, cols, tab, cancel)
+    }
+
+    #[cfg(test)]
+    fn build_whole(rope: &Rope, folds: &FoldMap, cols: usize, cancel: &AtomicBool) -> Option<Self> {
+        Self::build_whole_tab(rope, folds, cols, 4, cancel)
     }
 
     /// [`RowMap::build`] in one scan on this thread.
-    fn build_whole(rope: &Rope, folds: &FoldMap, cols: usize, cancel: &AtomicBool) -> Option<Self> {
+    fn build_whole_tab(
+        rope: &Rope,
+        folds: &FoldMap,
+        cols: usize,
+        tab: usize,
+        cancel: &AtomicBool,
+    ) -> Option<Self> {
         let lines = rope.len_lines();
         let mut b = Builder {
             // One row per line plus one per `cols` chars: room for the
@@ -949,6 +1012,7 @@ impl RowMap {
             rope,
             hidden: folds.hidden(),
             cols,
+            tab,
             h: 0,
             line: 0,
             start: 0,
@@ -961,6 +1025,7 @@ impl RowMap {
             first: b.first,
             line0: 0,
             pending: None,
+            tab,
         })
     }
 
@@ -969,7 +1034,18 @@ impl RowMap {
     /// its own, then joined (#312): the same rows, sooner. While they are
     /// joined the runs' rows and the joined ones are both held: about
     /// twice the rows' memory for a moment (docs/BENCHMARKS.md).
+    #[cfg(test)]
     fn build_split(rope: &Rope, cols: usize, parts: usize, cancel: &AtomicBool) -> Option<Self> {
+        Self::build_split_tab(rope, cols, 4, parts, cancel)
+    }
+
+    fn build_split_tab(
+        rope: &Rope,
+        cols: usize,
+        tab: usize,
+        parts: usize,
+        cancel: &AtomicBool,
+    ) -> Option<Self> {
         let lines = rope.len_lines();
         // Each run starts at a line: the one holding its share of chars.
         let mut starts: Vec<usize> = (0..parts)
@@ -991,6 +1067,7 @@ impl RowMap {
                 rope,
                 hidden: &[],
                 cols,
+                tab,
                 h: 0,
                 line: from,
                 start: rope.line_to_char(from),
@@ -1048,6 +1125,7 @@ impl RowMap {
             first,
             line0: 0,
             pending: None,
+            tab,
         })
     }
 
@@ -1055,6 +1133,18 @@ impl RowMap {
     /// the whole document is wrapped on a thread, #547): row 0 is the
     /// first row of `lines.start`, which should not be hidden by `folds`.
     pub fn build_lines(rope: &Rope, folds: &FoldMap, cols: usize, lines: Range<usize>) -> Self {
+        Self::build_lines_tab(rope, folds, cols, 4, lines)
+    }
+
+    /// [`RowMap::build_lines`] with tab stops every `tab` display columns.
+    pub fn build_lines_tab(
+        rope: &Rope,
+        folds: &FoldMap,
+        cols: usize,
+        tab: usize,
+        lines: Range<usize>,
+    ) -> Self {
+        let tab = tab.max(1);
         let lines = lines.start.min(rope.len_lines())..lines.end.min(rope.len_lines());
         let mut b = Builder {
             rows: Vec::with_capacity(lines.len()),
@@ -1063,13 +1153,14 @@ impl RowMap {
             base: 0,
         };
         for line in lines.clone() {
-            b.line(rope, folds, cols, line);
+            b.line(rope, folds, cols, tab, line);
         }
         Self {
             rows: b.rows,
             first: b.first,
             line0: lines.start,
             pending: None,
+            tab,
         }
     }
 
@@ -1203,7 +1294,7 @@ impl RowMap {
             base: row_a,
         };
         for line in a..=new_end {
-            b.line(new, new_folds, cols, line);
+            b.line(new, new_folds, cols, self.tab, line);
         }
         let (rows, first, last_visible) = (b.rows, b.first, b.last_visible);
         let row_shift = rows.len() as isize - (row_end - row_a) as isize;
@@ -1300,7 +1391,7 @@ impl RowMap {
             Later(usize),
         }
         let mut stop = None;
-        let last = wrap_from(new_text.slice(from..).chunks(), from, cols, |r| {
+        let last = wrap_from(new_text.slice(from..).chunks(), from, cols, self.tab, |r| {
             let b = r.end;
             // A break past the edit, where an old row that is in place
             // started and both wraps are fresh: the rest is the old
@@ -1421,7 +1512,7 @@ impl RowMap {
         let limit = p.at.saturating_add(budget);
         let mut made: Vec<Packed> = Vec::new();
         let mut later = None;
-        let last = wrap_from(text.slice(p.at..).chunks(), p.at, cols, |r| {
+        let last = wrap_from(text.slice(p.at..).chunks(), p.at, cols, self.tab, |r| {
             made.push(Packed {
                 line: line as u32,
                 start: r.start as u32,
@@ -1544,6 +1635,19 @@ mod tests {
     }
 
     use super::*;
+    use crate::columns::{columns_after, prefix_at_column};
+
+    #[test]
+    fn configured_tab_stops_control_columns_and_rows() {
+        let rope = Rope::from_str("ab\tcd\n");
+        for (tab, after_tab, rows) in [(1, 3, 1), (2, 4, 2), (3, 3, 1), (4, 4, 2), (8, 8, 2)] {
+            assert_eq!(columns_after("ab\t", 0, tab), after_tab, "tab {tab}");
+            assert_eq!(prefix_at_column(rope.slice(..5), after_tab, tab).0, 3);
+            let map = RowMap::build_tab(&rope, &FoldMap::default(), 5, tab);
+            assert_eq!(map.row_of(0, 4), rows - 1, "tab {tab}");
+            assert_eq!(wrap_line_tab("ab\tcd".chars(), 5, tab).len(), rows);
+        }
+    }
 
     /// #312: a document wrapped in parts on several threads has exactly the
     /// rows of one scan, whatever its line breaks (LF, CRLF, CR, VT, FF,
@@ -1656,13 +1760,14 @@ mod tests {
         let mut brk: Option<(usize, usize)> = None; // (bytes, col)
         for g in line.graphemes(true) {
             let u = Unit::of_str(g);
+            let width = if u.tab { 4 - col % 4 } else { u.width };
             if u.space {
                 row.push_str(g);
-                col += u.width;
+                col += width;
                 brk = Some((row.len(), col));
                 continue;
             }
-            if col + u.width > cols && !row.is_empty() {
+            if col + width > cols && !row.is_empty() {
                 match brk.filter(|(b, _)| *b > 0) {
                     Some((b, bcol)) => {
                         let rest = row.split_off(b);
@@ -1677,7 +1782,7 @@ mod tests {
                 brk = None;
             }
             row.push_str(g);
-            col += u.width;
+            col += width;
         }
         rows.push(row);
         rows
@@ -2565,13 +2670,14 @@ mod tests {
             base: 0,
         };
         for (line, slice) in rope.lines().enumerate() {
-            b.line_slice(slice, folds, cols, line);
+            b.line_slice(slice, folds, cols, 4, line);
         }
         RowMap {
             rows: b.rows,
             first: b.first,
             line0: 0,
             pending: None,
+            tab: 4,
         }
     }
 

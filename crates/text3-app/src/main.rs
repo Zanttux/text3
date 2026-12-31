@@ -33,6 +33,7 @@ mod shell;
 mod sidebar;
 mod structured;
 mod swatches;
+mod tabstops;
 mod theme;
 mod theme_import;
 mod themes;
