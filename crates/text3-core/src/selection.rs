@@ -693,6 +693,36 @@ pub fn move_line_edge(rope: &Rope, sels: &Selections, end: bool, extend: bool) -
     Selections::new(moved, sels.primary, rope.len_chars())
 }
 
+/// Where Home goes from `head` (#1195): to the first character of the line
+/// that is not a space or a tab, and from there to the line's start. A line
+/// of only blanks has just its start.
+pub fn line_home(rope: &Rope, head: usize) -> usize {
+    let line = rope.char_to_line(head.min(rope.len_chars()));
+    let start = rope.line_to_char(line);
+    let blanks = rope
+        .line(line)
+        .chars()
+        .take_while(|c| matches!(c, ' ' | '\t'));
+    let text = start + blanks.count();
+    if head == text || text == line_content_end(rope, line) {
+        start
+    } else {
+        text
+    }
+}
+
+/// Every caret to its [`line_home`].
+pub fn move_line_home(rope: &Rope, sels: &Selections, extend: bool) -> Selections {
+    let moved = sels
+        .iter()
+        .map(|s| {
+            let head = line_home(rope, s.head);
+            Selection::new(if extend { s.anchor } else { head }, head)
+        })
+        .collect();
+    Selections::new(moved, sels.primary, rope.len_chars())
+}
+
 pub fn select_all(rope: &Rope) -> Selections {
     Selections::single(Selection::new(0, rope.len_chars()))
 }
@@ -1059,6 +1089,33 @@ mod tests {
         );
         assert_eq!(select_all(&rope).primary(), Selection::new(0, 8));
         assert_eq!(selected_text(&rope, &select_all(&rope)), "one\r\ntwo");
+    }
+
+    #[test]
+    fn home_goes_to_the_text_then_to_the_line_start() {
+        // #1195
+        let rope = Rope::from_str("x\n \t ab  \r\n   \n\nä b");
+        // Line 1 starts at 2, its text at 5.
+        for (from, to) in [(7, 5), (5, 2), (2, 5), (3, 5), (0, 0), (1, 0)] {
+            assert_eq!(line_home(&rope, from), to, "from {from}");
+        }
+        let blanks = rope.line_to_char(2);
+        for from in blanks..=blanks + 3 {
+            assert_eq!(line_home(&rope, from), blanks, "a line of only blanks");
+        }
+        let empty = rope.line_to_char(3);
+        assert_eq!(line_home(&rope, empty), empty);
+        assert_eq!(line_home(&rope, rope.len_chars()), rope.line_to_char(4));
+        assert_eq!(line_home(&Rope::new(), 0), 0);
+    }
+
+    #[test]
+    fn home_moves_each_caret_by_itself_and_extends() {
+        let rope = Rope::from_str("  ab\n  cd");
+        let s = Selections::new(vec![Selection::cursor(2), Selection::cursor(9)], 1, 9);
+        let heads = |s: &Selections| s.iter().map(|s| (s.anchor, s.head)).collect::<Vec<_>>();
+        assert_eq!(heads(&move_line_home(&rope, &s, false)), [(0, 0), (7, 7)]);
+        assert_eq!(heads(&move_line_home(&rope, &s, true)), [(2, 0), (9, 7)]);
     }
 
     #[test]

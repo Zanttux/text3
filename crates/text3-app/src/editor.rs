@@ -41,7 +41,12 @@ pub enum Command {
     Down {
         extend: bool,
     },
+    /// Column 0, always (recorded macros of before #1195 hold it).
     LineStart {
+        extend: bool,
+    },
+    /// The Home key: the line's text, then column 0 (#1195).
+    LineHome {
         extend: bool,
     },
     LineEnd {
@@ -792,6 +797,7 @@ impl Editor {
             Command::LineStart { extend } => {
                 (None, sel::move_line_edge(rope, &self.sels, false, extend))
             }
+            Command::LineHome { extend } => (None, sel::move_line_home(rope, &self.sels, extend)),
             Command::LineEnd { extend } => {
                 (None, sel::move_line_edge(rope, &self.sels, true, extend))
             }

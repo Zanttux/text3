@@ -299,6 +299,7 @@ fn encode_step(c: &Command) -> Option<String> {
         Command::WordLeft { extend } => format!("word-left{}", flag(*extend)),
         Command::WordRight { extend } => format!("word-right{}", flag(*extend)),
         Command::LineStart { extend } => format!("line-start{}", flag(*extend)),
+        Command::LineHome { extend } => format!("line-home{}", flag(*extend)),
         Command::LineEnd { extend } => format!("line-end{}", flag(*extend)),
         Command::Page {
             down,
@@ -371,6 +372,7 @@ fn decode_step(line: &str) -> Option<Command> {
         "word-left" => extend.map(|extend| Command::WordLeft { extend }),
         "word-right" => extend.map(|extend| Command::WordRight { extend }),
         "line-start" => extend.map(|extend| Command::LineStart { extend }),
+        "line-home" => extend.map(|extend| Command::LineHome { extend }),
         "line-end" => extend.map(|extend| Command::LineEnd { extend }),
         "document-start" => extend.map(|extend| Command::DocumentStart { extend }),
         "document-end" => extend.map(|extend| Command::DocumentEnd { extend }),
@@ -517,6 +519,7 @@ mod tests {
                 Command::WordLeft { extend },
                 Command::WordRight { extend },
                 Command::LineStart { extend },
+                Command::LineHome { extend },
                 Command::LineEnd { extend },
                 Command::DocumentStart { extend },
                 Command::DocumentEnd { extend },
