@@ -65,7 +65,10 @@ pub(crate) fn closing_tag(rope: &Rope, at: usize, lang: Lang) -> Option<(usize, 
         .take(TRIES)
         .find_map(|i| Some((i, open_tag(&text, i, kind)?)))?;
     let open = from + open;
-    let void = |v: &str| name == v || kind.any_case() && name.eq_ignore_ascii_case(v);
+    // `<BR>` is `<br>`, but `<Link>` is a component (a Vue file, #1172).
+    let capitals = !name.contains(|c: char| c.is_ascii_lowercase());
+    let any_case = kind.any_case() && capitals;
+    let void = |v: &str| name == v || any_case && name.eq_ignore_ascii_case(v);
     if kind != Kind::Xml && VOID.iter().any(|v| void(v)) {
         return None;
     }
