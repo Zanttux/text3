@@ -131,6 +131,17 @@ const PIECES: &[&str] = &[
     "@f",
     ":r",
     "\\gset",
+    "\\;",
+    "\\G",
+    "rem",
+    "prompt",
+    "\nrem it's\n",
+    "$a$",
+    "$a$",
+    "e'",
+    "q'<'>'",
+    "q'[x]'",
+    "[a-b]",
     "\ngo\n",
     "\nGO /* end */\n",
     "\ngo;\n",
@@ -167,7 +178,14 @@ fn check(input: &str, options: Options) -> bool {
     };
     let read = checker::same(input, &once);
     assert!(read > 0 || once == input, "no dialect reads {input:?}");
-    assert_eq!(format(&once, options).as_ref(), Ok(&once), "{input:?}");
+    match format(&once, options) {
+        Ok(twice) => assert_eq!(twice, once, "{input:?}"),
+        // Where lines are held, a second run says that it changes nothing.
+        Err(error) => assert!(
+            error.starts_with("Nothing was changed"),
+            "{input:?} {error}"
+        ),
+    }
     true
 }
 
@@ -191,6 +209,7 @@ fn any_text_is_safe() {
         .collect();
     let words = [
         "select ", " from ", "\ngo", "go\n", "\nset ", "\\.\n", "/*", "*/", "$$", "-- ", "exit ",
+        "\nrem ", "$a$",
     ];
     let mut seed = Seeded(7);
     for _ in 0..TEXTS {

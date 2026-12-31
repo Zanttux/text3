@@ -1,13 +1,18 @@
-//! Cuts a text into the pieces whose insides must not change, and finds the
-//! lines where white space must not change either.
+//! Cuts a text into the pieces whose insides must not change, and finds
+//! where white space must not change either.
 //!
 //! The dialect is unknown, so nothing is guessed: the text is read under
 //! every combination of the rules that dialects disagree on. White space may
-//! change only on lines where all readings agree, byte for byte, on what is
-//! inside a string, a name, a comment or brackets. A reading that leaves
-//! something open at the end of the text is dropped, as no query of its
-//! dialect. Punctuation is taken one character at a time: the layout never
-//! changes whether two pieces touch where that could matter.
+//! change only where all readings agree, byte for byte, on what is inside a
+//! string, a name, a comment or brackets; from where they differ a line is
+//! kept as it is. A reading that leaves something open at the end of the
+//! text is dropped, as no query of its dialect.
+//!
+//! A combination is read only when it could read differently: a pass notes
+//! the rules that mattered to it, and the passes that follow change one of
+//! those. A text without such marks is read once. Punctuation is taken one
+//! character at a time: the layout never changes whether two pieces touch
+//! where that could matter.
 
 use crate::client;
 
@@ -48,134 +53,187 @@ impl Bits {
     }
 
     fn set(&mut self, from: usize, to: usize) {
-        for i in from..to {
-            self.0[i / 64] |= 1 << (i % 64);
+        if from >= to {
+            return;
+        }
+        let (first, last) = (from / 64, (to - 1) / 64);
+        let (head, tail) = (u64::MAX << (from % 64), u64::MAX >> (63 - (to - 1) % 64));
+        if first == last {
+            self.0[first] |= head & tail;
+        } else {
+            self.0[first] |= head;
+            self.0[first + 1..last].fill(u64::MAX);
+            self.0[last] |= tail;
         }
     }
 
+    pub(crate) fn get(&self, at: usize) -> bool {
+        self.0[at / 64] & (1 << (at % 64)) != 0
+    }
+
     pub(crate) fn any(&self, from: usize, to: usize) -> bool {
-        (from..to).any(|i| self.0[i / 64] & (1 << (i % 64)) != 0)
+        if from >= to {
+            return false;
+        }
+        let (first, last) = (from / 64, (to - 1) / 64);
+        let (head, tail) = (u64::MAX << (from % 64), u64::MAX >> (63 - (to - 1) % 64));
+        if first == last {
+            return self.0[first] & head & tail != 0;
+        }
+        self.0[first] & head != 0
+            || self.0[first + 1..last].iter().any(|&word| word != 0)
+            || self.0[last] & tail != 0
     }
 }
 
 #[derive(Debug)]
 pub(crate) struct Lexed {
     pub tokens: Vec<Token>,
-    /// The lines that are kept as they are.
+    /// Where white space stays as it is.
     pub kept: Bits,
     /// Positions inside a piece in some reading: nothing is put there.
     pub inner: Bits,
-    /// From a `#`, `--` or `//` to the end of its line: whether or not it
-    /// begins a comment, no line break is added or removed there.
+    /// From what may begin a comment to the end of its line: no line break
+    /// is added or removed there.
     pub open: Bits,
+    /// From a `#`, `//` or `--` with white space after it to the end of its
+    /// line: it reads as a remark, and no line is missed inside it.
+    pub remark: Bits,
     /// The lines that a client program could take for a command of its own.
     pub client: Bits,
 }
 
-/// One way of reading the rules that dialects disagree on.
-#[derive(Debug, Clone, Copy)]
-struct Reading {
-    /// `#` and `//` begin a comment, or are operators and parts of names.
-    hash: bool,
-    /// `--` begins a comment only before white space (MySQL), or always.
-    spaced_dash: bool,
-    /// Block comments nest (PostgreSQL), or not.
-    nested: bool,
-    /// A backslash escapes in a string, or not.
-    escapes: bool,
-    /// `[` opens a quoted name (SQL Server), or a subscript.
-    brackets: bool,
+/// The rules that dialects disagree on, one bit each. A bit that is set is
+/// the less usual side.
+mod rule {
+    /// `#` and `//` begin a comment.
+    pub const HASH: u8 = 1;
+    /// `--` begins a comment only before white space (MySQL).
+    pub const SPACED_DASH: u8 = 2;
+    /// Block comments do not nest.
+    pub const FLAT: u8 = 4;
+    /// A backslash escapes in a string.
+    pub const ESCAPES: u8 = 8;
+    /// `[` opens a subscript, not a quoted name.
+    pub const SUBSCRIPT: u8 = 16;
+    /// `\`, `rem` and `prompt` are not a client program's commands.
+    pub const NO_COMMANDS: u8 = 32;
 }
 
-impl Reading {
-    /// The rules as bits; 0 is the reading that gives the tokens, if it
-    /// closes everything.
-    fn from(bits: u8) -> Self {
-        Self {
-            hash: bits & 1 != 0,
-            spaced_dash: bits & 2 != 0,
-            nested: bits & 4 == 0,
-            escapes: bits & 8 != 0,
-            brackets: bits & 16 == 0,
-        }
-    }
-}
+/// The most bytes read in all readings together, so that the time stays
+/// bounded: see the README for what was measured.
+const MOST_READ: usize = 3 << 20;
 
 pub(crate) fn lex(source: &str) -> Result<Lexed, String> {
     let len = source.len();
-    // The rules that the text gives a chance to differ.
-    let has = |part: &str| source.contains(part);
-    let relevant = u8::from(has("#") || has("//"))
-        | u8::from(has("--")) << 1
-        | u8::from(has("/*")) << 2
-        | u8::from(has("\\")) << 3
-        | u8::from(has("[")) << 4;
     let mut some = Bits::new(len, false);
     let mut every = Bits::new(len, true);
     let mut here = Bits::new(len, false);
-    let mut within = Bits::new(len, false);
-    let mut inner = Bits::new(len, false);
-    let mut primary = None;
+    let mut marks = Marks {
+        within: Bits::new(len, false),
+        inner: Bits::new(len, false),
+        starts: Bits::new(len, false),
+    };
+    let mut tokens = Vec::new();
+    let mut closed = false;
     let mut failure = None;
-    for bits in 0..32 {
-        if bits & !relevant != 0 {
-            continue;
+    let mut read = 0;
+    // The readings still to make: the rules that are settled, and their sides.
+    let mut waiting = vec![(0_u8, 0_u8)];
+    while let Some((settled, sides)) = waiting.pop() {
+        read += len;
+        if read > MOST_READ.max(len) {
+            return Err("The text has too many marks that SQL dialects read \
+                        differently: format a smaller part."
+                .to_string());
         }
         here.0.fill(0);
-        within.0.fill(0);
-        let reading = Reading::from(bits);
-        let mut count = 0;
-        match Walker::new(source, reading).run(&mut |_| count += 1, &mut here, &mut within) {
+        marks.within.0.fill(0);
+        let mut walker = Walker::new(source, sides);
+        // The tokens are those of the first reading that closes everything.
+        let take = !closed;
+        let result = walker.run(
+            &mut |token| {
+                if take {
+                    tokens.push(token);
+                }
+            },
+            &mut here,
+            &mut marks,
+        );
+        let mut fixed = settled;
+        for &rule in &walker.asked[..walker.count] {
+            if fixed & rule == 0 {
+                fixed |= rule;
+                waiting.push((fixed, sides | rule));
+            }
+        }
+        match result {
             Ok(()) => {
-                primary.get_or_insert((reading, count));
+                closed = true;
                 for ((some, every), here) in some.0.iter_mut().zip(&mut every.0).zip(&here.0) {
                     *some |= here;
                     *every &= here;
                 }
-                for (inner, within) in inner.0.iter_mut().zip(&within.0) {
+                for (inner, within) in marks.inner.0.iter_mut().zip(&marks.within.0) {
                     *inner |= within;
                 }
             }
             Err(error) => {
+                if take {
+                    tokens.clear();
+                }
                 failure.get_or_insert(error);
             }
         }
     }
-    let Some((reading, count)) = primary else {
+    if !closed {
         return Err(failure.unwrap_or_default());
-    };
-    let mut tokens = Vec::with_capacity(count);
-    Walker::new(source, reading).run(&mut |token| tokens.push(token), &mut here, &mut within)?;
+    }
 
     let mut kept = Bits::new(len, false);
-    let mut commands = Bits::new(len, false);
     let mut open = Bits::new(len, false);
+    let mut remark = Bits::new(len, false);
+    let mut commands = Bits::new(len, false);
+    let several = some.0 != every.0;
     let bytes = source.as_bytes();
     let mut start = 0;
     while start < len {
         let end = line_end(bytes, start);
         let command = client::is_command(&source[start..end]);
-        if command {
+        // A line that starts inside a string ends no statement.
+        let first = (start..end).find(|&i| !is_space(bytes[i]));
+        if command && first.is_some_and(|i| !marks.inner.get(i)) {
             commands.set(start, end);
         }
-        let line = &bytes[start..end];
-        if let Some(at) = (0..line.len())
-            .find(|&i| line[i] == b'#' || matches!(line.get(i..i + 2), Some(b"--" | b"//")))
-        {
-            open.set(start + at, end);
+        let after = (end + 1).min(len);
+        let differs = |i| some.get(i) && !every.get(i);
+        let from = if command {
+            Some(start)
+        } else {
+            several
+                .then(|| (start..after).find(|&i| differs(i)))
+                .flatten()
+        };
+        if let Some(at) = from {
+            kept.set(at, after);
         }
-        let differs = (start..(end + 1).min(len))
-            .any(|i| (some.0[i / 64] & !every.0[i / 64]) & (1 << (i % 64)) != 0);
-        if command || differs {
-            kept.set(start, (end + 1).min(len));
+        let first = marks.starts.any(start, end).then_some(start);
+        if let Some(at) = first.and_then(|from| (from..end).find(|&i| marks.starts.get(i))) {
+            open.set(at, end);
+            let sign = 1 + usize::from(matches!(bytes[at], b'-' | b'/'));
+            if bytes.get(at + sign).is_some_and(|&b| is_space(b)) {
+                remark.set(at, end);
+            }
         }
         start = end + 1;
     }
     Ok(Lexed {
         tokens,
         kept,
-        inner,
+        inner: marks.inner,
         open,
+        remark,
         client: commands,
     })
 }
@@ -195,11 +253,26 @@ fn is_word(byte: u8) -> bool {
     byte.is_ascii_alphanumeric() || byte == b'_' || byte == b'$' || byte >= 0x80
 }
 
+/// What a pass notes beside what is inside its strings and comments.
+struct Marks {
+    /// The positions inside one piece, in this reading.
+    within: Bits,
+    /// The same, in every reading that closed.
+    inner: Bits,
+    /// Where any reading could begin a comment to the end of the line.
+    starts: Bits,
+}
+
 /// One pass over the text under one reading. It never goes back.
 struct Walker<'a> {
     source: &'a str,
     bytes: &'a [u8],
-    reading: Reading,
+    /// The sides of the rules this reading takes.
+    sides: u8,
+    /// The rules that mattered to this pass, in the order they first did.
+    asked: [u8; 6],
+    count: usize,
+    seen: u8,
     /// Subscript brackets that are open, and where the outermost opened.
     depth: usize,
     opened: usize,
@@ -211,11 +284,14 @@ struct Walker<'a> {
 }
 
 impl<'a> Walker<'a> {
-    fn new(source: &'a str, reading: Reading) -> Self {
+    fn new(source: &'a str, sides: u8) -> Self {
         Self {
             source,
             bytes: source.as_bytes(),
-            reading,
+            sides,
+            asked: [0; 6],
+            count: 0,
+            seen: 0,
             depth: 0,
             opened: 0,
             first: true,
@@ -229,14 +305,23 @@ impl<'a> Walker<'a> {
         self.bytes.get(i).copied().unwrap_or(0)
     }
 
+    /// The side of a rule that matters here.
+    fn other(&mut self, rule: u8) -> bool {
+        if self.seen & rule == 0 {
+            self.seen |= rule;
+            self.asked[self.count] = rule;
+            self.count += 1;
+        }
+        self.sides & rule != 0
+    }
+
     /// Gives each token to `out`. Marks in `inside` what this reading holds
-    /// to be in a string, a name, a comment, brackets or data, and in
-    /// `within` the positions that are inside one piece.
+    /// to be in a string, a name, a comment, brackets or data.
     fn run(
-        mut self,
+        &mut self,
         out: &mut impl FnMut(Token),
         inside: &mut Bits,
-        within: &mut Bits,
+        marks: &mut Marks,
     ) -> Result<(), String> {
         // A byte order mark stays before the first token.
         let mut i = if self.source.starts_with('\u{feff}') {
@@ -252,7 +337,7 @@ impl<'a> Walker<'a> {
                 continue;
             }
             let depth = self.depth;
-            let (end, kind) = self.token(i, escaped_from == Some(i))?;
+            let (end, kind) = self.token(i, escaped_from == Some(i), &mut marks.starts)?;
             // The length fits: the input limit is far below 4 GiB.
             let token = |start: usize, kind| Token {
                 start: start as u32,
@@ -264,7 +349,7 @@ impl<'a> Walker<'a> {
             } else if depth > 0 && self.depth == 0 {
                 // A subscript is one piece, like a name in brackets.
                 inside.set(self.opened, end);
-                within.set(self.opened + 1, end);
+                marks.within.set(self.opened + 1, end);
                 out(token(self.opened, Kind::Quoted));
             }
             if depth == 0 && self.depth == 0 {
@@ -272,15 +357,16 @@ impl<'a> Walker<'a> {
                 if kind != Kind::Code {
                     inside.set(i, end);
                 }
-                within.set(i + 1, end);
             }
-            let text = &self.source[i..end];
-            escaped_from = text.eq_ignore_ascii_case("e").then_some(end);
+            marks.within.set(i + 1, end);
+            let single = end == i + 1;
+            escaped_from = (single && matches!(self.bytes[i], b'e' | b'E')).then_some(end);
+            let word = i;
             i = end;
             if kind != Kind::Code {
                 continue;
             }
-            if text == ";" {
+            if self.bytes[word] == b';' {
                 if self.copy && self.stdin {
                     let data = self.data_end(i);
                     out(Token {
@@ -289,14 +375,15 @@ impl<'a> Walker<'a> {
                         kind: Kind::Data,
                     });
                     inside.set(i, data);
-                    within.set(i + 1, data);
+                    marks.within.set(i + 1, data);
                     i = data;
                 }
                 (self.first, self.copy, self.from, self.stdin) = (true, false, false, false);
             } else {
-                self.copy |= self.first && text.eq_ignore_ascii_case("copy");
-                self.stdin |= self.from && text.eq_ignore_ascii_case("stdin");
-                self.from = text.eq_ignore_ascii_case("from");
+                let text = &self.bytes[word..end];
+                self.copy |= self.first && text.eq_ignore_ascii_case(b"copy");
+                self.stdin |= self.from && text.eq_ignore_ascii_case(b"stdin");
+                self.from = text.eq_ignore_ascii_case(b"from");
                 self.first = false;
             }
         }
@@ -307,58 +394,86 @@ impl<'a> Walker<'a> {
     }
 
     /// The token at `i`; `prefixed` when an `e` touches it from the left.
-    fn token(&mut self, i: usize, prefixed: bool) -> Result<(usize, Kind), String> {
+    fn token(
+        &mut self,
+        i: usize,
+        prefixed: bool,
+        starts: &mut Bits,
+    ) -> Result<(usize, Kind), String> {
         let byte = self.bytes[i];
         let next = self.at(i + 1);
-        let line = || Ok((line_end(self.bytes, i), Kind::Line));
-        match byte {
+        Ok(match byte {
             b'-' if next == b'-' => {
+                starts.set(i, i + 1);
                 let after = self.at(i + 2);
-                if !self.reading.spaced_dash || is_space(after) || after.is_ascii_control() {
-                    line()
+                if is_space(after) || after.is_ascii_control() || !self.other(rule::SPACED_DASH) {
+                    (line_end(self.bytes, i), Kind::Line)
                 } else {
-                    Ok((i + 1, Kind::Code))
+                    (i + 1, Kind::Code)
                 }
             }
-            b'#' if self.reading.hash => line(),
-            b'/' if next == b'/' && self.reading.hash => line(),
+            b'#' | b'/' if byte == b'#' || next == b'/' => {
+                starts.set(i, i + 1);
+                if self.other(rule::HASH) {
+                    (line_end(self.bytes, i), Kind::Line)
+                } else {
+                    (i + 1, Kind::Code)
+                }
+            }
             // `\'` is no command: it is what a reading without escapes
             // leaves behind.
-            b'\\' if !matches!(next, b'\'' | b'"' | b'`') => line(),
-            b'/' if next == b'*' => Ok((self.comment(i)?, Kind::Comment)),
+            b'\\' if !matches!(next, b'\'' | b'"' | b'`') => {
+                starts.set(i, i + 1);
+                if self.other(rule::NO_COMMANDS) {
+                    (i + 1, Kind::Code)
+                } else {
+                    (line_end(self.bytes, i), Kind::Line)
+                }
+            }
+            b'/' if next == b'*' => (self.comment(i)?, Kind::Comment),
             b'*' if next == b'/' && self.at(i + 2) != b'*' => {
-                Err(format!("Line {}: */ closes no comment.", self.line(i)))
+                return Err(format!("Line {}: */ closes no comment.", self.line(i)));
             }
-            b'\'' => {
-                // PostgreSQL's E'...' always has backslash escapes.
-                let escapes = self.reading.escapes || prefixed;
-                Ok((self.quote(i, b'\'', escapes, "string")?, Kind::Quoted))
-            }
-            b'"' => {
-                let escapes = self.reading.escapes;
-                Ok((self.quote(i, b'"', escapes, "quoted name")?, Kind::Quoted))
-            }
-            b'`' => Ok((self.quote(i, b'`', false, "quoted name")?, Kind::Quoted)),
-            b'[' if self.reading.brackets => {
-                Ok((self.quote(i, b']', false, "bracket")?, Kind::Quoted))
-            }
+            b'\'' => (self.quote(i, b'\'', prefixed, "string")?, Kind::Quoted),
+            b'"' => (self.quote(i, b'"', false, "quoted name")?, Kind::Quoted),
+            b'`' => (self.plain_quote(i, b'`', "quoted name")?, Kind::Quoted),
             b'[' => {
-                self.depth += 1;
-                Ok((i + 1, Kind::Code))
+                if let Some(end) = self.simple_bracket(i) {
+                    (end, Kind::Quoted)
+                } else if self.other(rule::SUBSCRIPT) {
+                    self.depth += 1;
+                    (i + 1, Kind::Code)
+                } else {
+                    (self.plain_quote(i, b']', "bracket")?, Kind::Quoted)
+                }
             }
             b']' => {
                 self.depth = self
                     .depth
                     .checked_sub(1)
                     .ok_or_else(|| format!("Line {}: ] closes no bracket.", self.line(i)))?;
-                Ok((i + 1, Kind::Code))
+                (i + 1, Kind::Code)
             }
             b'$' => match self.dollar(i)? {
-                Some(end) => Ok((end, Kind::Quoted)),
-                None => self.word(i),
+                Some(end) => (end, Kind::Quoted),
+                None => self.word(i)?,
             },
-            _ if is_word(byte) => self.word(i),
-            _ => Ok((i + 1, Kind::Code)),
+            _ if is_word(byte) => self.word(i)?,
+            _ => (i + 1, Kind::Code),
+        })
+    }
+
+    /// `[name]` with nothing in it that a subscript would read otherwise.
+    fn simple_bracket(&self, i: usize) -> Option<usize> {
+        let mut j = i + 1;
+        loop {
+            match self.at(j) {
+                b']' => return (self.at(j + 1) != b']').then_some(j + 1),
+                0 | b'[' | b'\'' | b'"' | b'`' | b'-' | b'/' | b'#' | b'\\' | b'$' | b'*' => {
+                    return None;
+                }
+                _ => j += 1,
+            }
         }
     }
 
@@ -377,21 +492,25 @@ impl<'a> Walker<'a> {
     }
 
     /// Block comments nest in PostgreSQL and not elsewhere.
-    fn comment(&self, i: usize) -> Result<usize, String> {
+    fn comment(&mut self, i: usize) -> Result<usize, String> {
         let mut depth = 1;
         let mut j = i + 2;
         while j < self.bytes.len() {
-            match (self.bytes[j], self.at(j + 1)) {
-                (b'*', b'/') => {
+            match self.bytes[j] {
+                b'*' if self.at(j + 1) == b'/' => {
                     depth -= 1;
                     j += 2;
                     if depth == 0 {
                         return Ok(j);
                     }
                 }
-                (b'/', b'*') if self.reading.nested => {
-                    depth += 1;
-                    j += 2;
+                b'/' if self.at(j + 1) == b'*' => {
+                    if self.other(rule::FLAT) {
+                        j += 1;
+                    } else {
+                        depth += 1;
+                        j += 2;
+                    }
                 }
                 _ => j += 1,
             }
@@ -400,13 +519,42 @@ impl<'a> Walker<'a> {
     }
 
     /// From the quote at `i` to the `close` of it; two in a row are one
-    /// inside.
-    fn quote(&self, i: usize, close: u8, escapes: bool, what: &str) -> Result<usize, String> {
+    /// inside, and nothing escapes.
+    fn plain_quote(&self, i: usize, close: u8, what: &str) -> Result<usize, String> {
         let mut j = i + 1;
         while j < self.bytes.len() {
-            if escapes && self.bytes[j] == b'\\' {
+            if self.bytes[j] != close {
+                j += 1;
+            } else if self.at(j + 1) == close {
                 j += 2;
-            } else if self.bytes[j] != close {
+            } else {
+                return Ok(j + 1);
+            }
+        }
+        Err(self.unclosed(what, i))
+    }
+
+    /// The same for a string, where a backslash may escape.
+    fn quote(&mut self, i: usize, close: u8, prefixed: bool, what: &str) -> Result<usize, String> {
+        let mut j = i + 1;
+        while j < self.bytes.len() {
+            let byte = self.bytes[j];
+            if byte == b'\\' {
+                // Two backslashes read alike either way; only one before the
+                // closing quote does not.
+                let next = self.at(j + 1);
+                if next == b'\\' {
+                    j += 2;
+                    continue;
+                }
+                if next == close {
+                    // PostgreSQL's E'...' has escapes of its own.
+                    let escapes = prefixed || self.other(rule::ESCAPES);
+                    j += if escapes { 2 } else { 1 };
+                    continue;
+                }
+            }
+            if byte != close {
                 j += 1;
             } else if self.at(j + 1) == close {
                 j += 2;
@@ -435,19 +583,29 @@ impl<'a> Walker<'a> {
         }
     }
 
-    /// A word, or Oracle's `q'[ ... ]'`, which begins like one.
-    fn word(&self, i: usize) -> Result<(usize, Kind), String> {
+    /// A word; or a client program's `rem` or `prompt` line, or Oracle's
+    /// `q'[ ... ]'`, which begin like one.
+    fn word(&mut self, i: usize) -> Result<(usize, Kind), String> {
         let mut j = i + 1;
         while j < self.bytes.len() && is_word(self.bytes[j]) {
             j += 1;
         }
-        let word = &self.source[i..j];
-        let delimiter = self.at(j + 1);
-        if (word.eq_ignore_ascii_case("q") || word.eq_ignore_ascii_case("nq"))
-            && self.at(j) == b'\''
-            && delimiter.is_ascii_graphic()
+        let word = &self.bytes[i..j];
+        if matches!(word.first(), Some(b'r' | b'R' | b'p' | b'P'))
+            && [&b"rem"[..], b"remark", b"prompt"]
+                .iter()
+                .any(|w| word.eq_ignore_ascii_case(w))
+            && self.begins_line(i)
+            && !self.other(rule::NO_COMMANDS)
         {
-            let close = match delimiter {
+            return Ok((line_end(self.bytes, i), Kind::Line));
+        }
+        let mark = self.at(j + 1);
+        if (word.eq_ignore_ascii_case(b"q") || word.eq_ignore_ascii_case(b"nq"))
+            && self.at(j) == b'\''
+            && mark.is_ascii_graphic()
+        {
+            let close = match mark {
                 b'[' => b']',
                 b'(' => b')',
                 b'{' => b'}',
@@ -461,6 +619,15 @@ impl<'a> Walker<'a> {
             return Ok((j + 2 + end + 2, Kind::Quoted));
         }
         Ok((j, Kind::Code))
+    }
+
+    /// Whether only white space stands before `i` on its line.
+    fn begins_line(&self, i: usize) -> bool {
+        let before = self.bytes[..i]
+            .iter()
+            .rev()
+            .find(|&&b| !matches!(b, b' ' | b'\t' | 0x0b | 0x0c));
+        matches!(before, None | Some(b'\n' | b'\r' | 0xbf))
     }
 
     /// Past the line `\.`, or the end of the text.

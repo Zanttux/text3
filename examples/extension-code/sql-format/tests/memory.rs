@@ -36,15 +36,16 @@ static COUNTING: Counting = Counting;
 #[test]
 fn the_worst_texts_at_the_limit_fit() {
     const LIMIT: usize = 1 << 20;
-    // Every reading is made when all of these are present.
-    let all = "select 1 #\n--x\n/* */ '\\a' [b]\n";
-    let fill = |unit: &str| {
-        let mut text = all.to_string();
+    // One reading, and the three that a `#` and a `--` can give at full size.
+    let heads = ["select 1\n", "select 1 #a--x\n"];
+    let fill = |head: &str, unit: &str| {
+        let mut text = head.to_string();
         while text.len() + unit.len() <= LIMIT {
             text.push_str(unit);
         }
         text
     };
+    let mut worst = 0;
     for unit in [
         "(",
         "a,",
@@ -56,13 +57,24 @@ fn the_worst_texts_at_the_limit_fit() {
         "((select a,",
         ",(select\n",
     ] {
-        let text = fill(unit);
-        let before = HELD.load(Ordering::Relaxed);
-        PEAK.store(before, Ordering::Relaxed);
-        let answer = respond(1, text.as_bytes(), b"tab_width=16\nline_ending=crlf\n");
-        // The text the host wrote counts too.
-        let peak = PEAK.load(Ordering::Relaxed) - before + text.len();
-        assert!(answer.len() > 1, "{unit:?}");
-        assert!(peak < 48 << 20, "{unit:?}: {} MiB", peak >> 20);
+        for head in heads {
+            let text = fill(head, unit);
+            let before = HELD.load(Ordering::Relaxed);
+            PEAK.store(before, Ordering::Relaxed);
+            let answer = respond(1, text.as_bytes(), b"tab_width=16\nline_ending=crlf\n");
+            // The text the host wrote counts too.
+            let peak = PEAK.load(Ordering::Relaxed) - before + text.len();
+            // Formatted, or refused only after the layout was built.
+            let message = String::from_utf8_lossy(&answer[1..answer.len().min(60)]);
+            assert!(
+                answer[0] == 0
+                    || message.starts_with("The result would be too large")
+                    || message.starts_with("Nothing was changed"),
+                "{head:?} {unit:?}: {message}"
+            );
+            assert!(peak < 48 << 20, "{head:?} {unit:?}: {} MiB", peak >> 20);
+            worst = worst.max(peak);
+        }
     }
+    println!("worst peak: {} MiB", worst >> 20);
 }

@@ -4,7 +4,8 @@ The text command "Format SQL" of extension API 1 (ADR 0007): query in,
 query or message out. No dependencies, no host imports, no permissions.
 This folder is its own Cargo workspace; nothing of it is in the app.
 
-It is not yet an installable package: the module has not been built.
+It is not yet an installable package: there is no `package.toml` with the
+module beside it.
 
 ## Test
 
@@ -12,15 +13,15 @@ It is not yet an installable package: the module has not been built.
     cargo clippy --all-targets --locked -- -D warnings
     cargo fmt --check
 
-## Build (second half of #1014, not yet run)
+## Build
 
     rustup target add wasm32-unknown-unknown
     cargo build --release --locked --target wasm32-unknown-unknown
 
 The module is `target/wasm32-unknown-unknown/release/sql_format.wasm`; in a
 package it is `code/commands.wasm`, with `api = 1` and
-`command.1 = Format SQL` in `package.toml`. Still to check then: that the
-sandbox loads it, its size, and speed and memory on large texts.
+`command.1 = Format SQL` in `package.toml`. Packaging it is the second half
+of #1014.
 
 ## The layout rules
 
@@ -69,20 +70,45 @@ rules dialects disagree on:
 - `--` begins a comment always, or only before white space (MySQL);
 - block comments nest, or not;
 - a backslash escapes in `'...'` and `"..."`, or not;
-- `[` opens a quoted name, or a subscript.
+- `[` opens a quoted name, or a subscript;
+- `\` and a line beginning with `rem`, `remark` or `prompt` are a client
+  program's, to the end of the line, or SQL.
 
-White space changes only on lines where all readings agree, byte for byte,
-on what is inside a string, a name, a comment or brackets. A line where they
-differ is kept whole, its indent and line break included. A reading that
-leaves something open at the end of the text is dropped, as no query of its
-dialect; if none is left, the text is refused. In addition:
+A combination is read only where it could differ, so a text without these
+marks is read once, and `-- a comment` or `'http://x'` add no reading. All
+readings together may read 3 MiB; past that the text is refused.
 
-- After a `#`, `--` or `//` on a line no line break is added or removed:
-  whatever a reading takes for a comment stays the same.
+White space changes only where all readings agree, byte for byte, on what is
+inside a string, a name, a comment or brackets. From where they differ, the
+line is kept as it is, its line break included; what comes before on the line
+is laid out. A reading that leaves something open at the end of the text is
+dropped, as no query of its dialect; if none is left, the text is refused.
+In addition:
+
+- After a `#`, `--`, `//` or `\` that any reading finds outside a string, no
+  line break is added or removed on that line: whatever a reading takes for a
+  comment stays the same.
 - Nothing is put between two pieces that any reading takes for one.
 
-So `select * from #tmp where a = 1`, a line with `serial#`, `--1` or
-`[a]]b]` next to a later quote is not laid out.
+If that leaves the whole text as it was although it should have been laid
+out, the answer is a message ("Nothing was changed: line N ...") and not the
+same text. A `#` or `//` followed by white space is taken for a remark: no
+line is missed inside it.
+
+## Assumed in every reading
+
+A dialect that differs here can have a string changed by the layout.
+
+- `'` and `"` open a string or a name, and two in a row are one quote inside.
+- A backquoted name has no backslash escapes (BigQuery's are not read).
+- `$tag$` at the start of a piece quotes, as in PostgreSQL; it is not the
+  start of a name, which MySQL would allow.
+- `E'...'` has backslash escapes, and `q'[...]'` is Oracle's quote; neither
+  is read as a column name followed by a string.
+- Triple-quoted strings (`'''` in BigQuery) are not known.
+- A line ends at CR or LF, also one that ends a comment.
+- White space is space, tab, CR, LF, vertical tab and form feed.
+- The data of `COPY ... FROM stdin` runs to the line `\.`.
 
 ## What else is kept as it is
 
@@ -92,21 +118,49 @@ So `select * from #tmp where a = 1`, a line with `serial#`, `--1` or
   `create view ... as` are laid out from the query on. A statement without
   `;` ends where the next line begins with a word such as `create`, `drop`
   or `update` in the first column, or at a client program's line.
-- Quoted text: `'...'`, `E'...'`, `q'[...]'`, `"..."`, backquotes,
-  `[...]` (names and array subscripts alike), `$tag$...$tag$`, comments.
+- Quoted text: `'...'`, `"..."`, backquotes, `[...]` (names and array
+  subscripts alike), dollar quotes, comments.
 - A line that a client program may read as its command: `/` alone, or one
   beginning with `\`, `:`, `@`, `!!`, `.`, `go`, `exit`, `spool`, `exec`,
   `use` and the like (`src/client.rs`). The layout never starts a line that
-  begins so, or leaves a `go` alone on one. A line break before `set` stays.
-- The data of `COPY ... FROM stdin`. A text with a MySQL `DELIMITER` line is
-  not touched at all.
+  begins so, or leaves a `/` alone on one. A line break before `set` stays.
+- A text with a MySQL `DELIMITER` line is not touched at all.
 
 ## Refused, with the text unchanged
 
-A text over 1 MiB (so that the worst one fits in the module's 64 MiB;
-`tests/memory.rs` counts it); a string, quoted name, bracket, dollar quote
-or comment that no reading closes; a `*/` or `]` that closes nothing in any
-reading; a result over 8 times the text plus 64 KiB.
+A text over 1 MiB; one whose readings would read more than 3 MiB in all; a
+string, quoted name, bracket, dollar quote or comment that no reading closes;
+a `*/` or `]` that closes nothing in any reading; a result over 8 times the
+text plus 64 KiB.
+
+## Speed and memory
+
+Measured 2026-12-31 on an Apple M5, the module built as above (79 KB, loads
+in 2 ms) and run in `text3-sandbox` with its default limits (4,000 M fuel,
+10 s, 64 MiB). One run each.
+
+| Text | Size | Time | Fuel |
+|---|---|---|---|
+| One query | 298 B | 0.4 ms | 0.1 M |
+| Queries | 10 KB | 8 ms | 4 M |
+| Queries | 100 KB | 82 ms | 40 M |
+| Queries | 1 MiB | 0.8 s | 406 M |
+| `select a,a,...` | 1 MiB | 3 s | 1,453 M |
+| `(((...` | 1 MiB | 1 s | 766 M |
+| A list read three ways | 1 MiB | 3 s | 1,813 M |
+| A list read four ways | 768 KiB | 3 s | 1,469 M |
+
+The last but one is the worst found. `opt-level = "z"` made the module 62 KB
+and 4 to 5 times slower. The worst heap peak in `tests/memory.rs`, natively,
+is 28 MiB.
+
+To repeat: build the module, and in a crate of your own that depends on
+`crates/text3-sandbox` load it with `Sandbox::load(&bytes, Limits::default())`
+and call `run(1, text, &context, &Cancel::new())` around a clock, in a
+release build. Fuel is the smallest `Limits::fuel` that does not give
+`Error::OutOfFuel`, found by bisection. The texts above are one query or unit
+repeated up to the size; the queries that are read in several ways start with
+the line `select 1 #a--x` or `select a [b-c] --x`.
 
 ## Other limits
 
@@ -117,6 +171,4 @@ reading; a result over 8 times the text plus 64 KiB.
 - A column named like a keyword (`values`, `limit`, `offset`, `window`)
   can start a line.
 - A result can be over 1 MiB, and is then not taken a second time.
-- A text with all of the above marks is read up to 32 times. How long that
-  takes in the sandbox is not measured.
 - Messages are in English: the context gives no interface language.

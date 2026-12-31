@@ -8,6 +8,12 @@
 use crate::lex::{Bits, Kind, Lexed, Token};
 use crate::{LineEnding, Options, client};
 
+#[cfg(test)]
+thread_local! {
+    /// Bytes looked at when pieces are written, for the test of it.
+    static LOOKED: std::cell::Cell<usize> = const { std::cell::Cell::new(0) };
+}
+
 /// Lines are not indented further than this many levels.
 const DEEPEST: usize = 16;
 
@@ -66,11 +72,14 @@ struct Writer<'a> {
     kept: &'a Bits,
     inner: &'a Bits,
     open: &'a Bits,
+    remark: &'a Bits,
     client: &'a Bits,
-    /// Where the line being written starts, and whether it is so far a `GO`
-    /// or `/` that a new line would leave alone.
-    line_start: usize,
+    /// Whether nothing but white space is on the line being written, and
+    /// whether it is so far a `/` that a new line would leave alone.
+    fresh: bool,
     bare: bool,
+    /// Where a line could not start for how the text reads.
+    held: Option<u32>,
     newline: &'static str,
     width: usize,
     limit: usize,
@@ -95,6 +104,7 @@ pub(crate) fn lay_out(
         out.push_str(source);
         return Ok(out);
     };
+    let prefix = out.len();
     out.reserve(source.len() + source.len() / 4);
     out.push_str(&source[..first.start as usize]);
     let mut writer = Writer {
@@ -103,9 +113,11 @@ pub(crate) fn lay_out(
         kept: &lexed.kept,
         inner: &lexed.inner,
         open: &lexed.open,
+        remark: &lexed.remark,
         client: &lexed.client,
-        line_start: 0,
+        fresh: true,
         bare: false,
+        held: None,
         newline: match options.line_ending {
             LineEnding::Lf => "\n",
             LineEnding::CrLf => "\r\n",
@@ -119,7 +131,6 @@ pub(crate) fn lay_out(
         pending: None,
         before: [""; 2],
     };
-    writer.line_start = writer.out.len() - first.start as usize;
     let mut start = 0;
     while start < tokens.len() {
         let end = (start..tokens.len())
@@ -136,6 +147,15 @@ pub(crate) fn lay_out(
         start = end;
     }
     writer.out.push_str(&source[last.end as usize..]);
+    if let Some(at) = writer.held
+        && &writer.out[prefix..] == source
+    {
+        return Err(format!(
+            "Nothing was changed: line {} may be read in more than one way by SQL \
+             dialects or client programs, so its line breaks stay.",
+            1 + breaks(&source[..at as usize])
+        ));
+    }
     Ok(writer.out)
 }
 
@@ -145,9 +165,13 @@ fn is(text: &str, words: &[&str]) -> bool {
 
 /// Line breaks in white space, a CR LF being one.
 fn breaks(gap: &str) -> usize {
-    let lf = gap.bytes().filter(|&b| b == b'\n').count();
-    let cr = gap.bytes().filter(|&b| b == b'\r').count();
-    lf + cr - gap.matches("\r\n").count()
+    let mut count = 0;
+    let mut after_cr = false;
+    for byte in gap.bytes() {
+        count += usize::from(byte == b'\r' || (byte == b'\n' && !after_cr));
+        after_cr = byte == b'\r';
+    }
+    count
 }
 
 impl<'a> Writer<'a> {
@@ -284,23 +308,30 @@ impl<'a> Writer<'a> {
         Ok(())
     }
 
+    /// A line that should have started at `at` did not.
+    fn hold(&mut self, at: u32) {
+        if !self.remark.get(at as usize) {
+            self.held.get_or_insert(at);
+        }
+    }
+
     /// White space as it was.
     fn keep(&mut self, gap: &str) {
         self.out.push_str(gap);
-        if let Some(last) = gap.rfind(['\n', '\r']) {
-            self.line_start = self.out.len() - (gap.len() - last - 1);
-        }
+        self.fresh |= gap.bytes().any(|b| b == b'\n' || b == b'\r');
     }
 
     /// The piece `text`, and what its line is now.
     fn push(&mut self, text: &str, kind: Kind) {
-        let first = self.out[self.line_start..].trim().is_empty();
-        self.out.push_str(text);
-        if first {
-            self.bare = client::ends_batch(text);
-        } else if !matches!(kind, Kind::Comment | Kind::Line) {
-            self.bare &= text.bytes().all(|b| b.is_ascii_digit() || b == b';');
+        #[cfg(test)]
+        LOOKED.set(LOOKED.get() + text.len());
+        if self.fresh {
+            self.bare = text == "/";
+        } else if self.bare && !matches!(kind, Kind::Comment | Kind::Line) {
+            self.bare = text.bytes().all(|b| b.is_ascii_digit() || b == b';');
         }
+        self.fresh = false;
+        self.out.push_str(text);
     }
 
     /// Writes token `i`. `want` starts a line before it; `next` is where a
@@ -314,11 +345,14 @@ impl<'a> Writer<'a> {
         }
         let gap = self.gap(i);
         let previous = self.tokens[i - 1];
-        // A line that is kept keeps its beginning and its end.
+        // Where the text reads in more than one way, white space stays.
         if self
             .kept
             .any(previous.end as usize - 1, token.start as usize + 1)
         {
+            if want.is_some() && breaks(gap) == 0 {
+                self.hold(token.start);
+            }
             self.keep(gap);
             self.push(text, token.kind);
             return;
@@ -335,7 +369,7 @@ impl<'a> Writer<'a> {
                             q.kind == Kind::Quoted && q.start == self.tokens[n].end
                         }))
         };
-        let had_break = breaks(gap) > 0;
+        let had_break = !gap.is_empty() && breaks(gap) > 0;
         // After a `#` or `--` the line ends where it did.
         let open = self
             .open
@@ -355,13 +389,17 @@ impl<'a> Writer<'a> {
             || !self
                 .inner
                 .any(token.start as usize, token.start as usize + 1);
-        // No line may come to look like a command, or leave a `GO` alone.
-        let harmless = had_break
-            || !(open
-                || self.bare
-                || client::is_command(text)
-                || (text.starts_with(['/', '!']) && !comment(token.kind)));
-        let allowed = want.filter(|_| (!gap.is_empty() || joins_nothing) && apart && harmless);
+        let may_start = want.is_some() && (!gap.is_empty() || joins_nothing);
+        // No line may come to look like a command, or leave a `/` alone.
+        let harmless = may_start
+            && (had_break
+                || !(self.bare
+                    || client::is_command(text)
+                    || (text.starts_with(['/', '!']) && !comment(token.kind))));
+        let allowed = want.filter(|_| may_start && apart && harmless && (had_break || !open));
+        if may_start && !had_break && (open || !apart) {
+            self.hold(token.start);
+        }
         if line || kept || allowed.is_some() {
             let level = allowed
                 .or(if comment(token.kind) { next } else { want })
@@ -381,9 +419,14 @@ impl<'a> Writer<'a> {
             self.out.push_str(self.newline);
         }
         self.out.push_str(self.newline);
-        self.line_start = self.out.len();
+        self.fresh = true;
+        // 16 levels of 16.
+        const SPACES: &str = match std::str::from_utf8(&[b' '; DEEPEST * 16]) {
+            Ok(spaces) => spaces,
+            Err(_) => "",
+        };
         let spaces = (level as usize).min(DEEPEST) * self.width;
-        self.out.extend(std::iter::repeat_n(' ', spaces));
+        self.out.push_str(&SPACES[..spaces]);
         self.level = level;
     }
 
@@ -462,7 +505,8 @@ impl<'a> Writer<'a> {
             }
             false
         };
-        let join = starts_join();
+        let join =
+            (is(text, &JOINS) || is(text, &["join", "apply", "straight_join"])) && starts_join();
         let Some(Frame::Query {
             level,
             clause,
@@ -480,7 +524,12 @@ impl<'a> Writer<'a> {
         if join {
             return start(clause, Clause::Join);
         }
-        match text.to_ascii_lowercase().as_str() {
+        // No keyword is longer.
+        let mut lower = [0_u8; 16];
+        let word = lower.get_mut(..text.len())?;
+        word.copy_from_slice(text.as_bytes());
+        word.make_ascii_lowercase();
+        match std::str::from_utf8(word).unwrap_or_default() {
             "select" => start(clause, Clause::Select),
             "from" if !is(before, &["distinct", "delete"]) => start(clause, Clause::From),
             "where" => start(clause, Clause::Where),
@@ -562,5 +611,25 @@ impl<'a> Writer<'a> {
             };
         }
         self.before = [text, self.before[0]];
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::LOOKED;
+    use crate::{LineEnding, Options};
+
+    /// A statement that is kept on one line: writing each piece must not look
+    /// at the line written so far.
+    #[test]
+    fn writing_takes_no_square_work() {
+        let text = format!("x\n{}{}", " ".repeat(20_000), "(".repeat(20_000));
+        let options = Options {
+            tab_width: 2,
+            line_ending: LineEnding::Lf,
+        };
+        LOOKED.set(0);
+        assert_eq!(crate::format(&text, options), Ok(text.clone()));
+        assert!(LOOKED.get() <= 2 * text.len(), "{}", LOOKED.get());
     }
 }

@@ -30,7 +30,7 @@ pub struct Options {
 }
 
 /// The largest text taken, so that the worst one fits in the module's memory.
-const MAX_INPUT: usize = 1 << 20;
+pub const MAX_INPUT: usize = 1 << 20;
 
 /// `text` laid out, or why it cannot be.
 pub fn format(text: &str, options: Options) -> Result<String, String> {

@@ -10,15 +10,18 @@ pub struct Dialect {
     pub nested: bool,
     pub backslash: bool,
     pub brackets: bool,
+    /// `\` and `rem` and `prompt` lines are a client's, to the line's end.
+    pub client: bool,
 }
 
 pub fn dialects() -> impl Iterator<Item = Dialect> {
-    (0..32).map(|n| Dialect {
+    (0..64).map(|n| Dialect {
         hash: n & 1 != 0,
         spaced_dash: n & 2 != 0,
         nested: n & 4 != 0,
         backslash: n & 8 != 0,
         brackets: n & 16 != 0,
+        client: n & 32 == 0,
     })
 }
 
@@ -90,7 +93,7 @@ fn length(rest: &str, dialect: Dialect, before: &str) -> Option<usize> {
         });
     }
     if (dialect.hash && (first == '#' || rest.starts_with("//")))
-        || (first == '\\' && !matches!(second, Some('\'' | '"' | '`')))
+        || (dialect.client && first == '\\' && !matches!(second, Some('\'' | '"' | '`')))
     {
         return Some(line_len(rest));
     }
@@ -106,11 +109,10 @@ fn length(rest: &str, dialect: Dialect, before: &str) -> Option<usize> {
         return Some(op.len());
     }
     match first {
-        '\'' => quoted(
-            rest,
-            '\'',
-            dialect.backslash || before.eq_ignore_ascii_case("e"),
-        ),
+        '\'' => {
+            let e = before.eq_ignore_ascii_case("e");
+            quoted(rest, '\'', dialect.backslash || e)
+        }
         '"' => quoted(rest, '"', dialect.backslash),
         '`' => quoted(rest, '`', false),
         '[' if dialect.brackets => quoted(rest, ']', false),
@@ -135,7 +137,7 @@ fn length(rest: &str, dialect: Dialect, before: &str) -> Option<usize> {
                         1
                     }
                     c if c.is_ascii_whitespace() => 1,
-                    _ => length(inner, dialect, word)?,
+                    _ => piece(rest, at, dialect, word)?,
                 };
                 word = if at + len <= rest.len() {
                     &rest[at..at + len]
@@ -188,6 +190,25 @@ fn word(rest: &str) -> usize {
     rest.find(|c| !word_char(c)).unwrap_or(rest.len())
 }
 
+/// The length of the piece at `at`, a client's `rem` line included.
+fn piece(text: &str, at: usize, dialect: Dialect, before: &str) -> Option<usize> {
+    let rest = &text[at..];
+    let starts_line = text[..at]
+        .trim_end_matches([' ', '\t', '\u{b}', '\u{c}', '\u{feff}'])
+        .chars()
+        .next_back()
+        .is_none_or(|c| c == '\n' || c == '\r');
+    let first_word = &rest[..word(rest)];
+    let remark = ["rem", "remark", "prompt"]
+        .iter()
+        .any(|w| first_word.eq_ignore_ascii_case(w));
+    if dialect.client && starts_line && remark {
+        Some(line_len(rest))
+    } else {
+        length(rest, dialect, before)
+    }
+}
+
 /// One token, and whether a line break stands before it.
 #[derive(Debug, PartialEq, Eq)]
 pub struct Token<'a> {
@@ -207,7 +228,7 @@ pub fn tokens(text: &str, dialect: Dialect) -> Option<Vec<Token<'_>>> {
             before = "";
             continue;
         }
-        let len = length(rest, dialect, before)?;
+        let len = piece(text, text.len() - rest.len(), dialect, before)?;
         before = &rest[..len];
         out.push(Token {
             text: before,
@@ -255,7 +276,22 @@ pub fn is_command(line: &str) -> bool {
 #[track_caller]
 pub fn same(before: &str, after: &str) -> usize {
     let mut read = 0;
-    for dialect in dialects() {
+    // Only the dialects that the text can tell apart.
+    let lower = before.to_ascii_lowercase();
+    let has = |part: &str| lower.contains(part);
+    let apart = [
+        has("#") || has("//"),
+        has("--"),
+        has("/*"),
+        has("\\"),
+        has("["),
+        has("\\") || has("rem") || has("prompt"),
+    ];
+    let mask = apart
+        .iter()
+        .enumerate()
+        .fold(0, |mask, (n, &on)| mask | usize::from(on) << n);
+    for (_, dialect) in dialects().enumerate().filter(|(n, _)| n & !mask == 0) {
         let Some(old) = tokens(before, dialect) else {
             continue;
         };

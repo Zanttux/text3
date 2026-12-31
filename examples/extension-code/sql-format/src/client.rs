@@ -42,6 +42,13 @@ fn first_word(line: &str) -> &str {
     &line[..end]
 }
 
+/// Whether the first letter is one a word of [`WORDS`] begins with.
+fn may_be_word(line: &str) -> bool {
+    line.bytes()
+        .next()
+        .is_some_and(|b| b"abcdeghpqrstuw".contains(&b.to_ascii_lowercase()))
+}
+
 /// Whether a line, or a piece that would start one, looks like a command.
 pub(crate) fn is_command(line: &str) -> bool {
     let line = line.trim_ascii();
@@ -52,22 +59,8 @@ pub(crate) fn is_command(line: &str) -> bool {
         || line.starts_with(['\\', ':', '@'])
         || line.starts_with("!!")
         || dot
-        || WORDS
-            .iter()
-            .any(|w| first_word(line).eq_ignore_ascii_case(w))
-}
-
-/// Whether nothing but a line end after `line` would make it a batch end: it
-/// is `GO` with a count or comment, or `/`.
-pub(crate) fn ends_batch(line: &str) -> bool {
-    let line = line.trim_ascii();
-    if line == "/" {
-        return true;
-    }
-    let word = first_word(line);
-    let rest = line[word.len()..].trim_ascii_start();
-    word.eq_ignore_ascii_case("go")
-        && (rest.starts_with("--")
-            || rest.starts_with("/*")
-            || rest.chars().all(|c| c.is_ascii_digit() || c == ';'))
+        || may_be_word(line)
+            && WORDS
+                .iter()
+                .any(|w| first_word(line).eq_ignore_ascii_case(w))
 }
