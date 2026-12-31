@@ -262,6 +262,7 @@ tools-indent-settings = Indentation Settings…
 # and comments in one tab (Python, Markdown, Plain Text). It is not the
 # interface language (Settings › Language) and not the spelling language.
 tools-choose-language = Choose Syntax Language…
+tools-open-link = Open Link…
 tools-json-valid = JSON is valid
 tools-done = Done. Undo reverts it.
 tools-no-change = Nothing to change
@@ -339,8 +340,10 @@ yaml-read-only-document = Only the first document can be edited in the tree
 yaml-read-only-layout = This entry shares its lines with other content, so it can’t be changed here
 yaml-read-only-only-child = The only entry can’t be removed
 dialog-open-link-title = Open this link in your web browser?
+dialog-open-link-host = Goes to: { $host }
 button-open = Open
 link-blocked = This kind of link is not opened, for safety.
+open-link-none = No web or mail address at the cursor.
 link-not-found = Linked file not found: { $target }
 enc-windows-1252 = Western European
 enc-iso-8859-15 = Western European

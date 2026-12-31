@@ -95,6 +95,12 @@ Text³ has the usual editing commands, plus:
   **Select All Occurrences** (Ctrl+Shift+L) selects every one at once, and
   **Add Cursors to Line Ends** puts a cursor at the end of each selected
   line. Both stop at 10,000 cursors; past that nothing changes.
+- Web and mail addresses in the text (`http://`, `https://`,
+  `mailto:`): Ctrl+click one, or put the cursor on it and choose
+  **Tools › Open Link…** (also in the right-click menu). Text³ always
+  shows the address and asks before opening it, and says where it leads
+  when a name before `@`, letters outside a–z or its length could hide
+  that.
 - Line commands in **Edit › Lines**: indent and outdent, comment,
   duplicate, delete, move up and down, and join. **Join Lines** joins the
   selected lines, or the line and the next one, with one space between.

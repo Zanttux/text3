@@ -606,7 +606,11 @@ impl Shell {
                     self.t("dialog-readonly-body", &[]),
                 ),
                 Dialog::Error(msg) => (msg.clone(), String::new()),
-                Dialog::OpenLink(url) => (self.t("dialog-open-link-title", &[]), url.clone()),
+                // As it can be read: nothing in it goes unseen.
+                Dialog::OpenLink(url) => (
+                    self.t("dialog-open-link-title", &[]),
+                    text3_core::address::readable(url),
+                ),
                 Dialog::ConfirmRevert => (
                     self.t("revert-title", &[("name", self.display_name().into())]),
                     self.t("revert-body", &[]),
@@ -865,7 +869,13 @@ impl Shell {
                         ui.add(egui::Label::new(text).selectable(*hash).wrap());
                     }
                 } else if !body.is_empty() {
-                    if matches!(dialog, Dialog::OpenLink(_)) {
+                    if let Dialog::OpenLink(url) = &dialog {
+                        // Above the address, so that it is seen however long
+                        // the address is.
+                        if let Some(host) = text3_core::address::destination(url) {
+                            let host = ("host", host.into());
+                            ui.label(self.t("dialog-open-link-host", &[host]));
+                        }
                         // The whole address, selectable, scheme and host first.
                         ui.add(
                             egui::Label::new(egui::RichText::new(&body).monospace())
@@ -884,7 +894,13 @@ impl Shell {
                 close = true;
                 match &thens[i] {
                     Then::Close(a) => after = *a,
-                    Then::Open(url) => ui.ctx().open_url(egui::OpenUrl::new_tab(url)),
+                    // Checked again just before opening, whoever asked.
+                    Then::Open(url) => {
+                        if text3_markdown::classify_link(url) == text3_markdown::LinkKind::External
+                        {
+                            ui.ctx().open_url(egui::OpenUrl::new_tab(url));
+                        }
+                    }
                 }
             }
         });

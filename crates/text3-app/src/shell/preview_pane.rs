@@ -368,6 +368,18 @@ impl Shell {
             .for_each(preview::Layout::forget_images);
     }
 
+    /// Ask about the address at the primary caret of the text (#1194).
+    pub(super) fn open_link_at_caret(&mut self) {
+        let id = self.ws.active().id;
+        self.active_view(id).end_column_mode();
+        let editor = self.editor();
+        let head = editor.selections().primary().head;
+        match text3_core::address::address_at(editor.document().rope(), head, true) {
+            Some(url) => self.follow_link(&url),
+            None => self.status = Some((self.t("open-link-none", &[]), false)),
+        }
+    }
+
     /// Act on a link clicked in the preview. Web links need confirmation;
     /// local files open in a tab; anchors scroll; everything else is refused.
     pub(super) fn follow_link(&mut self, url: &str) {

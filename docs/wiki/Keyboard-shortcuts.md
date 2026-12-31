@@ -132,6 +132,8 @@ The same shortcut starts and stops recording.
   free letter of each menu's name in your language.
 - **Escape** closes the find bar, the command palette and other small
   windows, and leaves distraction-free mode.
+- **Open an address:** Ctrl+click (Cmd+click on macOS) on a web or mail
+  address in the text asks to open it.
 - **Multiple cursors with the mouse:** Alt+click (Option+click on
   macOS) adds a cursor; Alt+drag (Option+drag) selects a column.
 
