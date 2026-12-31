@@ -123,6 +123,8 @@ mod history_ui;
 mod icon_packs;
 mod language_pick;
 #[cfg(test)]
+mod link_tests;
+#[cfg(test)]
 mod locale_memory_tests;
 mod macros;
 mod mdprint;
@@ -1555,6 +1557,7 @@ impl Shell {
                 self.t("edit-stage-change", &[])
             },
             discard_change: self.t("edit-discard-change", &[]),
+            open_link: self.t("tools-open-link", &[]),
         }
     }
 
@@ -2244,6 +2247,7 @@ impl Shell {
         let spell_action = view.spell_action.take();
         let vim_too_large = std::mem::take(&mut view.vim_too_large);
         let change_action = view.change_action.take();
+        let link = view.link_request.take();
         if touched {
             self.status = None;
         }
@@ -2259,6 +2263,9 @@ impl Shell {
         }
         if let Some(stage) = change_action {
             self.change_command(stage);
+        }
+        if let Some(url) = link {
+            self.follow_link(&url);
         }
         touched
     }

@@ -368,12 +368,28 @@ impl Shell {
             .for_each(preview::Layout::forget_images);
     }
 
+    /// Ask about the address at the primary caret of the text (#1194).
+    pub(super) fn open_link_at_caret(&mut self) {
+        let id = self.ws.active().id;
+        self.active_view(id).end_column_mode();
+        let editor = self.editor();
+        let head = editor.selections().primary().head;
+        match text3_core::address::address_at(editor.document().rope(), head, true) {
+            Some(url) => self.follow_link(&url),
+            None => self.status = Some((self.t("open-link-none", &[]), false)),
+        }
+    }
+
     /// Act on a link clicked in the preview. Web links need confirmation;
     /// local files open in a tab; anchors scroll; everything else is refused.
     pub(super) fn follow_link(&mut self, url: &str) {
         use text3_markdown::LinkKind;
         match text3_markdown::classify_link(url) {
-            LinkKind::External => self.dialog = Some(Dialog::OpenLink(url.trim().to_owned())),
+            // The question holds the address as parsed, never as written.
+            LinkKind::External => match text3_markdown::external_address(url) {
+                Some(link) => self.dialog = Some(Dialog::OpenLink(link.address)),
+                None => self.status = Some((self.t("link-blocked", &[]), true)),
+            },
             LinkKind::Anchor => {
                 let id = self.ws.active().id;
                 self.md_anchor

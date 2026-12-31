@@ -345,6 +345,14 @@ pub struct ContextLabels {
     /// (#929).
     pub stage_change: String,
     pub discard_change: String,
+    /// Open Link…, shown first with an address at the clicked place (#1194).
+    pub open_link: String,
+}
+
+/// Whether the held keys make a click open an address: Ctrl, or Cmd on
+/// macOS, alone. Ctrl there is the context menu.
+fn opens_links(m: egui::Modifiers) -> bool {
+    m.command && !m.shift && !m.alt && !(m.mac_cmd && m.ctrl)
 }
 
 /// The widest text in a popup menu (points): a spelling suggestion in
@@ -810,6 +818,11 @@ pub struct EditorView {
     /// Stage (true) or Discard Change chosen in the right-click menu
     /// (#929); the shell runs it.
     pub change_action: Option<bool>,
+    /// The address asked for this frame, by Cmd/Ctrl+click or the
+    /// right-click menu (#1194). The shell asks before opening it.
+    pub link_request: Option<String>,
+    /// The address under the last right-click, for the menu it opened.
+    menu_link: Option<String>,
     /// The spelling part (word and suggestions) the right-click menu was
     /// last drawn with, while it is open: when it changes the menu is
     /// measured again before it is shown (#413).
@@ -1434,6 +1447,18 @@ impl EditorView {
         }
     }
 
+    /// The middle of the cell at column `col` of display row `row`, as the
+    /// last frame drew an unfolded monospace text.
+    #[cfg(test)]
+    pub(crate) fn cell(&self, row: usize, col: usize) -> Pos2 {
+        let d = self.drawn.expect("a frame was drawn");
+        d.surface.rect.min - d.offset
+            + vec2(
+                d.gutter_w + (col as f32 + 0.5) * d.char_w,
+                (row as f32 + 0.5) * d.row_h,
+            )
+    }
+
     /// The scroll offset (points) of the last frame drawn.
     #[cfg(test)]
     pub(crate) fn scroll_top(&self) -> f32 {
@@ -1793,6 +1818,22 @@ impl EditorView {
                 let seg = rows.at(row_at(pos, rows));
                 layout_row(ui, seg, editor).character_at(pos.x - text_x, char_w, seg.last)
             };
+            // The address written under the pointer, not beside it (#1194):
+            // left of the text, past a row's end and below the last row
+            // there is none.
+            let link_at = |ui: &Ui, pos: Pos2, rows: &Rows, editor: &Editor| {
+                if pos.x < text_x || pos.y >= origin.y + rows.count() as f32 * row_h {
+                    return None;
+                }
+                let seg = rows.at(row_at(pos, rows));
+                let row = layout_row(ui, seg, editor);
+                let x = pos.x - text_x - row.x;
+                if !(0.0..=row.galley.size().x).contains(&x) {
+                    return None;
+                }
+                let at = row.character_at(pos.x - text_x, char_w, seg.last);
+                text3_core::address::address_at(editor.document().rope(), at, false)
+            };
             // A click on the fold marker column toggles the fold.
             let marker_x = (text_x - 1.6 * char_w)..(text_x - 0.2 * char_w);
             let mut toggled = false;
@@ -1851,6 +1892,15 @@ impl EditorView {
                     let at = hit(ui, start, &rows, editor);
                     editor.execute(Command::PlaceCaret { at, extend: shift });
                     changed = true;
+                    // Cmd/Ctrl and a single click on an address asks
+                    // about opening it.
+                    if response.clicked()
+                        && !response.double_clicked()
+                        && !response.triple_clicked()
+                        && ui.input(|i| opens_links(i.modifiers))
+                    {
+                        self.link_request = link_at(ui, pos, &rows, editor);
+                    }
                 } else if response.dragged() {
                     let at = hit(ui, pos, &rows, editor);
                     editor.execute(Command::PlaceCaret { at, extend: true });
@@ -1883,6 +1933,7 @@ impl EditorView {
             {
                 response.request_focus();
                 let at = hit_character(ui, pos, &rows, editor);
+                self.menu_link = link_at(ui, pos, &rows, editor);
                 let inside = editor
                     .selections()
                     .iter()
@@ -1892,6 +1943,16 @@ impl EditorView {
                     editor.execute(Command::PlaceCaret { at, extend: false });
                     changed = true;
                 }
+            }
+            // A hand only while the key is held, so that no other frame
+            // looks for an address.
+            if response.hovered()
+                && !response.dragged()
+                && ui.input(|i| opens_links(i.modifiers))
+                && let Some(pos) = response.hover_pos()
+                && link_at(ui, pos, &rows, editor).is_some()
+            {
+                ui.ctx().set_cursor_icon(CursorIcon::PointingHand);
             }
             let can_copy = editor.can_copy();
             let caret = editor.selections().primary().head;
@@ -1945,6 +2006,13 @@ impl EditorView {
                     }
                     if ui.button(&m.ignore).clicked() {
                         spell_action = Some(SpellAction::Ignore(m.word.clone()));
+                        done = true;
+                    }
+                    ui.separator();
+                }
+                if let Some(url) = &self.menu_link {
+                    if ui.button(&labels.open_link).clicked() {
+                        self.link_request = Some(url.clone());
                         done = true;
                     }
                     ui.separator();

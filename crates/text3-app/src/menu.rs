@@ -102,6 +102,8 @@ pub enum MenuAction {
     IndentToTabs,
     IndentSettings,
     ChooseLanguage,
+    /// The web or mail address at the caret, after a question (#1194).
+    OpenLink,
     CompareTabs,
     StructuredView,
     ReopenWithEncoding,
@@ -219,7 +221,7 @@ pub enum MenuAction {
 }
 
 impl MenuAction {
-    pub const ALL: [MenuAction; 182] = [
+    pub const ALL: [MenuAction; 183] = [
         Self::New,
         Self::Open,
         Self::Save,
@@ -295,6 +297,7 @@ impl MenuAction {
         Self::IndentToTabs,
         Self::IndentSettings,
         Self::ChooseLanguage,
+        Self::OpenLink,
         Self::CompareTabs,
         Self::StructuredView,
         Self::ReopenWithEncoding,
@@ -482,6 +485,7 @@ impl MenuAction {
             Self::IndentToTabs => "tools.indent-to-tabs",
             Self::IndentSettings => "tools.indent-settings",
             Self::ChooseLanguage => "tools.choose-language",
+            Self::OpenLink => "tools.open-link",
             Self::CompareTabs => "tools.compare",
             Self::StructuredView => "view.structured",
             Self::ReopenWithEncoding => "file.reopen-encoding",
@@ -686,6 +690,7 @@ impl MenuAction {
             Self::IndentToTabs => "tools-indent-to-tabs",
             Self::IndentSettings => "tools-indent-settings",
             Self::ChooseLanguage => "tools-choose-language",
+            Self::OpenLink => "tools-open-link",
             Self::CompareTabs => "tools-compare",
             Self::StructuredView => "view-structured",
             Self::ReopenWithEncoding => "file-reopen-encoding",
@@ -984,6 +989,7 @@ impl MenuAction {
             | Self::IndentToTabs
             | Self::IndentSettings
             | Self::ChooseLanguage
+            | Self::OpenLink
             | Self::CompareTabs
             | Self::StructuredView
             | Self::ReopenWithEncoding
@@ -1313,6 +1319,7 @@ const TOOLS_ITEMS: &[Item] = &[
     Sub("menu-line-endings", LINE_ENDING_ITEMS),
     Sub("menu-indentation", INDENT_ITEMS),
     A(MenuAction::ChooseLanguage),
+    A(MenuAction::OpenLink),
     Sep,
     Sub("menu-compare", COMPARE_ITEMS),
     Sub("menu-macros", MACRO_ITEMS),
@@ -2059,6 +2066,7 @@ mod native {
             | MenuAction::IndentToTabs
             | MenuAction::IndentSettings
             | MenuAction::ChooseLanguage
+            | MenuAction::OpenLink
             | MenuAction::CompareTabs
             | MenuAction::StructuredView
             | MenuAction::ReopenWithEncoding

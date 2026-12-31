@@ -192,6 +192,27 @@ comments are not told apart, as in the outline. Without a pair the status
 bar says so and nothing moves. A shortcut already given to another command
 stays with it.
 
+## Addresses in the text (#1194)
+
+Open Link… is in Tools after Choose Language… (Go To is full), in the
+command palette and, with an address at the clicked place, first in the
+right-click menu (after a spelling block). No default shortcut. Ctrl+click
+(Cmd+click on macOS) with no other key, a single click without a drag,
+places the cursor and asks; the pointer is a hand only while the key is
+held over an address, with no underline or tooltip. Only `http://`,
+`https://` and `mailto:`. An address ends at whitespace, anything that
+does not show, `<`, `>`, `|`, quotes and a `]` or `)` it did not open,
+loses trailing `.,;:!?` and unmatched `}`, and one over 2,048 characters is
+not offered. The text and the Markdown preview share one check: only an
+address that parses as a URL is opened, one that does not (and a `mailto:`
+asking for an attachment) gets "This kind of link is not opened, for
+safety." The question shows and opens the parsed address, has Cancel as
+default, asks about the mail program for mail and, with a name before `@`,
+a punycode host or great length, says above the address where it goes. The
+command with no address says "No web or mail address at the cursor."; a
+click elsewhere says nothing. With several cursors the primary one counts,
+and column mode ends.
+
 ## Keyboard in views without a caret (#216)
 
 "Ctrl" is Cmd on macOS. On Mac laptops, Fn+Up/Down send Page Up/Down and

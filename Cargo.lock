@@ -3868,6 +3868,7 @@ name = "text3-markdown"
 version = "0.2.7"
 dependencies = [
  "comrak",
+ "url",
 ]
 
 [[package]]

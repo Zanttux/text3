@@ -9,6 +9,8 @@ repository.workspace = true
 publish.workspace = true
 
 [dependencies]
+# The parser the opener (webbrowser) uses, so both read an address alike.
+url = "2.5"
 comrak = { version = "1.2", default-features = false }
 
 [lints]

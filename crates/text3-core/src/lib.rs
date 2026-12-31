@@ -5,6 +5,7 @@
 //! exactly. Positions are expressed in Unicode scalar values (`char`
 //! indices); callers convert to bytes or graphemes explicitly.
 
+pub mod address;
 pub mod columns;
 mod document;
 pub mod folding;
