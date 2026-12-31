@@ -89,6 +89,13 @@ fn hash(bytes: &[u8]) -> u64 {
 }
 
 impl AutoSave {
+    /// Try tab `id` again: what refused it is over.
+    pub(super) fn retry(&mut self, id: TabId) {
+        if let Some(w) = self.tabs.get_mut(&id) {
+            w.refused = None;
+        }
+    }
+
     /// What local history keeps of a save of `path`: of automatic saves
     /// only one in [`HISTORY_PAUSE`], and also the last one of a row of
     /// them, once it has stayed on the disk that long. Any other text that
@@ -243,6 +250,9 @@ impl Shell {
         }
         let why = if ed.is_missing() {
             Reason::Missing
+        } else if ed.reload_undone() {
+            // Over the other program's version only on an explicit Save.
+            Reason::Changed
         } else {
             match ed.save() {
                 SaveOutcome::Saved => {

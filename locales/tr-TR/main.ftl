@@ -549,6 +549,11 @@ auto-save-disk-full = disk dolu
 auto-save-permission = yazma izni yok
 auto-save-missing = artık diskte değil
 auto-save-encoding = bir karakter { $encoding } içinde yok
+disk-reloaded = { $name } diskte değişti ve yeniden yüklendi. Geri Al ile geri alınabilir.
+disk-changed = Diskte değişti
+disk-unreadable = Diskten okunamadı
+disk-gone = Artık diskte değil
+disk-keep = Benim Sürümümü Koru
 replace-preview-title = { $count ->
     [one] 1 eşleşme değiştirilsin mi?
    *[other] { $count } eşleşme değiştirilsin mi?
@@ -593,7 +598,7 @@ file-revert = Kaydedilmiş Sürüme Döndür
 recent-hint = Son kullanılan dosyaları süzmek için yazın
 recent-none = Henüz son kullanılan dosya yok.
 revert-title = { $name } dosyasındaki değişiklikler atılsın mı?
-revert-body = Dosya diskten yeniden yüklenir. Kaydedilmemiş değişiklikler kaybolur ve geri alınamaz.
+revert-body = Dosya diskten yeniden yüklenir. Geri Al değişikliklerinizi geri getirir.
 revert-confirm = At ve Yeniden Yükle
 revert-done = { $name } diskten yeniden yüklendi.
 status-saved-all = { $count ->

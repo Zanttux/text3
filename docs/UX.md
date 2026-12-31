@@ -88,6 +88,14 @@ against these before it is built.
    Silent outside a Git work tree; one check box in Settings › View.
    That page holds what is drawn in or around the text (#1157); Editor
    holds what typing does.
+   A file another program changed (#1190) is checked when the window
+   comes back and when a tab is activated, without a dialog: a tab with
+   no unsaved changes is reloaded as one undo step and the message says
+   so; otherwise one segment before the message says "Changed on disk"
+   (menu: Revert to Saved, Compare with Saved Version, Keep My Version),
+   "No longer on disk" (menu: Save, Save As…) or "Could not read from
+   disk" (Save As…). It goes before auto-save's reason; one at a time.
+   Without the status bar each new state is shown once as a message.
 3. **Where things go.** Every command is in a menu and therefore in the
    palette. Settings hold persistent preferences only. Toggles show a
    checkmark, exclusive modes are radio items. At most about 15 items per

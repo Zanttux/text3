@@ -302,16 +302,19 @@ impl Shell {
         self.folder.start(ctx);
     }
 
-    /// Reload the active file from disk in its encoding (no undo across).
+    /// Take the active file's text from disk again, as one undo step.
     pub(super) fn revert(&mut self) {
-        let Some(path) = self.editor().file().map(|f| f.path.clone()) else {
+        let Some(file) = self.editor().file() else {
             return;
         };
-        let enc = self.editor().encoding();
-        match self.reopen_as(&path, enc) {
-            Ok(_) => {
-                let msg = self.t("revert-done", &[("name", self.display_name().into())]);
-                self.status = Some((msg, false));
+        let (path, encoding) = (file.path.clone(), file.encoding);
+        let old = self.editor().document().rope().clone();
+        match text3_app::diskcheck::read_again(&path, encoding, &old) {
+            Ok(reload) => {
+                if self.apply_reload(self.ws.active_index(), reload) {
+                    let msg = self.t("revert-done", &[("name", self.display_name().into())]);
+                    self.status = Some((msg, false));
+                }
                 self.focus_active();
             }
             Err(e) => self.dialog = Some(Dialog::Error(describe_load_error(&self.l10n, &path, &e))),

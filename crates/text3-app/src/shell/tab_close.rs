@@ -13,12 +13,19 @@ impl Shell {
         let Some(i) = self.ws.position(id) else {
             return;
         };
-        if self.ws.tabs()[i].editor.document().is_dirty() && !self.auto_save_tab(i) {
+        // A file that is gone is asked about too (#1190).
+        if self.ws.tabs()[i].editor.has_unkept_text() && !self.saved_unasked(i) {
             self.ws.activate(i);
             self.dialog = Some(Dialog::Unsaved(Then::CloseTab(id)));
         } else {
             self.proceed(Then::CloseTab(id), ctx);
         }
+    }
+
+    /// Whether tab `i` could be saved without a question. A file that is
+    /// gone is never made again by itself.
+    fn saved_unasked(&mut self, i: usize) -> bool {
+        !self.ws.tabs()[i].editor.is_missing() && self.auto_save_tab(i)
     }
 
     /// Close every tab except `keep` (or all), leaving pinned tabs and tabs
@@ -32,13 +39,13 @@ impl Shell {
             .tabs()
             .iter()
             .filter(|t| Some(t.id) != keep && !t.pinned)
-            .map(|t| (t.id, t.editor.document().is_dirty()))
+            .map(|t| (t.id, t.editor.has_unkept_text()))
             .collect();
         let mut kept = 0i64;
         for (id, dirty) in ids {
             let saved = |s: &mut Self| {
                 let i = s.ws.position(id);
-                i.is_some_and(|i| s.auto_save_tab(i))
+                i.is_some_and(|i| s.saved_unasked(i))
             };
             if dirty && !saved(self) {
                 kept += 1;

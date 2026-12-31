@@ -579,6 +579,11 @@ auto-save-disk-full = dysk pełny
 auto-save-permission = brak uprawnień do zapisu
 auto-save-missing = nie ma go już na dysku
 auto-save-encoding = znak nie występuje w { $encoding }
+disk-reloaded = Plik { $name } zmienił się na dysku i został wczytany ponownie. Cofnij odwraca zmianę.
+disk-changed = Zmieniony na dysku
+disk-unreadable = Nie można odczytać z dysku
+disk-gone = Nie ma go już na dysku
+disk-keep = Zachowaj moją wersję
 replace-preview-title = { $count ->
     [one] Zamienić 1 dopasowanie?
     [few] Zamienić { $count } dopasowania?
@@ -627,7 +632,7 @@ file-revert = Przywróć zapisaną wersję
 recent-hint = Pisz, aby filtrować ostatnie pliki
 recent-none = Brak ostatnich plików.
 revert-title = Odrzucić zmiany w pliku { $name }?
-revert-body = Plik zostanie ponownie wczytany z dysku. Niezapisane zmiany zostaną utracone i nie można ich cofnąć.
+revert-body = Plik zostanie ponownie wczytany z dysku. Cofnij przywróci Twoje zmiany.
 revert-confirm = Odrzuć i wczytaj ponownie
 revert-done = Ponownie wczytano plik { $name } z dysku.
 status-saved-all = { $count ->
