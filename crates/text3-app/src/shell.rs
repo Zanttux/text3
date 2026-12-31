@@ -988,8 +988,9 @@ pub struct Shell {
     /// (shell/pacing.rs).
     last_frame: Option<std::time::Instant>,
     last_input: bool,
-    /// The next wait keeps the processor awake ([`pacing::awake_once`]).
-    awake_due: bool,
+    /// When the last frame with input from the user ([`pacing::user_input`])
+    /// started.
+    last_user_input: Option<std::time::Instant>,
     /// macOS: the wait after an input frame for the display the window is
     /// on, when and for which window place it was asked (shell/pacing.rs,
     /// D44).
@@ -1502,7 +1503,7 @@ impl Shell {
             bench: text3_app::benchprobe::config().map(bench::Driver::new),
             last_frame: None,
             last_input: false,
-            awake_due: false,
+            last_user_input: None,
             display_hold: None,
         };
         // Files that are not UTF-8/UTF-16 go to the encoding picker; other

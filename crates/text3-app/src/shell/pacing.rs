@@ -21,20 +21,21 @@ pub(super) const MIN_FRAME: Duration = Duration::from_micros(8_333);
 /// The longest wait after an input frame (a 50 Hz refresh).
 pub(super) const MAX_HOLD: Duration = Duration::from_millis(20);
 
-/// How long the wait after a key, a click or scrolling keeps the processor
-/// awake (macOS, #1183). Measured, key to screen: 5 ms was as slow as none
-/// (23 to 24 ms), 7 ms as fast as all of the wait (15 ms).
+/// How long each wait soon after a key, a click or scrolling keeps the
+/// processor awake (macOS, #1183): key to screen was 4 ms longer on
+/// average without it, or with less than this.
 const AWAKE: Duration = Duration::from_millis(7);
 
-/// How long the next wait keeps the processor awake: [`AWAKE`] once after
-/// each input from the user (`due`, set by a frame with [`user_input`]),
-/// also when the key's release was drawn in between; not after pointer
-/// moves.
-pub(super) fn awake_once(due: &mut bool) -> Duration {
-    if std::mem::take(due) {
-        AWAKE
-    } else {
-        Duration::ZERO
+/// How soon: the key's own frames and, usually, those of its release.
+const AWAKE_AFTER: Duration = Duration::from_millis(100);
+
+/// How long a wait at `now` keeps the processor awake, the last frame with
+/// input from the user ([`user_input`]) having started at `last`. Pointer
+/// moves and animations do not count: their waits only sleep.
+pub(super) fn awake_for(now: Instant, last: Option<Instant>) -> Duration {
+    match last {
+        Some(last) if now.saturating_duration_since(last) < AWAKE_AFTER => AWAKE,
+        _ => Duration::ZERO,
     }
 }
 
@@ -116,11 +117,13 @@ impl super::Shell {
             // A key, click or scroll arriving meanwhile ends the wait: this
             // frame is drawn at once and the input in the next one, instead
             // of a refresh later (#751).
-            text3_platform::wait_for_input(wait, awake_once(&mut self.awake_due));
+            text3_platform::wait_for_input(wait, awake_for(Instant::now(), self.last_user_input));
         }
         self.last_frame = Some(Instant::now());
         self.last_input = input;
-        self.awake_due |= ctx.input(|i| user_input(&i.events));
+        if ctx.input(|i| user_input(&i.events)) {
+            self.last_user_input = self.last_frame;
+        }
     }
 }
 
@@ -184,12 +187,13 @@ mod tests {
     use super::*;
 
     #[test]
-    fn one_wait_after_an_input_keeps_the_processor_awake() {
-        let mut due = false;
-        assert_eq!(awake_once(&mut due), Duration::ZERO);
-        due = true;
-        assert_eq!(awake_once(&mut due), AWAKE);
-        assert_eq!(awake_once(&mut due), Duration::ZERO);
+    fn waits_soon_after_an_input_keep_the_processor_awake() {
+        let t = Instant::now();
+        let ms = Duration::from_millis;
+        assert_eq!(awake_for(t, None), Duration::ZERO);
+        assert_eq!(awake_for(t, Some(t)), AWAKE);
+        assert_eq!(awake_for(t + ms(99), Some(t)), AWAKE);
+        assert_eq!(awake_for(t + ms(100), Some(t)), Duration::ZERO);
         const { assert!(AWAKE.as_micros() < MIN_FRAME.as_micros()) }
     }
 

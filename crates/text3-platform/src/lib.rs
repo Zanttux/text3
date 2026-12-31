@@ -2228,14 +2228,20 @@ mod tests {
     fn the_wait_for_input_sleeps() {
         use std::time::{Duration, Instant};
         let max = Duration::from_millis(20);
+        let clock = ThreadCpuClock::for_this_thread().unwrap();
         // Asleep, awake at first, awake longer than the wait.
         for awake in [0, 7, 60_000].map(Duration::from_millis) {
             let (t, mut asked) = (Instant::now(), 0);
+            let cpu = clock.now().unwrap();
             input_wait::sleep_unless(max, awake, || {
                 asked += 1;
                 false
             });
+            let busy = clock.ms_between(cpu, clock.now().unwrap());
             assert!(t.elapsed() >= max);
+            // The time awake and a little for looking.
+            let most = awake.min(max).as_secs_f64() * 1e3 + 5.0;
+            assert!(busy < most, "{busy} ms of processor time, {awake:?}");
             assert!((2..=21).contains(&asked), "asked {asked} times, {awake:?}");
         }
 
