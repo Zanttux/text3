@@ -106,6 +106,10 @@ impl Shell {
                     self.settings_dir.is_some() && self.install.is_none()
                 }
                 MenuAction::GoToHeading => Self::is_markdown(self.editor()),
+                MenuAction::GoToMatchingBracket | MenuAction::SelectInsideBrackets => matches!(
+                    self.pane_mode(self.ws.active().id, None),
+                    PaneContent::Editor | PaneContent::EditorAndPreview
+                ),
                 // Not in the grid or tree (F2 edits a cell there) nor in a
                 // preview on its own.
                 MenuAction::ToggleBookmark
@@ -227,6 +231,7 @@ impl Shell {
         let id = match why {
             Refusal::NoWord => "no-word-at-cursor",
             Refusal::TooMany => "too-many-cursors",
+            Refusal::NoBracket => "bracket-no-match",
         };
         self.status = Some((self.t(id, &[]), false));
         true
@@ -237,6 +242,8 @@ impl Shell {
         for view in self.views.values_mut().chain(self.pane_views.values_mut()) {
             view.end_column_mode();
         }
+        // A bracket search still running is for where the cursor was.
+        self.bracket_jump = None;
         if self.dialog.is_some() {
             return;
         }
@@ -966,6 +973,10 @@ impl Shell {
             }
             MenuAction::GoToLine => {
                 self.palette.open(crate::palette::Mode::GoToLine);
+                return;
+            }
+            MenuAction::GoToMatchingBracket | MenuAction::SelectInsideBrackets => {
+                self.start_bracket_jump(action == MenuAction::SelectInsideBrackets, ctx);
                 return;
             }
             MenuAction::InsertAtCursors => {

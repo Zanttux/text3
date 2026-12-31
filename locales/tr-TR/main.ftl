@@ -501,6 +501,9 @@ settings-close-pairs-detail = Kod, yapılandırma ve veri dosyalarında. HTML ve
 settings-mark-word = Seçili sözcüğün diğer yerlerini işaretle
 edit-go-to-line = Satıra Git…
 edit-go-to-heading = Başlığa Git…
+edit-go-to-matching-bracket = Eşleşen paranteze git
+edit-select-inside-brackets = Parantez içini seç
+bracket-no-match = Eşleşen parantez bulunamadı.
 goto-line-hint = Satır veya satır:sütun
 goto-line-note = { $count ->
     [one] Belgede 1 satır var.

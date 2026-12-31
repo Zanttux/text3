@@ -52,6 +52,8 @@ without it they are not shown and Go to Anything stays on Ctrl+P (see
 | Go to Anything… | `Ctrl+T` | `Cmd+T` |
 | Go to Line… | `Ctrl+L` | `Cmd+L` |
 | Go to Heading… | `Ctrl+Shift+O` | `Cmd+Shift+O` |
+| Go to Matching Bracket | `Ctrl+J` | `Cmd+J` |
+| Select Inside Brackets | `Ctrl+Shift+J` | `Cmd+Shift+J` |
 | Toggle Bookmark | `Ctrl+F2` | `Cmd+F2` |
 | Next Bookmark | `F2` | `F2` |
 | Previous Bookmark | `Shift+F2` | `Shift+F2` |
@@ -150,7 +152,8 @@ familiar shortcuts.
 Choose **Settings › Keyboard shortcuts › Preset** and then Notepad++.
 The preset changes only these commands; all others keep the shortcuts
 above, except that Select All Occurrences has none, because Delete Line
-takes its keys (as with any command you bind to them yourself). "—" means the command has no shortcut in the preset (Ctrl+D
+takes its keys (as with any command you bind to them yourself). Go to Matching
+Bracket likewise has none, because Join Lines takes its keys. "—" means the command has no shortcut in the preset (Ctrl+D
 duplicates the line, as in Notepad++). On macOS, Cmd+H is the system's
 Hide, so Replace keeps `Cmd+Option+F`, and Fold and Unfold use
 `Cmd+Option+Shift+F` and `Cmd+Option+Shift+U`. These are letters, so they

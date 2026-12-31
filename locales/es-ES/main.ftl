@@ -501,6 +501,9 @@ settings-close-pairs-detail = En archivos de código, configuración y datos. Ta
 settings-mark-word = Marcar otras apariciones de la palabra seleccionada
 edit-go-to-line = Ir a la línea…
 edit-go-to-heading = Ir al encabezado…
+edit-go-to-matching-bracket = Ir al paréntesis correspondiente
+edit-select-inside-brackets = Seleccionar el contenido entre paréntesis
+bracket-no-match = No se encontró el paréntesis correspondiente.
 goto-line-hint = Línea o línea:columna
 goto-line-note = { $count ->
     [one] El documento tiene 1 línea.

@@ -501,6 +501,9 @@ settings-close-pairs-detail = Kód-, konfigurációs és adatfájlokban. A HTML-
 settings-mark-word = A kijelölt szó többi előfordulásának megjelölése
 edit-go-to-line = Ugrás sorra…
 edit-go-to-heading = Ugrás címsorra…
+edit-go-to-matching-bracket = Ugrás a megfelelő zárójelre
+edit-select-inside-brackets = Kijelölés a zárójelek között
+bracket-no-match = Nem található megfelelő zárójel.
 goto-line-hint = Sor vagy sor:oszlop
 goto-line-note = { $count ->
     [one] A dokumentum 1 sorból áll.

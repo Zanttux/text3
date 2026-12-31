@@ -501,6 +501,9 @@ settings-close-pairs-detail = Σε αρχεία κώδικα, ρυθμίσεων
 settings-mark-word = Επισήμανση άλλων εμφανίσεων της επιλεγμένης λέξης
 edit-go-to-line = Μετάβαση σε γραμμή…
 edit-go-to-heading = Μετάβαση σε επικεφαλίδα…
+edit-go-to-matching-bracket = Μετάβαση στην αντίστοιχη αγκύλη
+edit-select-inside-brackets = Επιλογή περιεχομένου μέσα στις αγκύλες
+bracket-no-match = Δεν βρέθηκε αντίστοιχη αγκύλη.
 goto-line-hint = Γραμμή ή γραμμή:στήλη
 goto-line-note = { $count ->
     [one] Το έγγραφο έχει 1 γραμμή.

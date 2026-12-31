@@ -487,6 +487,9 @@ settings-close-pairs-detail = 適用於程式碼、設定和資料檔案。也�
 settings-mark-word = 標示所選單字的其他位置
 edit-go-to-line = 移至行…
 edit-go-to-heading = 移至標題…
+edit-go-to-matching-bracket = 移至相符的括號
+edit-select-inside-brackets = 選取括號內的內容
+bracket-no-match = 找不到相符的括號。
 goto-line-hint = 行 或 行:欄
 goto-line-note = { $count ->
    *[other] 文件共有 { $count } 行。

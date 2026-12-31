@@ -501,6 +501,9 @@ settings-close-pairs-detail = Koodi-, asetus- ja datatiedostoissa. Sulkee myös 
 settings-mark-word = Merkitse valitun sanan muut esiintymät
 edit-go-to-line = Siirry riville…
 edit-go-to-heading = Siirry otsikkoon…
+edit-go-to-matching-bracket = Siirry vastinsulkuun
+edit-select-inside-brackets = Valitse sulkujen sisältö
+bracket-no-match = Vastinsulkua ei löytynyt.
 goto-line-hint = Rivi tai rivi:sarake
 goto-line-note = { $count ->
     [one] Asiakirjassa on 1 rivi.

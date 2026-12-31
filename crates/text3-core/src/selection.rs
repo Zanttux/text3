@@ -5,6 +5,7 @@
 //! plus the resulting selections; the caller applies both.
 
 use std::ops::Range;
+use std::sync::atomic::{AtomicBool, Ordering};
 
 use ropey::{Rope, RopeSlice};
 
@@ -112,6 +113,11 @@ pub struct Selections {
 }
 
 impl Selections {
+    /// Where the primary selection is in document order.
+    pub fn primary_index(&self) -> usize {
+        self.primary
+    }
+
     pub fn single(sel: Selection) -> Self {
         Self {
             items: vec![sel],
@@ -283,51 +289,196 @@ pub fn newline_indented(
     })
 }
 
+const BRACKETS: [(char, char); 3] = [('(', ')'), ('[', ']'), ('{', '}')];
+
+/// The kind of a bracket character and whether it opens.
+fn bracket(c: char) -> Option<(usize, bool)> {
+    BRACKETS
+        .iter()
+        .enumerate()
+        .find_map(|(kind, &(open, close))| (c == open || c == close).then_some((kind, c == open)))
+}
+
+/// The bracket a command and the highlight start from: the one after the
+/// caret at `pos`, else the one before it.
+fn bracket_at(rope: &Rope, pos: usize) -> Option<usize> {
+    [Some(pos), pos.checked_sub(1)]
+        .into_iter()
+        .flatten()
+        .find(|&i| i < rope.len_chars() && bracket(rope.char(i)).is_some())
+}
+
+/// Characters a bracket search may still look at.
+struct Budget<'a> {
+    left: usize,
+    cancelled: Option<&'a AtomicBool>,
+}
+
+impl Budget<'_> {
+    fn spend(&mut self) -> Result<(), BracketStop> {
+        let asked_to_stop = |c: &AtomicBool| c.load(Ordering::Relaxed);
+        if self.left == 0
+            || (self.left.is_multiple_of(4096) && self.cancelled.is_some_and(asked_to_stop))
+        {
+            return Err(BracketStop::Limit);
+        }
+        self.left -= 1;
+        Ok(())
+    }
+}
+
+/// The first bracket of `kind` at or after `from` that closes one opened
+/// before `from`; `None` when the text has none.
+fn closer_after(
+    rope: &Rope,
+    from: usize,
+    kind: usize,
+    budget: &mut Budget,
+) -> Result<Option<usize>, BracketStop> {
+    let (open, close) = BRACKETS[kind];
+    let mut depth = 0usize;
+    for (offset, ch) in rope.chars_at(from).enumerate() {
+        budget.spend()?;
+        if ch == open {
+            depth += 1;
+        } else if ch == close {
+            if depth == 0 {
+                return Ok(Some(from + offset));
+            }
+            depth -= 1;
+        }
+    }
+    Ok(None)
+}
+
+/// The partner of the bracket at `at`: only brackets of its own kind
+/// count, and strings and comments are not told apart from other text.
+fn partner(rope: &Rope, at: usize, budget: &mut Budget) -> Result<Option<usize>, BracketStop> {
+    let Some((kind, opens)) = bracket(rope.char(at)) else {
+        return Ok(None);
+    };
+    budget.spend()?;
+    if opens {
+        return closer_after(rope, at + 1, kind, budget);
+    }
+    let (open, close) = BRACKETS[kind];
+    let mut depth = 0usize;
+    let mut chars = rope.chars_at(at);
+    let mut i = at;
+    while let Some(ch) = chars.prev() {
+        budget.spend()?;
+        i -= 1;
+        if ch == close {
+            depth += 1;
+        } else if ch == open {
+            if depth == 0 {
+                return Ok(Some(i));
+            }
+            depth -= 1;
+        }
+    }
+    Ok(None)
+}
+
 /// The bracket matching the one at or just before `pos` (`()[]{}`), as
 /// (this bracket, its match) char indices. Naive about strings and
 /// comments; gives up after `limit` chars.
 pub fn matching_bracket(rope: &Rope, pos: usize, limit: usize) -> Option<(usize, usize)> {
-    const PAIRS: [(char, char); 3] = [('(', ')'), ('[', ']'), ('{', '}')];
-    let len = rope.len_chars();
-    let at = |i: usize| (i < len).then(|| rope.char(i));
-    // Prefer the bracket after the caret, then the one before it.
-    let candidates = [Some(pos), pos.checked_sub(1)];
-    for i in candidates.into_iter().flatten() {
-        let Some(c) = at(i) else { continue };
-        if let Some(&(open, close)) = PAIRS.iter().find(|(o, _)| *o == c) {
-            let mut depth = 0usize;
-            for (j, ch) in rope.chars_at(i).enumerate().take(limit) {
-                if ch == open {
-                    depth += 1;
-                } else if ch == close {
-                    depth -= 1;
-                    if depth == 0 {
-                        return Some((i, i + j));
-                    }
-                }
+    let at = bracket_at(rope, pos)?;
+    let mut budget = Budget {
+        left: limit,
+        cancelled: None,
+    };
+    let other = partner(rope, at, &mut budget).ok()??;
+    Some((at, other))
+}
+
+/// A bracket pair found for a caret.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct BracketPair {
+    pub open: usize,
+    pub close: usize,
+    /// The bracket the caret goes before: the partner of the one next to
+    /// it, or the closing one of the pair around it.
+    pub to: usize,
+}
+
+/// Why [`bracket_pairs`] found nothing to do.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum BracketStop {
+    /// A caret has no matching bracket.
+    NoPair,
+    /// The search looked at `limit` characters, or was cancelled.
+    Limit,
+}
+
+/// The pair around a caret with no bracket next to it: the nearest opening
+/// bracket before it whose closing one comes after it. An opening bracket
+/// that is never closed is not a pair and is passed over.
+fn pair_around(rope: &Rope, caret: usize, budget: &mut Budget) -> Result<BracketPair, BracketStop> {
+    let mut depth = [0usize; 3];
+    // Kinds with nothing left to close them after the caret.
+    let mut unclosed = [false; 3];
+    let mut chars = rope.chars_at(caret);
+    let mut i = caret;
+    while let Some(ch) = chars.prev() {
+        budget.spend()?;
+        i -= 1;
+        let Some((kind, opens)) = bracket(ch) else {
+            continue;
+        };
+        if !opens {
+            depth[kind] += 1;
+        } else if depth[kind] > 0 {
+            depth[kind] -= 1;
+        } else if !unclosed[kind] {
+            if let Some(close) = closer_after(rope, caret, kind, budget)? {
+                return Ok(BracketPair {
+                    open: i,
+                    close,
+                    to: close,
+                });
             }
-            return None;
-        }
-        if let Some(&(open, close)) = PAIRS.iter().find(|(_, c2)| *c2 == c) {
-            let mut depth = 0usize;
-            let mut chars = rope.chars_at(i + 1);
-            let mut j = i + 1;
-            for _ in 0..limit {
-                let Some(ch) = chars.prev() else { break };
-                j -= 1;
-                if ch == close {
-                    depth += 1;
-                } else if ch == open {
-                    depth -= 1;
-                    if depth == 0 {
-                        return Some((i, j));
-                    }
-                }
+            unclosed[kind] = true;
+            if unclosed == [true; 3] {
+                break;
             }
-            return None;
         }
     }
-    None
+    Err(BracketStop::NoPair)
+}
+
+/// The bracket pair of every caret, or why there is none: one caret without
+/// a pair leaves them all without. Looks at `limit` characters at most, all
+/// carets together, and takes what it looked at off `limit`. The bracket next to a caret is chosen and matched as by
+/// [`matching_bracket`], which the highlight uses.
+pub fn bracket_pairs(
+    rope: &Rope,
+    carets: &[usize],
+    limit: &mut usize,
+    cancelled: &AtomicBool,
+) -> Result<Vec<BracketPair>, BracketStop> {
+    let mut budget = Budget {
+        left: *limit,
+        cancelled: Some(cancelled),
+    };
+    let found = carets
+        .iter()
+        .map(|&caret| {
+            let caret = caret.min(rope.len_chars());
+            let Some(at) = bracket_at(rope, caret) else {
+                return pair_around(rope, caret, &mut budget);
+            };
+            let to = partner(rope, at, &mut budget)?.ok_or(BracketStop::NoPair)?;
+            Ok(BracketPair {
+                open: at.min(to),
+                close: at.max(to),
+                to,
+            })
+        })
+        .collect();
+    *limit = budget.left;
+    found
 }
 
 /// Backspace: delete each selection, or the grapheme before each cursor.
@@ -961,6 +1112,95 @@ mod tests {
             "unbalanced"
         );
         assert_eq!(matching_bracket(&rope, 1, 5), None, "limit");
+    }
+
+    fn pairs(text: &str, carets: &[usize]) -> Result<Vec<(usize, usize, usize)>, BracketStop> {
+        let rope = Rope::from_str(text);
+        let found = bracket_pairs(&rope, carets, &mut 1000, &AtomicBool::new(false))?;
+        Ok(found.iter().map(|p| (p.open, p.close, p.to)).collect())
+    }
+
+    #[test]
+    fn bracket_pairs_start_from_the_highlighted_bracket() {
+        // Every caret position of adjacent, empty, nested and broken text:
+        // where the highlight shows a pair, the command goes to its other
+        // bracket.
+        for text in ["(a)(b)", "()", "((x))", "a[{(}])", "(]", "x)(y", "\"(\" )"] {
+            let rope = Rope::from_str(text);
+            for caret in 0..=rope.len_chars() {
+                if let Some((this, other)) = matching_bracket(&rope, caret, 1000) {
+                    let expected = (this.min(other), this.max(other), other);
+                    assert_eq!(pairs(text, &[caret]), Ok(vec![expected]), "{text} {caret}");
+                }
+            }
+        }
+        assert_eq!(pairs("(a)(b)", &[0, 3]), Ok(vec![(0, 2, 2), (3, 5, 5)]));
+        // After the first pair, the bracket after the caret wins.
+        assert_eq!(pairs("(a)(b)", &[3]), Ok(vec![(3, 5, 5)]));
+        assert_eq!(pairs("(a)(b)", &[2]), Ok(vec![(0, 2, 0)]));
+        assert_eq!(pairs("()", &[1]), Ok(vec![(0, 1, 0)]));
+        // A second press returns: from before the target, back to before
+        // the first bracket.
+        assert_eq!(pairs("((x))", &[0]), Ok(vec![(0, 4, 4)]));
+        assert_eq!(pairs("((x))", &[4]), Ok(vec![(0, 4, 0)]));
+        // Strings and comments are not told apart, as in the highlight.
+        assert_eq!(pairs("\"(\" x)", &[1]), Ok(vec![(1, 5, 5)]));
+    }
+
+    #[test]
+    fn bracket_pairs_go_to_the_pair_around_the_caret() {
+        let text = "before {a(b[c]d)e} after";
+        assert_eq!(pairs(text, &[13]), Ok(vec![(11, 13, 11)]));
+        assert_eq!(pairs(text, &[15]), Ok(vec![(9, 15, 9)]));
+        assert_eq!(pairs("{ab [c] d}", &[2]), Ok(vec![(0, 9, 9)]));
+        assert_eq!(pairs("{ [c] xy }", &[7]), Ok(vec![(0, 9, 9)]));
+        assert_eq!(pairs(text, &[0]), Err(BracketStop::NoPair));
+        assert_eq!(pairs(text, &[24]), Err(BracketStop::NoPair));
+        // An opening bracket never closed is passed over; stray closing
+        // ones of another kind do not hide the pair around.
+        assert_eq!(pairs("{ ( xy }", &[5]), Ok(vec![(0, 7, 7)]));
+        assert_eq!(pairs("( ] xy )", &[5]), Ok(vec![(0, 7, 7)]));
+        assert_eq!(pairs("([ xy )]", &[4]), Ok(vec![(1, 7, 7)]));
+    }
+
+    #[test]
+    fn unmatched_brackets_have_no_pair() {
+        for (text, caret) in [
+            ("(]", 0),
+            ("(]", 1),
+            ("(]", 2),
+            (")", 0),
+            ("(", 1),
+            (")a(", 1),
+            ("a (broken", 6),
+            ("broken) a", 8),
+            ("] xy [", 3),
+            ("", 0),
+        ] {
+            assert_eq!(pairs(text, &[caret]), Err(BracketStop::NoPair), "{text}");
+        }
+        // One caret without a pair leaves them all without.
+        assert_eq!(pairs("() ab", &[0, 4]), Err(BracketStop::NoPair));
+    }
+
+    #[test]
+    fn bracket_pairs_share_one_limit_and_can_be_cancelled() {
+        let rope = Rope::from_str(&format!("({})", "x".repeat(10_000)));
+        let go = AtomicBool::new(false);
+        let run = |carets: &[usize], mut limit| {
+            bracket_pairs(&rope, carets, &mut limit, &go).map(|p| p.len())
+        };
+        assert_eq!(run(&[0], 10_002), Ok(1));
+        assert_eq!(run(&[0], 10_001), Err(BracketStop::Limit));
+        assert_eq!(run(&[0, 0], 30_000), Ok(2));
+        assert_eq!(run(&[0, 0], 15_000), Err(BracketStop::Limit));
+        assert_eq!(run(&[5_000], 30_000), Ok(1));
+        assert_eq!(run(&[5_000], 6_000), Err(BracketStop::Limit));
+        let mut left = 25_000;
+        assert!(bracket_pairs(&rope, &[0], &mut left, &go).is_ok());
+        assert_eq!(left, 25_000 - 10_002, "what was looked at is taken off");
+        go.store(true, Ordering::Relaxed);
+        assert_eq!(run(&[0], 20_000), Err(BracketStop::Limit));
     }
 
     #[test]
