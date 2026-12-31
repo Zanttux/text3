@@ -37,7 +37,10 @@ pub(super) struct Running {
     job: Job,
     tab: TabId,
     command: ExtCommand,
+    /// Its texts are with the job until it ends.
     input: RecipeInput,
+    /// The frame's time at the start, for the progress window.
+    since: f64,
 }
 
 pub(super) struct Code {
@@ -47,6 +50,12 @@ pub(super) struct Code {
     /// The widget that had the keyboard after the last frame of a run:
     /// egui takes the focus on Escape before anyone sees the key.
     focused: Option<egui::Id>,
+    /// The rows as listed in the palette or picker that is open, and which
+    /// opening that is: a later read does not move them under the
+    /// highlight.
+    rows: Option<(u32, Vec<ExtCommand>)>,
+    /// The opening that had no rows yet, as the first read was running.
+    waiting: Option<u32>,
     /// What one command may use; tests make it smaller.
     pub limits: Limits,
     /// Modules loaded so far.
@@ -59,6 +68,8 @@ impl Default for Code {
             job: None,
             strikes: HashMap::new(),
             focused: None,
+            rows: None,
+            waiting: None,
             limits: extcode::limits(),
             engines: Arc::default(),
         }
@@ -102,9 +113,36 @@ impl Shell {
         out
     }
 
+    /// The rows of the palette or picker being shown: the same ones until
+    /// it is opened again.
+    pub(super) fn extension_rows(&mut self) -> Vec<ExtCommand> {
+        let opening = self.palette.opening;
+        if let Some((_, rows)) = self.code.rows.as_ref().filter(|r| r.0 == opening) {
+            return rows.clone();
+        }
+        let rows = self.extension_commands();
+        if rows.is_empty() && self.ext.is_loading() {
+            self.code.waiting = Some(opening);
+            return rows;
+        }
+        // They come in above the recipes, which keep the highlight.
+        if self.code.waiting.take() == Some(opening) && !rows.is_empty() {
+            let recipes = self.recipe_list.as_ref().map_or(0, Vec::len);
+            self.palette.keep_tail(recipes);
+        }
+        self.code.rows = Some((opening, rows.clone()));
+        rows
+    }
+
+    /// Whether the package is still installed and on.
+    pub(super) fn extension_on(&self, package: &str) -> bool {
+        !self.settings.extensions_off.has(package)
+            && self.ext.packages.iter().any(|p| p.id == package)
+    }
+
     /// Tools › Extensions › Run Extension Command…: the commands alone.
     pub(super) fn extension_picker(&mut self, ctx: &egui::Context) {
-        let commands = self.extension_commands();
+        let commands = self.extension_rows();
         let can_run = self.enabled(MenuAction::RunExtensionCommand);
         let entries: Vec<Entry<usize>> = commands
             .iter()
@@ -133,7 +171,7 @@ impl Shell {
 
     /// Run `command` on the selections, or the whole document.
     pub(super) fn run_extension_command(&mut self, command: &ExtCommand) {
-        if !self.enabled(MenuAction::RunExtensionCommand) {
+        if !self.enabled(MenuAction::RunExtensionCommand) || !self.extension_on(&command.package) {
             return;
         }
         // A module sees UTF-8, and what it gives back must be savable.
@@ -141,6 +179,7 @@ impl Shell {
             self.editor().encoding(),
             TextEncoding::Utf8 | TextEncoding::Utf8Bom
         ) {
+            self.code.strikes.remove(&command.package);
             self.extension_failed(&command.label, "extension-reason-encoding", &[]);
             return;
         }
@@ -161,7 +200,7 @@ impl Shell {
             self.input_too_large(&command.label, limits.input_bytes);
             return;
         }
-        let Some(input) = self.editor().recipe_input() else {
+        let Some(mut input) = self.editor().recipe_input() else {
             return;
         };
         let id = self.ws.active().id;
@@ -172,7 +211,7 @@ impl Shell {
             listed: command.listed.clone(),
             command: command.number,
             halves: extcode::halves(self.editor().document().rope(), &input.ranges),
-            inputs: input.texts.clone(),
+            inputs: std::mem::take(&mut input.texts),
             whole: input.whole,
             language,
             ending: match self.editor().line_ending() {
@@ -191,6 +230,7 @@ impl Shell {
             tab: id,
             command: command.clone(),
             input,
+            since: self.ctx.input(|i| i.time),
         });
         self.code.focused = self.ctx.memory(|m| m.focused());
         self.ctx.request_repaint();
@@ -232,7 +272,15 @@ impl Shell {
         };
         // A revision is of one document only, reloads included.
         let tab = self.ws.active();
-        if tab.id != run.tab || tab.editor.document().revision() != run.input.revision {
+        let changed = tab.id != run.tab || tab.editor.document().revision() != run.input.revision;
+        if !self.extension_on(&run.command.package) {
+            run.job.cancel();
+            let name = run.command.label.clone();
+            self.code.job = None;
+            self.extension_cancelled(&name);
+            return;
+        }
+        if changed {
             run.job.cancel();
             let name = run.command.label.clone();
             self.code.job = None;
@@ -244,14 +292,16 @@ impl Shell {
                 return;
             };
             self.finish_extension(run, result);
-            if ctx.memory(|m| m.focused()).is_none() {
+            // A dialog keeps the keyboard.
+            if self.dialog.is_none() && ctx.memory(|m| m.focused()).is_none() {
                 self.focus_active();
             }
             ctx.request_repaint();
             return;
         }
         ctx.request_repaint_after(std::time::Duration::from_millis(50));
-        if run.job.show_progress() {
+        let after = text3_app::recipes::PROGRESS_AFTER;
+        if ctx.input(|i| i.time) - run.since >= after.as_secs_f64() {
             let name = run.command.label.clone();
             if self.running_window(ctx, "text3-extension-progress", &name, true)
                 && let Some(run) = &self.code.job
@@ -261,12 +311,12 @@ impl Shell {
             }
         } else {
             // Look again when the 300 ms are over.
-            ctx.request_repaint_after(text3_app::recipes::PROGRESS_AFTER);
+            ctx.request_repaint_after(after);
         }
         self.code.focused = ctx.memory(|m| m.focused());
     }
 
-    fn finish_extension(&mut self, run: Running, result: Result<Done, Failure>) {
+    fn finish_extension(&mut self, mut run: Running, result: Result<Done, Failure>) {
         let name = run.command.label.clone();
         let done = match result {
             Ok(done) => done,
@@ -276,7 +326,10 @@ impl Shell {
             }
         };
         self.code.strikes.remove(&run.command.package);
-        if done.after == run.input.texts {
+        run.input.texts = done.inputs;
+        if !self.result_fits(run.tab, run.input.revision) {
+            self.extension_stale(&name);
+        } else if done.after == run.input.texts {
             self.status = Some((self.t("tools-no-change", &[]), false));
         } else if done.preview {
             self.replace_preview = Some(ReplacePreview {
@@ -288,7 +341,7 @@ impl Shell {
                     after: done.after,
                     name,
                     steps: 0,
-                    command: true,
+                    command: Some(run.command.package),
                 }),
                 count: done.lines.len(),
                 lines: done.lines,
@@ -316,6 +369,10 @@ impl Shell {
         } else {
             self.extension_stale(name);
         }
+    }
+
+    pub(super) fn extension_cancelled(&mut self, name: &str) {
+        self.extension_failed(name, "extension-reason-cancelled", &[]);
     }
 
     pub(super) fn extension_stale(&mut self, name: &str) {
@@ -348,11 +405,17 @@ impl Shell {
     }
 
     fn extension_failure(&mut self, command: &ExtCommand, failure: Failure) {
+        // Any end but a limit hit ends the row of them; Cancel and a text
+        // that is too large say nothing about the package.
+        if !matches!(
+            failure,
+            Failure::Limit | Failure::Result | Failure::Input(_) | Failure::Cancelled
+        ) {
+            self.code.strikes.remove(&command.package);
+        }
         let name = &command.label;
         match failure {
             Failure::Message(message) => {
-                // The module answered: no limit was in the way.
-                self.code.strikes.remove(&command.package);
                 let msg = self.t(
                     "extension-command-message",
                     &[("name", name.clone().into()), ("message", message.into())],
@@ -373,8 +436,13 @@ impl Shell {
                 self.extension_failed(name, "extension-reason-changed", &[]);
                 self.refresh_extensions();
             }
-            Failure::Cancelled => self.extension_failed(name, "extension-reason-cancelled", &[]),
+            Failure::Cancelled => self.extension_cancelled(name),
         }
+    }
+
+    /// A package installed again or removed starts from no limit hits.
+    pub(super) fn forget_strikes(&mut self, package: &str) {
+        self.code.strikes.remove(package);
     }
 
     /// The third limit hit in a row turns the package off, as its check box

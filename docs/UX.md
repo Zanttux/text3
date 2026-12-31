@@ -228,6 +228,8 @@ Only in builds with `extension-code` (not released).
 - One run at a time, recipes included. After 300 ms the progress window of
   recipes, announced; editing goes on. Esc or Cancel stops it, also with
   the keyboard in the editor. A change of the text or tab stops it.
+- A result that ends behind a question (save, revert, encoding) changes
+  nothing. The rows of an open palette or picker do not move.
 - Errors are one line in the status bar. A module's own message is said as
   the module's.
 - Rows are disabled for read-only documents and the log viewer. A file

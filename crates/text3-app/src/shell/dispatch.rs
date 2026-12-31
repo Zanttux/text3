@@ -208,9 +208,6 @@ impl Shell {
             }
     }
 
-    /// Whether a text field other than the editor has keyboard focus. The
-    /// CSV grid's own focus (not its cell editor) counts as the editor, so
-    /// undo and redo reach the document.
     /// A command of an extension is running (#1211): no run of another, or
     /// of a recipe, meanwhile.
     #[cfg(not(feature = "extension-code"))]
@@ -218,6 +215,9 @@ impl Shell {
         false
     }
 
+    /// Whether a text field other than the editor has keyboard focus. The
+    /// CSV grid's own focus (not its cell editor) counts as the editor, so
+    /// undo and redo reach the document.
     pub(super) fn text_field_focused(&self, ctx: &egui::Context) -> bool {
         let active = self.ws.active().id;
         let editor = self.views.get(&active).and_then(|v| v.widget_id);

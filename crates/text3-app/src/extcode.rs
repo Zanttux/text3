@@ -155,6 +155,8 @@ pub struct Request {
 pub struct Done {
     /// The new text of each input.
     pub after: Vec<String>,
+    /// [`Request::inputs`] handed back, not copied.
+    pub inputs: Vec<String>,
     /// The result is to be shown before it is applied.
     pub preview: bool,
     /// For the preview panel (empty without one).
@@ -269,6 +271,7 @@ fn run(request: &Request, cancel: &Cancel) -> Result<Done, Failure> {
     };
     Ok(Done {
         after,
+        inputs: Vec::new(),
         preview,
         lines,
     })
@@ -277,14 +280,20 @@ fn run(request: &Request, cancel: &Cancel) -> Result<Done, Failure> {
 /// A command running on its own thread.
 #[derive(Debug)]
 pub struct Job {
-    started: Instant,
     cancel: Cancel,
     rx: Receiver<Result<Done, Failure>>,
 }
 
 impl Job {
     pub fn start(request: Request) -> Job {
-        Self::on_thread(move |cancel| run(&request, cancel))
+        Self::on_thread(move |cancel| {
+            let mut request = request;
+            let done = run(&request, cancel)?;
+            Ok(Done {
+                inputs: std::mem::take(&mut request.inputs),
+                ..done
+            })
+        })
     }
 
     /// `work` on the job's thread. A panic in it, or a thread that cannot
@@ -301,22 +310,13 @@ impl Job {
                     catch_unwind(AssertUnwindSafe(|| work(&flag))).unwrap_or(Err(Failure::Code));
                 let _ = tx.send(done);
             });
-        Job {
-            started: Instant::now(),
-            cancel,
-            rx,
-        }
+        Job { cancel, rx }
     }
 
     /// End the run. [`Self::poll`] says so at once, also while the module
     /// is loading, which cannot be stopped: that result is dropped.
     pub fn cancel(&self) {
         self.cancel.cancel();
-    }
-
-    /// Progress and Cancel are shown from this moment on.
-    pub fn show_progress(&self) -> bool {
-        self.started.elapsed() >= recipes::PROGRESS_AFTER
     }
 
     /// The result, once there is one.

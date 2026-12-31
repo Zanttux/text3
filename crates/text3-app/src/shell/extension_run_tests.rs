@@ -576,9 +576,17 @@ fn progress_shows_after_a_while_is_announced_and_cancel_ends_it() {
     w.start("Loop");
     let name = w.command("Loop").label;
     let running = w.says("recipe-running", &[("name", &name)]);
+    // The wait is told by the clock egui is given, however long a frame
+    // takes on this machine: each tick is 50 ms of it.
+    std::thread::sleep(text3_app::recipes::PROGRESS_AFTER * 2);
+    for _ in 0..3 {
+        w.tick();
+        assert!(w.labelled(&running).is_none(), "not at once");
+    }
+    w.time += 0.3;
     w.tick();
-    assert!(w.labelled(&running).is_none(), "not at once");
-    w.until(|w| w.labelled("Cancel").is_some());
+    w.tick();
+    assert!(w.labelled("Cancel").is_some(), "after 300 ms");
     let node = &w.labelled(&running).unwrap().1;
     assert_eq!(node.live(), Some(Live::Polite));
     w.click("Cancel");
@@ -808,4 +816,183 @@ fn the_dialog_and_settings_say_what_the_code_gets() {
         lines[0]
     );
     assert_eq!(lines[1], "Commands: “Shout”, “Whisper”");
+}
+
+#[test]
+fn a_run_that_ends_behind_a_dialog_changes_nothing() {
+    for (action, selected) in [
+        (MenuAction::CloseTab, true),
+        (MenuAction::CloseTab, false),
+        (MenuAction::Revert, true),
+    ] {
+        let mut w = Win::new("", SHOUT);
+        w.open("a.txt", b"ab");
+        w.s.editor_mut().select(2..2);
+        w.s.editor_mut().execute(Command::Insert("c".into()));
+        w.s.editor_mut().select(0..if selected { 2 } else { 0 });
+        w.start("Shout");
+        let ctx = w.ctx.clone();
+        w.s.dispatch(action, &ctx);
+        assert!(w.s.dialog.is_some(), "{action:?}");
+        w.until(|w| !w.s.extension_running());
+        assert_eq!(w.text(), "abc", "{action:?}");
+        assert!(w.s.replace_preview.is_none(), "{action:?} {selected}");
+        let name = w.command("Shout").label;
+        assert_eq!(
+            w.status(),
+            w.says("extension-command-stale", &[("name", &name)]),
+            "{action:?} {selected}"
+        );
+        assert!(w.s.dialog.is_some(), "the question stays");
+    }
+}
+
+#[test]
+fn any_other_end_stops_a_row_of_limit_hits() {
+    let both: &[(&str, &str, &str, &[&str])] = &[
+        ("demo", "Demo", PICKY, &["Pick"]),
+        ("other", "Other", UP, &["Shout"]),
+    ];
+    let hit = |w: &mut Win, name: &str| {
+        w.s.code.limits.fuel = 1;
+        w.run(name);
+        w.s.code.limits = text3_app::extcode::limits();
+    };
+    let off = |w: &Win, id: &str| w.s.settings.extensions_off.has(id);
+    // A trap in between.
+    let mut w = Win::new("!a", both);
+    w.select(std::slice::from_ref(&(0..2)));
+    hit(&mut w, "Pick");
+    hit(&mut w, "Pick");
+    w.run("Pick");
+    assert_eq!(w.status(), w.failed("Pick", "extension-reason-code"));
+    hit(&mut w, "Pick");
+    assert!(!off(&w, "demo"));
+    // Two packages are counted apart.
+    hit(&mut w, "Shout");
+    hit(&mut w, "Shout");
+    assert!(!off(&w, "demo") && !off(&w, "other"));
+    hit(&mut w, "Shout");
+    assert!(off(&w, "other") && !off(&w, "demo"));
+    hit(&mut w, "Pick");
+    // Installing it again starts from nothing.
+    let source = w.dir.path().join("source");
+    let installed = install(&source, "demo", "Demo", UP, &["Pick"]);
+    w.s.start_install(text3_app::extinstall::Source::Folder(installed));
+    w.until(|w| w.s.dialog.is_some());
+    w.s.dialog = None;
+    w.s.finish_install();
+    w.until(|w| w.s.install.is_none() && !w.s.ext.is_loading());
+    hit(&mut w, "Pick");
+    assert!(!off(&w, "demo"), "two before, one after");
+}
+
+#[test]
+fn a_package_turned_off_or_removed_during_a_run_changes_nothing() {
+    let loops: &[(&str, &str, &str, &[&str])] = &[("demo", "Demo", LOOP, &["Loop"])];
+    for change in ["off", "all off", "removed"] {
+        let mut w = Win::new("abc", loops);
+        w.endless();
+        w.start("Loop");
+        let failed = w.failed("Loop", "extension-reason-cancelled");
+        w.tick();
+        assert!(w.s.extension_running(), "{change}");
+        match change {
+            "off" => {
+                w.s.settings.extensions_off.ids.insert("demo".into());
+            }
+            "all off" => w.s.settings.extensions_off.all = true,
+            _ => {
+                std::fs::remove_dir_all(w.config().join("extensions/demo")).unwrap();
+                w.s.read_extensions(true);
+                w.until(|w| !w.s.ext.is_loading());
+            }
+        }
+        w.tick();
+        assert!(!w.s.extension_running(), "{change}");
+        assert_eq!(w.status(), failed, "{change}");
+        assert_eq!(w.text(), "abc");
+    }
+    // Also from the preview.
+    let mut w = Win::new("abc", SHOUT);
+    w.run("Shout");
+    let failed = w.failed("Shout", "extension-reason-cancelled");
+    w.s.settings.extensions_off.ids.insert("demo".into());
+    w.tick();
+    w.click("Apply");
+    assert_eq!(w.text(), "abc");
+    assert_eq!(w.status(), failed);
+}
+
+#[test]
+fn the_highlighted_command_stays_when_the_list_changes() {
+    let (aa, bb, cc) = (giving("\0AA"), giving("\0BB"), giving("\0CC"));
+    let two: &[(&str, &str, &str, &[&str])] =
+        &[("b", "Bee", &bb, &["Run"]), ("c", "Cee", &cc, &["Run"])];
+    for picker in [true, false] {
+        let mut w = Win::new("x", two);
+        w.select(std::slice::from_ref(&(0..1)));
+        let ctx = w.ctx.clone();
+        let action = if picker {
+            MenuAction::RunExtensionCommand
+        } else {
+            MenuAction::CommandPalette
+        };
+        w.s.dispatch(action, &ctx);
+        w.tick();
+        if !picker {
+            w.send(vec![Event::Text("extension".into())]);
+        }
+        w.tick();
+        w.key(Key::ArrowDown, Modifiers::NONE);
+        install(&w.config(), "a", "Aye", &aa, &["Run"]);
+        w.s.read_extensions(true);
+        w.until(|w| !w.s.ext.is_loading());
+        w.tick();
+        w.key(Key::Enter, Modifiers::NONE);
+        w.until(|w| !w.s.extension_running());
+        w.tick();
+        assert_eq!(w.text(), "CC", "picker {picker}");
+        // Opened again, the new one is listed.
+        w.s.dispatch(action, &ctx);
+        w.tick();
+        w.tick();
+        if picker {
+            assert!(w.labelled("Extension “Aye”: Run").is_some());
+        }
+    }
+}
+
+#[test]
+fn a_whole_document_applied_from_the_preview_is_saved_as_it_was_but_for_the_change() {
+    let cases: &[(&str, &[u8], &[u8])] = &[
+        ("crlf", b"ab\r\ncd\r\n", b"AB\r\nCD\r\n"),
+        ("bom", b"\xef\xbb\xbfab\ncd\n", b"\xef\xbb\xbfAB\nCD\n"),
+    ];
+    let mut w = Win::new("", SHOUT);
+    for (name, before, after) in cases {
+        let path = w.open(&format!("{name}.txt"), before);
+        w.run("Shout");
+        w.tick();
+        w.click("Apply");
+        assert_eq!(w.saved(&path), *after, "{name}");
+    }
+}
+
+#[test]
+fn several_selections_that_cut_a_crlf_are_one_undo_step() {
+    let mut w = Win::new("", SHOUT);
+    let before = b"ab\r\ncd\r\nef\r\n";
+    let path = w.open("a.txt", before);
+    // Up to the middle of one break, and from the middle of the next.
+    w.select(&[1..3, 7..9]);
+    let text = w.text();
+    w.run("Shout");
+    let after = w.text();
+    assert_eq!(after, "aB\r\ncd\r\nEf\r\n");
+    w.undo();
+    assert_eq!(w.text(), text);
+    w.redo();
+    assert_eq!(w.text(), after);
+    assert_eq!(w.saved(&path), after.as_bytes());
 }

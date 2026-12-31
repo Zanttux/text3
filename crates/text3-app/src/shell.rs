@@ -2798,7 +2798,7 @@ impl eframe::App for Shell {
                 .collect();
             // Built-in commands come first: they win a tie of names.
             #[cfg(feature = "extension-code")]
-            let commands = self.extension_commands();
+            let commands = self.extension_rows();
             #[cfg(feature = "extension-code")]
             {
                 let can_run = self.enabled(MenuAction::RunExtensionCommand);

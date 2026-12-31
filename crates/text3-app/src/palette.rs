@@ -63,6 +63,8 @@ pub struct Entry<T = MenuAction> {
 pub struct Palette {
     pub open: bool,
     pub mode: Mode,
+    /// Counts [`Self::open`], so that a list can be kept for one opening.
+    pub opening: u32,
     query: String,
     selected: usize,
     /// The entry highlighted when last shown, and how many entries there
@@ -112,6 +114,7 @@ pub fn centred_offset(row: usize, step: f32, view: f32) -> f32 {
 impl Palette {
     pub fn open(&mut self, mode: Mode) {
         self.open = true;
+        self.opening = self.opening.wrapping_add(1);
         self.mode = mode;
         self.scroll_reset = true;
         self.query.clear();

@@ -305,6 +305,8 @@ impl Shell {
             return;
         };
         let name = package_text(&p.meta.manifest.name);
+        #[cfg(feature = "extension-code")]
+        self.forget_strikes(&p.id);
         // Turned off earlier and then deleted by hand: a new one is on.
         if p.installed == Installed::Nothing && self.settings.extensions_off.ids.remove(&p.id) {
             self.save_settings();

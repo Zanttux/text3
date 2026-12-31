@@ -449,8 +449,15 @@ on; without it the app has no engine, no command rows and no menu item.
 - A result counts only for the revision it was made from and the tab that
   was active; a change of either cancels the run. A changed selection is
   found when the result is applied, and nothing is changed then.
-- Three limit hits in a row turn the package off with its check box. The
-  count is per session.
+- A result that arrives while a dialog, the quit wait or the encoding
+  picker is open changes nothing and is said as stale (#1212).
+- Turning the package off or removing it cancels its run, and an open
+  preview of it applies nothing.
+- The rows of an open palette or picker do not change; a later read of the
+  packages shows at the next opening.
+- Three limit hits in a row turn the package off with its check box. Any
+  other end but Cancel and a too large input starts the count again, as
+  does installing or removing the package. The count is per session.
 
 ### Before the feature can be on by default
 - `scripts/sbom.py` and `scripts/third-party-notices.py` read the default

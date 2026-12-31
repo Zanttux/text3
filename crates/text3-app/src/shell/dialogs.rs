@@ -443,8 +443,8 @@ impl Shell {
             Some(r) => {
                 #[cfg(feature = "extension-code")]
                 let confirm = match r.command {
-                    true => "button-apply",
-                    false => "recipe-preview-confirm",
+                    Some(_) => "button-apply",
+                    None => "recipe-preview-confirm",
                 };
                 #[cfg(not(feature = "extension-code"))]
                 let confirm = "recipe-preview-confirm";
@@ -545,7 +545,7 @@ impl Shell {
             self.ws.active().id == pv.tab && self.editor().document().revision() == pv.revision;
         if !fresh {
             #[cfg(feature = "extension-code")]
-            if let Some(r) = pv.recipe.as_ref().filter(|r| r.command) {
+            if let Some(r) = pv.recipe.as_ref().filter(|r| r.command.is_some()) {
                 self.extension_stale(&r.name);
                 return;
             }
@@ -553,8 +553,15 @@ impl Shell {
             return;
         }
         #[cfg(feature = "extension-code")]
-        if let Some(r) = pv.recipe.as_ref().filter(|r| r.command) {
-            self.apply_extension_result(&r.input, r.after.clone(), &r.name);
+        if let Some(r) = &pv.recipe
+            && let Some(package) = &r.command
+        {
+            // Turned off or removed while the preview was open.
+            if self.extension_on(package) {
+                self.apply_extension_result(&r.input, r.after.clone(), &r.name);
+            } else {
+                self.extension_cancelled(&r.name);
+            }
             return;
         }
         if let Some(r) = pv.recipe {

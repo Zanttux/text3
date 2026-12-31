@@ -355,3 +355,14 @@ fn nothing_else_loads_a_module() {
     );
     assert_eq!(found, ["extcode.rs"]);
 }
+
+/// Up to 16 MB of text is not copied again to hand it back.
+#[test]
+fn the_texts_given_come_back_without_a_copy() {
+    let f = Fixture::new(UP);
+    let request = f.request(&["abc"]);
+    let at = request.inputs[0].as_ptr();
+    let done = ran(request).unwrap();
+    assert_eq!(done.inputs, ["abc"]);
+    assert_eq!(done.inputs[0].as_ptr(), at);
+}

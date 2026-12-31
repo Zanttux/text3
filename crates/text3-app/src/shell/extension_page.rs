@@ -326,6 +326,8 @@ impl Shell {
                 let next = at.and_then(|k| ids.get(k + 1).or_else(|| ids.get(k.checked_sub(1)?)));
                 self.ext.focus = Some(next.map(|i| (*i).clone()));
                 self.ext.packages.retain(|p| p.id != id);
+                #[cfg(feature = "extension-code")]
+                self.forget_strikes(id);
                 self.ext.broken.retain(|b| b.package != id);
                 if self.settings.extensions_off.ids.remove(id) {
                     self.save_settings();

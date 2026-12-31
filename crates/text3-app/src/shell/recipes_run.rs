@@ -57,7 +57,7 @@ pub(super) struct Pending {
     pub steps: usize,
     /// The result of an extension's command, not of a recipe (#1211).
     #[cfg(feature = "extension-code")]
-    pub command: bool,
+    pub command: Option<String>,
 }
 
 impl Shell {
@@ -578,7 +578,7 @@ impl Shell {
                     name: run.name,
                     steps,
                     #[cfg(feature = "extension-code")]
-                    command: false,
+                    command: None,
                 }),
                 count: lines.len(),
                 lines,
