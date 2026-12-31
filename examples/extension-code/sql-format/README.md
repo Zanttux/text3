@@ -77,9 +77,8 @@ differ is kept whole, its indent and line break included. A reading that
 leaves something open at the end of the text is dropped, as no query of its
 dialect; if none is left, the text is refused. In addition:
 
-- After a `#`, `--`, `//` or `\` on a line no line break is added, and after
-  `#`, `--` and `//` none is removed: whatever a reading takes for a comment
-  stays the same. (A `\` before a quote does not count.)
+- After a `#`, `--` or `//` on a line no line break is added or removed:
+  whatever a reading takes for a comment stays the same.
 - Nothing is put between two pieces that any reading takes for one.
 
 So `select * from #tmp where a = 1`, a line with `serial#`, `--1` or
