@@ -1202,12 +1202,14 @@ mod tests {
     }
 
     /// Text that opens or closes injections.
-    const INJECTING: [&str; 16] = [
+    const INJECTING: [&str; 18] = [
         "```",
         "```rust\n",
         "\n```\n",
         "```py\n",
         "<script>",
+        "<script lang=\"ts\">",
+        " lang=\"ts\"",
         "</script>",
         "<style>",
         "<?php ",

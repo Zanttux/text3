@@ -34,6 +34,29 @@ static PHP_INJECTIONS: std::sync::LazyLock<String> = std::sync::LazyLock::new(||
     )
 });
 
+/// HTML's injections, and scripts whose tag names TypeScript, as in Vue's
+/// files (`<script setup lang="ts">`, #1172). That rule comes first, so it
+/// goes before the one for every script.
+static HTML_INJECTIONS: std::sync::LazyLock<String> = std::sync::LazyLock::new(|| {
+    format!(
+        "{}{}",
+        r#"
+(script_element
+  (start_tag
+    (attribute
+      (attribute_name) @_name
+      [
+        (attribute_value) @injection.language
+        (quoted_attribute_value (attribute_value) @injection.language)
+      ]))
+  (raw_text) @injection.content
+  (#eq? @_name "lang")
+  (#any-of? @injection.language "ts" "tsx" "typescript"))
+"#,
+        tree_sitter_html::INJECTIONS_QUERY
+    )
+});
+
 /// The injection name the Markdown block grammar gives inline content.
 const MARKDOWN_INLINE: &str = "markdown_inline";
 
@@ -225,7 +248,7 @@ impl Lang {
             "cc" | "cpp" | "cxx" | "c++" | "hh" | "hpp" | "hxx" | "h++" | "ino" => Lang::Cpp,
             "cs" | "csx" => Lang::CSharp,
             "go" => Lang::Go,
-            "html" | "htm" | "xhtml" => Lang::Html,
+            "html" | "htm" | "xhtml" | "vue" => Lang::Html,
             "java" => Lang::Java,
             "lua" | "luau" | "rockspec" => Lang::Lua,
             "md" | "markdown" | "mdown" | "mkd" => Lang::Markdown,
@@ -268,7 +291,7 @@ impl Lang {
     /// Tree-sitter injection query: where other languages are embedded.
     fn injections_query(self) -> &'static str {
         match self {
-            Lang::Html => tree_sitter_html::INJECTIONS_QUERY,
+            Lang::Html => HTML_INJECTIONS.as_str(),
             Lang::JavaScript => tree_sitter_javascript::INJECTIONS_QUERY,
             Lang::Markdown => MARKDOWN_INJECTIONS.as_str(),
             Lang::Php => PHP_INJECTIONS.as_str(),
@@ -335,7 +358,7 @@ impl Lang {
             "cs" | "csharp" | "c#" => Lang::CSharp,
             "css" => Lang::Css,
             "go" | "golang" => Lang::Go,
-            "html" | "htm" | "xhtml" => Lang::Html,
+            "html" | "htm" | "xhtml" | "vue" => Lang::Html,
             "java" => Lang::Java,
             "lua" | "luau" => Lang::Lua,
             "md" | "markdown" => Lang::Markdown,
@@ -1415,6 +1438,57 @@ mod tests {
         );
         assert_eq!(at("42"), Some(Style::Number));
         assert!(at("color").is_some(), "CSS inside <style>");
+    }
+
+    /// `.vue` files are HTML whose script names its language (#1172).
+    #[test]
+    fn a_script_is_read_in_the_language_its_tag_names() {
+        assert_eq!(Lang::from_path(Path::new("src/App.vue")), Some(Lang::Html));
+        let mut h = Highlighter::new();
+        let mut style = |tag: &str, needle: &str| {
+            let src = format!("<b>it's</b>\n{tag}\ninterface A {{ b?: number }}\n</script>\n");
+            let spans = h.highlight(Lang::Html, src.as_bytes(), None).unwrap();
+            let i = src.find(needle).unwrap();
+            spans.iter().find(|s| s.range.contains(&i)).map(|s| s.style)
+        };
+        for tag in [
+            "<script lang=\"ts\">",
+            "<script setup lang='ts'>",
+            "<script lang=ts setup>",
+            "<script setup lang=\"tsx\">",
+            "<script lang=\"typescript\" generic=\"T\">",
+        ] {
+            assert_eq!(style(tag, "interface"), Some(Style::Keyword), "{tag}");
+            assert_eq!(style(tag, "number"), Some(Style::Type), "{tag}");
+        }
+        for tag in [
+            "<script>",
+            "<script lang=\"js\">",
+            "<script lang=\"rust\">",
+            "<script type=\"ts\">",
+            "<script data-lang=\"ts\">",
+        ] {
+            assert_eq!(style(tag, "interface"), None, "{tag}");
+        }
+    }
+
+    /// The two rules for a script do not both read it.
+    #[test]
+    fn a_typescript_script_is_read_once() {
+        let src = "<script lang=\"ts\">\nconst a: A<B> = c as D\n</script>";
+        let ts = "\nconst a: A<B> = c as D\n";
+        let mut h = Highlighter::new();
+        let html = h.highlight(Lang::Html, src.as_bytes(), None).unwrap();
+        let own = h.highlight(Lang::TypeScript, ts.as_bytes(), None).unwrap();
+        let from = src.find(ts).unwrap();
+        let inside = html
+            .iter()
+            .filter(|s| s.range.start >= from && s.range.end <= from + ts.len());
+        let inside: Vec<_> = inside
+            .map(|s| (s.range.start - from..s.range.end - from, s.style))
+            .collect();
+        let own: Vec<_> = own.iter().map(|s| (s.range.clone(), s.style)).collect();
+        assert_eq!(inside, own);
     }
 
     #[test]

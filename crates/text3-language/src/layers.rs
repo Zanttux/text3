@@ -1539,10 +1539,18 @@ impl Ctx<'_> {
         }
         // Layers of the injections found: an old layer of the same
         // injection is updated, others are built.
+        // Of several rules for the same text, the first with a language we
+        // know wins.
+        found.sort_by_key(|f| (f.content.start, f.content.end, f.pattern));
+        let mut last = None;
         for f in found {
+            if last.as_ref() == Some(&f.content) {
+                continue;
+            }
             let Some((grammar, sub)) = self.hl.resolve(&f.language) else {
                 continue;
             };
+            last = Some(f.content.clone());
             let reuse = edit.and_then(|e| {
                 dropped.iter().position(|d| {
                     d.pattern == f.pattern
