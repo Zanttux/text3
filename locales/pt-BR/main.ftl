@@ -1186,6 +1186,7 @@ extension-command-done = { $name } concluído.
 extension-command-failed = { $name } não foi executado: { $reason }. Seu texto não foi alterado.
 extension-command-message = { $name } não alterou nada. Mensagem da extensão: { $message }
 extension-command-stale = A aba ou o texto mudou enquanto { $name } era executado. Seu texto não foi alterado.
+extension-command-dialog = Havia uma caixa de diálogo aberta quando { $name } terminou. Seu texto não foi alterado.
 extension-reason-limit = precisa de mais tempo ou memória do que uma extensão pode usar
 extension-reason-input = o texto é maior que { $max } MB
 extension-reason-result = o resultado é grande demais
@@ -1193,6 +1194,7 @@ extension-reason-code = não foi possível executar o código
 extension-reason-changed = os arquivos mudaram; escolha novamente
 extension-reason-encoding = este arquivo não está em UTF-8
 extension-reason-cancelled = foi cancelado
+extension-reason-gone = a extensão foi desativada ou removida
 extension-turned-off = A extensão “{ $name }” foi desativada após atingir um limite três vezes. Você pode ativá-la em Configurações › Extensões.
 extension-install-code = Contém código: { $count ->
         [one] 1 comando de texto

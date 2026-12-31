@@ -843,7 +843,7 @@ fn a_run_that_ends_behind_a_dialog_changes_nothing() {
         let name = w.command("Shout").label;
         assert_eq!(
             w.status(),
-            w.says("extension-command-stale", &[("name", &name)]),
+            w.says("extension-command-dialog", &[("name", &name)]),
             "{action:?} {selected}"
         );
         assert!(w.s.dialog.is_some(), "the question stays");
@@ -1001,4 +1001,80 @@ fn several_selections_that_cut_a_crlf_are_one_undo_step() {
     w.redo();
     assert_eq!(w.text(), after);
     assert_eq!(w.saved(&path), after.as_bytes());
+}
+
+#[test]
+fn a_row_of_a_package_gone_since_it_was_listed_says_so_and_runs_nothing() {
+    for picker in [true, false] {
+        for change in ["off", "all off", "removed"] {
+            let case = format!("{change}, picker {picker}");
+            let mut w = Win::new("abc", SHOUT);
+            let name = w.command("Shout").label;
+            let ctx = w.ctx.clone();
+            let action = if picker {
+                MenuAction::RunExtensionCommand
+            } else {
+                MenuAction::CommandPalette
+            };
+            w.s.dispatch(action, &ctx);
+            w.tick();
+            if !picker {
+                w.send(vec![Event::Text("extension".into())]);
+            }
+            w.tick();
+            assert!(w.labelled(&name).is_some(), "{case}: listed");
+            match change {
+                "off" => {
+                    w.s.settings.extensions_off.ids.insert("demo".into());
+                }
+                "all off" => w.s.settings.extensions_off.all = true,
+                _ => {
+                    std::fs::remove_dir_all(w.config().join("extensions/demo")).unwrap();
+                    w.s.read_extensions(true);
+                    w.until(|w| !w.s.ext.is_loading());
+                }
+            }
+            w.tick();
+            w.key(Key::Enter, Modifiers::NONE);
+            assert!(!w.s.palette.open, "{case}: the row was picked");
+            assert!(!w.s.extension_running(), "{case}");
+            let reason = w.says("extension-reason-gone", &[]);
+            let failed = w.says(
+                "extension-command-failed",
+                &[("name", &name), ("reason", &reason)],
+            );
+            assert_eq!(w.status(), failed, "{case}");
+            assert_eq!(w.engines(), 0, "{case}");
+            assert_eq!(w.text(), "abc", "{case}");
+        }
+    }
+}
+
+#[test]
+fn a_result_behind_an_error_link_or_update_dialog_says_a_dialog_was_open() {
+    let dialogs = [
+        Dialog::Error("no".into()),
+        Dialog::OpenLink("https://example.org/".into()),
+        Dialog::Update(FoundUpdate::Release(
+            "9.0.0".into(),
+            "https://example.org/".into(),
+        )),
+    ];
+    for dialog in dialogs {
+        let case = format!("{dialog:?}");
+        let mut w = Win::new("abc", SHOUT);
+        w.start("Shout");
+        // Before the frame that could take the result.
+        w.s.dialog = Some(dialog);
+        w.until(|w| !w.s.extension_running());
+        let name = w.command("Shout").label;
+        assert_eq!(
+            w.status(),
+            w.says("extension-command-dialog", &[("name", &name)]),
+            "{case}"
+        );
+        assert_eq!(w.text(), "abc", "{case}");
+        assert!(w.s.replace_preview.is_none(), "{case}");
+        assert!(w.s.dialog.is_some(), "{case}: the dialog stays");
+    }
 }

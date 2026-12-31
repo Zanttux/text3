@@ -201,7 +201,8 @@ def main():
     shutil.copytree(os.path.join(MSIX, "Assets"), os.path.join(stage, "Assets"))
     for d in DOCS:
         shutil.copy2(os.path.join(ROOT, d), os.path.join(stage, d))
-    run(sys.executable, "scripts/third-party-notices.py", os.path.join(stage, "THIRD_PARTY_NOTICES.md"))
+    notices = os.path.join(stage, "THIRD_PARTY_NOTICES.md")
+    run(sys.executable, "scripts/third-party-notices.py", notices, "--features", "store")
     with open(os.path.join(stage, "AppxManifest.xml"), "w", encoding="utf-8") as f:
         f.write(manifest(ident, publisher, display, ver4, arch))
 

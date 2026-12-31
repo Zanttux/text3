@@ -3,10 +3,12 @@
 
 Lists every crate linked into Text³ (normal dependencies of the app,
 text3-app, for the given target or all platforms) with its version, license
-expression, Package URL and the Cargo.lock checksum. Uses only
-`cargo metadata` and Cargo.lock; no network access, no extra tools.
+expression, Package URL and the Cargo.lock checksum. Name the app's Cargo
+features the binary is built with: an optional crate is listed only then.
+Uses only `cargo metadata` and Cargo.lock; no network access, no extra
+tools.
 
-Usage: scripts/sbom.py OUTPUT [--target TRIPLE]
+Usage: scripts/sbom.py OUTPUT [--target TRIPLE] [--features LIST]
 """
 
 import json
@@ -20,8 +22,12 @@ from datetime import datetime, timezone
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 
 
-def metadata(target):
+def metadata(target, features=""):
+    """`features`: the app's, as given to `cargo build -p text3-app`."""
     cmd = ["cargo", "metadata", "--format-version", "1", "--locked"]
+    names = features.replace(",", " ").split()
+    if names:
+        cmd += ["--features", ",".join(f"text3-app/{n}" for n in names)]
     if target:
         cmd += ["--filter-platform", target]
     out = subprocess.run(cmd, check=True, capture_output=True, text=True, cwd=ROOT)
@@ -84,7 +90,8 @@ def main() -> int:
         return 2
     out_path = args[0]
     target = args[args.index("--target") + 1] if "--target" in args else None
-    meta = metadata(target)
+    features = args[args.index("--features") + 1] if "--features" in args else ""
+    meta = metadata(target, features)
     packages = {p["id"]: p for p in meta["packages"]}
     members = set(meta["workspace_members"])
     ids = linked(meta)

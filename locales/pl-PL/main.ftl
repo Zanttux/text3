@@ -1215,6 +1215,7 @@ extension-command-done = { $name } – zakończono.
 extension-command-failed = { $name } – nie uruchomiono: { $reason }. Twój tekst nie został zmieniony.
 extension-command-message = { $name } – bez zmian. Komunikat rozszerzenia: { $message }
 extension-command-stale = Karta lub tekst zmieniły się podczas działania polecenia { $name }. Twój tekst nie został zmieniony.
+extension-command-dialog = Gdy polecenie { $name } się zakończyło, otwarte było okno dialogowe. Twój tekst nie został zmieniony.
 extension-reason-limit = potrzebuje więcej czasu lub pamięci, niż może użyć rozszerzenie
 extension-reason-input = tekst jest większy niż { $max } MB
 extension-reason-result = wynik jest zbyt duży
@@ -1222,6 +1223,7 @@ extension-reason-code = nie udało się uruchomić kodu
 extension-reason-changed = pliki się zmieniły; wybierz polecenie ponownie
 extension-reason-encoding = ten plik nie jest w UTF-8
 extension-reason-cancelled = zostało anulowane
+extension-reason-gone = rozszerzenie zostało wyłączone lub usunięte
 extension-turned-off = Rozszerzenie „{ $name }” wyłączono po trzykrotnym osiągnięciu limitu. Możesz je włączyć w Ustawienia › Rozszerzenia.
 extension-install-code = Zawiera kod: { $count ->
         [one] 1 polecenie tekstowe

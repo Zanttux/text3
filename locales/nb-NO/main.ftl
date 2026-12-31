@@ -1161,6 +1161,7 @@ extension-command-done = { $name } er ferdig.
 extension-command-failed = { $name } ble ikke kjørt: { $reason }. Teksten din ble ikke endret.
 extension-command-message = { $name } endret ingenting. Melding fra utvidelsen: { $message }
 extension-command-stale = Fanen eller teksten ble endret mens { $name } kjørte. Teksten din ble ikke endret.
+extension-command-dialog = En dialogrute var åpen da { $name } ble ferdig. Teksten din ble ikke endret.
 extension-reason-limit = den trenger mer tid eller minne enn en utvidelse kan bruke
 extension-reason-input = teksten er større enn { $max } MB
 extension-reason-result = resultatet er for stort
@@ -1168,6 +1169,7 @@ extension-reason-code = koden kunne ikke kjøres
 extension-reason-changed = filene er endret; velg kommandoen på nytt
 extension-reason-encoding = denne filen er ikke UTF-8
 extension-reason-cancelled = den ble avbrutt
+extension-reason-gone = utvidelsen ble slått av eller fjernet
 extension-turned-off = Utvidelsen «{ $name }» ble slått av etter å ha nådd en grense tre ganger. Du kan slå den på i Innstillinger › Utvidelser.
 extension-install-code = Den inneholder kode: { $count ->
         [one] 1 tekstkommando
