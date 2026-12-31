@@ -3,6 +3,7 @@
 use super::auto_save::{HISTORY_PAUSE, IDLE_BYTES, PAUSE};
 use super::*;
 use egui::accesskit::Role;
+use std::time::{Duration, Instant};
 use text3_io::history::HistoryStore;
 
 struct H {
@@ -323,6 +324,12 @@ fn a_changed_or_missing_file_is_left_alone() {
         h.pass(0.0);
         h.focused = true;
         h.pass(0.0);
+        // The check runs on a thread of its own.
+        let end = Instant::now() + Duration::from_secs(20);
+        while h.shell.disk.busy() && Instant::now() < end {
+            std::thread::sleep(Duration::from_millis(2));
+            h.step(Vec::new());
+        }
         assert_eq!(h.path(name).exists(), !gone);
         // An ordinary save settles it: seen gone as the window came back,
         // it makes the file again (#1190); a changed one asks as ever.

@@ -126,7 +126,10 @@ Match system follows your system's light, dark and high-contrast
 settings. **View › Zoom › Zoom In** and
 **View › Zoom › Zoom Out** change
 the font size by one point, and **View › Zoom › Actual Size** sets it
-back to 14 pt.
+back to 14 pt. Turning the mouse wheel with `Ctrl` (macOS: `Cmd`) held
+changes the size too, one point a notch, over the editor, the log viewer
+or the Markdown preview; the line under the pointer stays where it is.
+On macOS a pinch on the trackpad does the same.
 
 ## Toolbar
 

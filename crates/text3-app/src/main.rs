@@ -32,6 +32,7 @@ mod preview;
 mod shell;
 mod sidebar;
 mod structured;
+mod surface;
 mod swatches;
 mod tabstops;
 mod theme;
