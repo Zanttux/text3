@@ -131,9 +131,23 @@ Done: `cargo-deny` runs in the package workflow and publishing needs it (#1023).
 - `settings`, `session`, `recent`, `macros` are written with umask permissions
   (`settings.rs:524`, `session.rs:343`, `macros.rs:120-122`). On a multi-user Linux system others
   may read file paths and recorded macro text. Recovery and history are 0700/0600.
-- Saving replaces the inode: ACLs and extended attributes (including macOS quarantine) are not
-  kept (#1242). Fixed in #1235: owner and group are kept, so a group-specific mode no longer
-  applies to a different group. A file that cannot be given to its owner again is written in
+- Saving replaces the inode. Fixed in #1235: owner and group are kept, so a group-specific mode
+  no longer applies to a different group. Fixed in #1242, through open handles only: on Linux the
+  POSIX access control list, `user.` attributes and the SELinux label are kept, and a list that
+  the folder's default gave the temporary file is removed; on macOS the attributes are kept,
+  quarantine among them. A list (Linux) or quarantine (macOS) that cannot be read or set leads to
+  a save in place. The list is set last, so by mode and Linux list the temporary file is the
+  writer's alone until it is complete (a macOS folder's inheritable list applies to it as to any
+  new file there). Not copied: `security.capability` (a write clears it); the rest of Linux
+  `security.`, `trusted.` and `system.`, so also NFSv4 lists; on macOS what the system keeps
+  (`com.apple.provenance`, `macl`, `rootless`, `decmpfs`, `com.apple.system.`), code signatures
+  of the old contents (`com.apple.cs.`) and an encoding claim that is no longer true; values
+  over 1 MiB and what exceeds 4 MiB in all. A `user.` attribute or label that cannot be set is
+  lost without a message. Still open: macOS access control lists are lost, and the new file gets
+  what its folder passes on, so a file can become open to more users than before if its own list
+  was narrower. Keeping them needs `acl_get_fd_np` and `acl_set_fd_np`, which have no safe
+  interface: a small reviewed `unsafe` module outside this crate, or a dependency that has one.
+  The PDF export's swap and the app's other `write_atomic` writes keep the mode only. A file that cannot be given to its owner again is written in
   place behind a private backup, as files with several hard links are and, since #1236, files in
   a folder that lets no file be made or replaced. The backup (`.NAME.text3-backup`) is in
   `save-backups` in the recovery folder, or next to the file when it cannot be there. So in

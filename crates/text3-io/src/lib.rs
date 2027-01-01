@@ -9,6 +9,34 @@
 //! - Saving refuses to overwrite a file that changed on disk since it was
 //!   loaded, unless the caller explicitly opts in.
 
+#[cfg(any(target_os = "linux", target_os = "android", target_os = "macos"))]
+mod attrs;
+/// Elsewhere a replaced file keeps only its mode and owner.
+#[cfg(not(any(target_os = "linux", target_os = "android", target_os = "macos")))]
+mod attrs {
+    pub(crate) struct Kept;
+
+    impl Kept {
+        pub(crate) fn of(
+            _: &std::fs::File,
+            _: Option<crate::TextEncoding>,
+        ) -> std::io::Result<Self> {
+            Ok(Self)
+        }
+
+        pub(crate) fn has_list(&self) -> bool {
+            false
+        }
+
+        pub(crate) fn give(
+            &self,
+            _: &std::fs::File,
+            old: std::fs::Permissions,
+        ) -> std::io::Result<std::fs::Permissions> {
+            Ok(old)
+        }
+    }
+}
 mod cut;
 mod encoding;
 mod file;

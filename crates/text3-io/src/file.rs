@@ -3,6 +3,7 @@ use std::io::{self, Read, Seek, Write};
 use std::path::{Path, PathBuf};
 use std::time::SystemTime;
 
+use crate::attrs::Kept;
 use crate::cut::{self, Record, Sum, new_token};
 use crate::encoding::{DecodeError, EncodeError, TextEncoding, decode, decode_as, encode};
 use crate::fnv;
@@ -474,9 +475,16 @@ pub fn load_with_bytes(path: &Path) -> Result<(Loaded, Vec<u8>), LoadError> {
 /// Read-only targets are refused. On Unix the owner and group are kept too:
 /// a file that cannot be given to them again, and one with several hard
 /// links, is overwritten in place behind a backup. Only a group that may do
-/// the same as everybody else is let go instead. Known limits: access
-/// control lists and extended attributes are lost when the file is replaced,
-/// and hard links are split on other systems.
+/// the same as everybody else is let go instead.
+///
+/// A replaced file also keeps, on Linux, its access control list (or it is
+/// written in place, and so it is when it has a list and its owner or group
+/// cannot be kept), its `user.` attributes and its SELinux label; on macOS,
+/// its attributes, tags and quarantine among them (without quarantine it is
+/// written in place). Known limits: macOS access control lists are lost, as
+/// are other Linux attributes (`security.capability` on purpose), attributes
+/// over 1 MiB each or 4 MiB in all, and on other systems all of these and
+/// hard links.
 ///
 /// # Errors
 ///
@@ -502,7 +510,8 @@ pub struct Written {
     pub after: Vec<u8>,
 }
 
-/// [`save`], also returning the bytes it replaced and wrote, which it
+/// [`save`] (which says what the file keeps), also returning the bytes it
+/// replaced and wrote, which it
 /// holds anyway, so keeping them costs no extra I/O. Local history uses
 /// them to keep the version that was replaced and the saved one.
 ///
@@ -605,9 +614,9 @@ pub fn export(path: &Path, bytes: &[u8], backups: Option<&Path>) -> io::Result<(
         Ok(meta) if cfg!(unix) => Some(meta.permissions()),
         _ => None,
     };
-    let refused = match write_atomic(path, bytes, mode) {
+    let refused = match write_export(path, bytes, mode) {
         Err(e) if cfg!(unix) && e.kind() == io::ErrorKind::PermissionDenied => e,
-        result => return result.map(drop),
+        result => return result,
     };
     let target = resolve_symlink(path)?;
     let existing = match read_same(&target) {
@@ -617,6 +626,32 @@ pub fn export(path: &Path, bytes: &[u8], backups: Option<&Path>) -> io::Result<(
         Err(_) => return Err(refused),
     };
     put(&target, existing.as_ref(), bytes, backups, None).map(drop)
+}
+
+/// [`write_atomic`] for an export: over a file that can be read, the new one
+/// gets the attributes of the old, as a saved document does. `PermissionDenied`
+/// when it cannot be given what it must have, so that the file is written
+/// where it is.
+fn write_export(path: &Path, bytes: &[u8], mode: Option<fs::Permissions>) -> io::Result<()> {
+    if mode.is_some()
+        && let Ok(old) = open_loadable(path)
+        && let Ok(meta) = old.metadata()
+        && meta.is_file()
+    {
+        let keep = |new: &fs::File| {
+            let kept = Kept::of(&old, None)?;
+            // With a list, the owner and group it speaks of must stay.
+            if kept.has_list() {
+                keep_owner(new, &meta, true)?;
+            }
+            Ok(kept)
+        };
+        return match replace_keeping(path, bytes, &meta, None, keep)? {
+            Some(_) => Ok(()),
+            None => Err(io::ErrorKind::PermissionDenied.into()),
+        };
+    }
+    write_atomic(path, bytes, mode).map(drop)
 }
 
 /// Make `bytes` the contents of `target`, which holds `existing` now.
@@ -646,7 +681,11 @@ fn put(
     if hard_links(meta) > 1 {
         write_in_place(target, old, bytes, meta, backups, document)
     } else {
-        let keep = |new: &fs::File| keep_owner(new, meta);
+        let keep = |new: &fs::File| {
+            let kept = attributes(target, meta, document)?;
+            keep_owner(new, meta, kept.has_list())?;
+            Ok(kept)
+        };
         write_over(target, old, bytes, meta, backups, document, keep)
     }
 }
@@ -687,9 +726,11 @@ fn hard_links(_: &fs::Metadata) -> u64 {
 }
 
 /// Give `new` the owner and group of the file it replaces (#1235). A group
-/// that cannot be kept is let go when it makes no difference.
+/// that cannot be kept is let go when it makes no difference: never when the
+/// old file is `listed`, as the group bits of its mode are then the mask of
+/// its access control list and say nothing of what the group may do.
 #[cfg(unix)]
-fn keep_owner(new: &fs::File, old: &fs::Metadata) -> io::Result<()> {
+fn keep_owner(new: &fs::File, old: &fs::Metadata, listed: bool) -> io::Result<()> {
     use std::os::unix::fs::{MetadataExt, fchown};
     let meta = new.metadata()?;
     let uid = (meta.uid() != old.uid()).then(|| old.uid());
@@ -698,7 +739,7 @@ fn keep_owner(new: &fs::File, old: &fs::Metadata) -> io::Result<()> {
         return Ok(());
     }
     match fchown(new, uid, gid) {
-        Err(_) if uid.is_none() && !group_matters(old.mode()) => Ok(()),
+        Err(_) if uid.is_none() && !listed && !group_matters(old.mode()) => Ok(()),
         result => result,
     }
 }
@@ -711,8 +752,28 @@ fn group_matters(mode: u32) -> bool {
 }
 
 #[cfg(not(unix))]
-fn keep_owner(_: &fs::File, _: &fs::Metadata) -> io::Result<()> {
+fn keep_owner(_: &fs::File, _: &fs::Metadata, _: bool) -> io::Result<()> {
     Ok(())
+}
+
+/// The attributes of `target`, read from a handle that is still the file
+/// `meta` is about.
+#[cfg(any(target_os = "linux", target_os = "android", target_os = "macos"))]
+fn attributes(
+    target: &Path,
+    meta: &fs::Metadata,
+    document: Option<TextEncoding>,
+) -> io::Result<Kept> {
+    let file = open_nonblocking(fs::OpenOptions::new().read(true), target)?;
+    if !is_same(meta, &same_file(target, &file)?) {
+        return Err(replaced());
+    }
+    Kept::of(&file, document)
+}
+
+#[cfg(not(any(target_os = "linux", target_os = "android", target_os = "macos")))]
+fn attributes(_: &Path, _: &fs::Metadata, _: Option<TextEncoding>) -> io::Result<Kept> {
+    Ok(Kept)
 }
 
 /// Whether `e`, from making a file in a folder or replacing one there, says
@@ -724,36 +785,58 @@ fn closed(e: &io::Error, backups: Option<&Path>) -> bool {
 }
 
 /// Replace `target`, whose contents are `old` and metadata `meta`, as
-/// [`write_atomic`] does. `keep` gives the new file what else it must have
-/// from the old one, while it is empty and private. When it cannot, `target`
-/// is overwritten in place.
-fn write_over(
+/// [`write_atomic`] does. `keep` gives the new file, while it is empty and
+/// private, what else it must have from the old one, and says which
+/// attributes it gets when it is written. When either cannot be done,
+/// `target` is overwritten in place.
+pub(crate) fn write_over(
     target: &Path,
     old: &[u8],
     bytes: &[u8],
     meta: &fs::Metadata,
     backups: Option<&Path>,
     document: Option<TextEncoding>,
-    keep: impl FnOnce(&fs::File) -> io::Result<()>,
+    keep: impl FnOnce(&fs::File) -> io::Result<Kept>,
 ) -> io::Result<fs::Metadata> {
-    let in_place = || write_in_place(target, old, bytes, meta, backups, document);
+    match replace_keeping(target, bytes, meta, backups, keep)? {
+        Some(new) => Ok(new),
+        None => write_in_place(target, old, bytes, meta, backups, document),
+    }
+}
+
+/// The replacing half of [`write_over`]: `None`, with `target` untouched, when
+/// it has to be written in place.
+///
+/// By its mode and any Linux list, the new file is the writer's alone until it
+/// is complete: attributes are set while it is, and its mode and list only
+/// after them. A list that a macOS folder passes on applies to it all along.
+fn replace_keeping(
+    target: &Path,
+    bytes: &[u8],
+    meta: &fs::Metadata,
+    backups: Option<&Path>,
+    keep: impl FnOnce(&fs::File) -> io::Result<Kept>,
+) -> io::Result<Option<fs::Metadata>> {
     let tmp = match TempFile::create_in(folder_of(target), true) {
-        Err(e) if closed(&e, backups) => return in_place(),
+        Err(e) if closed(&e, backups) => return Ok(None),
         result => result?,
     };
-    if keep(&tmp.file).is_err() {
-        drop(tmp);
-        return in_place();
-    }
+    let Ok(kept) = keep(&tmp.file) else {
+        return Ok(None);
+    };
     // An error here is about the disk or the contents, never a reason to
     // write the same to the file itself.
-    let new = tmp.fill(bytes, Some(meta.permissions()))?;
+    (&tmp.file).write_all(bytes)?;
+    let Ok(permissions) = kept.give(&tmp.file, meta.permissions()) else {
+        return Ok(None);
+    };
+    let new = tmp.seal(Some(permissions))?;
     match tmp.persist(target) {
-        Err(e) if closed(&e, backups) => in_place(),
+        Err(e) if closed(&e, backups) => Ok(None),
         result => {
             result?;
             sync_dir(folder_of(target));
-            Ok(new)
+            Ok(Some(new))
         }
     }
 }
@@ -1200,6 +1283,12 @@ impl TempFile {
     /// Write `bytes` and sync them. Returns the metadata after that.
     fn fill(&self, bytes: &[u8], permissions: Option<fs::Permissions>) -> io::Result<fs::Metadata> {
         (&self.file).write_all(bytes)?;
+        self.seal(permissions)
+    }
+
+    /// Give the written file its mode and sync it. Returns the metadata after
+    /// that.
+    fn seal(&self, permissions: Option<fs::Permissions>) -> io::Result<fs::Metadata> {
         // After the content: writing would clear a set-user-ID bit again.
         if let Some(perms) = permissions {
             self.file.set_permissions(perms)?;
@@ -1686,7 +1775,7 @@ mod tests {
     }
 
     #[cfg(unix)]
-    fn refuse(_: &fs::File) -> io::Result<()> {
+    fn refuse(_: &fs::File) -> io::Result<Kept> {
         Err(io::ErrorKind::PermissionDenied.into())
     }
 
@@ -1765,12 +1854,12 @@ mod tests {
         let root = fs::metadata("/").unwrap();
         let new = fs::File::create(d.path().join("new")).unwrap();
         let own = new.metadata().unwrap();
-        keep_owner(&new, &own).unwrap();
+        keep_owner(&new, &own, false).unwrap();
         if own.uid() == root.uid() {
             eprintln!("skipped: run as the owner of /");
             return;
         }
-        assert!(keep_owner(&new, &root).is_err());
+        assert!(keep_owner(&new, &root, false).is_err());
         assert_eq!(new.metadata().unwrap().uid(), own.uid());
     }
 
