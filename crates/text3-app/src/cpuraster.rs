@@ -50,23 +50,17 @@ impl Groups {
         let Primitive::Mesh(m) = &p.primitive else {
             return Self(Vec::new());
         };
-        // A group's vertices follow each other, each used by about two of
-        // its triangles: look at each once.
+        // `f32::min`, not a comparison: measured seven times as fast on an
+        // AMD Opteron X3418 (#1284).
         let around = |tris: &[u32]| {
-            let (mut from, mut to) = (u32::MAX, 0);
-            for i in tris {
-                from = from.min(*i);
-                to = to.max(*i);
-            }
             let mut r = [f32::MAX, f32::MAX, f32::MIN, f32::MIN];
-            let vertices = m.vertices.get(from as usize..=to as usize);
-            for v in vertices.unwrap_or(&m.vertices) {
-                let (x, y) = (v.pos.x, v.pos.y);
-                // One instruction each, unlike `f32::min`.
-                r[0] = if x < r[0] { x } else { r[0] };
-                r[1] = if y < r[1] { y } else { r[1] };
-                r[2] = if x > r[2] { x } else { r[2] };
-                r[3] = if y > r[3] { y } else { r[3] };
+            for v in tris.iter().filter_map(|i| m.vertices.get(*i as usize)) {
+                r = [
+                    r[0].min(v.pos.x),
+                    r[1].min(v.pos.y),
+                    r[2].max(v.pos.x),
+                    r[3].max(v.pos.y),
+                ];
             }
             r
         };
