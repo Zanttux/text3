@@ -3843,6 +3843,7 @@ dependencies = [
  "rustix 1.1.6",
  "tempfile",
  "text3-core",
+ "text3-macacl",
  "thiserror 2.0.21",
 ]
 
@@ -3881,6 +3882,14 @@ dependencies = [
  "tree-sitter-typescript",
  "tree-sitter-xml",
  "tree-sitter-yaml",
+]
+
+[[package]]
+name = "text3-macacl"
+version = "0.2.7"
+dependencies = [
+ "libc",
+ "tempfile",
 ]
 
 [[package]]
