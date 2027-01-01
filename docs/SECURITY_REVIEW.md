@@ -149,9 +149,9 @@ Done: `cargo-deny` runs in the package workflow and publishing needs it (#1023).
   quarantine that cannot be set is lost without a message. `user.` attributes that describe the
   old contents, such as checksums of other programs, are kept and are then stale.
   Exports, the PDF swap, recipe saves and settings imports copy no attributes. Where the old file
-  has a Linux list, the group bits of its mode are the list's mask, so the new file gets no group
-  bits; this also covers a file that may be written but not read, as a list can still be asked
-  about. Its named users lose their access. Still open there: a file without a list, in a folder
+  has a Linux list, the group bits of its mode are the list's mask, and the list may deny somebody
+  what the other bits allow, so only the owner keeps rights to the new file; this also covers a
+  file that may be written but not read, as a list can still be asked about. Still open there: a file without a list, in a folder
   with a default list, gets that list, and the copied group bits become its mask.
   Still open: macOS access control lists are lost, and the new file gets what its folder passes
   on, so a file can become open to more users than before if its own list was narrower. Keeping

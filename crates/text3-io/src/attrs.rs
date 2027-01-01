@@ -868,10 +868,10 @@ pub(crate) mod saved {
     }
 
     /// The writes that carry over the mode only: with a list, its group bits
-    /// are the mask, which would become the owning group's right.
+    /// are the mask, and the list may deny somebody what the mode allows.
     #[cfg(target_os = "linux")]
     #[test]
-    fn linux_gives_the_group_nothing_for_a_list_not_kept() {
+    fn linux_leaves_a_file_whose_list_is_not_kept_to_its_owner() {
         let dir = tempfile::tempdir().unwrap();
         let path = dir.path().join("f");
         let mode = || fs::metadata(&path).unwrap().mode() & 0o7777;
@@ -886,6 +886,19 @@ pub(crate) mod saved {
         export(&path, b"exported", None).unwrap();
         assert_eq!(mode(), 0o600);
         assert_eq!(get(&path, "system.posix_acl_access"), None);
+
+        // User 12345 may not read what everybody else may: without the list
+        // nobody else may.
+        let denied = acl(&[
+            (1, 6, NONE),
+            (2, 0, 12345),
+            (4, 4, NONE),
+            (0x10, 4, NONE),
+            (0x20, 4, NONE),
+        ]);
+        assert!(listed(&denied));
+        export(&path, b"exported", None).unwrap();
+        assert_eq!(mode(), 0o600);
 
         // Also when the file may be written but not read.
         let write_only = acl(&[

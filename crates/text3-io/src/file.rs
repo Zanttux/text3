@@ -744,15 +744,16 @@ fn may_let_group_go(new_owner: bool, listed: bool, mode: u32) -> bool {
 /// else from it.
 #[cfg(any(target_os = "linux", target_os = "android", all(test, unix)))]
 fn replacement_bits(mode: u32, listed: bool) -> u32 {
-    if listed { mode & !0o070 } else { mode }
+    if listed { mode & !0o077 } else { mode }
 }
 
 /// The permissions for a file that takes the place of the one at `path`,
 /// links followed, whose permissions are `old`, and gets nothing else of it:
 /// what [`export`], [`replace_with_flushed`] and callers of [`write_atomic`]
 /// do. With a Linux access control list the group bits of the mode are the
-/// list's mask, not the group's rights, so without the list the group gets
-/// none. Elsewhere `old` unchanged.
+/// list's mask, not the group's rights, and the list may deny somebody what
+/// the other bits allow: without the list only the owner keeps rights.
+/// Elsewhere `old` unchanged.
 pub fn replacement_permissions(path: &Path, old: fs::Permissions) -> fs::Permissions {
     #[cfg(any(target_os = "linux", target_os = "android"))]
     {
@@ -1819,9 +1820,9 @@ mod tests {
 
     #[cfg(unix)]
     #[test]
-    fn a_list_not_carried_over_leaves_the_group_nothing() {
+    fn a_list_not_carried_over_leaves_the_file_to_its_owner() {
         assert_eq!(replacement_bits(0o100_664, false), 0o100_664);
-        assert_eq!(replacement_bits(0o106_674, true), 0o106_604);
+        assert_eq!(replacement_bits(0o106_674, true), 0o106_600);
     }
 
     /// Attributes are read only from the file the contents came from.
