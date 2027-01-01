@@ -488,8 +488,10 @@ pub fn load_with_bytes(path: &Path) -> Result<(Loaded, Vec<u8>), LoadError> {
 /// (xattr_flags(3)); it is written in place when the names cannot be listed,
 /// or quarantine cannot be read, or set on a file that has none.
 ///
-/// Known limits: macOS access control lists are lost. Linux lists of NFSv4
-/// and CIFS are not seen, so such a file can become open to more users.
+/// A macOS access control list is kept too (#1250); when it cannot be set
+/// on the new file, the file is written in place.
+///
+/// Known limits: Linux lists of NFSv4 and CIFS are not seen, so such a file can become open to more users.
 /// Other Linux attributes are not copied (`security.capability` on purpose),
 /// nor, without a message, are `user.` and other macOS values over 1 MiB or
 /// past 4 MiB in all. Other systems lose all of these, and split hard
@@ -742,7 +744,12 @@ fn may_let_group_go(new_owner: bool, listed: bool, mode: u32) -> bool {
 
 /// The mode bits of a file that replaces one with `mode` and takes nothing
 /// else from it.
-#[cfg(any(target_os = "linux", target_os = "android", all(test, unix)))]
+#[cfg(any(
+    target_os = "linux",
+    target_os = "android",
+    target_os = "macos",
+    all(test, unix)
+))]
 fn replacement_bits(mode: u32, listed: bool) -> u32 {
     if listed { mode & !0o077 } else { mode }
 }
@@ -750,18 +757,19 @@ fn replacement_bits(mode: u32, listed: bool) -> u32 {
 /// The permissions for a file that takes the place of the one at `path`,
 /// links followed, whose permissions are `old`, and gets nothing else of it:
 /// what [`export`], [`replace_with_flushed`] and callers of [`write_atomic`]
-/// do. With a Linux access control list the group bits of the mode are the
-/// list's mask, not the group's rights, and the list may deny somebody what
-/// the other bits allow: without the list only the owner keeps rights.
+/// do. With a macOS access control list, which may deny somebody what the
+/// mode allows, and with a Linux one, where the group bits of the mode are the
+/// list's mask, not the group's rights: without the list only the owner
+/// keeps rights.
 /// Elsewhere `old` unchanged.
 pub fn replacement_permissions(path: &Path, old: fs::Permissions) -> fs::Permissions {
-    #[cfg(any(target_os = "linux", target_os = "android"))]
+    #[cfg(any(target_os = "linux", target_os = "android", target_os = "macos"))]
     {
         use std::os::unix::fs::PermissionsExt;
         let listed = crate::attrs::has_list_at(path);
         fs::Permissions::from_mode(replacement_bits(old.mode(), listed))
     }
-    #[cfg(not(any(target_os = "linux", target_os = "android")))]
+    #[cfg(not(any(target_os = "linux", target_os = "android", target_os = "macos")))]
     {
         let _ = path;
         old
@@ -814,9 +822,9 @@ fn closed(e: &io::Error, backups: Option<&Path>) -> bool {
 /// attributes it gets when it is written. When either cannot be done,
 /// `target` is overwritten in place.
 ///
-/// By its mode and any Linux list, the new file is the writer's alone until it
-/// is complete: attributes are set while it is, and its mode and list only
-/// after them. A list that a macOS folder passes on applies to it all along.
+/// The new file is the writer's alone until it is complete: a macOS folder's
+/// list is never passed to it, attributes are set while it is private, and
+/// its list and mode only after them.
 pub(crate) fn write_over(
     target: &Path,
     old: &[u8],
@@ -842,7 +850,7 @@ pub(crate) fn write_over(
         drop(tmp);
         return in_place();
     };
-    let new = tmp.seal(Some(permissions))?;
+    let new = tmp.seal(Some(permissions)).inspect_err(|_| tmp.discard())?;
     match tmp.persist(target) {
         Err(e) if closed(&e, backups) => in_place(),
         result => {
@@ -1253,15 +1261,7 @@ impl TempFile {
                 ".text3-save-{}-{n}-{nanos:x}.tmp",
                 std::process::id()
             ));
-            let mut options = fs::OpenOptions::new();
-            options.write(true).create_new(true);
-            #[cfg(unix)]
-            if private {
-                std::os::unix::fs::OpenOptionsExt::mode(&mut options, 0o600);
-            }
-            #[cfg(not(unix))]
-            let _ = private;
-            match options.open(&path) {
+            match Self::open_new(&path, private) {
                 Ok(file) => {
                     return Ok(Self {
                         path,
@@ -1277,6 +1277,55 @@ impl TempFile {
             io::ErrorKind::AlreadyExists,
             "could not create a unique temporary file",
         ))
+    }
+
+    /// Create the file `path`, which must not exist. A `private` one gets the
+    /// mode 0600 on Unix and, on macOS, nothing from its folder's list
+    /// (#1250), from the moment it exists.
+    fn open_new(path: &Path, private: bool) -> io::Result<fs::File> {
+        let mut options = fs::OpenOptions::new();
+        options.write(true).create_new(true);
+        #[cfg(unix)]
+        if private {
+            std::os::unix::fs::OpenOptionsExt::mode(&mut options, 0o600);
+        }
+        #[cfg(not(unix))]
+        let _ = private;
+        // Only a folder with a list passes anything on. Elsewhere the file is
+        // made as usual, which stores no list of its own on it.
+        #[cfg(target_os = "macos")]
+        if private && !matches!(text3_macacl::Acl::at(folder_of(path)), Ok(None)) {
+            return match text3_macacl::create_private(path) {
+                // A file system that cannot be asked for it: the file is
+                // good only if its folder passed nothing on.
+                Err(e) if e.kind() != io::ErrorKind::AlreadyExists => {
+                    let file = options.open(path)?;
+                    if matches!(text3_macacl::Acl::of(&file), Ok(None)) {
+                        Ok(file)
+                    } else {
+                        let _ = fs::remove_file(path);
+                        Err(io::ErrorKind::PermissionDenied.into())
+                    }
+                }
+                result => result,
+            };
+        }
+        options.open(path)
+    }
+
+    /// Remove a temporary file that did not take the target's place. Where
+    /// that is refused, no copy of the text stays in it. Not for
+    /// `write_new`, whose file can have a second name that is kept.
+    fn discard(&self) {
+        if fs::remove_file(&self.path).is_ok() {
+            return;
+        }
+        let _ = self.file.set_len(0);
+        // Its own list, given to it from the old file, can deny removing it.
+        #[cfg(target_os = "macos")]
+        if text3_macacl::remove(&self.file).is_ok() {
+            let _ = fs::remove_file(&self.path);
+        }
     }
 
     /// Write `bytes`, sync them and replace `target`. Returns the new file's
@@ -1316,11 +1365,7 @@ impl TempFile {
     fn persist(mut self, target: &Path) -> io::Result<()> {
         if let Err(e) = fs::rename(&self.path, target) {
             // A folder that refuses this can refuse to remove the file too.
-            // Then at least no copy of the text stays in it. Only here: in
-            // `write_new` the file can have a second name that is kept.
-            if fs::remove_file(&self.path).is_err() {
-                let _ = self.file.set_len(0);
-            }
+            self.discard();
             return Err(e);
         }
         self.persisted = true;
