@@ -1261,5 +1261,5 @@ save-cut-open = Avaa vanha teksti
 save-cut-later = Myöhemmin
 save-cut-delete = Poista vanha teksti
 save-cut-tab = { $name } (vanha teksti)
-save-cut-conflict-body = Tämän tiedoston viimeisin tallennus jäi kesken. Korvaaminen korvaa sen nykyisen sisällön.
+save-cut-conflict-body = Tämän tiedoston viimeisin tallennus jäi kesken. Jos korvaat tiedoston, sen nykyinen sisältö häviää.
 save-cut-delete-failed = Vanhaa tekstiä ei voitu poistaa: { $reason }

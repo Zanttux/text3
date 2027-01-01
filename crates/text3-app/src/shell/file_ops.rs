@@ -65,7 +65,10 @@ impl Shell {
                 return true;
             }
             SaveOutcome::NeedsPath => return self.save_as(),
-            SaveOutcome::Conflict => self.dialog = Some(Dialog::Conflict),
+            SaveOutcome::Conflict => {
+                self.cut_wording_check();
+                self.dialog = Some(Dialog::Conflict);
+            }
             SaveOutcome::ReadOnly => self.dialog = Some(Dialog::ReadOnly),
             SaveOutcome::Failed(e) => {
                 // Common causes get a plain explanation; the rest keep the

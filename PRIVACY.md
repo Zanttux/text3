@@ -58,8 +58,10 @@ USB and already-added printers working.
   save was cut short, failed and could not be undone, or its clean-up
   failed. At a later start Text³ looks at the files concerned: where
   nothing was lost, both are removed; otherwise it asks, and Delete Old
-  Text removes them. After a later successful save of such a file the copy still stays
-  until you delete it.
+  Text removes them. If you then overwrite such a file successfully before
+  quitting, the file holding its path is removed, but the copy stays until
+  you delete it yourself. The same goes for any later successful save of a
+  file whose save could not be undone.
 - **File access** (Mac App Store version only): the sandbox lets Text³
   open only files and folders you chose, so it keeps a record of them
   (`bookmarks` in the settings folder) to reopen them after a restart.

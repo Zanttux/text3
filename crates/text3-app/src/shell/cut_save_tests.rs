@@ -192,6 +192,23 @@ impl H {
     }
 
     fn click(&mut self, label: &str) {
+        let at = self.at(label);
+        self.click_at(at);
+        for _ in 0..3 {
+            self.step(Vec::new());
+        }
+    }
+
+    /// `seconds` pass without a key or a click.
+    fn wait(&mut self, seconds: f64) {
+        for _ in 0..(seconds / 0.1).round() as usize {
+            self.time += 0.05;
+            self.step(Vec::new());
+        }
+    }
+
+    /// Where the button `label` is.
+    fn at(&mut self, label: &str) -> egui::Pos2 {
         let update = self.step(Vec::new());
         let node = update
             .nodes
@@ -199,7 +216,10 @@ impl H {
             .find(|(_, n)| n.role() == accesskit::Role::Button && n.label() == Some(label))
             .unwrap_or_else(|| panic!("no button {label}"));
         let b = node.1.bounds().unwrap();
-        let at = egui::pos2(((b.x0 + b.x1) / 2.0) as f32, ((b.y0 + b.y1) / 2.0) as f32);
+        egui::pos2(((b.x0 + b.x1) / 2.0) as f32, ((b.y0 + b.y1) / 2.0) as f32)
+    }
+
+    fn click_at(&mut self, at: egui::Pos2) {
         self.step(vec![Event::PointerMoved(at)]);
         for pressed in [true, false] {
             self.step(vec![Event::PointerButton {
@@ -209,9 +229,23 @@ impl H {
                 modifiers: Modifiers::NONE,
             }]);
         }
-        for _ in 0..3 {
-            self.step(Vec::new());
-        }
+    }
+
+    /// How soon the next frame was asked for.
+    fn next_frame_in(&mut self) -> Duration {
+        self.time += 0.05;
+        let input = egui::RawInput {
+            screen_rect: Some(egui::Rect::from_min_size(egui::Pos2::ZERO, self.size)),
+            time: Some(self.time),
+            focused: true,
+            ..Default::default()
+        };
+        let (shell, frame) = (&mut self.shell, &mut self.frame);
+        let mut out = self
+            .ctx
+            .run_ui(input, |ui| eframe::App::ui(shell, ui, frame));
+        out.textures_delta.clear();
+        out.viewport_output[&egui::ViewportId::ROOT].repaint_delay
     }
 
     fn texts(&mut self) -> Vec<String> {
@@ -247,10 +281,23 @@ fn nothing_is_looked_for_before_the_first_frame_is_over() {
     assert!(!h.shell.cut.started && !left.locked());
     h.step(Vec::new());
     assert!(!h.shell.cut.started && !left.locked());
-    assert!(h.ctx.has_requested_repaint(), "an idle window goes on");
     h.settle();
     assert!(h.cut_open());
     assert!(left.locked(), "no other instance asks meanwhile");
+}
+
+/// With nothing to report, the one thing that asks for the second frame,
+/// which starts the look, is the look itself.
+#[test]
+fn an_idle_window_still_looks() {
+    let place = Place::new();
+    let mut h = place.shell();
+    // The causes of a frame are told during the next one.
+    h.step(Vec::new());
+    h.step(Vec::new());
+    let ours = |c: &egui::RepaintCause| c.file.ends_with("cut_saves.rs");
+    assert!(h.ctx.repaint_causes().iter().any(ours));
+    assert!(h.shell.cut.started);
 }
 
 #[test]
@@ -420,6 +467,7 @@ fn only_delete_removes_the_copy() {
     let left = place.cut("a.txt", 1, Some(HALF));
     let mut h = place.shell();
     h.settle();
+    h.wait(1.0);
     h.click("Delete Old Text");
     assert!(h.shell.dialog.is_none());
     assert!(!left.backup.exists() && !left.record.exists());
@@ -437,6 +485,7 @@ fn a_failed_delete_says_where_the_copy_is() {
     let folder = left.backup.parent().unwrap();
     let mode = |m| std::fs::set_permissions(folder, std::fs::Permissions::from_mode(m)).unwrap();
     mode(0o500);
+    h.wait(1.0);
     h.click("Delete Old Text");
     mode(0o700);
     let Some(Dialog::Error(msg)) = &h.shell.dialog else {
@@ -568,6 +617,222 @@ fn a_changed_file_without_a_cut_save_is_told_of_as_before() {
     assert!(says(&h.texts(), "Another program"));
     let status = h.shell.status.clone().unwrap().0;
     assert!(status.contains("changed on disk"), "{status}");
+}
+
+/// Delete Old Text takes nothing until the dialog has been left alone for a
+/// moment: not a double click aimed at the dialog before it, nor keys typed
+/// while it appears.
+#[test]
+fn a_double_click_does_not_delete_the_next_copy() {
+    let place = Place::new();
+    let older = place.cut("a.txt", 1, Some(HALF));
+    let newer = place.cut("b.txt", 2, Some(HALF));
+    let mut h = place.shell();
+    h.settle();
+    h.wait(1.0);
+    let at = h.at("Delete Old Text");
+    h.click_at(at);
+    h.click_at(at);
+    for _ in 0..3 {
+        h.step(Vec::new());
+    }
+    assert!(!newer.backup.exists());
+    assert!(h.cut_open());
+    older.untouched(HALF);
+    // Left alone, it works.
+    h.wait(1.0);
+    h.click("Delete Old Text");
+    assert!(!older.backup.exists());
+}
+
+#[test]
+fn keys_typed_while_the_dialog_appears_do_not_delete() {
+    let tab = (Key::Tab, Modifiers::NONE);
+    let space = (Key::Space, Modifiers::NONE);
+    for keys in [
+        &[(Key::Tab, Modifiers::SHIFT), space][..],
+        &[tab, tab, space],
+        &[tab, space],
+        &[space],
+    ] {
+        let place = Place::new();
+        let left = place.cut("a.txt", 1, Some(HALF));
+        let mut h = place.shell();
+        h.settle();
+        for (key, modifiers) in keys {
+            h.press(*key, *modifiers);
+        }
+        assert!(left.backup.exists(), "{keys:?}");
+    }
+}
+
+#[test]
+fn a_press_starts_the_wait_again() {
+    let place = Place::new();
+    let left = place.cut("a.txt", 1, Some(HALF));
+    let mut h = place.shell();
+    h.settle();
+    for _ in 0..4 {
+        h.wait(0.4);
+        h.press(Key::ArrowDown, Modifiers::NONE);
+    }
+    h.click("Delete Old Text");
+    h.wait(0.4);
+    h.click("Delete Old Text");
+    assert!(left.backup.exists());
+    // Once it works it keeps working.
+    h.wait(1.0);
+    h.press(Key::ArrowDown, Modifiers::NONE);
+    h.click("Delete Old Text");
+    assert!(!left.backup.exists());
+}
+
+#[test]
+fn a_screen_reader_cannot_delete_during_the_wait_either() {
+    let place = Place::new();
+    let left = place.cut("a.txt", 1, Some(HALF));
+    let mut h = place.shell();
+    h.settle();
+    let delete = |h: &mut H| {
+        let update = h.step(Vec::new());
+        let node = update
+            .nodes
+            .iter()
+            .find(|(_, n)| n.label() == Some("Delete Old Text"))
+            .unwrap();
+        let (id, disabled) = (node.0, node.1.is_disabled());
+        h.step(vec![Event::AccessKitActionRequest(
+            accesskit::ActionRequest {
+                action: accesskit::Action::Click,
+                target_tree: accesskit::TreeId::ROOT,
+                target_node: id,
+                data: None,
+            },
+        )]);
+        h.step(Vec::new());
+        disabled
+    };
+    assert!(delete(&mut h), "said to be unavailable");
+    assert!(left.backup.exists());
+    h.wait(1.0);
+    assert!(!delete(&mut h));
+    assert!(!left.backup.exists());
+}
+
+#[test]
+fn the_wait_ends_with_one_repaint_and_no_idle_loop() {
+    let place = Place::new();
+    place.cut("a.txt", 1, Some(HALF));
+    let mut h = place.shell();
+    h.settle();
+    assert!(h.next_frame_in() <= Duration::from_millis(700));
+    h.wait(2.0);
+    assert!(h.next_frame_in() > Duration::from_secs(1));
+}
+
+/// Later, then another program writes the file: that is another program's
+/// change, not the save cut short.
+#[test]
+fn a_file_rewritten_since_the_look_is_told_of_as_before() {
+    let place = Place::new();
+    let left = place.cut("a.txt", 1, Some(HALF));
+    let mut h = restored(&place, &left.file);
+    h.settle();
+    h.press(Key::Escape, Modifiers::NONE);
+    h.press(Key::Escape, Modifiers::NONE);
+    assert!(h.shell.dialog.is_none());
+    std::fs::write(&left.file, "by someone else, longer\n").unwrap();
+    h.shell.save();
+    h.step(Vec::new());
+    assert!(matches!(h.shell.dialog, Some(Dialog::Conflict)));
+    assert!(says(&h.texts(), "Another program"));
+    let status = h.shell.status.clone().unwrap().0;
+    assert!(!status.contains("did not finish"), "{status}");
+    assert!(status.contains("changed on disk"), "{status}");
+}
+
+#[test]
+fn an_overwritten_file_is_not_reported_at_the_next_start() {
+    let place = Place::new();
+    let left = place.cut("a.txt", 1, Some(HALF));
+    let mut h = restored(&place, &left.file);
+    h.settle();
+    h.press(Key::Escape, Modifiers::NONE);
+    h.press(Key::Escape, Modifiers::NONE);
+    assert!(matches!(
+        h.shell.editor_mut().save_overwrite(),
+        SaveOutcome::Saved
+    ));
+    assert!(!left.record.exists());
+    assert_eq!(std::fs::read(&left.backup).unwrap(), OLD);
+}
+
+/// A dialog whose save was overwritten while it waited is not shown.
+#[test]
+fn a_report_overwritten_while_waiting_is_dropped() {
+    let place = Place::new();
+    let left = place.cut("a.txt", 1, Some(HALF));
+    let mut h = place.shell();
+    h.shell.dialog = Some(Dialog::Error("something".into()));
+    h.settle();
+    assert!(left.locked());
+    let mut other = text3_app::Editor::open(&left.file).unwrap();
+    assert!(matches!(other.save_overwrite(), SaveOutcome::Saved));
+    h.press(Key::Escape, Modifiers::NONE);
+    assert!(h.shell.dialog.is_none());
+}
+
+/// A look that never ends, or dies, does not swallow the notice about a
+/// restored tab's changed file.
+#[test]
+fn a_look_that_does_not_answer_leaves_the_usual_notice() {
+    fn hangs(_: &Path) -> Vec<text3_io::CutSave> {
+        loop {
+            std::thread::park();
+        }
+    }
+    fn dies(_: &Path) -> Vec<text3_io::CutSave> {
+        std::panic::resume_unwind(Box::new("test"))
+    }
+    for (look, wait) in [(hangs as super::cut_saves::Look, 5.5), (dies, 0.5)] {
+        let place = Place::new();
+        let file = place.root.join("a.txt");
+        std::fs::write(&file, "changed\n").unwrap();
+        let mut h = restored(&place, &file);
+        h.shell.cut.look = Some(look);
+        h.step(Vec::new());
+        h.step(Vec::new());
+        if wait > 1.0 {
+            h.wait(3.0);
+            assert!(h.shell.dialog.is_none(), "still waiting");
+            assert!(h.next_frame_in() <= Duration::from_secs(5), "woken");
+            h.wait(wait - 3.0);
+        } else {
+            std::thread::sleep(Duration::from_millis(200));
+            h.wait(wait);
+        }
+        h.step(Vec::new());
+        assert!(matches!(h.shell.dialog, Some(Dialog::Conflict)));
+        assert!(says(&h.texts(), "Another program"));
+        let status = h.shell.status.clone().unwrap().0;
+        assert!(status.contains("changed on disk"), "{status}");
+    }
+}
+
+/// With the macOS menu, Cmd+W and Cmd+Q reach the dialog only through
+/// enabled menu items.
+#[test]
+fn close_and_quit_stay_enabled_for_the_dialog() {
+    let place = Place::new();
+    place.cut("a.txt", 1, Some(HALF));
+    let mut h = place.shell();
+    h.settle();
+    assert!(h.shell.enabled(MenuAction::CloseTab));
+    assert!(h.shell.enabled(MenuAction::Quit));
+    assert!(!h.shell.enabled(MenuAction::Save));
+    h.shell.dialog = Some(Dialog::Error("another".into()));
+    assert!(!h.shell.enabled(MenuAction::CloseTab));
+    assert!(!h.shell.enabled(MenuAction::Quit));
 }
 
 #[test]

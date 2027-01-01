@@ -136,7 +136,10 @@ against these before it is built.
    short is told of, after the first frame and when no other dialog is
    open, one file at a time, newest first: Open Old Text (default; a new
    unsaved tab without a path), Later (Esc, the close shortcut, quitting),
-   Delete Old Text (the only thing that removes the copy).
+   Delete Old Text (the only thing that removes the copy; it
+   works once the dialog has been left alone for 0.7 s, so a double click
+   or typing aimed elsewhere does not reach it). A restored tab's "changed
+   on disk" notice waits for that look, at most 5 s.
 8. **States.** Every list or panel has a localized empty state saying what
    fills it; progress for anything over about 300 ms; errors give the
    cause, what was kept and the next step.

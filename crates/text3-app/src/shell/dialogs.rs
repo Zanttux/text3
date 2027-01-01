@@ -218,10 +218,12 @@ impl Shell {
                     Button {
                         label: ok_label.clone(),
                         role: Role::Primary,
+                        disabled: false,
                     },
                     Button {
                         label: cancel_label.clone(),
                         role: Role::Cancel,
+                        disabled: false,
                     },
                 ];
                 let default = if clean { 0 } else { 1 };
@@ -619,6 +621,7 @@ impl Shell {
                 }
             }
         }
+        let delete_ready = matches!(dialog, Dialog::CutSave) && self.cut_delete_ready(ctx);
         let extension = match dialog {
             Dialog::CutSave => cut,
             Dialog::ConfirmExtension => self.extension_confirmation(),
@@ -763,7 +766,11 @@ impl Shell {
                 Close(Option<Action>),
                 Open(String),
             }
-            let b = |label: String, role: Role| Button { label, role };
+            let b = |label: String, role: Role| Button {
+                label,
+                role,
+                disabled: false,
+            };
             let cancel = || b(self.t("button-cancel", &[]), Role::Cancel);
             // (buttons, what each does, the default button)
             let (buttons, thens, default): (Vec<Button>, Vec<Then>, usize) = match &dialog {
@@ -835,11 +842,12 @@ impl Shell {
                     0,
                 ),
                 Dialog::CutSave => {
+                    let delete = Button {
+                        disabled: !delete_ready,
+                        ..b(self.t("save-cut-delete", &[]), Role::Destructive)
+                    };
                     let mut row = vec![
-                        (
-                            b(self.t("save-cut-delete", &[]), Role::Destructive),
-                            Action::CutDelete,
-                        ),
+                        (delete, Action::CutDelete),
                         (
                             b(self.t("save-cut-later", &[]), Role::Cancel),
                             Action::CutLater,

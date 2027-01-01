@@ -70,6 +70,13 @@ impl Shell {
         if self.quit_wait.is_some() && !quit_wait::allowed_while_quitting(action) {
             return false;
         }
+        // Later and quitting, which the native menu brings only when its
+        // items are enabled (#1245).
+        if matches!(self.dialog, Some(Dialog::CutSave))
+            && matches!(action, MenuAction::CloseTab | MenuAction::Quit)
+        {
+            return true;
+        }
         let doc = self.editor().document();
         if self.ws.active().viewer && !self.viewer_allows(action) {
             return false;

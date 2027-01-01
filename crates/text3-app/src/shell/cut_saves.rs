@@ -4,7 +4,7 @@
 use std::collections::VecDeque;
 use std::path::PathBuf;
 use std::sync::mpsc::{Receiver, TryRecvError, channel};
-use std::time::UNIX_EPOCH;
+use std::time::{Duration, SystemTime, UNIX_EPOCH};
 
 use text3_app::cutsave;
 use text3_io::{CutSave, CutState, Fingerprint, cut_saves};
@@ -16,12 +16,54 @@ use super::*;
 /// text.
 const MAX_OLD: usize = text3_io::recovery::MAX_TEXT;
 
+/// How long the dialog must be left alone, in seconds, before Delete Old Text
+/// works: a double click or typing aimed elsewhere does not reach it.
+const DELETE_AFTER: f64 = 0.7;
+
+/// How long the notice about a restored tab's changed file waits for the
+/// look, in seconds.
+const HOLD_AT_MOST: f64 = 5.0;
+
+/// What looks for the saves cut short.
+pub(super) type Look = fn(&Path) -> Vec<CutSave>;
+
+/// A file's length and modification time; `None` when it is not there.
+type Stamp = Option<(u64, Option<SystemTime>)>;
+
+fn stamp(path: &Path) -> Stamp {
+    let meta = std::fs::metadata(path).ok()?;
+    Some((meta.len(), meta.modified().ok()))
+}
+
 /// A save that was cut short and not yet answered. Its record stays locked,
 /// so no other instance asks about it too.
 struct Asked {
     save: CutSave,
     /// Its old text can be opened.
     readable: bool,
+    /// The file as it was found.
+    found: Stamp,
+}
+
+/// A restored tab whose file differs from what its text was based on.
+#[derive(Clone)]
+struct Differs {
+    tab: TabId,
+    /// The disk state its text is based on.
+    base: Option<Fingerprint>,
+}
+
+/// One whose file had a save cut short.
+struct Cut {
+    differs: Differs,
+    path: PathBuf,
+    found: Stamp,
+}
+
+/// Since when the dialog has been left alone, until Delete Old Text works.
+struct Wait {
+    since: f64,
+    over: bool,
 }
 
 fn read(save: &CutSave) -> Option<(String, TextEncoding)> {
@@ -36,13 +78,19 @@ pub(super) struct CutSaves {
     scan: Option<Receiver<Vec<Asked>>>,
     /// Newest first; the front one is the one asked about.
     queue: VecDeque<Asked>,
-    /// Restored tabs whose file differs, with the disk state their text is
-    /// based on: told of once it is known whether a save was cut short.
-    held: Vec<(TabId, Option<Fingerprint>)>,
+    /// Restored tabs whose file differs: told of once it is known whether a
+    /// save was cut short.
+    held: Vec<Differs>,
+    /// When to tell of them without knowing.
+    give_up: Option<f64>,
     /// A restored tab to show the conflict dialog for, after the others.
-    conflict: Option<(TabId, Option<Fingerprint>)>,
+    conflict: Option<Differs>,
     /// Those of `held` whose file had a save cut short.
-    cut: Vec<(TabId, Option<Fingerprint>)>,
+    cut: Vec<Cut>,
+    /// For the dialog shown now.
+    wait: Option<Wait>,
+    #[cfg(test)]
+    pub(super) look: Option<Look>,
 }
 
 #[cfg(test)]
@@ -70,7 +118,7 @@ impl Shell {
         let hold = !self.cut.started && self.cut_folder().is_some();
         if hold && let Some(i) = self.ws.position(id) {
             let base = self.ws.tabs()[i].editor.recovery_base();
-            self.cut.held.push((id, base));
+            self.cut.held.push(Differs { tab: id, base });
         }
         hold
     }
@@ -78,18 +126,35 @@ impl Shell {
     /// Whether the file of tab `id` still differs from its restored text
     /// because a save was cut short: not another program's doing.
     pub(super) fn cut_conflict(&self, id: TabId) -> bool {
-        self.cut
-            .cut
-            .iter()
-            .any(|entry| self.still_as_restored(entry) && entry.0 == id)
+        self.cut.cut.iter().any(|cut| {
+            cut.differs.tab == id
+                && self.still_as_restored(&cut.differs)
+                && stamp(&cut.path) == cut.found
+        })
+    }
+
+    /// Before the conflict dialog for the active tab: a file written since the
+    /// look is another program's again, in the status text too.
+    pub(super) fn cut_wording_check(&mut self) {
+        let id = self.ws.active().id;
+        if self.cut_conflict(id) || !self.cut.cut.iter().any(|c| c.differs.tab == id) {
+            return;
+        }
+        self.cut.cut.retain(|c| c.differs.tab != id);
+        let name = self.display_name();
+        let cut = self.t("save-cut-conflict-body", &[]);
+        let usual = self.t("status-restored-changed", &[("name", name.into())]);
+        if let Some((said, true)) = &mut self.status {
+            *said = said.replace(&cut, &usual);
+        }
     }
 
     /// Nothing has saved, reverted or taken the file since the tab was
     /// restored.
-    fn still_as_restored(&self, (id, base): &(TabId, Option<Fingerprint>)) -> bool {
-        self.ws.position(*id).is_some_and(|i| {
+    fn still_as_restored(&self, differs: &Differs) -> bool {
+        self.ws.position(differs.tab).is_some_and(|i| {
             let editor = &self.ws.tabs()[i].editor;
-            editor.has_unkept_text() && editor.recovery_base() == *base
+            editor.has_unkept_text() && editor.recovery_base() == differs.base
         })
     }
 
@@ -121,7 +186,7 @@ impl Shell {
                     self.cut.scan = None;
                     self.tell_held();
                 }
-                Err(TryRecvError::Empty) => {}
+                Err(TryRecvError::Empty) => self.wait_for_look(ctx),
             }
         }
         let busy = self.dialog.is_some()
@@ -132,40 +197,82 @@ impl Shell {
         if busy {
             return;
         }
+        // Saved over meanwhile: nothing to ask.
+        self.cut.queue.retain(|a| a.save.is_current());
         if !self.cut.queue.is_empty() {
             self.dialog = Some(Dialog::CutSave);
+            // Each one starts afresh: its default button focused, Delete
+            // waiting.
+            self.cut.wait = None;
+            ctx.data_mut(|d| d.remove::<bool>(super::dialogs::focus_key()));
             ctx.request_repaint();
-        } else if let Some(entry) = self.cut.conflict.take()
-            && self.still_as_restored(&entry)
-            && let Some(i) = self.ws.position(entry.0)
+        } else if let Some(differs) = self.cut.conflict.take()
+            && self.still_as_restored(&differs)
+            && let Some(i) = self.ws.position(differs.tab)
         {
             self.ws.activate(i);
+            self.cut_wording_check();
             self.dialog = Some(Dialog::Conflict);
             ctx.request_repaint();
         }
     }
 
+    /// A look that takes too long, on a dead network share, does not keep the
+    /// notices back.
+    fn wait_for_look(&mut self, ctx: &egui::Context) {
+        let Some(until) = self.cut.give_up else {
+            return;
+        };
+        let left = until - ctx.input(|i| i.time);
+        if left > 0.0 {
+            ctx.request_repaint_after(Duration::from_secs_f64(left));
+        } else {
+            self.cut.give_up = None;
+            self.tell_held();
+        }
+    }
+
     fn start_cut_scan(&mut self, folder: PathBuf, ctx: &egui::Context) {
+        /// Wakes the window when dropped, also by a panic.
+        struct Wake(egui::Context, bool);
+        impl Drop for Wake {
+            fn drop(&mut self) {
+                if self.1 {
+                    self.0.request_repaint();
+                }
+            }
+        }
         let (tx, rx) = channel();
-        let wake = ctx.clone();
-        let notes = !self.cut.held.is_empty();
+        let wake = Wake(ctx.clone(), !self.cut.held.is_empty());
+        let look: Look = cut_saves;
+        #[cfg(test)]
+        let look = self.cut.look.unwrap_or(look);
         let spawned = std::thread::Builder::new()
             .name("text3-cut-saves".into())
             .spawn(move || {
-                let found: Vec<Asked> = cut_saves(&folder)
+                // Dropped in reverse order: the channel closes, then the
+                // window wakes.
+                let mut wake = wake;
+                let tx = tx;
+                let found: Vec<Asked> = look(&folder)
                     .into_iter()
                     .map(|save| Asked {
                         readable: read(&save).is_some(),
+                        found: stamp(&save.path),
                         save,
                     })
                     .collect();
-                let wake_up = notes || !found.is_empty();
-                if tx.send(found).is_ok() && wake_up {
-                    wake.request_repaint();
-                }
+                wake.1 |= !found.is_empty();
+                let _ = tx.send(found);
             });
         match spawned {
-            Ok(_) => self.cut.scan = Some(rx),
+            Ok(_) => {
+                self.cut.scan = Some(rx);
+                if !self.cut.held.is_empty() {
+                    self.cut.give_up = Some(ctx.input(|i| i.time) + HOLD_AT_MOST);
+                    self.wait_for_look(ctx);
+                }
+            }
             Err(e) => {
                 eprintln!("text3: saves cut short were not looked for: {e}");
                 self.tell_held();
@@ -173,28 +280,32 @@ impl Shell {
         }
     }
 
-    /// The notices held back, now that the cut saves are known.
+    /// The notices held back, now that the cut saves are known or will not be
+    /// waited for.
     fn tell_held(&mut self) {
         let held = std::mem::take(&mut self.cut.held);
         let mut messages = Vec::new();
-        for entry in held {
-            let Some(i) = self.ws.position(entry.0) else {
+        for differs in held {
+            let Some(i) = self.ws.position(differs.tab) else {
                 continue;
             };
-            let cut = self
-                .cut
-                .queue
-                .iter()
-                .any(|a| self.ws.position_of(&a.save.path) == Some(i));
-            if cut {
+            let cut = self.cut.queue.iter().find(|a| {
+                self.ws.position_of(&a.save.path) == Some(i) && stamp(&a.save.path) == a.found
+            });
+            if let Some(asked) = cut {
+                let cut = Cut {
+                    differs: differs.clone(),
+                    path: asked.save.path.clone(),
+                    found: asked.found,
+                };
                 messages.push(self.t("save-cut-conflict-body", &[]));
-                self.cut.cut.push(entry.clone());
+                self.cut.cut.push(cut);
             } else {
                 let name = self.name_of(&self.ws.tabs()[i].editor);
                 messages.push(self.t("status-restored-changed", &[("name", name.into())]));
             }
             if self.cut.conflict.is_none() {
-                self.cut.conflict = Some(entry);
+                self.cut.conflict = Some(differs);
             }
         }
         if !messages.is_empty() {
@@ -204,6 +315,43 @@ impl Shell {
             }
             self.status = Some((messages.join(" "), true));
         }
+    }
+
+    /// Call every frame the dialog is shown: whether Delete Old Text works
+    /// yet. A key or a click before then starts the wait again.
+    pub(super) fn cut_delete_ready(&mut self, ctx: &egui::Context) -> bool {
+        use egui::Event;
+        // As they came in: shortcuts and buttons consume the others.
+        let (now, pressed) = ctx.input(|i| {
+            let press = |e: &Event| {
+                matches!(
+                    e,
+                    Event::Key { pressed: true, .. }
+                        | Event::PointerButton { pressed: true, .. }
+                        | Event::Text(_)
+                        | Event::Copy
+                        | Event::Cut
+                        | Event::Paste(_)
+                )
+            };
+            (i.time, i.raw.events.iter().any(press))
+        });
+        let wait = self.cut.wait.get_or_insert(Wait {
+            since: now,
+            over: false,
+        });
+        if !wait.over {
+            if pressed {
+                wait.since = now;
+            }
+            let left = DELETE_AFTER - (now - wait.since);
+            if left > 0.0 {
+                ctx.request_repaint_after(Duration::from_secs_f64(left));
+            } else {
+                wait.over = true;
+            }
+        }
+        wait.over
     }
 
     /// The dialog about the front one. `button` is the main one.

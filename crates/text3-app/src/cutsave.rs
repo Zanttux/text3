@@ -3,12 +3,13 @@
 
 use std::path::Path;
 
-use text3_io::{TextEncoding, decode, decode_as, encode};
+use text3_io::{LEGACY, TextEncoding, decode, decode_as, encode, guess};
 
-/// The old bytes as text, with the encoding that gives back exactly those
-/// bytes when it is saved: the one recorded for the save, or, as that is the
-/// new text's, what the bytes themselves say (a byte order mark, UTF-8).
-/// `None` when no such reading exists or the text is over `limit` bytes.
+/// The old bytes as text, with an encoding that gives back exactly those
+/// bytes when it is saved: a byte order mark decides; else the encoding
+/// recorded for the save, or, as that is the new text's, UTF-8; else a
+/// legacy one, as when a file is opened. `None` only for a text over `limit`
+/// bytes.
 pub fn old_text(
     bytes: &[u8],
     recorded: TextEncoding,
@@ -18,20 +19,28 @@ pub fn old_text(
         (text.len() <= limit && encode(&text, encoding).is_ok_and(|b| b == bytes))
             .then_some((text, encoding))
     };
-    let as_recorded = || {
-        let text = decode_as(bytes, recorded).ok()?;
-        exact(text, recorded)
-    };
+    let read = |encoding| exact(decode_as(bytes, encoding).ok()?, encoding);
     let as_found = || {
         let (text, encoding) = decode(bytes).ok()?;
         exact(text, encoding)
     };
-    // Any bytes read as a legacy encoding, UTF-8 ones too, as nonsense.
-    if matches!(recorded, TextEncoding::Legacy(_)) && !bytes.is_ascii() {
-        as_found().or_else(as_recorded)
+    // A recorded UTF-8 would take a byte order mark for a character, and any
+    // bytes read as a legacy encoding, UTF-8 ones too, as nonsense.
+    let marked = [&b"\xEF\xBB\xBF"[..], b"\xFF\xFE", b"\xFE\xFF"]
+        .iter()
+        .any(|mark| bytes.starts_with(mark));
+    let first = if marked || (matches!(recorded, TextEncoding::Legacy(_)) && !bytes.is_ascii()) {
+        as_found().or_else(|| read(recorded))
     } else {
-        as_recorded().or_else(as_found)
-    }
+        read(recorded).or_else(as_found)
+    };
+    // The last one, Windows-1252, gives back any bytes.
+    first.or_else(|| {
+        [guess(bytes), Some(TextEncoding::Legacy(LEGACY[0]))]
+            .into_iter()
+            .flatten()
+            .find_map(read)
+    })
 }
 
 /// The name of the tab for the old text of `name`: `wrap` is applied to the
@@ -101,8 +110,38 @@ mod tests {
             assert_eq!(encoding, read, "{bytes:?}");
             assert_eq!(encode(&text, encoding).unwrap(), bytes);
         }
-        assert_eq!(old_text(b"\xE4 latin", Utf8, 1 << 20), None);
         assert_eq!(old_text(b"four", Utf8, 3), None, "too large");
+    }
+
+    #[test]
+    fn a_byte_order_mark_is_not_a_character_of_the_text() {
+        for (bytes, read) in [
+            (&b"\xEF\xBB\xBFa\r\n"[..], Utf8Bom),
+            (b"\xFF\xFEa\0", Utf16LeBom),
+        ] {
+            for recorded in [Utf8, Utf16Le] {
+                let (text, encoding) = old_text(bytes, recorded, 1 << 20).unwrap();
+                assert!(text.starts_with('a'), "{bytes:?} {recorded:?}: {text:?}");
+                assert_eq!(encoding, read);
+            }
+        }
+    }
+
+    /// As when a file is opened, a legacy encoding that gives back exactly
+    /// the same bytes reads what no other does.
+    #[test]
+    fn an_intact_copy_is_always_readable() {
+        for bytes in [
+            &b"\xE4 latin\r\n"[..],
+            b"\x81\x8D\x8F\x90\x9D\xFF",
+            b"\xFF\xFE\0\0a\0\0\0",
+            b"\xFF\xFEa",
+        ] {
+            for recorded in [Utf8, Utf8Bom, Utf16LeBom] {
+                let (text, encoding) = old_text(bytes, recorded, 1 << 20).unwrap();
+                assert_eq!(encode(&text, encoding).unwrap(), bytes, "{recorded:?}");
+            }
+        }
     }
 
     #[test]
