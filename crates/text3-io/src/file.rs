@@ -507,7 +507,8 @@ pub struct Written {
 ///
 /// `backups` is a folder of this user's own, made when needed. A file that
 /// may be written in a folder that may not (#1236) is overwritten in place,
-/// with its backup there; without `backups` such a save fails.
+/// without `backups` such a save fails. Every in-place write keeps its backup
+/// there, or next to the file when it cannot.
 ///
 /// # Errors
 ///
@@ -631,6 +632,14 @@ fn keep_owner(_: &fs::File, _: &fs::Metadata) -> io::Result<()> {
     Ok(())
 }
 
+/// Whether `e`, from making a file in a folder or replacing one there, says
+/// that the folder does not allow it, while the file itself may still be
+/// writable (#1236). Not on Windows: there it can also mean that another
+/// program has the file open.
+fn closed(e: &io::Error, backups: Option<&Path>) -> bool {
+    cfg!(unix) && e.kind() == io::ErrorKind::PermissionDenied && backups.is_some()
+}
+
 /// Replace `target`, whose contents are `old` and metadata `meta`, as
 /// [`write_atomic`] does. `keep` gives the new file what else it must have
 /// from the old one, while it is empty and private. When it cannot, `target`
@@ -643,22 +652,25 @@ fn write_over(
     backups: Option<&Path>,
     keep: impl FnOnce(&fs::File) -> io::Result<()>,
 ) -> io::Result<fs::Metadata> {
-    let replaced = TempFile::create_in(folder_of(target), true).and_then(|tmp| {
-        if keep(&tmp.file).is_err() {
-            return Ok(None);
+    let in_place = || write_in_place(target, old, bytes, meta, backups);
+    let tmp = match TempFile::create_in(folder_of(target), true) {
+        Err(e) if closed(&e, backups) => return in_place(),
+        result => result?,
+    };
+    if keep(&tmp.file).is_err() {
+        drop(tmp);
+        return in_place();
+    }
+    // An error here is about the disk or the contents, never a reason to
+    // write the same to the file itself.
+    let new = tmp.fill(bytes, Some(meta.permissions()))?;
+    match tmp.persist(target) {
+        Err(e) if closed(&e, backups) => in_place(),
+        result => {
+            result?;
+            sync_dir(folder_of(target));
+            Ok(new)
         }
-        tmp.replace(target, bytes, Some(meta.permissions()))
-            .map(Some)
-    });
-    match replaced {
-        Ok(Some(meta)) => Ok(meta),
-        Ok(None) => write_in_place(target, old, bytes, meta, backups),
-        // Nothing can be made or replaced in this folder; the file itself
-        // may still be writable.
-        Err(e) if e.kind() == io::ErrorKind::PermissionDenied && backups.is_some() => {
-            write_in_place(target, old, bytes, meta, backups)
-        }
-        Err(e) => Err(e),
     }
 }
 
@@ -757,40 +769,41 @@ fn set_time(file: &fs::File, time: SystemTime) -> io::Result<()> {
     file.sync_all()
 }
 
-/// Write `old` to a new file next to `target`, or in `backups` when nothing
-/// may be put there. Only this user can read it. It never replaces a file:
-/// the backup of another save, going on or failed, may hold the only good
-/// copy.
+/// Write `old` to a new file in `backups`, or next to `target` when that is
+/// not possible. Only this user can read it. It never replaces a file: the
+/// backup of another save, going on or failed, may hold the only good copy.
 fn back_up(
     target: &Path,
     old: &[u8],
     meta: &fs::Metadata,
     backups: Option<&Path>,
 ) -> io::Result<PathBuf> {
-    #[cfg(unix)]
-    let private = || {
+    let write = |dir: &Path| {
+        #[cfg(unix)]
+        let private = std::os::unix::fs::PermissionsExt::from_mode(0o600);
+        #[cfg(not(unix))]
+        let private = meta.permissions();
+        #[cfg(unix)]
         let _ = meta;
-        std::os::unix::fs::PermissionsExt::from_mode(0o600)
-    };
-    #[cfg(not(unix))]
-    let private = || meta.permissions();
-    let here = folder_of(target);
-    let refused = match write_new(here, old, Some(private()), backup_names(target)) {
-        Err(e) if e.kind() == io::ErrorKind::PermissionDenied => e,
-        result => return result,
-    };
-    let Some(dir) = backups else {
-        return Err(refused);
-    };
-    let elsewhere = || {
-        private_folder(dir)?;
         let name = target.file_name().unwrap_or_default();
-        write_new(dir, old, Some(private()), backup_names(&dir.join(name)))
+        write_new(dir, old, Some(private), backup_names(&dir.join(name)))
     };
-    elsewhere().map_err(|e| match e.kind() {
+    let first = match backups.map(|dir| private_folder(dir).and_then(|()| write(dir))) {
+        Some(Ok(backup)) => return Ok(backup),
+        Some(Err(e)) => Some(e),
+        None => None,
+    };
+    write(folder_of(target)).map_err(|e| match first {
         // The disk with the backups is full, which can be helped.
-        io::ErrorKind::StorageFull | io::ErrorKind::QuotaExceeded => e,
-        _ => refused,
+        Some(f)
+            if matches!(
+                f.kind(),
+                io::ErrorKind::StorageFull | io::ErrorKind::QuotaExceeded
+            ) =>
+        {
+            f
+        }
+        _ => e,
     })
 }
 
@@ -985,16 +998,21 @@ impl TempFile {
         bytes: &[u8],
         permissions: Option<fs::Permissions>,
     ) -> io::Result<fs::Metadata> {
+        let meta = self.fill(bytes, permissions)?;
+        self.persist(target)?;
+        sync_dir(folder_of(target));
+        Ok(meta)
+    }
+
+    /// Write `bytes` and sync them. Returns the metadata after that.
+    fn fill(&self, bytes: &[u8], permissions: Option<fs::Permissions>) -> io::Result<fs::Metadata> {
         (&self.file).write_all(bytes)?;
         // After the content: writing would clear a set-user-ID bit again.
         if let Some(perms) = permissions {
             self.file.set_permissions(perms)?;
         }
         self.file.sync_all()?;
-        let meta = self.file.metadata()?;
-        self.persist(target)?;
-        sync_dir(folder_of(target));
-        Ok(meta)
+        self.file.metadata()
     }
 
     /// Atomically replace `target`. `std::fs::rename` replaces existing
@@ -1674,27 +1692,42 @@ mod tests {
     }
 
     /// #1236: a folder whose files may be written, though nothing can be
-    /// put into it; `None` when this user may do everything.
+    /// put into it. Opened again at the end, or it could not be removed.
     #[cfg(unix)]
-    fn closed_folder(d: &Path) -> Option<PathBuf> {
-        use std::os::unix::fs::PermissionsExt;
-        let dir = d.join("closed");
-        fs::create_dir(&dir).unwrap();
-        let path = dir.join("mine.txt");
-        fs::write(&path, "old").unwrap();
-        fs::set_permissions(&dir, fs::Permissions::from_mode(0o555)).unwrap();
-        if fs::write(dir.join("probe"), "").is_ok() {
-            eprintln!("skipped: root may write everywhere");
-            return None;
+    struct Closed(PathBuf);
+
+    #[cfg(unix)]
+    impl Closed {
+        /// With the file `mine.txt`, and its hard link `twin` if `linked`.
+        /// `None` when this user may do everything.
+        fn new(d: &Path, linked: bool) -> Option<(Self, PathBuf)> {
+            let dir = d.join("closed");
+            fs::create_dir(&dir).unwrap();
+            let path = dir.join("mine.txt");
+            fs::write(&path, "old").unwrap();
+            if linked {
+                fs::hard_link(&path, dir.join("twin")).unwrap();
+            }
+            let closed = Self(dir);
+            closed.mode(0o555);
+            if fs::write(closed.0.join("probe"), "").is_ok() {
+                eprintln!("skipped: root may write everywhere");
+                return None;
+            }
+            Some((closed, path))
         }
-        Some(path)
+
+        fn mode(&self, mode: u32) {
+            use std::os::unix::fs::PermissionsExt;
+            fs::set_permissions(&self.0, fs::Permissions::from_mode(mode)).unwrap();
+        }
     }
 
     #[cfg(unix)]
-    fn reopen(path: &Path) {
-        use std::os::unix::fs::PermissionsExt;
-        let open = fs::Permissions::from_mode(0o755);
-        fs::set_permissions(path.parent().unwrap(), open).unwrap();
+    impl Drop for Closed {
+        fn drop(&mut self) {
+            self.mode(0o755);
+        }
     }
 
     #[cfg(unix)]
@@ -1702,7 +1735,7 @@ mod tests {
     fn a_file_in_a_closed_folder_is_saved_with_the_backup_elsewhere() {
         use std::os::unix::fs::{MetadataExt, PermissionsExt};
         let d = tempfile::tempdir().unwrap();
-        let Some(path) = closed_folder(d.path()) else {
+        let Some((_closed, path)) = Closed::new(d.path(), false) else {
             return;
         };
         let before = fs::metadata(&path).unwrap();
@@ -1730,7 +1763,6 @@ mod tests {
         assert_eq!(fs::read_dir(&backups).unwrap().count(), 0, "nothing left");
         let mode = fs::metadata(&backups).unwrap().permissions().mode();
         assert_eq!(mode & 0o777, 0o700);
-        reopen(&path);
     }
 
     /// The backup cannot be made: the file is not touched, and the error is
@@ -1739,7 +1771,7 @@ mod tests {
     #[test]
     fn no_backup_no_write() {
         let d = tempfile::tempdir().unwrap();
-        let Some(path) = closed_folder(d.path()) else {
+        let Some((_closed, path)) = Closed::new(d.path(), false) else {
             return;
         };
         let blocked = d.path().join("a file");
@@ -1751,7 +1783,6 @@ mod tests {
         };
         assert_eq!(source.kind(), io::ErrorKind::PermissionDenied);
         assert_eq!(fs::read(&path).unwrap(), b"old");
-        reopen(&path);
     }
 
     /// A failed write names the backup where it is.
@@ -1759,7 +1790,7 @@ mod tests {
     #[test]
     fn a_backup_elsewhere_stays_when_the_old_text_cannot_be_written_back() {
         let d = tempfile::tempdir().unwrap();
-        let Some(path) = closed_folder(d.path()) else {
+        let Some((_closed, path)) = Closed::new(d.path(), false) else {
             return;
         };
         let meta = fs::metadata(&path).unwrap();
@@ -1771,7 +1802,9 @@ mod tests {
         let backup = fs::read_dir(&backups).unwrap().next().unwrap().unwrap();
         assert!(e.contains(&*backup.path().to_string_lossy()), "{e}");
         assert_eq!(fs::read(backup.path()).unwrap(), b"old");
-        reopen(&path);
+        use std::os::unix::fs::PermissionsExt;
+        let mode = backup.metadata().unwrap().permissions().mode();
+        assert_eq!(mode & 0o777, 0o600);
     }
 
     /// A new file still needs the right to make one there.
@@ -1779,7 +1812,7 @@ mod tests {
     #[test]
     fn a_new_file_in_a_closed_folder_is_refused() {
         let d = tempfile::tempdir().unwrap();
-        let Some(path) = closed_folder(d.path()) else {
+        let Some((_closed, path)) = Closed::new(d.path(), false) else {
             return;
         };
         let new = path.with_file_name("new.txt");
@@ -1788,6 +1821,61 @@ mod tests {
         assert!(matches!(e, Err(SaveError::Io { source, .. })
             if source.kind() == io::ErrorKind::PermissionDenied));
         assert!(!new.exists());
-        reopen(&path);
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn a_file_with_hard_links_in_a_closed_folder_is_saved() {
+        let d = tempfile::tempdir().unwrap();
+        let Some((closed, path)) = Closed::new(d.path(), true) else {
+            return;
+        };
+        let (to, mode) = (d.path().join("backups"), SaveMode::Overwrite);
+        save_replacing(&path, "new", TextEncoding::Utf8, mode, Some(&to)).unwrap();
+        assert_eq!(fs::read(closed.0.join("twin")).unwrap(), b"new");
+        assert_eq!(fs::read_dir(&to).unwrap().count(), 0, "nothing left");
+    }
+
+    /// Only the folder's refusal is a reason to write in place, and only
+    /// with a place for the backup.
+    #[test]
+    fn what_a_closed_folder_is() {
+        let (dir, refused) = (Path::new("x"), io::ErrorKind::PermissionDenied.into());
+        assert_eq!(closed(&refused, Some(dir)), cfg!(unix));
+        assert!(!closed(&refused, None));
+        let full = io::ErrorKind::StorageFull.into();
+        assert!(!closed(&full, Some(dir)));
+    }
+
+    /// A folder where files can be made but not replaced: macOS has access
+    /// control lists for it, like a shared folder with other people's files.
+    #[cfg(target_os = "macos")]
+    #[test]
+    fn a_file_that_may_not_be_replaced_is_written_in_place() {
+        use std::os::unix::fs::MetadataExt;
+        let d = tempfile::tempdir().unwrap();
+        let dir = d.path().join("shared");
+        fs::create_dir(&dir).unwrap();
+        let path = dir.join("theirs.txt");
+        fs::write(&path, "old").unwrap();
+        let acl = |how: &[&str], on: &Path| {
+            let mut chmod = std::process::Command::new("/bin/chmod");
+            assert!(chmod.args(how).arg(on).status().unwrap().success());
+        };
+        acl(&["+a", "everyone deny delete"], &path);
+        acl(&["+a", "everyone deny delete_child"], &dir);
+        assert!(
+            fs::rename(&path, dir.join("moved")).is_err(),
+            "it can be moved"
+        );
+        let ino = fs::metadata(&path).unwrap().ino();
+        let (to, mode) = (d.path().join("backups"), SaveMode::Overwrite);
+        let result = save_replacing(&path, "new", TextEncoding::Utf8, mode, Some(&to));
+        acl(&["-N"], &path);
+        acl(&["-N"], &dir);
+        result.unwrap();
+        assert_eq!(fs::read(&path).unwrap(), b"new");
+        assert_eq!(fs::metadata(&path).unwrap().ino(), ino);
+        assert_eq!(fs::read_dir(&to).unwrap().count(), 0, "nothing left");
     }
 }

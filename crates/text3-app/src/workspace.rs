@@ -1863,8 +1863,15 @@ mod tests {
         let (path, other) = (dir.join("mine.txt"), dir.join("other.txt"));
         std::fs::write(&path, "a").unwrap();
         std::fs::write(&other, "b").unwrap();
-        let mode = |m| std::fs::set_permissions(&dir, std::fs::Permissions::from_mode(m)).unwrap();
-        mode(0o555);
+        struct Reopen(PathBuf);
+        impl Drop for Reopen {
+            fn drop(&mut self) {
+                let open = std::fs::Permissions::from_mode(0o755);
+                let _ = std::fs::set_permissions(&self.0, open);
+            }
+        }
+        std::fs::set_permissions(&dir, std::fs::Permissions::from_mode(0o555)).unwrap();
+        let _reopen = Reopen(dir.clone());
         if std::fs::write(dir.join("probe"), "").is_ok() {
             eprintln!("skipped: root may write everywhere");
             return;
@@ -1893,6 +1900,5 @@ mod tests {
             crate::SaveOutcome::Saved
         ));
         assert_eq!(std::fs::read_to_string(&other).unwrap().len(), 3);
-        mode(0o755);
     }
 }
