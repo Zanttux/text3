@@ -845,6 +845,10 @@ fn renderer_description(cc: &eframe::CreationContext<'_>) -> String {
         // none, so OpenGL is named without its driver.
         return "glow".into();
     }
+    // Windows drawn on the processor (#292) have neither.
+    if cfg!(all(unix, not(target_os = "macos"))) {
+        return "cpu".into();
+    }
     "?".into()
 }
 
