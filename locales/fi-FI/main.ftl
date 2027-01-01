@@ -1263,3 +1263,4 @@ save-cut-delete = Poista vanha teksti
 save-cut-tab = { $name } (vanha teksti)
 save-cut-conflict-body = Tämän tiedoston viimeisin tallennus jäi kesken. Jos korvaat tiedoston, sen nykyinen sisältö häviää.
 save-cut-delete-failed = Vanhaa tekstiä ei voitu poistaa: { $reason }
+error-file-dialog-unavailable = Tiedostovalintaikkunaa ei löytynyt. Asenna xdg-desktop-portal-gtk tai zenity; muokkauksesi ovat yhä avoinna.

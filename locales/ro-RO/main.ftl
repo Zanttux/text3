@@ -1279,3 +1279,4 @@ save-cut-delete = Șterge textul vechi
 save-cut-tab = { $name } (text vechi)
 save-cut-conflict-body = Ultima salvare a acestui fișier nu s-a încheiat. Suprascrierea înlocuiește ce conține acum.
 save-cut-delete-failed = Textul vechi nu a putut fi șters: { $reason }
+error-file-dialog-unavailable = Nu s-a găsit dialogul pentru fișiere. Instalați xdg-desktop-portal-gtk sau zenity; modificările rămân deschise.

@@ -1220,3 +1220,4 @@ save-cut-delete = 이전 텍스트 삭제
 save-cut-tab = { $name }(이전 텍스트)
 save-cut-conflict-body = 이 파일의 마지막 저장이 완료되지 않았습니다. 덮어쓰면 현재 내용이 대체됩니다.
 save-cut-delete-failed = 이전 텍스트를 삭제할 수 없습니다: { $reason }
+error-file-dialog-unavailable = 파일 대화 상자를 찾을 수 없습니다. xdg-desktop-portal-gtk 또는 zenity를 설치하세요. 편집 중인 내용은 열린 상태로 유지됩니다.
