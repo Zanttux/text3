@@ -6,7 +6,7 @@
 
 use super::*;
 use text3_core::vim::{Prompt, Request};
-use text3_core::vim_line::{Ex, match_from, parse_ex};
+use text3_core::vim_line::{Ex, match_from, operator_match, parse_ex};
 
 /// The open prompt: a real text field above the status bar.
 pub(super) struct VimPrompt {
@@ -15,6 +15,8 @@ pub(super) struct VimPrompt {
     tab: TabId,
     /// Where the caret was; Esc and a miss go back there.
     origin: usize,
+    /// The text it was in: an operator's search does not act on another.
+    revision: text3_core::Revision,
     /// The Find bar as it was, restored by Esc.
     find_was_open: bool,
     find_pattern: String,
@@ -43,6 +45,7 @@ impl Shell {
                     text: String::new(),
                     tab,
                     origin: self.editor().selections().primary().head,
+                    revision: self.editor().document().revision(),
                     find_was_open: self.find.open,
                     find_pattern: self.find.query.pattern.clone(),
                     applied: None,
@@ -52,7 +55,9 @@ impl Shell {
                 });
             }
             Request::Step { backward, count } => {
+                let operator = self.vim_search_count().is_some();
                 if self.find.query.pattern.is_empty() {
+                    self.vim_cancel_search(self.ws.active().id);
                     self.status = Some((self.t("vim-no-search", &[]), true));
                     return;
                 }
@@ -60,8 +65,64 @@ impl Shell {
                 let tab = self.ws.active().id;
                 self.find.refresh(tab, &self.ws.active().editor, &self.ctx);
                 let from = self.editor().selections().primary().head;
-                self.vim_land(from, backward, count);
+                if operator {
+                    self.vim_operate(from, backward, count);
+                } else {
+                    self.vim_land(from, backward, count);
+                }
             }
+        }
+    }
+
+    /// Whether the focused view's Vim layer is in Insert mode.
+    pub(super) fn vim_inserting(&mut self) -> bool {
+        let id = self.ws.active().id;
+        let state = self.active_view(id).vim_state();
+        state.is_some_and(|(mode, _)| mode == text3_core::vim::Mode::Insert)
+    }
+
+    fn vim_search_count(&mut self) -> Option<usize> {
+        let id = self.ws.active().id;
+        self.active_view(id).vim_search_count()
+    }
+
+    /// Drop the operator that waits for a search in tab `tab`.
+    fn vim_cancel_search(&mut self, tab: TabId) {
+        let panes = self.pane_views.iter_mut().map(|((_, id), v)| (id, v));
+        for (id, view) in self.views.iter_mut().chain(panes) {
+            if *id == tab {
+                view.vim_cancel_search();
+            }
+        }
+    }
+
+    /// The pending operator up to the `count`th match from `from` (#1269).
+    /// Searched here and now: Find's list of a large document may still be
+    /// the previous search's, and a wrong match would change text.
+    fn vim_operate(&mut self, from: usize, backward: bool, count: usize) {
+        self.editor_mut().set_selection(from, from);
+        let rope = self.editor().document().rope();
+        let to = self
+            .find
+            .matcher()
+            .and_then(|m| operator_match(&m.find_all(rope), from, backward, count));
+        let id = self.ws.active().id;
+        if let Some(to) = to {
+            let slot = self.split.as_ref().map_or(0, |s| s.focused().slot);
+            let view = if slot == 0 {
+                self.views.entry(id).or_default()
+            } else {
+                self.pane_views.entry((slot, id)).or_default()
+            };
+            view.vim_search_to(&mut self.ws.active_mut().editor, to);
+            view.reveal();
+        } else {
+            self.vim_cancel_search(id);
+            let pattern = self.find.query.pattern.clone();
+            self.status = Some((
+                self.t("vim-not-found", &[("pattern", pattern.into())]),
+                true,
+            ));
         }
     }
 
@@ -217,6 +278,8 @@ impl Shell {
 
     /// Close the prompt; `restore`: put Find and the caret back (Esc).
     fn vim_close_prompt(&mut self, prompt: &VimPrompt, restore: bool) {
+        // An operator waiting for this search goes with it.
+        self.vim_cancel_search(prompt.tab);
         if restore {
             self.editor_mut()
                 .set_selection(prompt.origin, prompt.origin);
@@ -236,7 +299,13 @@ impl Shell {
                     self.vim_apply_text(&mut prompt, ctx);
                 }
                 self.focus_active();
-                if !self.vim_land(prompt.origin, backward, 1) {
+                if let Some(count) = self.vim_search_count() {
+                    if prompt.revision == self.editor().document().revision() {
+                        self.vim_operate(prompt.origin, backward, count);
+                    } else {
+                        self.vim_cancel_search(prompt.tab);
+                    }
+                } else if !self.vim_land(prompt.origin, backward, 1) {
                     self.editor_mut()
                         .set_selection(prompt.origin, prompt.origin);
                 }

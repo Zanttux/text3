@@ -1293,6 +1293,27 @@ impl EditorView {
         self.words_announce = text;
     }
 
+    /// Which match an operator waiting for a search wants (#1269).
+    pub fn vim_search_count(&self) -> Option<usize> {
+        self.vim.as_ref().and_then(|l| l.vim.search_count())
+    }
+
+    /// Answer that search: the operator acts up to `to`.
+    pub fn vim_search_to(&mut self, editor: &mut Editor, to: usize) {
+        use text3_core::vim::{Key as VKey, KeyCode};
+        if let Some(layer) = self.vim.as_deref_mut() {
+            let r = editor.vim_key(layer, VKey::new(KeyCode::SearchTo(to)));
+            self.vim_too_large |= r.too_large;
+        }
+    }
+
+    /// Drop an operator that waits for a search; nothing changes.
+    pub fn vim_cancel_search(&mut self) {
+        if let Some(layer) = self.vim.as_deref_mut() {
+            layer.vim.cancel_search();
+        }
+    }
+
     /// The Vim mode and the keys pending (`2d`), while the mode is on.
     pub fn vim_state(&self) -> Option<(text3_core::vim::Mode, String)> {
         self.vim.as_ref().map(|v| (v.vim.mode(), v.vim.pending()))
@@ -2507,7 +2528,11 @@ impl EditorView {
             }
             if !response.has_focus() {
                 self.column_mode = None;
-                if let Some(v) = self.vim.as_deref_mut() {
+                // An operator waiting for the search prompt keeps waiting:
+                // the prompt has the keyboard (#1269).
+                if let Some(v) = self.vim.as_deref_mut()
+                    && v.vim.search_count().is_none()
+                {
                     v.vim.reset_pending();
                 }
             }

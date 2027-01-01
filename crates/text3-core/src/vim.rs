@@ -59,6 +59,9 @@ pub enum KeyCode {
     Backspace,
     /// Any other key (arrows, Tab, function keys): never handled here.
     Other,
+    /// Not a key: the host's answer to the search an operator asked for,
+    /// the `char` index where the match starts.
+    SearchTo(usize),
 }
 
 /// An abstract key event. Shift is already part of the char.
@@ -214,6 +217,8 @@ pub struct Vim {
     ins_count: usize,
     /// The last search went backward (`?`), so `n` does too.
     search_back: bool,
+    /// The operator waits for the host to answer a search (#1269).
+    searching: bool,
 }
 
 // `Debug`/`Default` helpers for the private fields.
@@ -577,6 +582,29 @@ impl Vim {
         self.op_count = None;
         self.op = None;
         self.g = false;
+        self.searching = false;
+    }
+
+    /// While an operator waits for its search: which match it wants.
+    pub fn search_count(&self) -> Option<usize> {
+        let count = mul(self.op_count, self.count).unwrap_or(1);
+        self.searching.then_some(count.min(1_000_000))
+    }
+
+    /// Drop an operator that waits for a search: the search was cancelled
+    /// or found nothing. Nothing else is touched.
+    pub fn cancel_search(&mut self) {
+        if self.searching {
+            self.abandon();
+        }
+    }
+
+    /// Forget a command that will not be finished.
+    fn abandon(&mut self) {
+        self.reset_pending();
+        self.rec.clear();
+        self.dirty = false;
+        self.no_repeat = false;
     }
 
     /// Back to Normal mode with nothing pending (not recorded as a change).
@@ -642,6 +670,11 @@ impl Vim {
         }
         if key.code == KeyCode::Other {
             return Feed::default();
+        }
+        // A key instead of the awaited answer: the search was left, and
+        // its operator must not act on what comes next.
+        if !matches!(key.code, KeyCode::SearchTo(_)) {
+            self.cancel_search();
         }
         if matches!(key.code, KeyCode::Enter | KeyCode::Backspace) && self.mode.0 != Mode::Insert {
             return Feed::default();
@@ -718,6 +751,10 @@ impl Vim {
             && self.op.is_none()
             && !self.g
             && key.code == KeyCode::Char('.');
+        if let KeyCode::SearchTo(to) = key.code {
+            self.search_motion(ctx, to);
+            return;
+        }
         if !self.replaying && !is_dot {
             let digit_prefix = self.mode.0 != Mode::Insert
                 && self.rec.is_empty()
@@ -870,6 +907,8 @@ impl Vim {
                 self.g = true;
             } else if is_motion(c) {
                 self.motion_key(ctx, c);
+            } else if matches!(c, '/' | '?' | 'n' | 'N') {
+                self.await_search(ctx, c);
             } else {
                 self.reset_pending();
             }
@@ -1325,6 +1364,62 @@ impl Vim {
             }
             _ => None,
         }
+    }
+
+    // ---- a search as the motion (#1269) ---------------------------------
+
+    /// `/`, `?`, `n` or `N` after an operator: the host searches, the
+    /// operator and its count wait for [`KeyCode::SearchTo`].
+    fn await_search(&mut self, ctx: &mut Ctx<'_>, c: char) {
+        self.searching = true;
+        ctx.request = Some(match c {
+            '/' | '?' => {
+                self.search_back = c == '?';
+                Request::Prompt(Prompt::Search {
+                    backward: self.search_back,
+                })
+            }
+            _ => Request::Step {
+                backward: self.search_back != (c == 'N'),
+                count: self.search_count().unwrap_or(1),
+            },
+        });
+    }
+
+    /// The pending operator up to the match at `to`, an exclusive motion
+    /// either way round. Nothing if no operator waits for one.
+    fn search_motion(&mut self, ctx: &mut Ctx<'_>, to: usize) {
+        if !self.searching {
+            return;
+        }
+        let op = self.op;
+        self.reset_pending();
+        self.want_col = None;
+        let Some(op) = op else {
+            return;
+        };
+        // `.` does not search again; nor may it run an older change.
+        self.no_repeat = true;
+        if op != Op::Yank {
+            self.last.clear();
+        }
+        let r = &ctx.rope;
+        let mut to = to.min(len(r));
+        // A match can begin inside a CRLF or a character's marks.
+        if !grapheme::is_boundary(r, to) {
+            to = prev(r, to);
+        }
+        let (from, mut to) = (ctx.caret.min(to), ctx.caret.max(to));
+        let mut linewise = false;
+        // Vim's rule for an exclusive motion that ends at a line's start:
+        // the line break before it stays. Whole lines when the start is in
+        // its line's indent.
+        if from < to && line_start(r, to) == to {
+            let before = bounds(r, to - 1);
+            linewise = (line_start(r, from)..from).all(|i| matches!(at(r, i), Some(' ' | '\t')));
+            to = if linewise { before.start } else { before.end };
+        }
+        self.do_op(ctx, op, Span { from, to, linewise });
     }
 
     // ---- operators ------------------------------------------------------
@@ -2361,7 +2456,7 @@ mod tests {
     }
 
     #[test]
-    fn search_keys_are_not_commands_in_insert_mode_or_pending_operators() {
+    fn a_search_key_types_in_insert_mode_and_is_a_pending_operators_motion() {
         let mut h = H::new("a\u{2038}bc", "\n");
         h.keys("i");
         let f = h.press(Key::ch('/'));
@@ -2369,8 +2464,11 @@ mod tests {
         assert_eq!(h.doc.text(), "a/bc");
         h.keys("<Esc>d");
         let f = h.press(Key::ch('/'));
-        assert_eq!(f.request, None, "no search motion for operators yet");
-        assert_eq!(h.vim.pending(), "");
+        assert_eq!(
+            f.request,
+            Some(Request::Prompt(Prompt::Search { backward: false }))
+        );
+        assert_eq!(h.vim.pending(), "d", "the operator waits for the search");
     }
 
     #[test]
@@ -2390,5 +2488,90 @@ mod tests {
         assert_eq!(v.last.capacity(), 0);
         assert_eq!(v.ins_text.capacity(), 0);
         assert!(v.reg.is_none());
+    }
+
+    impl H {
+        fn found(&mut self, to: usize) -> Feed {
+            self.press(Key::new(KeyCode::SearchTo(to)))
+        }
+    }
+
+    #[test]
+    fn an_operator_waits_for_the_search_it_asked_for() {
+        let mut h = H::new("\u{2038}ab cd ef", "\n");
+        h.keys("2d");
+        let f = h.press(Key::ch('/'));
+        assert_eq!(
+            f.request,
+            Some(Request::Prompt(Prompt::Search { backward: false }))
+        );
+        assert_eq!(h.vim.pending(), "2d");
+        assert_eq!(h.vim.search_count(), Some(2));
+        h.found(6);
+        assert_eq!(h.show(), "\u{2038}ef");
+        assert_eq!(h.vim.pending(), "");
+        assert_eq!(h.vim.search_count(), None);
+        h.keys("u");
+        assert_eq!(h.show(), "\u{2038}ab cd ef");
+
+        // `n` keeps the direction of the search before it.
+        let mut h = H::new("ab cd \u{2038}ef", "\n");
+        h.keys("?");
+        h.keys("d");
+        let f = h.press(Key::ch('n'));
+        assert_eq!(
+            f.request,
+            Some(Request::Step {
+                backward: true,
+                count: 1
+            })
+        );
+        h.found(3);
+        assert_eq!(h.show(), "ab \u{2038}ef");
+    }
+
+    #[test]
+    fn a_key_instead_of_the_answer_drops_the_operator() {
+        let mut h = H::new("\u{2038}ab cd", "\n");
+        h.keys("d/x");
+        assert_eq!(h.show(), "\u{2038}b cd");
+        // A late answer is not for anything, and `.` repeats only the `x`.
+        h.found(2);
+        assert_eq!(h.show(), "\u{2038}b cd");
+        h.keys(".");
+        assert_eq!(h.show(), "\u{2038} cd");
+
+        h.keys("d/");
+        h.vim.cancel_search();
+        assert_eq!(h.vim.pending(), "");
+        h.found(2);
+        h.keys("x.");
+        assert_eq!(h.show(), "\u{2038}d");
+    }
+
+    #[test]
+    fn a_match_inside_a_crlf_or_a_character_is_taken_from_its_start() {
+        for (text, to, left) in [("ab\r\ncd", 3, "\r\ncd"), ("ae\u{301}b", 2, "e\u{301}b")] {
+            let mut h = H::new(text, "\r\n");
+            h.keys("d/");
+            h.found(to);
+            assert_eq!(h.doc.text(), left);
+        }
+    }
+
+    #[test]
+    fn yank_and_change_up_to_a_search() {
+        let mut h = H::new("one\ntw\u{2038}o\n", "\n");
+        h.keys("y?");
+        h.found(0);
+        assert_eq!(h.show(), "\u{2038}one\ntwo\n");
+        h.keys("P");
+        assert_eq!(h.doc.text(), "one\ntwone\ntwo\n");
+
+        let mut h = H::new("one\n\u{2038}two\nsix\n", "\n");
+        h.keys("c/");
+        h.found(8);
+        h.keys("X<Esc>");
+        assert_eq!(h.doc.text(), "one\nX\nsix\n", "whole line");
     }
 }

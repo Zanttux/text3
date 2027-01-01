@@ -411,3 +411,212 @@ fn with_vim_off_the_keys_are_text_and_no_prompt_exists() {
     assert_eq!(w.shell.editor().document().text(), "/:");
     assert!(w.shell.vim_prompt.is_none());
 }
+
+impl Win {
+    fn content(&self) -> String {
+        self.shell.editor().document().text()
+    }
+
+    fn at(text: &str, at: usize) -> Self {
+        let mut w = Win::with_text(text);
+        w.shell.editor_mut().set_selection(at, at);
+        w.frame(Vec::new());
+        w
+    }
+
+    fn keys(&mut self, keys: &str) {
+        for c in keys.chars() {
+            self.type_char(c);
+        }
+        self.frame(Vec::new());
+    }
+
+    fn esc(&mut self) {
+        self.frame(vec![key(egui::Key::Escape)]);
+        self.frame(Vec::new());
+    }
+
+    fn pending(&self) -> String {
+        let (label, _) = self.shell.vim_status(self.shell.ws.active().id).unwrap();
+        label.trim_start_matches("NORMAL").trim().to_owned()
+    }
+}
+
+/// #1269: the search after an operator is its motion, not more commands.
+#[test]
+fn an_operator_acts_up_to_the_searched_match() {
+    let mut w = Win::with_text("one two three two");
+    w.keys("d");
+    w.line('/', "two");
+    assert_eq!(w.content(), "two three two");
+    assert_eq!(w.caret(), 0);
+    assert_eq!(w.pending(), "");
+
+    let mut w = Win::at("one two three o", 14);
+    w.keys("d");
+    w.line('?', "two");
+    assert_eq!(w.content(), "one o");
+    assert_eq!(w.caret(), 4);
+    // The operator's search is the one `n` repeats, backward still.
+    w.keys("u");
+    w.shell.editor_mut().set_selection(14, 14);
+    w.frame(Vec::new());
+    w.keys("n");
+    assert_eq!(w.caret(), 4);
+}
+
+#[test]
+fn a_deletion_up_to_a_match_is_one_undo_step() {
+    let mut w = Win::with_text("one two three");
+    w.keys("d");
+    w.line('/', "three");
+    assert_eq!(w.content(), "three");
+    w.keys("u");
+    assert_eq!(w.content(), "one two three");
+}
+
+#[test]
+fn change_and_yank_take_the_text_up_to_the_match() {
+    let mut w = Win::with_text("one two three");
+    w.keys("c");
+    w.line('/', "two");
+    w.keys("X");
+    w.esc();
+    assert_eq!(w.content(), "Xtwo three");
+    w.keys("u");
+    assert_eq!(w.content(), "one two three", "change and typing: one step");
+
+    let mut w = Win::with_text("one two three");
+    w.keys("y");
+    w.line('/', "two");
+    assert_eq!(w.content(), "one two three");
+    assert_eq!(w.caret(), 0);
+    w.keys("P");
+    assert_eq!(w.content(), "one one two three");
+}
+
+#[test]
+fn a_count_picks_the_match() {
+    for keys in ["d2", "2d"] {
+        let mut w = Win::with_text("a x b x c");
+        w.keys(keys);
+        assert_eq!(w.pending(), keys);
+        w.line('/', "x");
+        assert_eq!(w.content(), "x c", "{keys}");
+    }
+}
+
+#[test]
+fn an_operator_steps_with_n_and_capital_n() {
+    let mut w = Win::at("x a x b x", 0);
+    w.line('/', "x");
+    assert_eq!(w.caret(), 4);
+    w.keys("dn");
+    assert_eq!(w.content(), "x a x");
+    w.keys("u");
+    w.shell.editor_mut().set_selection(4, 4);
+    w.frame(Vec::new());
+    w.keys("dN");
+    assert_eq!(w.content(), "x b x");
+    w.keys("u");
+    assert_eq!(w.content(), "x a x b x");
+    w.shell.editor_mut().set_selection(0, 0);
+    w.frame(Vec::new());
+    w.keys("c2n");
+    w.keys("Z");
+    w.esc();
+    assert_eq!(w.content(), "Zx");
+    w.keys("u");
+    w.shell.editor_mut().set_selection(0, 0);
+    w.frame(Vec::new());
+    w.keys("ynP");
+    assert_eq!(w.content(), "x a x a x b x");
+}
+
+/// Vim's exclusive motion that ends at a line's start: whole lines when the
+/// operator began in the indent, otherwise up to the line before it.
+#[test]
+fn a_match_at_a_line_start_keeps_the_line_break_or_takes_whole_lines() {
+    for nl in ["\n", "\r\n"] {
+        let text = format!("one two{nl}three{nl}four{nl}");
+        let mut w = Win::at(&text, 4);
+        w.keys("d");
+        w.line('/', "three");
+        assert_eq!(w.content(), format!("one {nl}three{nl}four{nl}"));
+        let mut w = Win::at(&text, 0);
+        w.keys("d");
+        w.line('/', "four");
+        assert_eq!(w.content(), format!("four{nl}"));
+        w.keys("u");
+        assert_eq!(w.content(), text);
+    }
+}
+
+#[test]
+fn escape_and_a_miss_leave_nothing_changed_or_pending() {
+    for text in ["tw", "zzz", ""] {
+        let mut w = Win::with_text("one two");
+        w.keys("d");
+        w.type_char('/');
+        w.frame(Vec::new());
+        w.keys(text);
+        if text == "tw" {
+            w.esc();
+        } else {
+            w.frame(vec![key(egui::Key::Enter)]);
+            w.frame(Vec::new());
+        }
+        assert_eq!(w.content(), "one two", "{text}");
+        assert_eq!(w.caret(), 0);
+        assert_eq!(w.pending(), "");
+        // The next command is on its own, and `.` repeats only that.
+        w.keys("x");
+        assert_eq!(w.content(), "ne two");
+        w.keys(".");
+        assert_eq!(w.content(), "e two");
+    }
+    for keys in ["dn", "cN", "yn"] {
+        let mut w = Win::with_text("one two");
+        w.keys(keys);
+        assert_eq!(w.content(), "one two", "no earlier search: {keys}");
+        assert_eq!(w.pending(), "");
+        w.keys("x");
+        assert_eq!(w.content(), "ne two");
+    }
+}
+
+/// `.` does not repeat a search motion, nor an older change in its place.
+#[test]
+fn the_dot_after_a_search_operator_does_nothing() {
+    let mut w = Win::with_text("ab cd ef");
+    w.keys("x");
+    w.keys("d");
+    w.line('/', "cd");
+    assert_eq!(w.content(), "cd ef");
+    w.keys(".");
+    assert_eq!(w.content(), "cd ef");
+}
+
+/// A search left behind (another tab, the prompt gone) takes its operator.
+#[test]
+fn a_search_left_for_another_tab_drops_the_operator() {
+    let mut w = Win::with_text("one two");
+    w.keys("d");
+    w.type_char('/');
+    w.frame(Vec::new());
+    w.keys("tw");
+    let ctx = w.ctx.clone();
+    w.shell.dispatch(MenuAction::New, &ctx);
+    w.frame(Vec::new());
+    w.frame(Vec::new());
+    assert!(w.shell.vim_prompt.is_none());
+    w.shell.dispatch(MenuAction::PrevTab, &ctx);
+    w.frame(Vec::new());
+    w.frame(Vec::new());
+    assert_eq!(w.content(), "one two");
+    assert_eq!(w.pending(), "");
+    w.shell.editor_mut().set_selection(0, 0);
+    w.frame(Vec::new());
+    w.keys("x");
+    assert_eq!(w.content(), "ne two");
+}

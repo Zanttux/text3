@@ -54,6 +54,11 @@ The choice is saved. The editor then starts every tab in Normal mode.
   on, or that the pattern was not found. The search line is a real text
   field named "Search"; the pattern is plain text unless Regular
   expression is switched on in Find.
+- **Search as a motion**: `d`, `c` and `y` take `/`, `?`, `n` or `N`,
+  with a count (`d2/foo`), and act up to the match, as in Vim; a match
+  at the start of a line keeps that line, and from the line's indent
+  takes whole lines. With `Esc` or no match nothing happens. `.` does
+  not repeat such a command.
 - **Command line**: `:` opens a one-line field named "Command line"
   above the status bar. `:w` saves, `:q` closes the tab (asking about
   unsaved changes like Close Tab does), `:wq` and `:x` save and close,
@@ -88,8 +93,7 @@ The choice is saved. The editor then starts every tab in Normal mode.
 ## What does not work (yet or at all)
 
 
-- Not yet: `*` and `#`, a search as an operator's motion (`d/foo`), and
-  search or `:` while in Visual mode.
+- Not yet: `*` and `#`, and search or `:` while in Visual mode.
 - Not planned: macros (`q`, `@`), named registers (only Vim's one
   unnamed register, separate from the system clipboard), marks, text
   objects (`iw`, `i"`), block Visual mode, `:s`, `:set`, ex ranges, key mappings,

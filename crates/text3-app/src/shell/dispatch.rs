@@ -233,9 +233,11 @@ impl Shell {
             || self.dialog.is_some()
             || self.vim_prompt.is_some()
             || self.text_field_focused(ctx);
+        let vim = self.settings.vim_keys && !field;
         let keys = super::input_order::Keys {
             field,
-            vim: self.settings.vim_keys && !field,
+            vim,
+            vim_step: vim && !self.vim_inserting(),
             command_down: ctx.input(|i| i.modifiers.command || i.modifiers.ctrl),
         };
         // Nothing is held back from an app that is about to end.
