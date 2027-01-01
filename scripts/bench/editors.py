@@ -493,7 +493,9 @@ class X11:
         for p in self.pids(run):
             try:
                 os.kill(p, signal.SIGKILL)
-            except ProcessLookupError:
+            except (ProcessLookupError, PermissionError):
+                # Gone, or a helper of the system's that runs as root
+                # (fusermount3): that one ends with the editor.
                 pass
 
     def prepare(self, win):

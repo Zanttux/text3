@@ -1999,8 +1999,8 @@ impl EditorView {
                     _ => None,
                 })
             });
-            #[cfg(any(target_os = "linux", test))]
-            let did_middle_paste = middle_pasted.is_some();
+            // A paste by pointer: the view follows it as it does a key's.
+            let mut pasted = false;
             #[cfg(any(target_os = "linux", test))]
             if let Some((pos, text)) = middle_pasted {
                 response.request_focus();
@@ -2009,6 +2009,7 @@ impl EditorView {
                 editor.execute(Command::Insert(text));
                 self.words = None;
                 changed = true;
+                pasted = true;
             }
 
             // Right-click: a caret moves to the pointer unless the click
@@ -2135,6 +2136,7 @@ impl EditorView {
                             Command::Insert(t)
                         };
                         editor.execute(cmd);
+                        pasted = true;
                     }
                     done = true;
                 }
@@ -2191,10 +2193,7 @@ impl EditorView {
             // What the frame's events did to the word before the caret.
             let mut typed: Option<Typed> = None;
             let mut close_words = false;
-            #[cfg(any(target_os = "linux", test))]
-            {
-                close_words |= did_middle_paste;
-            }
+            close_words |= pasted;
             let mut accepted = false;
             editor.settle_closers();
             if response.has_focus() {
@@ -3256,25 +3255,22 @@ impl EditorView {
                 // Without the second pass it lands in the next frame.
                 self.page_offset = Some(top);
                 ui.ctx().request_discard("page scroll");
-            } else if moved_by_keyboard || reveal {
+            } else if moved_by_keyboard || pasted || reveal {
                 ui.scroll_to_rect(caret_rect.expand2(Vec2::new(char_w * 4.0, row_h)), None);
-                // The caret is past the widest line seen: there is room to
-                // scroll to it only in the next pass, which egui runs at
-                // once.
+                // The content was sized before this frame's edits: a caret
+                // past its end, or past the widest line seen, can be
+                // scrolled to only in the next pass, which egui runs at once
+                // (#1272).
                 let along = caret_rect.min.x - text_x;
-                if wrap_cols.is_none() && along > self.max_width {
-                    self.max_width = along;
+                let wider = wrap_cols.is_none()
+                    && (along > self.max_width || caret_rect.max.x > rect.max.x);
+                if wider || caret_rect.max.y > rect.max.y + 0.5 {
+                    if wider {
+                        self.max_width = self.max_width.max(along);
+                    }
                     self.reveal_requested = true;
-                    ui.ctx().request_discard("wider than seen");
+                    ui.ctx().request_discard("caret past the content");
                 }
-            }
-            // A middle paste reveals its caret in a second pass: this one
-            // sized the content before the text grew, which would cap the
-            // scroll.
-            #[cfg(any(target_os = "linux", test))]
-            if did_middle_paste {
-                self.reveal_requested = true;
-                ui.ctx().request_discard("middle paste");
             }
             // The suggestion list under the caret's row (#465).
             self.words_rect = None;
@@ -7078,6 +7074,106 @@ mod tests {
                 cursor.min.x
             );
         }
+    }
+
+    /// The caret is drawn inside the screen, both ways (#1272).
+    #[track_caller]
+    fn assert_caret_in_view(p: &mut Probe, what: &str) {
+        let cursor = p.settle().platform_output.ime.unwrap().cursor_rect;
+        assert!(p.view.caret_shown, "{what}: caret y {}", cursor.min.y);
+        assert!(
+            (0.0..=SCREEN.x).contains(&cursor.min.x),
+            "{what}: caret x {}",
+            cursor.min.x
+        );
+    }
+
+    fn paste(text: &str) -> Vec<Event> {
+        vec![Event::Paste(text.into())]
+    }
+
+    #[test]
+    fn a_long_paste_and_its_redo_keep_the_caret_in_view() {
+        for wrap in [false, true] {
+            let mut p = Probe::new("a\nb\nc\nd", wrap, SCREEN);
+            p.place(3, 1);
+            p.frame(paste(&numbered_lines(100)));
+            let pasted = p.editor.document().len_chars();
+            assert_eq!(pasted, 7 + numbered_lines(100).len(), "pasted once");
+            assert_caret_in_view(&mut p, "paste");
+            p.frame(vec![key_event(Key::Z, egui::Modifiers::COMMAND)]);
+            assert_eq!(p.editor.document().rope().len_lines(), 4);
+            assert_caret_in_view(&mut p, "undo");
+            let redo = egui::Modifiers::COMMAND | egui::Modifiers::SHIFT;
+            p.frame(vec![key_event(Key::Z, redo)]);
+            assert!(p.editor.document().rope().len_lines() > 100);
+            assert_caret_in_view(&mut p, "redo");
+        }
+    }
+
+    #[test]
+    fn a_long_undo_keeps_the_caret_in_view() {
+        let mut p = Probe::new(&numbered_lines(100), false, SCREEN);
+        p.editor.execute(Command::SelectAll);
+        p.editor.execute(Command::Insert("a".into()));
+        p.settle();
+        p.frame(vec![key_event(Key::Z, egui::Modifiers::COMMAND)]);
+        assert!(p.editor.document().rope().len_lines() >= 100);
+        assert_caret_in_view(&mut p, "undo");
+    }
+
+    #[test]
+    fn a_pasted_long_line_keeps_the_caret_in_view() {
+        // Wrapped into many rows, then unwrapped and far to the right.
+        for (wrap, text) in [(true, "word ".repeat(1000)), (false, "b".repeat(300))] {
+            let mut p = Probe::new("a\nb\nc\nd", wrap, SCREEN);
+            p.place(3, 1);
+            p.frame(paste(&text));
+            assert_caret_in_view(&mut p, "paste");
+        }
+        // Narrower than a line already seen: nothing new is wider.
+        let text = format!("{}\nd", "x".repeat(300));
+        let mut p = Probe::new(&text, false, SCREEN);
+        p.place(1, 1);
+        p.frame(paste(&"b".repeat(200)));
+        assert_caret_in_view(&mut p, "narrower paste");
+    }
+
+    #[test]
+    fn a_paste_too_large_for_one_screen_of_wrapping_keeps_the_caret_in_view() {
+        let mut p = Probe::new("a\nb\nc\nd", true, SCREEN);
+        p.place(3, 1);
+        p.frame(paste(&large_wrapped_text()));
+        assert_caret_in_view(&mut p, "paste");
+    }
+
+    #[test]
+    fn enter_at_the_very_end_keeps_the_caret_in_view() {
+        let mut p = Probe::new(&numbered_lines(100), false, SCREEN);
+        p.key(Key::End, egui::Modifiers::COMMAND);
+        for _ in 0..8 {
+            let out = p.frame(vec![key_event(Key::Enter, egui::Modifiers::NONE)]);
+            assert_eq!(out.platform_output.num_completed_passes, 1);
+        }
+        assert_caret_in_view(&mut p, "enter");
+    }
+
+    #[test]
+    fn typing_needs_one_pass_and_moves_no_visible_view() {
+        let mut p = Probe::new(&numbered_lines(100), false, SCREEN);
+        p.place(50, 0);
+        let top = p.view.scroll_top;
+        let out = p.frame(vec![Event::Text("x".into())]);
+        assert_eq!(out.platform_output.num_completed_passes, 1);
+        p.settle();
+        assert_eq!(p.view.scroll_top, top);
+        // Scrolled away without editing: the view stays there.
+        p.frame(wheel(-400.0));
+        p.settle();
+        let away = p.view.scroll_top;
+        assert_ne!(away, top);
+        p.settle();
+        assert_eq!(p.view.scroll_top, away);
     }
 
     #[test]
