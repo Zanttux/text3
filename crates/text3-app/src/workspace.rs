@@ -225,7 +225,7 @@ impl Workspace {
     }
 
     /// Backups during a save, when they cannot be next to the file (#1236).
-    fn save_backups(&self) -> Option<PathBuf> {
+    pub fn save_backups(&self) -> Option<PathBuf> {
         self.store.as_ref().map(|s| s.dir().join("save-backups"))
     }
 
