@@ -185,16 +185,16 @@ Screenshots are from real builds, taken by `scripts/screenshots/shoot.py`
 What is signed in these downloads:
 
 - **macOS**: signed with an Apple Developer ID and notarized by Apple, so
-  it opens normally.
+  it opens normally. With [Homebrew](https://brew.sh):
+  `brew install --cask zanttux/text3/text3`
 - **Windows**: not code-signed yet. SmartScreen may warn on the first
   start: choose More info, then Run anyway.
 - **Linux**: not signed.
 
-**Free on GitHub, or a support build from a store.** The download above
-is always free, with every feature. The
+**Every feature is in every version.** The
 [Microsoft Store](https://apps.microsoft.com/detail/9PN9HLX007P7) version
-is a support build: same features, installs and updates through the
-store; buying it supports development. Mac App Store: coming soon.
+is the same app, installed and updated by the store. Mac App Store: coming
+soon.
 
 ## Principles
 

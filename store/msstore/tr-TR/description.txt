@@ -1,6 +1,6 @@
 Text³; günlük metinler, kod, yapılandırma dosyaları, Markdown ve veriler için yerel bir metin düzenleyicidir. Rust ile yazılmıştır ve tamamen çevrimdışı çalışır.
 
-Bu Microsoft Store sürümü, ücretsiz indirmeyle aynı özelliklere sahiptir. Text³, Mozilla Public License 2.0 kapsamında açık kaynaklıdır; buradan satın almak geliştirilmesini destekler ve güncellemeleri Microsoft Store üzerinden getirir.
+Bu Microsoft Store sürümü, ücretsiz indirmeyle aynı özelliklere sahiptir. Text³, Mozilla Public License 2.0 kapsamında açık kaynaklıdır; güncellemeler Microsoft Store üzerinden gelir.
 
 DÜZENLEME
 • Sekmeler (yeniden sıralama, sabitleme, diğerlerini kapatma) ve bölünmüş düzenleyici
