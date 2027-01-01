@@ -418,7 +418,16 @@ fn a_hidden_window_can_still_be_closed() {
         .or_default()
         .events
         .push(egui::ViewportEvent::Close);
-    assert!(!w.ctx.has_requested_repaint());
+    // Work begun at the start may still ask for a frame when it is ready:
+    // wait until it has, so that the one below is the hook's own.
+    for _ in 0..500 {
+        if !w.ctx.has_requested_repaint() {
+            break;
+        }
+        std::thread::sleep(std::time::Duration::from_millis(10));
+        w.frame(Vec::new());
+    }
+    assert!(!w.ctx.has_requested_repaint(), "the window never rests");
     eframe::App::raw_input_hook(&mut w.shell, &w.ctx, &mut input);
     assert!(!input.viewport().close_requested(), "deferred");
     assert!(w.ctx.has_requested_repaint(), "a frame is asked for");
