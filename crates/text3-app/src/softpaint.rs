@@ -88,6 +88,41 @@ impl SoftPaint {
         })
     }
 
+    /// Send what is drawn and not yet sent.
+    fn send(&mut self, viewport: ViewportId) -> Result<(), String> {
+        let Some(view) = self.views.get_mut(&viewport) else {
+            return Ok(());
+        };
+        let Some(shown) = &view.window else {
+            return Ok(());
+        };
+        let max = self.conn.maximum_request_bytes().saturating_sub(64);
+        for r in to_send(&std::mem::take(&mut view.unsent), view.size) {
+            let w = r[2] - r[0];
+            let rows = ((max / (w as usize * 4)).max(1) as u32).min(r[3] - r[1]);
+            let mut y = r[1];
+            while y < r[3] {
+                let part = [r[0], y, r[2], (y + rows).min(r[3])];
+                self.conn
+                    .put_image(
+                        ImageFormat::Z_PIXMAP,
+                        shown.id,
+                        shown.gc,
+                        w as u16,
+                        (part[3] - y) as u16,
+                        r[0] as i16,
+                        y as i16,
+                        0,
+                        shown.depth,
+                        &bytes(&view.pixels, view.size[0], part),
+                    )
+                    .map_err(text)?;
+                y = part[3];
+            }
+        }
+        self.conn.flush().map_err(text)
+    }
+
     /// The parts of `window` the server has uncovered since last asked.
     fn uncovered(&self, window: u32) -> Result<Vec<PxRect>, String> {
         // What winit has been told of has reached this connection too once
@@ -223,39 +258,17 @@ impl soft::Painter for SoftPaint {
             view.window = Some(Shown { id, depth, gc });
             view.unsent = vec![whole(view.size)];
         }
+        self.send(viewport)?;
+        // After the frame is on its way, not before: asking waits for the
+        // server.
         let uncovered = self.uncovered(id)?;
-        let Some(view) = self.views.get_mut(&viewport) else {
+        if uncovered.is_empty() {
             return Ok(());
-        };
-        let Some(shown) = &view.window else {
-            return Ok(());
-        };
-        view.unsent.extend(uncovered);
-        let max = self.conn.maximum_request_bytes().saturating_sub(64);
-        for r in to_send(&std::mem::take(&mut view.unsent), view.size) {
-            let w = r[2] - r[0];
-            let rows = ((max / (w as usize * 4)).max(1) as u32).min(r[3] - r[1]);
-            let mut y = r[1];
-            while y < r[3] {
-                let part = [r[0], y, r[2], (y + rows).min(r[3])];
-                self.conn
-                    .put_image(
-                        ImageFormat::Z_PIXMAP,
-                        shown.id,
-                        shown.gc,
-                        w as u16,
-                        (part[3] - y) as u16,
-                        r[0] as i16,
-                        y as i16,
-                        0,
-                        shown.depth,
-                        &bytes(&view.pixels, view.size[0], part),
-                    )
-                    .map_err(text)?;
-                y = part[3];
-            }
         }
-        self.conn.flush().map_err(text)
+        if let Some(view) = self.views.get_mut(&viewport) {
+            view.unsent = uncovered;
+        }
+        self.send(viewport)
     }
 
     fn retain(&mut self, open: &dyn Fn(ViewportId) -> bool) {
