@@ -1,0 +1,311 @@
+//! Text³'s windows under X11, drawn on the processor (#292): only the
+//! parts that changed ([`crate::damage`]) are drawn ([`crate::cpuraster`])
+//! and sent to the X server.
+//!
+//! The window keeps no copy of itself: when the server uncovers a part, it
+//! is sent again from here. This has its own connection to the server, as
+//! winit does not say which part was uncovered.
+
+use std::collections::HashMap;
+
+use eframe::{
+    egui::{Color32, ColorImage, ViewportId},
+    soft,
+};
+use raw_window_handle::RawWindowHandle;
+use x11rb::{
+    connection::{Connection as _, RequestConnection as _},
+    protocol::{
+        Event,
+        xproto::{
+            ChangeWindowAttributesAux, ConnectionExt as _, CreateGCAux, EventMask, ImageFormat,
+            ImageOrder,
+        },
+    },
+    rust_connection::RustConnection,
+};
+
+use crate::{
+    cpuraster::{Raster, Target},
+    damage::{self, Damage, PxRect},
+};
+
+/// A part of a window to send.
+fn whole([w, h]: [u32; 2]) -> PxRect {
+    [0, 0, w, h]
+}
+
+#[derive(Debug, Default)]
+struct View {
+    size: [u32; 2],
+    pixels: Vec<u32>,
+    /// Drawn and not yet sent.
+    unsent: Vec<PxRect>,
+    window: Option<Shown>,
+}
+
+/// The X window a viewport is shown in.
+#[derive(Debug)]
+struct Shown {
+    id: u32,
+    depth: u8,
+    gc: u32,
+}
+
+/// Draws and shows the windows.
+#[derive(Debug)]
+pub struct SoftPaint {
+    conn: RustConnection,
+    raster: Raster,
+    damage: Damage,
+    views: HashMap<ViewportId, View>,
+}
+
+impl SoftPaint {
+    /// `None` when this X server cannot be drawn to like this: OpenGL then.
+    pub fn new() -> Option<Self> {
+        let (conn, screen) = x11rb::connect(None).ok()?;
+        let setup = conn.setup();
+        let root = &setup.roots[screen];
+        let visual = root
+            .allowed_depths
+            .iter()
+            .flat_map(|d| &d.visuals)
+            .find(|v| v.visual_id == root.root_visual)?;
+        let fits = setup.image_byte_order == ImageOrder::LSB_FIRST
+            && root.root_depth == 24
+            && (visual.red_mask, visual.green_mask, visual.blue_mask)
+                == (0xFF_00_00, 0xFF_00, 0xFF)
+            && setup
+                .pixmap_formats
+                .iter()
+                .any(|f| f.depth == 24 && f.bits_per_pixel == 32);
+        fits.then(|| Self {
+            conn,
+            raster: Raster::default(),
+            damage: Damage::default(),
+            views: HashMap::new(),
+        })
+    }
+
+    /// The parts of `window` the server has uncovered since last asked.
+    fn uncovered(&self, window: u32) -> Result<Vec<PxRect>, String> {
+        // What winit has been told of has reached this connection too once
+        // the server answers; it also bounds what is on its way.
+        self.conn
+            .get_input_focus()
+            .map_err(text)?
+            .reply()
+            .map_err(text)?;
+        let mut out = Vec::new();
+        while let Some(event) = self.conn.poll_for_event().map_err(text)? {
+            if let Event::Expose(e) = event
+                && e.window == window
+            {
+                let (x, y) = (u32::from(e.x), u32::from(e.y));
+                out.push([x, y, x + u32::from(e.width), y + u32::from(e.height)]);
+            }
+        }
+        Ok(out)
+    }
+}
+
+fn text(e: impl std::fmt::Display) -> String {
+    e.to_string()
+}
+
+/// The pixels of `r`, as the server takes them.
+fn bytes(pixels: &[u32], width: u32, r: PxRect) -> Vec<u8> {
+    let mut out = Vec::with_capacity(((r[2] - r[0]) * (r[3] - r[1]) * 4) as usize);
+    for y in r[1]..r[3] {
+        let row = (y * width) as usize;
+        for p in &pixels[row + r[0] as usize..row + r[2] as usize] {
+            out.extend_from_slice(&p.to_le_bytes());
+        }
+    }
+    out
+}
+
+/// `rects` within the window, those inside another one left out.
+fn to_send(rects: &[PxRect], [w, h]: [u32; 2]) -> Vec<PxRect> {
+    let mut out: Vec<PxRect> = Vec::new();
+    for r in rects {
+        let r = [r[0], r[1], r[2].min(w), r[3].min(h)];
+        let inside =
+            |a: &PxRect, b: &PxRect| a[0] >= b[0] && a[1] >= b[1] && a[2] <= b[2] && a[3] <= b[3];
+        if r[0] >= r[2] || r[1] >= r[3] || out.iter().any(|o| inside(&r, o)) {
+            continue;
+        }
+        out.retain(|o| !inside(o, &r));
+        out.push(r);
+    }
+    out
+}
+
+impl soft::Painter for SoftPaint {
+    fn max_texture_side(&self) -> usize {
+        // Mesa's software OpenGL has the same.
+        16384
+    }
+
+    fn paint(&mut self, f: &soft::Frame<'_>) {
+        let writes: Vec<damage::TextureWrite> = f
+            .textures
+            .set
+            .iter()
+            .flat_map(|(id, deltas)| deltas.iter().map(|d| (*id, d.pos, d.image.size())))
+            .collect();
+        self.raster.set_textures(f.textures);
+        let view = self.views.entry(f.viewport_id).or_default();
+        if view.size != f.size_px {
+            view.size = f.size_px;
+            view.pixels = vec![0; f.size_px[0] as usize * f.size_px[1] as usize];
+            view.unsent.clear();
+        }
+        let rects = self
+            .damage
+            .frame(&damage::Frame {
+                viewport: f.viewport_id,
+                size_px: f.size_px,
+                pixels_per_point: f.pixels_per_point,
+                clear_color: f.clear_color,
+                primitives: f.primitives,
+                texture_updates: &writes,
+                writes_elsewhere: 0,
+                // The pixels kept are always the last frame's.
+                buffer_age: 1,
+            })
+            .unwrap_or_else(|| vec![whole(f.size_px)]);
+        let [r, g, b, _] = f
+            .clear_color
+            .map(|c| (c.clamp(0.0, 1.0) * 255.0).round() as u8);
+        self.raster.draw(
+            &mut Target {
+                size: view.size,
+                pixels: &mut view.pixels,
+            },
+            f.primitives,
+            f.pixels_per_point,
+            Color32::from_rgb(r, g, b),
+            &rects,
+        );
+        view.unsent.extend(rects);
+        self.raster.free_textures(f.textures);
+    }
+
+    fn present(&mut self, viewport: ViewportId, window: RawWindowHandle) -> Result<(), String> {
+        let id = match window {
+            RawWindowHandle::Xlib(h) => h.window as u32,
+            RawWindowHandle::Xcb(h) => h.window.get(),
+            _ => return Err("not an X11 window".into()),
+        };
+        let Some(view) = self.views.get_mut(&viewport) else {
+            return Ok(());
+        };
+        if view.window.as_ref().is_none_or(|w| w.id != id) {
+            let depth = self
+                .conn
+                .get_geometry(id)
+                .map_err(text)?
+                .reply()
+                .map_err(text)?
+                .depth;
+            let gc = self.conn.generate_id().map_err(text)?;
+            self.conn
+                .create_gc(gc, id, &CreateGCAux::new().graphics_exposures(0))
+                .map_err(text)?;
+            self.conn
+                .change_window_attributes(
+                    id,
+                    &ChangeWindowAttributesAux::new().event_mask(EventMask::EXPOSURE),
+                )
+                .map_err(text)?;
+            view.window = Some(Shown { id, depth, gc });
+            view.unsent = vec![whole(view.size)];
+        }
+        let uncovered = self.uncovered(id)?;
+        let Some(view) = self.views.get_mut(&viewport) else {
+            return Ok(());
+        };
+        let Some(shown) = &view.window else {
+            return Ok(());
+        };
+        view.unsent.extend(uncovered);
+        let max = self.conn.maximum_request_bytes().saturating_sub(64);
+        for r in to_send(&std::mem::take(&mut view.unsent), view.size) {
+            let w = r[2] - r[0];
+            let rows = ((max / (w as usize * 4)).max(1) as u32).min(r[3] - r[1]);
+            let mut y = r[1];
+            while y < r[3] {
+                let part = [r[0], y, r[2], (y + rows).min(r[3])];
+                self.conn
+                    .put_image(
+                        ImageFormat::Z_PIXMAP,
+                        shown.id,
+                        shown.gc,
+                        w as u16,
+                        (part[3] - y) as u16,
+                        r[0] as i16,
+                        y as i16,
+                        0,
+                        shown.depth,
+                        &bytes(&view.pixels, view.size[0], part),
+                    )
+                    .map_err(text)?;
+                y = part[3];
+            }
+        }
+        self.conn.flush().map_err(text)
+    }
+
+    fn retain(&mut self, open: &dyn Fn(ViewportId) -> bool) {
+        self.views.retain(|id, v| {
+            let keep = open(*id);
+            if !keep && let Some(w) = &v.window {
+                let _ = self.conn.free_gc(w.gc);
+            }
+            keep
+        });
+    }
+
+    fn screenshot(&mut self, viewport: ViewportId) -> ColorImage {
+        let Some(v) = self.views.get(&viewport) else {
+            return ColorImage::default();
+        };
+        let pixels = v
+            .pixels
+            .iter()
+            .map(|p| Color32::from_rgb((p >> 16) as u8, (p >> 8) as u8, *p as u8))
+            .collect();
+        ColorImage::new(v.size.map(|s| s as usize), pixels)
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn a_part_is_sent_as_its_rows_in_blue_green_red_order() {
+        let pixels: Vec<u32> = (0..12).map(|i| 0x0A_0B_00 + i).collect();
+        let sent = bytes(&pixels, 4, [1, 1, 3, 3]);
+        let blue: Vec<u8> = sent.iter().step_by(4).copied().collect();
+        assert_eq!(blue, [5, 6, 9, 10]);
+        assert_eq!(sent[..4], [5, 0x0B, 0x0A, 0]);
+    }
+
+    #[test]
+    fn parts_outside_the_window_or_inside_another_are_not_sent() {
+        let r = to_send(
+            &[
+                [2, 2, 4, 4],
+                [0, 0, 8, 8],
+                [1, 1, 3, 3],
+                [90, 0, 99, 9],
+                [5, 5, 99, 99],
+            ],
+            [50, 50],
+        );
+        assert_eq!(r, [[0, 0, 8, 8], [5, 5, 50, 50]]);
+    }
+}

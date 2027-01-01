@@ -478,6 +478,25 @@ pub fn run_glow(
     }
 
     let event_loop = create_event_loop(&mut native_options)?;
+    // Text³ patch (#292): the application's own painter instead of OpenGL.
+    #[cfg(all(
+    feature = "glow",
+    feature = "x11",
+    unix,
+    not(target_vendor = "apple"),
+    not(target_os = "android")
+))]
+    if let Some(painter) = crate::soft::painter(&event_loop) {
+        let app = super::soft_integration::SoftWinitApp::new(
+            &event_loop,
+            app_name,
+            native_options,
+            egui_ctx,
+            app_creator,
+            painter,
+        );
+        return run_and_exit(event_loop, app);
+    }
     let glow_eframe =
         GlowWinitApp::new(&event_loop, app_name, native_options, egui_ctx, app_creator);
     run_and_exit(event_loop, glow_eframe)

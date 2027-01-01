@@ -57,6 +57,8 @@ pub mod session;
 pub mod settings;
 pub mod settings_file;
 pub mod shellreg;
+#[cfg(all(unix, not(target_vendor = "apple")))]
+pub mod softpaint;
 pub mod spell;
 pub mod startprobe;
 pub mod support;

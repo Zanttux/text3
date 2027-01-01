@@ -117,6 +117,8 @@ libc = "0.2"
 # through winit and arboard.
 [target.'cfg(all(unix, not(target_vendor = "apple")))'.dependencies]
 x11rb = { version = "0.13.2", default-features = false }
+# The X window to draw in (#292); already in the tree through winit.
+raw-window-handle = "0.6"
 
 # Already used by Linux accessibility; query the session bus only after a
 # file chooser returns nothing, to distinguish a missing portal from Cancel.
