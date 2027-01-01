@@ -571,24 +571,89 @@ pub fn save_replacing(
         path: path.to_owned(),
         source: e,
     })?;
-    // A file with several hard links must keep its inode, or the other
-    // names would still show the old contents: overwrite it in place,
-    // behind a backup copy of the old contents.
-    let meta = match &existing {
-        Some((old, meta)) if hard_links(meta) > 1 => {
-            write_in_place(&target, old, &bytes, meta, backups)
-        }
-        Some((old, meta)) => write_over(&target, old, &bytes, meta, backups, |new| {
-            keep_owner(new, meta)
-        }),
-        None => write_atomic(&target, &bytes, None),
-    }
-    .map_err(io_err)?;
+    let meta = put(&target, existing.as_ref(), &bytes, backups).map_err(io_err)?;
     Ok(Written {
         fingerprint: Fingerprint::of(&bytes, &meta),
         before: existing.map(|(old, _)| old),
         after: bytes,
     })
+}
+
+/// Write `bytes` to a file the user chose, which is not a document (an
+/// export), over what is there. As a save in all else: see
+/// [`save_replacing`], also for `backups`.
+///
+/// # Errors
+///
+/// [`io::ErrorKind::PermissionDenied`] when the file is read-only or may not
+/// be written, and any other I/O error. What was there is then unchanged, as
+/// far as [`save_replacing`] promises it.
+pub fn export(path: &Path, bytes: &[u8], backups: Option<&Path>) -> io::Result<()> {
+    let target = resolve_symlink(path)?;
+    let existing = match read_same(&target) {
+        Ok((_, meta)) if meta.permissions().readonly() => {
+            return Err(io::Error::new(
+                io::ErrorKind::PermissionDenied,
+                "the file is read-only",
+            ));
+        }
+        Ok(read) => Some(read),
+        Err(e) if e.kind() == io::ErrorKind::NotFound => None,
+        Err(e) => return Err(e),
+    };
+    put(&target, existing.as_ref(), bytes, backups).map(drop)
+}
+
+/// Make `bytes` the contents of `target`, which holds `existing` now.
+fn put(
+    target: &Path,
+    existing: Option<&(Vec<u8>, fs::Metadata)>,
+    bytes: &[u8],
+    backups: Option<&Path>,
+) -> io::Result<fs::Metadata> {
+    let Some((old, meta)) = existing else {
+        return match write_atomic(target, bytes, None) {
+            // The Mac App Store's sandbox lets only the chosen file itself
+            // be made, no temporary one next to it (#1246). There is
+            // nothing to lose under its name.
+            Err(e) if cfg!(unix) && e.kind() == io::ErrorKind::PermissionDenied => {
+                write_first(target, bytes, overwrite)
+            }
+            result => result,
+        };
+    };
+    // A file with several hard links must keep its inode, or the other
+    // names would still show the old contents: overwrite it in place,
+    // behind a backup copy of the old contents.
+    if hard_links(meta) > 1 {
+        write_in_place(target, old, bytes, meta, backups)
+    } else {
+        write_over(target, old, bytes, meta, backups, |new| {
+            keep_owner(new, meta)
+        })
+    }
+}
+
+/// Make the file `target` with `bytes` in it, never replacing one that
+/// appeared meanwhile. Removed again when `write` fails.
+fn write_first(
+    target: &Path,
+    bytes: &[u8],
+    write: impl FnOnce(&fs::File, &[u8]) -> io::Result<()>,
+) -> io::Result<fs::Metadata> {
+    let mut options = fs::OpenOptions::new();
+    let file = options.write(true).create_new(true).open(target);
+    let file = file.map_err(|e| match e.kind() {
+        io::ErrorKind::AlreadyExists => io::Error::other(Replaced),
+        _ => e,
+    })?;
+    let written = write(&file, bytes).and_then(|()| file.metadata());
+    drop(file);
+    if written.is_err() {
+        let _ = fs::remove_file(target);
+    }
+    sync_dir(folder_of(target));
+    written
 }
 
 #[cfg(unix)]
@@ -1914,5 +1979,90 @@ mod tests {
         assert!(seen.get(), "the backup was there during the write");
         assert_eq!(fs::read(&path).unwrap(), b"new");
         assert_eq!(fs::read_dir(&dir).unwrap().count(), 1, "nothing left");
+    }
+
+    /// #1246: the Mac App Store build may write a file the user chose, but
+    /// nothing else in its folder. This test runs itself again under such a
+    /// sandbox.
+    #[cfg(target_os = "macos")]
+    #[test]
+    fn files_the_user_chose_are_saved_in_a_sandbox() {
+        const INSIDE: &str = "TEXT3_TEST_SANDBOXED_FOLDER";
+        if let Some(root) = std::env::var_os(INSIDE) {
+            let root = PathBuf::from(root);
+            let (docs, backups) = (root.join("docs"), root.join("data/backups"));
+            assert!(fs::write(docs.join("probe"), "").is_err(), "no sandbox");
+            let save_it = |name: &str, mode| {
+                let path = docs.join(name);
+                save_replacing(&path, "new", TextEncoding::Utf8, mode, Some(&backups)).unwrap();
+            };
+            save_it("old.txt", SaveMode::Overwrite);
+            save_it("as.txt", SaveMode::Overwrite);
+            save_it("again.txt", SaveMode::CreateNew);
+            export(&docs.join("old.zip"), b"new", Some(&backups)).unwrap();
+            export(&docs.join("new.zip"), b"new", Some(&backups)).unwrap();
+            return;
+        }
+        let d = tempfile::tempdir().unwrap();
+        let root = d.path().canonicalize().unwrap();
+        fs::create_dir(root.join("docs")).unwrap();
+        fs::create_dir(root.join("data")).unwrap();
+        fs::write(root.join("docs/old.txt"), "a longer old text").unwrap();
+        fs::write(root.join("docs/old.zip"), "a longer old zip").unwrap();
+        let names = ["again.txt", "as.txt", "new.zip", "old.txt", "old.zip"];
+        let at = root.display();
+        let chosen: String = names
+            .iter()
+            .map(|n| format!("(literal \"{at}/docs/{n}\")"))
+            .collect();
+        let profile = format!(
+            "(version 1)(allow default)(deny file-write* (subpath \"{at}\"))\
+             (allow file-write* {chosen}(subpath \"{at}/data\"))"
+        );
+        let out = std::process::Command::new("/usr/bin/sandbox-exec")
+            .args(["-p", &profile])
+            .arg(std::env::current_exe().unwrap())
+            .args(["--exact", "--nocapture"])
+            .arg("file::tests::files_the_user_chose_are_saved_in_a_sandbox")
+            .env(INSIDE, &root)
+            .output()
+            .unwrap();
+        let said = String::from_utf8_lossy(&out.stdout) + String::from_utf8_lossy(&out.stderr);
+        assert!(out.status.success() && said.contains("1 passed"), "{said}");
+        let mut found: Vec<_> = fs::read_dir(root.join("docs"))
+            .unwrap()
+            .map(|e| e.unwrap().file_name().into_string().unwrap())
+            .collect();
+        found.sort();
+        assert_eq!(found, names);
+        for name in names {
+            assert_eq!(
+                fs::read(root.join("docs").join(name)).unwrap(),
+                b"new",
+                "{name}"
+            );
+        }
+        let left = fs::read_dir(root.join("data/backups")).unwrap().count();
+        assert_eq!(left, 0);
+    }
+
+    /// A file made under its own name never replaces one, and a failed
+    /// write leaves nothing under that name.
+    #[test]
+    fn a_first_write_replaces_nothing_and_leaves_no_half() {
+        let d = tempfile::tempdir().unwrap();
+        let path = d.path().join("new.txt");
+        let broken = |file: &fs::File, _: &[u8]| {
+            overwrite(file, b"ha")?;
+            Err(io::ErrorKind::StorageFull.into())
+        };
+        let e = write_first(&path, b"half", broken).unwrap_err();
+        assert_eq!(e.kind(), io::ErrorKind::StorageFull);
+        assert!(!path.exists());
+        let meta = write_first(&path, b"all", overwrite).unwrap();
+        assert_eq!(meta.len(), 3);
+        let e = write_first(&path, b"other", overwrite).unwrap_err();
+        assert!(e.get_ref().unwrap().is::<Replaced>());
+        assert_eq!(fs::read(&path).unwrap(), b"all");
     }
 }

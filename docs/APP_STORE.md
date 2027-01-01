@@ -39,6 +39,17 @@ The store app and the download are separate apps with separate settings.
 - Checked: Text³ starts and draws in the sandbox (325 ms to the first
   window launched through Launch Services).
 
+- Saving (#1246): the sandbox gives access to the file the user chose, not
+  to its folder, so no temporary file can be made there. Up to and
+  including 0.2.5, which was submitted on 2026-12-20, Save and Save As are
+  expected to fail for such files: **do not release that version.** Now a
+  file is written in place behind a backup, and a new one directly under
+  its own name; the same goes for exported settings. Tested under
+  `sandbox-exec` with the same limits
+  (`files_the_user_chose_are_saved_in_a_sandbox`). Not checked yet: the
+  signed store build with the open and save panels, files from Finder, and
+  after a restart.
+
 - Not in the store build yet: File › Export as PDF… (#537). It writes
   through `NSItemReplacementDirectory` and `replaceItemAtURL:` so that
   it stays within the save panel's grant, but it has not been checked in

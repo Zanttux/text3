@@ -39,7 +39,8 @@ impl Shell {
     pub(super) fn export_settings_to(&mut self, path: &Path) {
         let result = self.present().and_then(|now| {
             let zip = now.to_zip().map_err(|r| self.refused_reason(&r))?;
-            text3_io::write_atomic(path, &zip, None).map_err(|e| e.to_string())?;
+            let backups = self.ws.save_backups();
+            text3_io::export(path, &zip, backups.as_deref()).map_err(|e| e.to_string())?;
             Ok(now.has_macros())
         });
         self.status = Some(match result {
