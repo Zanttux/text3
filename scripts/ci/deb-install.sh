@@ -29,7 +29,9 @@ in_c sh -c 'dpkg-query -W -f "\${Package}\n" | sort >/tmp/before'
 in_c apt-get -o Acquire::Retries=3 install -y -qq --no-install-recommends /text3.deb >/tmp/apt-$d.log 2>&1 \
   || { tail -20 /tmp/apt-$d.log; fail "the package does not install"; }
 in_c text3 --version || fail "text3 --version"
-[ -z "$(in_c dpkg --verify text3)" ] || fail "installed files differ from the package"
+# The images leave documentation out (dpkg's path-exclude), not the package.
+differ=$(in_c dpkg --verify text3 | grep -v '^missing .*/usr/share/doc/' || true)
+[ -z "$differ" ] || fail "installed files differ from the package: $differ"
 ! in_c sh -c 'ldd /usr/bin/text3' | grep "not found" || fail "a library is missing"
 
 # As an ordinary user; no first-start offers, they would take the keys.

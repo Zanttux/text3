@@ -141,7 +141,8 @@ jobs:
           sudo apt-get install -y --no-install-recommends xvfb openbox xdotool
           pids=() d=90
           for image in ubuntu:22.04 ubuntu:24.04 ubuntu:26.04 debian:13; do
-            scripts/ci/deb-install.sh target/dist/*.deb "$image" $((d++)) & pids+=($!)
+            scripts/ci/deb-install.sh target/dist/*.deb "$image" "$d" & pids+=($!)
+            d=$((d + 1))
           done
           failed=0
           for pid in "${pids[@]}"; do wait "$pid" || failed=1; done
