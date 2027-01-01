@@ -344,7 +344,8 @@ impl Plan {
             }
             // A link stays one: the file it leads to is changed.
             let path = std::fs::canonicalize(&path).unwrap_or(path);
-            let permissions = std::fs::metadata(&path).ok().map(|m| m.permissions());
+            let old = std::fs::metadata(&path).ok().map(|m| m.permissions());
+            let permissions = old.map(|p| text3_io::replacement_permissions(&path, p));
             text3_io::write_atomic(&path, bytes, permissions).map(drop)
         };
         let old_macros = std::fs::read(dir.join(MACROS)).ok();

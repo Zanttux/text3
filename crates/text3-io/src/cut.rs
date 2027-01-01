@@ -24,7 +24,10 @@
 //! `<token>.text3-failed` once the old text could not be written back. A
 //! flush can then succeed though data was lost, so such a record is never
 //! removed by itself, whatever the file seems to hold. A later Overwrite of
-//! the file by the same process removes it, and not the backup. Should the
+//! the file by the same process removes it, and not the backup. No save ends
+//! a record that [`cut_saves`] reported: its caller does, with
+//! [`CutReport::end`], when it knows that the newer text the user had is
+//! saved over the file. Should the
 //! renaming fail, the process still remembers the save; a restart within the
 //! same boot, which may read the file from memory, is not covered, nor is an
 //! app killed while the old text is being written back after a sync error.
@@ -171,6 +174,17 @@ impl CutSave {
         }
     }
 
+    pub fn report(&self) -> CutReport {
+        CutReport {
+            record: self.record.clone(),
+        }
+    }
+
+    /// Where the copy of the old text is.
+    pub fn backup(&self) -> &Path {
+        &self.backup
+    }
+
     /// Remove the record and then the backup. A file under the backup's
     /// name that does not hold the old bytes stays.
     ///
@@ -180,6 +194,39 @@ impl CutSave {
     /// the save is told of again unless its record was already removed.
     pub fn delete(self) -> io::Result<()> {
         discard(&self.record, &self.backup, self.old)
+    }
+}
+
+/// A reported save, to end also after its [`CutSave`] is dropped.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct CutReport {
+    record: PathBuf,
+}
+
+impl CutReport {
+    /// The newer text the user had is saved over the file: remove the record,
+    /// so that the save is not told of again. The backup stays. A record that
+    /// is not there is removed.
+    ///
+    /// # Errors
+    ///
+    /// When it cannot be removed, and with [`io::ErrorKind::WouldBlock`] while
+    /// it is held: by a [`CutSave`], here or in another instance.
+    pub fn end(&self) -> io::Result<()> {
+        let open = open_plain(&self.record, true).and_then(|(file, _)| {
+            file.try_lock()?;
+            same_file(&self.record, &file)?;
+            Ok(file)
+        });
+        // Held until the record is gone.
+        let _lock = match open {
+            Ok(file) => file,
+            Err(e) if e.kind() == io::ErrorKind::NotFound => return Ok(()),
+            Err(e) => return Err(e),
+        };
+        remove_record(&self.record)?;
+        sync_dir(folder_of(&self.record));
+        Ok(())
     }
 }
 
@@ -966,6 +1013,33 @@ mod tests {
         write_in_place_with(&place.file, OLD, NEW, &meta, to, encoding, broken, set_time)
             .unwrap_err();
         assert_eq!(place.only().read_old().unwrap(), OLD);
+    }
+
+    /// A reported save is ended by the caller alone, also once the report
+    /// itself is dropped; no save does it. The old text stays.
+    #[test]
+    fn a_report_ends_only_when_the_caller_says_so() {
+        let place = Place::new();
+        place.crash(truncated);
+        let found = place.only();
+        let (report, backup) = (found.report(), found.backup().to_owned());
+        assert_eq!(report.end().unwrap_err().kind(), io::ErrorKind::WouldBlock);
+        drop(found);
+        let save = |mode| {
+            crate::save_replacing(&place.file, "whole again", TextEncoding::Utf8, mode, None)
+                .unwrap()
+        };
+        save(crate::SaveMode::Overwrite);
+        fs::remove_file(&place.file).unwrap();
+        save(crate::SaveMode::CreateNew);
+        // Someone else asks about it meanwhile.
+        let held = place.only();
+        assert!(report.end().is_err());
+        drop(held);
+        report.end().unwrap();
+        report.end().unwrap();
+        assert!(cut_saves(&place.backups).is_empty());
+        assert_eq!(fs::read(backup).unwrap(), OLD);
     }
 
     #[test]

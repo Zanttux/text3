@@ -305,6 +305,15 @@ impl Workspace {
         self.add(Editor::restore(text), None)
     }
 
+    /// The tab `path` is open in, if it holds unsaved text brought back
+    /// from an earlier run.
+    pub fn has_restored_work(&self, path: &Path) -> bool {
+        self.find(path).is_some_and(|i| {
+            let tab = &self.tabs[i];
+            tab.adopted.is_some() && tab.editor.has_unkept_text()
+        })
+    }
+
     /// The tab `path` is open in.
     pub fn position_of(&self, path: &Path) -> Option<usize> {
         self.find(path)

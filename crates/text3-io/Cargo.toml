@@ -16,6 +16,12 @@ encoding_rs = "0.8.44"
 miniz_oxide.workspace = true
 thiserror.workspace = true
 
+# Extended attributes and Linux access control lists (#1242): a safe
+# interface. Already in the Linux app through other crates; new in the macOS
+# app, where only tests had it.
+[target.'cfg(any(target_os = "linux", target_os = "android", target_os = "macos"))'.dependencies]
+rustix = { version = "1.1.6", default-features = false, features = ["fs", "std"] }
+
 [dev-dependencies]
 encoding_rs = "0.8.44"
 tempfile.workspace = true

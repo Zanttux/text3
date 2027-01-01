@@ -3,6 +3,7 @@ use std::io::{self, Read, Seek, Write};
 use std::path::{Path, PathBuf};
 use std::time::SystemTime;
 
+use crate::attrs::Kept;
 use crate::cut::{self, Record, Sum, new_token};
 use crate::encoding::{DecodeError, EncodeError, TextEncoding, decode, decode_as, encode};
 use crate::fnv;
@@ -474,9 +475,25 @@ pub fn load_with_bytes(path: &Path) -> Result<(Loaded, Vec<u8>), LoadError> {
 /// Read-only targets are refused. On Unix the owner and group are kept too:
 /// a file that cannot be given to them again, and one with several hard
 /// links, is overwritten in place behind a backup. Only a group that may do
-/// the same as everybody else is let go instead. Known limits: access
-/// control lists and extended attributes are lost when the file is replaced,
-/// and hard links are split on other systems.
+/// the same as everybody else is let go instead.
+///
+/// A replaced file also keeps, on Linux, its POSIX access control list (when
+/// the list cannot be read or set, or the file's owner or group cannot be
+/// kept with it, the file is written in place), its `user.` attributes and
+/// its SELinux label. `user.` attributes that describe the old contents, such
+/// as checksums of other programs, are kept too, apart from a `user.charset`
+/// that is no longer true. On macOS it keeps its attributes, tags and
+/// quarantine among them, except those the system owns, code signatures, a
+/// false `com.apple.TextEncoding` and names flagged `C` or `N`
+/// (xattr_flags(3)); it is written in place when the names cannot be listed,
+/// or quarantine cannot be read, or set on a file that has none.
+///
+/// Known limits: macOS access control lists are lost. Linux lists of NFSv4
+/// and CIFS are not seen, so such a file can become open to more users.
+/// Other Linux attributes are not copied (`security.capability` on purpose),
+/// nor, without a message, are `user.` and other macOS values over 1 MiB or
+/// past 4 MiB in all. Other systems lose all of these, and split hard
+/// links.
 ///
 /// # Errors
 ///
@@ -502,7 +519,8 @@ pub struct Written {
     pub after: Vec<u8>,
 }
 
-/// [`save`], also returning the bytes it replaced and wrote, which it
+/// [`save`] (which says what the file keeps), also returning the bytes it
+/// replaced and wrote, which it
 /// holds anyway, so keeping them costs no extra I/O. Local history uses
 /// them to keep the version that was replaced and the saved one.
 ///
@@ -590,7 +608,8 @@ pub fn save_replacing(
 
 /// Write `bytes` to a file the user chose, which is not a document (an
 /// export), replacing what is there as [`write_atomic`] does and keeping its
-/// permissions on Unix. Where only the
+/// permissions on Unix as [`replacement_permissions`] gives them; its
+/// attributes and access control list are not copied. Where only the
 /// file itself may be written, as in the Mac App Store's sandbox (#1246), it
 /// is written as [`save_replacing`] would, also for `backups`.
 ///
@@ -602,7 +621,7 @@ pub fn export(path: &Path, bytes: &[u8], backups: Option<&Path>) -> io::Result<(
     // A private file stays private. Not on Windows, where this is only the
     // read-only flag.
     let mode = match fs::metadata(path) {
-        Ok(meta) if cfg!(unix) => Some(meta.permissions()),
+        Ok(meta) if cfg!(unix) => Some(replacement_permissions(path, meta.permissions())),
         _ => None,
     };
     let refused = match write_atomic(path, bytes, mode) {
@@ -646,7 +665,16 @@ fn put(
     if hard_links(meta) > 1 {
         write_in_place(target, old, bytes, meta, backups, document)
     } else {
-        let keep = |new: &fs::File| keep_owner(new, meta);
+        let keep = |new: &fs::File| {
+            // An export takes the mode and owner only: nothing about its
+            // attributes sends it into the file itself.
+            let kept = match document {
+                Some(_) => attributes(target, meta, document)?,
+                None => Kept::mode_only(replacement_permissions(target, meta.permissions())),
+            };
+            keep_owner(new, meta, kept.has_list())?;
+            Ok(kept)
+        };
         write_over(target, old, bytes, meta, backups, document, keep)
     }
 }
@@ -687,9 +715,11 @@ fn hard_links(_: &fs::Metadata) -> u64 {
 }
 
 /// Give `new` the owner and group of the file it replaces (#1235). A group
-/// that cannot be kept is let go when it makes no difference.
+/// that cannot be kept is let go when it makes no difference: never when the
+/// old file is `listed`, as the group bits of its mode are then the mask of
+/// its access control list and say nothing of what the group may do.
 #[cfg(unix)]
-fn keep_owner(new: &fs::File, old: &fs::Metadata) -> io::Result<()> {
+fn keep_owner(new: &fs::File, old: &fs::Metadata, listed: bool) -> io::Result<()> {
     use std::os::unix::fs::{MetadataExt, fchown};
     let meta = new.metadata()?;
     let uid = (meta.uid() != old.uid()).then(|| old.uid());
@@ -698,8 +728,43 @@ fn keep_owner(new: &fs::File, old: &fs::Metadata) -> io::Result<()> {
         return Ok(());
     }
     match fchown(new, uid, gid) {
-        Err(_) if uid.is_none() && !group_matters(old.mode()) => Ok(()),
+        Err(_) if may_let_group_go(uid.is_some(), listed, old.mode()) => Ok(()),
         result => result,
+    }
+}
+
+/// Whether a group that could not be kept may be let go: only when the owner
+/// did not have to be changed too, and never with an access control list.
+#[cfg(unix)]
+fn may_let_group_go(new_owner: bool, listed: bool, mode: u32) -> bool {
+    !new_owner && !listed && !group_matters(mode)
+}
+
+/// The mode bits of a file that replaces one with `mode` and takes nothing
+/// else from it.
+#[cfg(any(target_os = "linux", target_os = "android", all(test, unix)))]
+fn replacement_bits(mode: u32, listed: bool) -> u32 {
+    if listed { mode & !0o077 } else { mode }
+}
+
+/// The permissions for a file that takes the place of the one at `path`,
+/// links followed, whose permissions are `old`, and gets nothing else of it:
+/// what [`export`], [`replace_with_flushed`] and callers of [`write_atomic`]
+/// do. With a Linux access control list the group bits of the mode are the
+/// list's mask, not the group's rights, and the list may deny somebody what
+/// the other bits allow: without the list only the owner keeps rights.
+/// Elsewhere `old` unchanged.
+pub fn replacement_permissions(path: &Path, old: fs::Permissions) -> fs::Permissions {
+    #[cfg(any(target_os = "linux", target_os = "android"))]
+    {
+        use std::os::unix::fs::PermissionsExt;
+        let listed = crate::attrs::has_list_at(path);
+        fs::Permissions::from_mode(replacement_bits(old.mode(), listed))
+    }
+    #[cfg(not(any(target_os = "linux", target_os = "android")))]
+    {
+        let _ = path;
+        old
     }
 }
 
@@ -711,8 +776,28 @@ fn group_matters(mode: u32) -> bool {
 }
 
 #[cfg(not(unix))]
-fn keep_owner(_: &fs::File, _: &fs::Metadata) -> io::Result<()> {
+fn keep_owner(_: &fs::File, _: &fs::Metadata, _: bool) -> io::Result<()> {
     Ok(())
+}
+
+/// The attributes of `target`, read from a handle that is still the file
+/// `meta` is about.
+#[cfg(any(target_os = "linux", target_os = "android", target_os = "macos"))]
+fn attributes(
+    target: &Path,
+    meta: &fs::Metadata,
+    document: Option<TextEncoding>,
+) -> io::Result<Kept> {
+    let file = open_nonblocking(fs::OpenOptions::new().read(true), target)?;
+    if !is_same(meta, &same_file(target, &file)?) {
+        return Err(replaced());
+    }
+    Kept::of(&file, document)
+}
+
+#[cfg(not(any(target_os = "linux", target_os = "android", target_os = "macos")))]
+fn attributes(_: &Path, _: &fs::Metadata, _: Option<TextEncoding>) -> io::Result<Kept> {
+    Ok(Kept::none())
 }
 
 /// Whether `e`, from making a file in a folder or replacing one there, says
@@ -724,30 +809,40 @@ fn closed(e: &io::Error, backups: Option<&Path>) -> bool {
 }
 
 /// Replace `target`, whose contents are `old` and metadata `meta`, as
-/// [`write_atomic`] does. `keep` gives the new file what else it must have
-/// from the old one, while it is empty and private. When it cannot, `target`
-/// is overwritten in place.
-fn write_over(
+/// [`write_atomic`] does. `keep` gives the new file, while it is empty and
+/// private, what else it must have from the old one, and says which
+/// attributes it gets when it is written. When either cannot be done,
+/// `target` is overwritten in place.
+///
+/// By its mode and any Linux list, the new file is the writer's alone until it
+/// is complete: attributes are set while it is, and its mode and list only
+/// after them. A list that a macOS folder passes on applies to it all along.
+pub(crate) fn write_over(
     target: &Path,
     old: &[u8],
     bytes: &[u8],
     meta: &fs::Metadata,
     backups: Option<&Path>,
     document: Option<TextEncoding>,
-    keep: impl FnOnce(&fs::File) -> io::Result<()>,
+    keep: impl FnOnce(&fs::File) -> io::Result<Kept>,
 ) -> io::Result<fs::Metadata> {
     let in_place = || write_in_place(target, old, bytes, meta, backups, document);
     let tmp = match TempFile::create_in(folder_of(target), true) {
         Err(e) if closed(&e, backups) => return in_place(),
         result => result?,
     };
-    if keep(&tmp.file).is_err() {
+    let Ok(kept) = keep(&tmp.file) else {
         drop(tmp);
         return in_place();
-    }
+    };
     // An error here is about the disk or the contents, never a reason to
     // write the same to the file itself.
-    let new = tmp.fill(bytes, Some(meta.permissions()))?;
+    (&tmp.file).write_all(bytes)?;
+    let Ok(permissions) = kept.give(&tmp.file, meta.permissions()) else {
+        drop(tmp);
+        return in_place();
+    };
+    let new = tmp.seal(Some(permissions))?;
     match tmp.persist(target) {
         Err(e) if closed(&e, backups) => in_place(),
         result => {
@@ -798,12 +893,13 @@ fn read_same(target: &Path) -> io::Result<(Vec<u8>, fs::Metadata)> {
     Ok((bytes, meta))
 }
 
-/// Open `target` for writing, if it is still the file `meta` is about.
+/// Open `target` for writing, if it is still the file `meta` is about. Never
+/// a device, nor a pipe, which opens when somebody reads it.
 fn open_same(target: &Path, meta: &fs::Metadata) -> io::Result<fs::File> {
     let file = open_nonblocking(fs::OpenOptions::new().write(true), target)?;
     let now = same_file(target, &file)?;
     #[cfg(unix)]
-    if !is_same(meta, &now) {
+    if !now.is_file() || !is_same(meta, &now) {
         return Err(replaced());
     }
     #[cfg(not(unix))]
@@ -1200,6 +1296,12 @@ impl TempFile {
     /// Write `bytes` and sync them. Returns the metadata after that.
     fn fill(&self, bytes: &[u8], permissions: Option<fs::Permissions>) -> io::Result<fs::Metadata> {
         (&self.file).write_all(bytes)?;
+        self.seal(permissions)
+    }
+
+    /// Give the written file its mode and sync it. Returns the metadata after
+    /// that.
+    fn seal(&self, permissions: Option<fs::Permissions>) -> io::Result<fs::Metadata> {
         // After the content: writing would clear a set-user-ID bit again.
         if let Some(perms) = permissions {
             self.file.set_permissions(perms)?;
@@ -1315,7 +1417,8 @@ pub fn new_partial(target: &Path, suffix: &str) -> io::Result<PathBuf> {
 /// and [`write_new`] flush their own data. The test
 /// `replace_with_flushed_callers_flush_first` lists every caller.
 ///
-/// `temp` gets the target's permissions and is renamed over the target
+/// `temp` gets the target's permissions, as [`replacement_permissions`] gives
+/// them, and is renamed over the target
 /// atomically, so the target is either its old contents or the whole new
 /// file; the folder is synced after. A read-only target is refused, as
 /// [`save`] refuses it. On failure `temp` stays for the caller to remove
@@ -1335,7 +1438,7 @@ pub fn replace_with_flushed(temp: &Path, target: &Path) -> io::Result<()> {
                 "the file is read-only",
             ));
         }
-        fs::set_permissions(temp, meta.permissions())?;
+        fs::set_permissions(temp, replacement_permissions(&target, meta.permissions()))?;
     }
     fs::rename(temp, &target)?;
     if let Some(dir) = target.parent().filter(|p| !p.as_os_str().is_empty()) {
@@ -1686,8 +1789,55 @@ mod tests {
     }
 
     #[cfg(unix)]
-    fn refuse(_: &fs::File) -> io::Result<()> {
+    fn refuse(_: &fs::File) -> io::Result<Kept> {
         Err(io::ErrorKind::PermissionDenied.into())
+    }
+
+    #[cfg(target_os = "linux")]
+    #[test]
+    fn replace_with_flushed_gives_the_group_nothing_for_a_list() {
+        use crate::attrs::saved::{one_reader, set};
+        use std::os::unix::fs::MetadataExt;
+        let d = tempfile::tempdir().unwrap();
+        let (path, part) = (d.path().join("f"), d.path().join("part"));
+        fs::write(&path, "old").unwrap();
+        if !set(&path, "system.posix_acl_access", &one_reader()) {
+            return;
+        }
+        fs::write(&part, "").unwrap();
+        write_flushed(&part, b"pdf");
+        replace_with_flushed(&part, &path).unwrap();
+        assert_eq!(fs::metadata(&path).unwrap().mode() & 0o7777, 0o600);
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn a_group_is_never_let_go_with_a_list_or_a_new_owner() {
+        assert!(may_let_group_go(false, false, 0o644));
+        assert!(!may_let_group_go(false, false, 0o640), "the group matters");
+        assert!(!may_let_group_go(false, true, 0o644), "a list");
+        assert!(!may_let_group_go(true, false, 0o644), "the owner too");
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn a_list_not_carried_over_leaves_the_file_to_its_owner() {
+        assert_eq!(replacement_bits(0o100_664, false), 0o100_664);
+        assert_eq!(replacement_bits(0o106_674, true), 0o106_600);
+    }
+
+    /// Attributes are read only from the file the contents came from.
+    #[cfg(any(target_os = "linux", target_os = "android", target_os = "macos"))]
+    #[test]
+    fn attributes_of_another_file_are_not_read() {
+        let d = tempfile::tempdir().unwrap();
+        let (path, other) = (d.path().join("f"), d.path().join("other"));
+        fs::write(&path, "x").unwrap();
+        fs::write(&other, "x").unwrap();
+        let meta = fs::metadata(&path).unwrap();
+        assert!(attributes(&path, &meta, None).is_ok());
+        let e = attributes(&other, &meta, None).unwrap_err();
+        assert!(e.get_ref().is_some_and(|e| e.is::<Replaced>()), "{e}");
     }
 
     /// Another user's file cannot be given to them again, so it is written
@@ -1765,12 +1915,12 @@ mod tests {
         let root = fs::metadata("/").unwrap();
         let new = fs::File::create(d.path().join("new")).unwrap();
         let own = new.metadata().unwrap();
-        keep_owner(&new, &own).unwrap();
+        keep_owner(&new, &own, false).unwrap();
         if own.uid() == root.uid() {
             eprintln!("skipped: run as the owner of /");
             return;
         }
-        assert!(keep_owner(&new, &root).is_err());
+        assert!(keep_owner(&new, &root, false).is_err());
         assert_eq!(new.metadata().unwrap().uid(), own.uid());
     }
 
@@ -1883,10 +2033,15 @@ mod tests {
         let (tx, rx) = std::sync::mpsc::channel();
         std::thread::spawn(move || {
             let meta = fs::symlink_metadata(&pipe).unwrap();
-            let _ = tx.send((read_same(&pipe).is_err(), open_same(&pipe, &meta).is_err()));
+            let alone = (read_same(&pipe).is_err(), open_same(&pipe, &meta).is_err());
+            // With a reader the pipe opens for writing. There can be one by
+            // chance above too: a process another test starts holds the
+            // handle of `read_same` for a moment (#1251).
+            let _reader = open_nonblocking(fs::OpenOptions::new().read(true), &pipe).unwrap();
+            let _ = tx.send((alone, open_same(&pipe, &meta).is_err()));
         });
         let refused = rx.recv_timeout(std::time::Duration::from_secs(30));
-        assert_eq!(refused.expect("it waits"), (true, true));
+        assert_eq!(refused.expect("it waits"), ((true, true), true));
     }
 
     /// The app then asks, as it does for any change by another program.

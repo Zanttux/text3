@@ -103,6 +103,7 @@ mod bracket_jump;
 mod changes;
 mod chrome;
 mod compare;
+mod cut_saves;
 mod default_apps;
 mod dialogs;
 mod disk;
@@ -543,6 +544,9 @@ enum Action {
     Proceed(Then),
     SaveAs,
     Overwrite,
+    CutOpen,
+    CutDelete,
+    CutLater,
     /// Save the edited recipe; over a changed file when told.
     SaveRecipe(recipe_editor::Next, bool),
     DiscardRecipe(recipe_editor::Next),
@@ -585,6 +589,8 @@ enum Dialog {
     /// Confirm discarding unsaved changes to reload the file from disk.
     ConfirmRevert,
     Conflict,
+    /// A save was cut short (#1245): the front of `Shell::cut`.
+    CutSave,
     ReadOnly,
     Error(String),
     /// Confirm opening a web link in the system browser.
@@ -843,6 +849,8 @@ pub struct Shell {
     pane_views: HashMap<(usize, TabId), EditorView>,
     /// The settings file waiting for [`Dialog::ImportSettings`] (#1139).
     settings_import: Option<Box<settings_transfer::Import>>,
+    /// Saves cut short by a crash (#1245).
+    cut: cut_saves::CutSaves,
     /// Save files automatically (#1138).
     auto_save: auto_save::AutoSave,
     /// Log viewer tabs (#187), by their tab.
@@ -1457,6 +1465,7 @@ impl Shell {
             pane_views: HashMap::new(),
             settings_import: None,
             auto_save: auto_save::AutoSave::default(),
+            cut: Default::default(),
             logs: HashMap::new(),
             ctx: egui::Context::default(),
             pane_ax: None,
@@ -2458,6 +2467,7 @@ impl eframe::App for Shell {
         // `allow_close`, on_exit still records the session then.
         if ctx.input(|i| i.viewport().close_requested()) && !self.allow_close && !self.terminating {
             ctx.send_viewport_cmd(ViewportCommand::CancelClose);
+            self.cut_quit();
             if self.dialog.is_none() {
                 self.request_quit(&ctx);
             }
@@ -2752,6 +2762,7 @@ impl eframe::App for Shell {
 
         self.poll_update();
         self.poll_purge();
+        self.cut_saves_frame(&ctx);
         self.dialogs(&ctx);
         self.floating_last = self.floating_now.take();
         self.one_floating_window();
@@ -3184,6 +3195,8 @@ mod tab_strip_tests;
 
 #[cfg(test)]
 mod count_tests;
+#[cfg(test)]
+mod cut_save_tests;
 
 #[cfg(test)]
 mod about_tests;
