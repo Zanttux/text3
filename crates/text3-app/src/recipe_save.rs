@@ -155,6 +155,7 @@ fn replace(path: &Path, packages: &Path, text: &str) -> std::io::Result<bool> {
     if permissions.readonly() {
         return Err(std::io::ErrorKind::PermissionDenied.into());
     }
+    let permissions = text3_io::replacement_permissions(&target, permissions);
     text3_io::write_atomic(&target, text.as_bytes(), Some(permissions))?;
     Ok(true)
 }
