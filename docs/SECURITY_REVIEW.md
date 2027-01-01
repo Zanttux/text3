@@ -131,9 +131,14 @@ Done: `cargo-deny` runs in the package workflow and publishing needs it (#1023).
 - `settings`, `session`, `recent`, `macros` are written with umask permissions
   (`settings.rs:524`, `session.rs:343`, `macros.rs:120-122`). On a multi-user Linux system others
   may read file paths and recorded macro text. Recovery and history are 0700/0600.
-- Saving replaces the inode: owner, group, ACLs and extended attributes (including macOS
-  quarantine) are not kept. A group-specific mode can then apply to a different group.
-  Partly documented at `file.rs` (`save`).
+- Saving replaces the inode: ACLs and extended attributes (including macOS quarantine) are not
+  kept (#1242). Fixed in #1235: owner and group are kept, so a group-specific mode no longer
+  applies to a different group. A file that cannot be given to its owner again is written in
+  place behind a private backup (`.NAME.text3-backup`), as files with several hard links are. A
+  crash or power loss during that write can leave the file cut off; the old text is then in the
+  backup, which only the user who saved can read, and Text³ does not point to it. A file in a
+  group its owner does not belong to is replaced, and changes group, only when the group may do
+  the same as everybody else.
 - The "open this link?" dialog (`shell/dialogs.rs:523`) shows the URL unfiltered; bidirectional
   characters or `user@host` can mislead. Only http, https and mailto get that far.
 - A portable Windows copy run from a folder with foreign DLLs is exposed to DLL planting
