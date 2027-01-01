@@ -1,0 +1,2 @@
+## Status
+- Cut-short saves, part 1 of #1245 (`text3-io` only): a document save that writes the file in place keeps a locked record in `save-backups` until it is over, and `cut_saves` returns the ones a crash or power loss left behind, or that could not be undone, with the old text. The app does not show anything yet; the dialog is part 2 (G1 passed with changes, 2027-01-01). Saves through a temporary file and exports do nothing new. Windows never writes records in use, as it does not save in place.

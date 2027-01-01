@@ -9,6 +9,7 @@
 //! - Saving refuses to overwrite a file that changed on disk since it was
 //!   loaded, unless the caller explicitly opts in.
 
+mod cut;
 mod encoding;
 mod file;
 mod fnv;
@@ -18,6 +19,7 @@ pub mod history;
 pub mod logfile;
 pub mod recovery;
 
+pub use cut::{CutSave, CutState, cut_saves};
 pub use encoding::{
     DecodeError, EncodeError, EncodedLen, LEGACY, TextEncoding, decode, decode_again, decode_as,
     encode, guess, guess_head, is_confident,

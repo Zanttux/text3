@@ -141,7 +141,25 @@ Done: `cargo-deny` runs in the package workflow and publishing needs it (#1023).
   that folder is on. A folder that never lets a file be removed keeps an empty temporary file
   of each save. A
   crash or power loss during that write can leave the file cut off; the old text is then in the
-  backup, which only the user who saved can read, and Text³ does not point to it (#1245). A file in a
+  backup, which only the user who saved can read. Since #1245 a document save also keeps a
+  record beside it in `save-backups` (mode 0600: the file's full path, time, encoding, lengths
+  and FNV-1a hashes), written and synced before the file is touched and locked until the save
+  is over; `cut_saves` finds those left behind. The app does not ask it yet, so nothing is
+  shown. Records are read as untrusted input: at most 256 KiB, one exact form, no links. A
+  record holds no path of a file to remove, only a 32-digit token in our own name for the
+  backup, in `save-backups` or next to the file. The token is new for every save, and the
+  backup is removed only while it holds the recorded old length and hash, and only after the
+  record. Nothing is removed before the saved file has been flushed to the disk. A save whose
+  old text could not be written back is marked and always reported, as a later flush can
+  succeed though data was lost; only a later successful Overwrite by the same process, or the
+  user, removes that record. If marking fails, only that process knows; a restart within the
+  same boot is not covered, nor is an app killed while the old text is being written back
+  after a sync error. A file system that refuses the token's name for its length gets the
+  numbered backup name and no record. Without file locks or a writable folder there is no record and
+  the save goes on. Two machines sharing a recovery folder on a mount without working locks
+  are not protected from each other. Windows writes no records in use, as it does not save in
+  place. Left behind by a crash at an unlucky moment, and not cleared: a backup without a
+  record, or a half-written `*.text3-save-new` with only the path in it. A file in a
   group its owner does not belong to is replaced, and changes group, only when the group may do
   the same as everybody else.
 - The "open this link?" dialog (`shell/dialogs.rs:523`) shows the URL unfiltered; bidirectional
