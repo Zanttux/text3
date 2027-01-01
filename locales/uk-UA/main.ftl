@@ -1316,3 +1316,4 @@ save-cut-delete = Видалити старий текст
 save-cut-tab = { $name } (старий текст)
 save-cut-conflict-body = Останнє збереження цього файлу не завершилося. Перезапис замінить його теперішній вміст.
 save-cut-delete-failed = Не вдалося видалити старий текст: { $reason }
+error-file-dialog-unavailable = Не знайдено діалогового вікна вибору файлу. Установіть xdg-desktop-portal-gtk або zenity; ваші зміни залишаються відкритими.

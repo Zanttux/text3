@@ -1220,3 +1220,4 @@ save-cut-delete = 删除旧文本
 save-cut-tab = { $name }（旧文本）
 save-cut-conflict-body = 此文件上次存储未完成。覆盖将替换它现在的内容。
 save-cut-delete-failed = 无法删除旧文本：{ $reason }
+error-file-dialog-unavailable = 未找到文件对话框。请安装 xdg-desktop-portal-gtk 或 zenity；您的编辑内容仍保持打开。
