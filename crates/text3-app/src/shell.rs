@@ -705,6 +705,9 @@ pub struct Shell {
     status: Option<(String, bool)>,
     #[cfg(target_os = "linux")]
     file_dialog_probe: Option<linux_file_dialog::DialogProbe>,
+    /// The window file dialogs belong to (#1238), from the first frame on.
+    #[cfg(target_os = "linux")]
+    file_dialog_parent: Option<linux_file_dialog::Parent>,
     title: String,
     allow_close: bool,
     find: FindBar,
@@ -1401,6 +1404,8 @@ impl Shell {
             status,
             #[cfg(target_os = "linux")]
             file_dialog_probe: None,
+            #[cfg(target_os = "linux")]
+            file_dialog_parent: None,
             title: String::new(),
             allow_close: false,
             find: FindBar::default(),
@@ -2398,6 +2403,10 @@ impl eframe::App for Shell {
         }
         if self.native_window.is_none() {
             self.native_window = Some(native_window(frame));
+            #[cfg(target_os = "linux")]
+            {
+                self.file_dialog_parent = frame.winit_window().map(linux_file_dialog::parent);
+            }
         }
         // TEXT3_MEASURE_EXIT=1: the start-up has been measured.
         if text3_app::startprobe::frame_start() {
