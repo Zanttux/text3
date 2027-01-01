@@ -3,6 +3,7 @@ use std::io::{self, Read, Seek, Write};
 use std::path::{Path, PathBuf};
 use std::time::SystemTime;
 
+use crate::cut::{Record, Sum};
 use crate::encoding::{DecodeError, EncodeError, TextEncoding, decode, decode_as, encode};
 use crate::fnv;
 
@@ -507,7 +508,8 @@ pub struct Written {
 ///
 /// `backups` is a folder of this user's own, made when needed. Every
 /// in-place write keeps the old contents there meanwhile, or next to the
-/// file when it cannot. With it a file that may be written in a folder that
+/// file when it cannot, and a record there by which [`crate::cut_saves`]
+/// tells of a save that was cut short (#1245). With it a file that may be written in a folder that
 /// may not (#1236) is written in place; without it such a save fails.
 ///
 /// # Errors
@@ -571,7 +573,8 @@ pub fn save_replacing(
         path: path.to_owned(),
         source: e,
     })?;
-    let meta = put(&target, existing.as_ref(), &bytes, backups).map_err(io_err)?;
+    let document = Some(encoding);
+    let meta = put(&target, existing.as_ref(), &bytes, backups, document).map_err(io_err)?;
     Ok(Written {
         fingerprint: Fingerprint::of(&bytes, &meta),
         before: existing.map(|(old, _)| old),
@@ -607,15 +610,18 @@ pub fn export(path: &Path, bytes: &[u8], backups: Option<&Path>) -> io::Result<(
         Err(e) if e.kind() == io::ErrorKind::NotFound => None,
         Err(_) => return Err(refused),
     };
-    put(&target, existing.as_ref(), bytes, backups).map(drop)
+    put(&target, existing.as_ref(), bytes, backups, None).map(drop)
 }
 
 /// Make `bytes` the contents of `target`, which holds `existing` now.
+/// `document` is the encoding of a document save, which is recorded when it
+/// is written in place (see [`write_in_place`]); `None` for an export.
 fn put(
     target: &Path,
     existing: Option<&(Vec<u8>, fs::Metadata)>,
     bytes: &[u8],
     backups: Option<&Path>,
+    document: Option<TextEncoding>,
 ) -> io::Result<fs::Metadata> {
     let Some((old, meta)) = existing else {
         return match write_atomic(target, bytes, None) {
@@ -632,11 +638,10 @@ fn put(
     // names would still show the old contents: overwrite it in place,
     // behind a backup copy of the old contents.
     if hard_links(meta) > 1 {
-        write_in_place(target, old, bytes, meta, backups)
+        write_in_place(target, old, bytes, meta, backups, document)
     } else {
-        write_over(target, old, bytes, meta, backups, |new| {
-            keep_owner(new, meta)
-        })
+        let keep = |new: &fs::File| keep_owner(new, meta);
+        write_over(target, old, bytes, meta, backups, document, keep)
     }
 }
 
@@ -722,9 +727,10 @@ fn write_over(
     bytes: &[u8],
     meta: &fs::Metadata,
     backups: Option<&Path>,
+    document: Option<TextEncoding>,
     keep: impl FnOnce(&fs::File) -> io::Result<()>,
 ) -> io::Result<fs::Metadata> {
-    let in_place = || write_in_place(target, old, bytes, meta, backups);
+    let in_place = || write_in_place(target, old, bytes, meta, backups, document);
     let tmp = match TempFile::create_in(folder_of(target), true) {
         Err(e) if closed(&e, backups) => return in_place(),
         result => result?,
@@ -749,7 +755,7 @@ fn write_over(
 /// Check that `file` was opened at `target` itself, not through a link put
 /// there after the links were followed: in a shared folder another user can
 /// do that at any time. Returns the file's metadata.
-fn same_file(target: &Path, file: &fs::File) -> io::Result<fs::Metadata> {
+pub(crate) fn same_file(target: &Path, file: &fs::File) -> io::Result<fs::Metadata> {
     let meta = file.metadata()?;
     #[cfg(unix)]
     if !is_same(&meta, &fs::symlink_metadata(target)?) {
@@ -800,7 +806,7 @@ fn open_same(target: &Path, meta: &fs::Metadata) -> io::Result<fs::File> {
 }
 
 /// The folder `target` is in.
-fn folder_of(target: &Path) -> &Path {
+pub(crate) fn folder_of(target: &Path) -> &Path {
     target
         .parent()
         .filter(|p| !p.as_os_str().is_empty())
@@ -809,7 +815,7 @@ fn folder_of(target: &Path) -> &Path {
 
 /// Names for a backup of `target` in the same folder, a long one cut so that it
 /// stays within the usual 255 bytes.
-fn backup_names(target: &Path) -> impl Iterator<Item = PathBuf> {
+pub(crate) fn backup_names(target: &Path) -> impl Iterator<Item = PathBuf> {
     let name = target.file_name().unwrap_or_default().to_string_lossy();
     let fits = |&(at, c): &(usize, char)| at + c.len_utf8() <= 200;
     let name: String = name
@@ -829,14 +835,14 @@ fn backup_names(target: &Path) -> impl Iterator<Item = PathBuf> {
 }
 
 /// Make `data` all that `file` holds, on the disk.
-fn overwrite(mut file: &fs::File, data: &[u8]) -> io::Result<()> {
+pub(crate) fn overwrite(mut file: &fs::File, data: &[u8]) -> io::Result<()> {
     file.set_len(0)?;
     file.rewind()?;
     file.write_all(data)?;
     file.sync_all()
 }
 
-fn set_time(file: &fs::File, time: SystemTime) -> io::Result<()> {
+pub(crate) fn set_time(file: &fs::File, time: SystemTime) -> io::Result<()> {
     file.set_modified(time)?;
     file.sync_all()
 }
@@ -879,12 +885,19 @@ fn back_up(
     })
 }
 
-fn private_folder(dir: &Path) -> io::Result<()> {
+/// Make `dir`, the owner's alone, unless it is there.
+pub(crate) fn private_folder(dir: &Path) -> io::Result<()> {
+    if dir.is_dir() {
+        return Ok(());
+    }
     let mut builder = fs::DirBuilder::new();
     builder.recursive(true);
     #[cfg(unix)]
     std::os::unix::fs::DirBuilderExt::mode(&mut builder, 0o700);
-    builder.create(dir)
+    builder.create(dir)?;
+    // What is put in it must not go with the folder in a power loss.
+    sync_dir(folder_of(dir));
+    Ok(())
 }
 
 /// Overwrite `target` in place (same inode), after writing `old` to a
@@ -895,33 +908,73 @@ fn private_folder(dir: &Path) -> io::Result<()> {
 /// keeps its kind. Only if that restore fails too does the backup stay; the
 /// error then names it and is no longer reported as e.g. disk-full, since
 /// the file is not unchanged. After a crash or power loss during the
-/// overwrite the backup stays as well, and nothing tells of it.
+/// overwrite the backup stays as well.
+///
+/// A document save (`document` is its encoding) also leaves a record in
+/// `backups`, on the disk before the file is touched, so that
+/// [`crate::cut_saves`] can tell of a save that was cut short. Without a
+/// record (no `backups`, it cannot be written, or no file locks) the save
+/// goes on all the same.
 fn write_in_place(
     target: &Path,
     old: &[u8],
     bytes: &[u8],
     meta: &fs::Metadata,
     backups: Option<&Path>,
+    document: Option<TextEncoding>,
 ) -> io::Result<fs::Metadata> {
-    write_in_place_with(target, old, bytes, meta, backups, overwrite, set_time)
+    write_in_place_with(
+        target, old, bytes, meta, backups, document, overwrite, set_time,
+    )
 }
 
 /// [`write_in_place`], with what writes the file and sets its time, which
 /// tests let fail.
-fn write_in_place_with(
+#[allow(clippy::too_many_arguments)]
+pub(crate) fn write_in_place_with(
     target: &Path,
     old: &[u8],
     bytes: &[u8],
     meta: &fs::Metadata,
     backups: Option<&Path>,
+    document: Option<TextEncoding>,
     mut write: impl FnMut(&fs::File, &[u8]) -> io::Result<()>,
     set_time: impl Fn(&fs::File, SystemTime) -> io::Result<()>,
 ) -> io::Result<fs::Metadata> {
     let file = open_same(target, meta)?;
-    let backup = back_up(target, old, meta, backups)?;
+    let recorded = document.zip(backups);
+    let (backup, sums) = std::thread::scope(|scope| {
+        // The record's hashes are made while the backup is written, which
+        // takes longer than they do, so a large file saves hardly slower.
+        let sums = recorded.map(|_| {
+            [old, bytes].map(|data| {
+                let thread = std::thread::Builder::new();
+                thread.spawn_scoped(scope, move || Sum::of(data))
+            })
+        });
+        let backup = back_up(target, old, meta, backups);
+        let sums = sums.map(|sums| sums.map(|sum| sum.ok().and_then(|sum| sum.join().ok())));
+        (backup, sums)
+    });
+    let backup = backup?;
+    // Only now: a record never names a backup that is not on the disk.
+    let record = match (recorded, sums) {
+        (Some((encoding, dir)), Some([Some(before), Some(after)])) => {
+            Record::make(dir, target, &backup, before, after, encoding).ok()
+        }
+        _ => None,
+    };
+    // The record goes first: one left behind without its backup could later
+    // meet the backup of another save under the same name.
+    let done = |record: Option<Record>| {
+        if let Some(record) = record {
+            record.remove();
+        }
+        let _ = fs::remove_file(&backup);
+    };
     match write(&file, bytes).and_then(|()| file.metadata()) {
         Ok(meta) => {
-            let _ = fs::remove_file(&backup);
+            done(record);
             Ok(meta)
         }
         // Truncating freed the old contents' space, so they fit again.
@@ -932,7 +985,7 @@ fn write_in_place_with(
                 if let Ok(time) = meta.modified() {
                     let _ = set_time(&file, time);
                 }
-                let _ = fs::remove_file(&backup);
+                done(record);
                 Err(e)
             }
             Err(_) => Err(io::Error::other(format!(
@@ -1225,7 +1278,7 @@ pub fn replace_with_flushed(temp: &Path, target: &Path) -> io::Result<()> {
 
 /// Make the rename durable. Best effort: not all platforms or filesystems
 /// support syncing a directory handle.
-fn sync_dir(dir: &Path) {
+pub(crate) fn sync_dir(dir: &Path) {
     #[cfg(unix)]
     if let Ok(d) = fs::File::open(dir) {
         let _ = d.sync_all();
@@ -1579,7 +1632,16 @@ mod tests {
         let path = d.path().join("theirs.txt");
         fs::write(&path, "a longer old text").unwrap();
         let meta = fs::metadata(&path).unwrap();
-        let written = write_over(&path, b"a longer old text", b"new", &meta, None, refuse).unwrap();
+        let written = write_over(
+            &path,
+            b"a longer old text",
+            b"new",
+            &meta,
+            None,
+            None,
+            refuse,
+        )
+        .unwrap();
         assert_eq!(fs::read(&path).unwrap(), b"new");
         assert_eq!(fs::metadata(&path).unwrap().ino(), meta.ino());
         assert_eq!((written.ino(), written.len()), (meta.ino(), 3));
@@ -1601,7 +1663,7 @@ mod tests {
             return;
         }
         let meta = fs::metadata(&path).unwrap();
-        let e = write_over(&path, b"old", b"new", &meta, None, refuse).unwrap_err();
+        let e = write_over(&path, b"old", b"new", &meta, None, None, refuse).unwrap_err();
         assert_eq!(e.kind(), io::ErrorKind::PermissionDenied);
         assert_eq!(fs::read(&path).unwrap(), b"old");
         assert_eq!(fs::read_dir(d.path()).unwrap().count(), 1, "nothing left");
@@ -1620,7 +1682,7 @@ mod tests {
         let meta = fs::metadata(&path).unwrap();
         fs::rename(&path, d.path().join("moved")).unwrap();
         symlink(&mine, &path).unwrap();
-        assert!(write_over(&path, b"old", b"new", &meta, None, refuse).is_err());
+        assert!(write_over(&path, b"old", b"new", &meta, None, None, refuse).is_err());
         assert_eq!(fs::read(&mine).unwrap(), b"mine");
         assert_eq!(fs::read(d.path().join("moved")).unwrap(), b"old");
         assert_eq!(fs::read_dir(d.path()).unwrap().count(), 3, "nothing left");
@@ -1686,8 +1748,8 @@ mod tests {
             overwrite(file, data)
         };
         let not_mine = |_: &fs::File, _| Err(io::ErrorKind::PermissionDenied.into());
-        let e =
-            write_in_place_with(&path, b"old", b"new", &meta, None, full, not_mine).unwrap_err();
+        let e = write_in_place_with(&path, b"old", b"new", &meta, None, None, full, not_mine)
+            .unwrap_err();
         assert_eq!(e.kind(), io::ErrorKind::StorageFull);
         assert_eq!(fs::read(&path).unwrap(), b"old");
         assert_eq!(fs::read_dir(d.path()).unwrap().count(), 1, "nothing left");
@@ -1712,8 +1774,8 @@ mod tests {
             file.set_len(0)?;
             Err(io::Error::other("broken disk"))
         };
-        let e =
-            write_in_place_with(&path, b"old", b"new", &meta, None, broken, set_time).unwrap_err();
+        let e = write_in_place_with(&path, b"old", b"new", &meta, None, None, broken, set_time)
+            .unwrap_err();
         let backup = backup_names(&path).nth(1).unwrap();
         assert!(e.to_string().contains(&*backup.to_string_lossy()), "{e}");
         assert_eq!(fs::read(&backup).unwrap(), b"old");
@@ -1877,7 +1939,7 @@ mod tests {
         let backups = d.path().join("backups");
         let broken = |_: &fs::File, _: &[u8]| Err(io::Error::other("broken disk"));
         let to = Some(backups.as_path());
-        let e = write_in_place_with(&path, b"old", b"new", &meta, to, broken, set_time);
+        let e = write_in_place_with(&path, b"old", b"new", &meta, to, None, broken, set_time);
         let e = e.unwrap_err().to_string();
         let backup = fs::read_dir(&backups).unwrap().next().unwrap().unwrap();
         assert!(e.contains(&*backup.path().to_string_lossy()), "{e}");
@@ -1982,7 +2044,7 @@ mod tests {
             overwrite(file, data)
         };
         let to = Some(blocked.as_path());
-        write_in_place_with(&path, b"old", b"new", &meta, to, write, set_time).unwrap();
+        write_in_place_with(&path, b"old", b"new", &meta, to, None, write, set_time).unwrap();
         assert!(seen.get(), "the backup was there during the write");
         assert_eq!(fs::read(&path).unwrap(), b"new");
         assert_eq!(fs::read_dir(&dir).unwrap().count(), 1, "nothing left");
@@ -2005,6 +2067,7 @@ mod tests {
             };
             let known = load(&docs.join("old.txt")).unwrap().fingerprint;
             save_it("old.txt", SaveMode::Expect(&known));
+            assert_eq!(crate::cut::records_made(), 1, "also in the sandbox");
             save_it("as.txt", SaveMode::Overwrite);
             save_it("again.txt", SaveMode::CreateNew);
             export(&docs.join("old.zip"), b"new", Some(&backups)).unwrap();

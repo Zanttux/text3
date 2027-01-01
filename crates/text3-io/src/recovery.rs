@@ -387,7 +387,7 @@ fn read_file(path: &Path) -> Result<Decoded, RecoveryError> {
     decode_owned(&bytes).map_err(corrupt)
 }
 
-fn encoding_name(e: TextEncoding) -> &'static str {
+pub(crate) fn encoding_name(e: TextEncoding) -> &'static str {
     match e {
         TextEncoding::Utf8 => "utf-8",
         TextEncoding::Utf8Bom => "utf-8-bom",
@@ -397,6 +397,19 @@ fn encoding_name(e: TextEncoding) -> &'static str {
         TextEncoding::Utf16Be => "utf-16be",
         TextEncoding::Legacy(e) => e.name(),
     }
+}
+
+/// The encoding [`encoding_name`] wrote as `name`.
+pub(crate) fn encoding_named(name: &str) -> Option<TextEncoding> {
+    Some(match name {
+        "utf-8" => TextEncoding::Utf8,
+        "utf-8-bom" => TextEncoding::Utf8Bom,
+        "utf-16le-bom" => TextEncoding::Utf16LeBom,
+        "utf-16be-bom" => TextEncoding::Utf16BeBom,
+        "utf-16le" => TextEncoding::Utf16Le,
+        "utf-16be" => TextEncoding::Utf16Be,
+        other => TextEncoding::Legacy(encoding_rs::Encoding::for_label(other.as_bytes())?),
+    })
 }
 
 #[cfg(test)]
@@ -479,18 +492,7 @@ fn decode_owned(bytes: &[u8]) -> Result<Decoded, &'static str> {
     for line in header.lines() {
         match line.split_once('=') {
             Some(("encoding", v)) => {
-                encoding = Some(match v {
-                    "utf-8" => TextEncoding::Utf8,
-                    "utf-8-bom" => TextEncoding::Utf8Bom,
-                    "utf-16le-bom" => TextEncoding::Utf16LeBom,
-                    "utf-16be-bom" => TextEncoding::Utf16BeBom,
-                    "utf-16le" => TextEncoding::Utf16Le,
-                    "utf-16be" => TextEncoding::Utf16Be,
-                    other => match encoding_rs::Encoding::for_label(other.as_bytes()) {
-                        Some(e) => TextEncoding::Legacy(e),
-                        None => return Err("unknown encoding"),
-                    },
-                });
+                encoding = Some(encoding_named(v).ok_or("unknown encoding")?);
             }
             Some(("path", v)) => path = Some(PathBuf::from(v)),
             Some(("saved", v)) => {
