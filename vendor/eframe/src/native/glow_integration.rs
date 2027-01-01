@@ -273,8 +273,8 @@ impl<'app> GlowWinitApp<'app> {
 
         // Text³ patch (#742): GLX first, as upstream. When the application
         // asked for it (`crate::glow_damage::set_egl_for_software`) and the
-        // X11 system has no DRM render node, so that Mesa can only draw in
-        // software, EGL first: Mesa's software GLX reports no back buffer
+        // X11 system has no DRM render node or its X server does not share
+        // it, so that Mesa can only draw in software, EGL first: Mesa's software GLX reports no back buffer
         // age, its EGL does, and damage-limited frames need it. (Making the
         // window again through EGL after GLX found a software renderer was
         // tried: EGL then failed to start in the same process and glutin
@@ -311,9 +311,8 @@ impl<'app> GlowWinitApp<'app> {
             Ok((context, painter))
         };
         let egl_first = cfg!(all(feature = "x11", unix, not(target_vendor = "apple")))
-            && crate::glow_damage::egl_for_software()
             && !is_wayland(event_loop)
-            && !crate::glow_damage::render_node();
+            && crate::glow_damage::egl_for_software();
         let (glutin_window_context, painter) = if egl_first {
             match attempt(glutin_winit::ApiPreference::PreferEgl) {
                 Ok(made) => made,

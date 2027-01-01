@@ -27,8 +27,9 @@ What the patch does, OpenGL (glow) renderer only:
   changes.
 - GLX stays first, as upstream. Only when the application asks for it
   (`glow_damage::set_egl_for_software`) and an X11 system has no DRM
-  render node (`/dev/dri/renderD*`, so Mesa can only draw in software),
-  the window is made through EGL, and through GLX if that fails (egui
+  render node (`/dev/dri/renderD*`), or the function the application gave
+  says the X server does not share it (#874: Xvfb, some remote desktops),
+  so Mesa can only draw in software, the window is made through EGL, and through GLX if that fails (egui
   #2541, the reason upstream prefers GLX). With Mesa's software
   rasteriser only EGL reports the back buffer's age; GLX reports 0
   ("unknown") and every frame would be drawn whole. Switching to EGL after

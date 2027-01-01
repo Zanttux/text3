@@ -64,6 +64,7 @@ mod tags;
 pub mod toolbar;
 pub mod update;
 pub mod workspace;
+pub mod x11gpu;
 pub mod zipread;
 
 pub use editor::{Command, Editor, SaveOutcome};

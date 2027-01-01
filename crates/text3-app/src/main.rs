@@ -365,8 +365,9 @@ fn main() -> eframe::Result {
         eframe::start_steps::set(text3_app::startprobe::step);
     }
     text3_app::startprobe::mark("options");
-    // Linux and the BSDs under X11 without a DRM render node (Mesa can
-    // only draw in software there): OpenGL through EGL, which tells the
+    // Linux and the BSDs under X11 without a DRM render node, or with an X
+    // server that does not share it (#874; Mesa can only draw in software
+    // there): OpenGL through EGL, which tells the
     // back buffer's age (damage-limited frames, #742); GLX otherwise, and
     // always with TEXT3_GL_API=glx.
     #[cfg(all(unix, not(target_vendor = "apple")))]
@@ -374,7 +375,8 @@ fn main() -> eframe::Result {
         && damage_wanted(text3_app::migrate::var("GL_DAMAGE").as_deref());
     #[cfg(all(unix, not(target_vendor = "apple")))]
     eframe::glow_damage::set_egl_for_software(
-        damage && text3_app::migrate::var("GL_API").as_deref() != Some("glx"),
+        (damage && text3_app::migrate::var("GL_API").as_deref() != Some("glx"))
+            .then_some(text3_app::x11gpu::x_server_shares_gpu),
     );
     let result = eframe::run_native(
         "Text³",
