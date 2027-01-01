@@ -366,25 +366,52 @@ def notary_args():
             "--issuer", os.environ["TEXT3_NOTARY_ISSUER"]]
 
 
+# How long Apple may take to decide about one file.
+NOTARY_LIMIT = 30 * 60
+
+
+def notarytool(*args):
+    """Run notarytool; returns whether it succeeded and its JSON answer, {}
+    when it gave none."""
+    out = subprocess.run(["xcrun", "notarytool", *args, "--output-format", "json", *notary_args()],
+                         capture_output=True, text=True)
+    print(out.stdout, out.stderr, sep="\n", flush=True)
+    try:
+        return out.returncode == 0, json.loads(out.stdout)
+    except ValueError:
+        return False, {}
+
+
 def notarize(path):
     """Submit `path` (.zip or .dmg) to Apple's notary service and wait.
-    Fails the build unless Apple accepts it."""
-    creds = notary_args()
-    out = subprocess.run(
-        ["xcrun", "notarytool", "submit", path, "--wait", "--timeout", "30m",
-         "--output-format", "json", *creds],
-        capture_output=True, text=True,
-    )
-    print(out.stdout, out.stderr, sep="\n")
-    try:
-        result = json.loads(out.stdout)
-    except ValueError:
-        result = {}
-    if result.get("status") != "Accepted":
-        sub = result.get("id")
-        if sub:
-            subprocess.run(["xcrun", "notarytool", "log", sub, *creds], check=False)
-        raise SystemExit(f"notarization of {path} failed: {result.get('status')}")
+    Fails the build unless Apple accepts it. A lost connection is no verdict
+    (#1228): the upload is sent again, and the wait goes on for the same
+    submission. A refusal fails at once."""
+    status = None
+    for wait in (0,) + RETRY_DELAYS:
+        if wait:
+            pause(wait)
+        sent, answer = notarytool("submit", path)
+        sub = answer.get("id")
+        if sent and sub:
+            break
+    else:
+        raise SystemExit(f"notarization of {path} failed: it could not be sent")
+    deadline = time.monotonic() + NOTARY_LIMIT
+    for wait in (0,) + RETRY_DELAYS:
+        if wait:
+            pause(wait)
+        left = int(deadline - time.monotonic())
+        if left <= 0:
+            break
+        _, answer = notarytool("wait", sub, "--timeout", f"{left}s")
+        status = answer.get("status")
+        if status == "Accepted":
+            return
+        if status in ("Invalid", "Rejected"):
+            subprocess.run(["xcrun", "notarytool", "log", sub, *notary_args()], check=False)
+            break
+    raise SystemExit(f"notarization of {path} failed: {status or 'no answer'} (submission {sub})")
 
 
 def detach_image(image, with_diskutil=False):
