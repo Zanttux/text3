@@ -21,13 +21,13 @@ fn software(
     preload: &str,
     extensions: impl FnOnce() -> Option<Vec<Vec<u8>>>,
 ) -> bool {
-    if !render_node {
-        return true;
-    }
     // VirtualGL (`vglrun`) takes GLX to the GPU past an X server without a
     // driver; EGL might miss it.
     if preload.contains("vglfaker") {
         return false;
+    }
+    if !render_node {
+        return true;
     }
     extensions().is_some_and(|e| !e.iter().any(|e| DRIVERS.contains(&e.as_slice())))
 }
@@ -75,5 +75,6 @@ mod tests {
         assert!(software(false, "", || unreachable!()), "no GPU at all");
         let vgl = "libdlfaker.so:libvglfaker.so";
         assert!(!software(true, vgl, || unreachable!()), "VirtualGL");
+        assert!(!software(false, vgl, || unreachable!()), "VirtualGL");
     }
 }
