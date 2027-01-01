@@ -800,9 +800,13 @@ pub struct EditorView {
     /// once, #290) or a minimap drag asked for, applied when the scroll
     /// area starts.
     page_offset: Option<f32>,
-    /// Paging through the text, down or up: the page that comes next is laid
-    /// out while there is nothing to do (#1284).
-    paging: Option<bool>,
+    /// Paging through the text, down or up, and the scroll offset the last
+    /// page key left: the page that comes next is laid out while there is
+    /// nothing to do (#1284).
+    paging: Option<(bool, f32)>,
+    /// The rows laid out ahead in the last pass.
+    #[cfg(test)]
+    ahead: std::ops::Range<usize>,
     /// Where an Alt+drag block selection started (relative to the text
     /// area's origin).
     block_from: Option<Vec2>,
@@ -2740,16 +2744,20 @@ impl EditorView {
             // goes to, and the next pass finds it done.
             let page = last.saturating_sub(first);
             if let Some(top) = page_top {
-                self.paging = Some(top > viewport.min.y);
-            } else if moved_by_keyboard || changed || response.clicked() {
+                self.paging = Some((top > viewport.min.y, top));
+            } else if moved_by_keyboard || changed || !response.has_focus() {
                 self.paging = None;
             }
+            // Scrolled by anything else, the view is not being paged.
+            self.paging = self
+                .paging
+                .filter(|(_, top)| page_top.is_some() || (viewport.min.y - top).abs() < 1.0);
             let ahead = match (page_top, self.paging) {
                 (Some(top), _) if drawn_again => {
                     let first = (top / row_h).floor().max(0.0) as usize;
                     first..(first + page).min(rows.count())
                 }
-                (None, Some(down)) if ui.ctx().current_pass_index() == 0 => {
+                (None, Some((down, _))) if ui.ctx().current_pass_index() == 0 => {
                     if down {
                         last..(last + page).min(rows.count())
                     } else {
@@ -2758,6 +2766,10 @@ impl EditorView {
                 }
                 _ => 0..0,
             };
+            #[cfg(test)]
+            {
+                self.ahead = ahead.clone();
+            }
             if !ahead.is_empty() {
                 let mut lines = LineWalker::new(rope);
                 for row in ahead {
@@ -5601,15 +5613,27 @@ mod tests {
             p.frame(vec![]);
             let two = laid_out(&p);
             assert!(two >= one + 15, "{key:?}: {one} then {two}");
+            let (ahead, seen) = (p.view.ahead.clone(), p.view.visible_lines.clone());
             // Found again by the page key's own frame: nothing new but the
             // page after that, which waits for the next frame.
             let out = p.frame(vec![key_event(key, NONE)]);
             assert_eq!(out.platform_output.num_completed_passes, 2);
             assert!(laid_out(&p) <= two + 4, "{key:?}: {two}");
+            for line in p.view.visible_lines.clone() {
+                let found = ahead.contains(&line) || seen.contains(&line);
+                assert!(found, "{key:?}: {line} not in {ahead:?} or {seen:?}");
+            }
         }
         p.frame(vec![Event::Text("x".into())]);
         p.frame(vec![]);
         assert!(laid_out(&p) <= one + 4);
+        // Scrolled by something else, the view is not being paged.
+        p.frame(vec![key_event(Key::PageDown, NONE)]);
+        p.frame(vec![]);
+        assert!(!p.view.ahead.is_empty());
+        p.view.page_offset = Some(0.0);
+        p.frame(vec![]);
+        assert!(p.view.ahead.is_empty());
         // At the document's ends there is nothing to lay out.
         for (line, key) in [(0, Key::PageUp), (299, Key::PageDown)] {
             p.place(line, 0);

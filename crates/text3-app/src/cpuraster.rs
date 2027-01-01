@@ -772,7 +772,10 @@ mod tests {
         };
         for round in 0..20_000 {
             let n = next() as usize % 12;
-            let color = next().to_le_bytes().map(u32::from);
+            let mut color = next().to_le_bytes().map(u32::from);
+            if round % 3 == 0 {
+                color[3] = 255;
+            }
             let texels: Vec<Color32> = (0..n)
                 .map(|_| {
                     let [r, g, b, a] = next().to_le_bytes();
@@ -781,6 +784,8 @@ mod tests {
                         // A glyph, a picture, a picture's opaque part.
                         1 => Color32::from_rgba_premultiplied(a, a, a, a),
                         2 => Color32::from_rgba_premultiplied(r, g, b, a),
+                        // A glyph's core.
+                        _ if round % 2 == 0 => Color32::WHITE,
                         _ => Color32::from_rgba_premultiplied(r, g, b, 255),
                     }
                 })
@@ -857,6 +862,38 @@ mod tests {
                 let row = (y * 300 + r[0]) as usize..(y * 300 + r[2]) as usize;
                 assert!(part[row.clone()] == whole[row], "{r:?} row {y}");
             }
+        }
+    }
+
+    /// On a screen with two pixels a point, a list from top to bottom shows
+    /// what the same list twice as large shows with one.
+    #[test]
+    fn a_part_is_the_same_at_twice_the_scale() {
+        let list = |scale: f32| {
+            let mut m = Mesh::default();
+            for i in 0..140 {
+                let c = Color32::from_rgba_premultiplied(40, i, 10, 200);
+                let at = pos2(f32::from(i % 7) * 20.0, f32::from(i)) * scale;
+                m.add_colored_rect(Rect::from_min_size(at, vec2(9.5, 1.5) * scale), c);
+            }
+            [ClippedPrimitive {
+                clip_rect: Rect::from_min_size(Pos2::ZERO, vec2(150.0, 150.0) * scale),
+                primitive: Primitive::Mesh(m),
+            }]
+        };
+        let draw = |scale: f32, ppp: f32, r: PxRect| {
+            let mut pixels = vec![0; 300 * 300];
+            let mut target = Target {
+                size: [300, 300],
+                pixels: &mut pixels,
+            };
+            white().draw(&mut target, &list(scale), ppp, Color32::BLACK, &[r]);
+            pixels
+        };
+        for r in [[0, 0, 300, 20], [0, 130, 300, 150], [0, 200, 300, 260]] {
+            let want = draw(2.0, 1.0, r);
+            assert!(want.iter().any(|p| *p != 0));
+            assert!(draw(1.0, 2.0, r) == want, "{r:?}");
         }
     }
 
