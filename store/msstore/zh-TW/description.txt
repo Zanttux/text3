@@ -1,6 +1,6 @@
 Text³ 是一款原生文字編輯器，適用於日常文字、程式碼、設定檔、Markdown 和資料。它以 Rust 撰寫，完全離線運作。
 
-此 Microsoft Store 版本的功能與免費下載版相同。Text³ 依據 Mozilla Public License 2.0 開放原始碼，在此購買可支持其開發，並透過 Microsoft Store 取得更新。
+此 Microsoft Store 版本的功能與免費下載版相同。Text³ 依據 Mozilla Public License 2.0 開放原始碼，更新透過 Microsoft Store 提供。
 
 編輯
 • 標籤頁（重新排序、釘選、關閉其他標籤頁）和分割編輯器

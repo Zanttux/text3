@@ -615,6 +615,20 @@ support-done = Concluído
 support-dont-show = Não mostrar novamente
 settings-support-note = Mostrar a nota de apoio após atualizações
 support-link-hint = Abre o github.com no navegador
+# The optional support purchase of the store builds. "Support" means backing
+# the project, not technical help; do not write "donate". $price is the
+# store's own price text, such as "4.99 €".
+app-support = Apoiar o Text³…
+support-once = Uma compra de apoio é um pagamento único. É opcional e não desbloqueia nada.
+support-buy = Apoiar com { $price }
+support-loading = A obter os preços da loja.
+support-unreachable = Não foi possível contactar a loja.
+support-retry = Tentar novamente
+support-disabled = As compras estão desativadas neste dispositivo.
+support-working = A aguardar a loja.
+support-pending = A aguardar aprovação.
+support-failed = A compra não foi concluída.
+support-bought = Obrigado pelo seu apoio.
 tools-xml-validate = Validar XML
 tools-yaml-validate = Validar YAML
 tools-markup-valid = O { $format } é válido

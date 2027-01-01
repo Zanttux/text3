@@ -82,6 +82,7 @@ listed here updates this table (check a name with `grep -n "fn name" file`).
 | Print / PDF export | `text3-core/src/print.rs`, `A/print.rs`, `A/shell/print.rs`, `text3-platform/src/print.rs`, `print/{macos,win,gtk}.rs` | `paginate`, `Layout`, `PrintSource`, `export_chosen`; ADR 0005 |
 | Fonts, CJK | `A/fonts.rs`, `docs/FONTS.md` | `arrange`, `load_family`, `cjk_face`, `cjk_metrics`, `cjk_file` |
 | Spell check | `A/spell.rs`, `A/shell/spelling.rs`, `A/wordlist.rs` | `spell::word`, `Engine`, `Personal`, `match_language` |
+| Support window, store purchase (#1262) | `A/purchase.rs`, `A/shell/support_note.rs`, `text3-platform/src/store.rs`, `store/transaction.rs`, `store/macos.rs` (StoreKit), `store/addons.rs`, `store/windows.rs` (Windows.Services.Store) | `Purchase`, `open_support`, `connect_store`, `store::Store` |
 | Status bar | `A/shell/status_bar.rs`, `A/barwidgets.rs` | `status_bar`, `status_chip`, `status_panel`, `count_summary` |
 | Settings | `A/settings.rs`, `A/shell/settings_ui.rs`, `A/defaults.rs` | `Settings::load`, `save`, `encode`, `decode` |
 | Menus, keys, palette | `A/menu.rs`, `A/keymap.rs`, `A/palette.rs`, `A/toolbar.rs`, `A/toolbarview.rs` | `MenuAction`, `chord_to_egui`, `apply_import` |

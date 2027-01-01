@@ -1702,6 +1702,7 @@ fn shortcut_list_scrolls_and_aligns_to_the_content_edge() {
                     MenuAction::ALL
                         .into_iter()
                         .filter(move |a| a.command_id().split('.').next() == Some(g))
+                        .filter(|a| menu::purchases() || *a != MenuAction::Support)
                         .filter(|a| menu::prints() || *a != MenuAction::Print)
                         .filter(|a| menu::exports() || *a != MenuAction::ExportPdf)
                 });

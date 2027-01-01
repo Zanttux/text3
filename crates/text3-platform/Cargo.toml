@@ -17,6 +17,17 @@ publish.workspace = true
 # --all-targets builds get it through feature unification; CI's
 # per-crate clippy lints this crate with it off.
 test-support = []
+# The store's side of the support purchase (#1262), on for text3-app's
+# `store` feature: StoreKit on macOS, Windows.Services.Store on Windows.
+# Nothing on Linux, and without it neither is linked.
+store = [
+    "dep:windows-collections",
+    "windows/Services_Store",
+    "dep:objc2-store-kit",
+    "objc2-foundation/NSDecimalNumber",
+    "objc2-foundation/NSLocale",
+    "objc2-foundation/NSNumberFormatter",
+]
 
 [dependencies]
 # Print layout shared by every system: the printed row height from the
@@ -76,6 +87,9 @@ windows = { version = "0.62", features = ["Win32_Globalization", "Win32_System_C
 windows-core = { version = "0.62", default-features = false }
 windows-future = { version = "0.3", default-features = false }
 windows-numerics = { version = "0.3", default-features = false }
+# The string list the store's product queries take (#1262), `store` only;
+# already in the tree through the windows crate.
+windows-collections = { version = "0.3", default-features = false, optional = true }
 
 [target.'cfg(target_os = "macos")'.dependencies]
 # NSGeometry and objc2-core-foundation (already in the tree through winit)
@@ -97,6 +111,10 @@ objc2-core-foundation = { version = "0.3.2", default-features = false, features 
 # Core Graphics context; already in the tree through objc2-core-text.
 objc2-core-graphics = { version = "0.3.2", default-features = false, features = ["std", "CGContext", "CGImage", "CGColorSpace", "CGDataProvider", "CGPDFContext", "CGFont", "CGEventSource", "CGEventTypes"] }
 objc2-core-text = { version = "0.3.2", default-features = false, features = ["std", "CTFont", "CTFontManager", "CTFontDescriptor", "objc2-core-graphics"] }
+
+# StoreKit bindings for the `store` feature only (#1262): same family and
+# version as the other objc2 crates, only the classes used.
+objc2-store-kit = { version = "0.3.2", default-features = false, optional = true, features = ["std", "SKError", "SKPayment", "SKPaymentQueue", "SKPaymentTransaction", "SKProduct", "SKProductsRequest", "SKRequest"] }
 
 # Same as the workspace lints, except that unsafe code is denied rather
 # than forbidden, so the audited blocks below can allow it one by one.

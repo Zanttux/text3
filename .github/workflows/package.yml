@@ -60,7 +60,9 @@ jobs:
       - run: rustup toolchain install || { sleep 15; rustup toolchain install; } || { sleep 45; rustup toolchain install; }
         shell: bash
       - run: cargo install cargo-deny --version 0.22.1 --locked
-      - run: cargo deny --locked check
+      # With the store feature, so that the store builds' crates (#1262) are
+      # checked too: a superset of the default graph.
+      - run: cargo deny --locked --features text3-app/store check
 
   package:
     name: package (${{ matrix.os }})

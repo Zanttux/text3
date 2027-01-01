@@ -645,6 +645,10 @@ impl Page {
                             .max_height(240.0)
                             .show(ui, |ui| {
                                 for action in MenuAction::ALL {
+                                    // A build without a store does not show it.
+                                    if action == MenuAction::Support && !crate::menu::purchases() {
+                                        continue;
+                                    }
                                     if let Some(icon) = icons::themed(action) {
                                         ui.horizontal(|ui| {
                                             let (rect, _) =

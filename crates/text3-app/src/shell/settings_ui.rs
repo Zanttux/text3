@@ -361,15 +361,18 @@ impl Shell {
                                             }
                                             // The one-time note after an update (#917),
                                             // last: apart from the history group.
-                                            ui.label("");
-                                            let mut note = !s.support_note_off;
-                                            setting_check(
-                                                ui,
-                                                &mut note,
-                                                l("settings-support-note"),
-                                            );
-                                            s.support_note_off = !note;
-                                            ui.end_row();
+                                            // Store builds have no note (#1262).
+                                            if !text3_app::STORE {
+                                                ui.label("");
+                                                let mut note = !s.support_note_off;
+                                                setting_check(
+                                                    ui,
+                                                    &mut note,
+                                                    l("settings-support-note"),
+                                                );
+                                                s.support_note_off = !note;
+                                                ui.end_row();
+                                            }
                                         });
                                 });
                             }
@@ -904,6 +907,9 @@ impl Shell {
                                         let rows = MenuAction::ALL
                                             .into_iter()
                                             .filter(|a| a.command_id().split('.').next() == Some(g))
+                                            .filter(|a| {
+                                                menu::purchases() || *a != MenuAction::Support
+                                            })
                                             .filter(|a| menu::prints() || *a != MenuAction::Print)
                                             .filter(|a| {
                                                 menu::exports() || *a != MenuAction::ExportPdf
