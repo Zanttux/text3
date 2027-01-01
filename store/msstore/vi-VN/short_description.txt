@@ -1,1 +1,1 @@
-Trình soạn thảo native, mã nguồn mở cho văn bản, mã, Markdown và dữ liệu. Hoạt động ngoại tuyến, không cần tài khoản và không thu thập dữ liệu. Phiên bản Microsoft Store này có cùng tính năng với bản tải xuống miễn phí.
+Trình soạn thảo native, mã nguồn mở cho văn bản, mã, Markdown và dữ liệu. Hoạt động ngoại tuyến, không cần tài khoản và không thu thập dữ liệu. Miễn phí, đầy đủ mọi tính năng.

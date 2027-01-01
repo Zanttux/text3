@@ -1,6 +1,8 @@
 Text³ adalah editor teks native untuk teks sehari-hari, kode, berkas konfigurasi, Markdown, dan data. Ditulis dengan Rust, cepat dibuka, dan bekerja sepenuhnya offline.
 
-Versi App Store ini memiliki fitur yang sama dengan unduhan gratis. Text³ adalah sumber terbuka di bawah Mozilla Public License 2.0, dan membelinya di sini mendukung pengembangannya serta menghadirkan pembaruan melalui App Store.
+Versi App Store ini memiliki fitur yang sama dengan unduhan gratis. Text³ adalah sumber terbuka di bawah Mozilla Public License 2.0, dan pembaruan hadir melalui App Store.
+
+Text³ gratis dan semua fiturnya sudah termasuk. Jika mau, Anda dapat mendukung pengembangannya dengan pembelian opsional di menu Bantuan (Bantuan › Dukung Text³…). Pembelian ini tidak membuka fitur apa pun.
 
 PENYUNTINGAN
 • Tab (ubah urutan, sematkan, tutup tab lain) dan editor terbagi
@@ -41,6 +43,6 @@ KENYAMANAN
 • Antarmuka tersedia dalam 26 bahasa
 
 PRIVASI
-Text³ bekerja offline. Tidak ada akun, iklan, maupun telemetri, dan versi ini sama sekali tidak membuat koneksi jaringan. Berkas Anda tidak pernah meninggalkan Mac Anda.
+Text³ bekerja offline. Tidak ada akun, iklan, maupun telemetri. Text³ menanyakan harga ke App Store hanya saat Anda membuka jendela “Dukung Text³”, dan meminta pembelian hanya saat Anda membeli. Sejak dijalankan, Text³ juga menunggu laporan App Store tentang pembelian dukungan Anda, sehingga macOS dapat menghubungi Apple saat itu. Berkas Anda tidak pernah meninggalkan Mac Anda.
 
 Text³ dikembangkan secara terbuka. Claude, model AI buatan Anthropic, menulis kodenya di bawah arahan pendiri proyek.

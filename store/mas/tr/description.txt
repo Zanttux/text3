@@ -1,6 +1,8 @@
 Text³; günlük metinler, kod, yapılandırma dosyaları, Markdown ve veriler için yerel bir metin düzenleyicidir. Rust ile yazılmıştır, hızlı açılır ve tamamen çevrimdışı çalışır.
 
-Bu App Store sürümü, ücretsiz indirmeyle aynı özelliklere sahiptir. Text³, Mozilla Public License 2.0 kapsamında açık kaynaklıdır; buradan satın almak geliştirilmesini destekler ve güncellemeleri App Store üzerinden getirir.
+Bu App Store sürümü, ücretsiz indirmeyle aynı özelliklere sahiptir. Text³, Mozilla Public License 2.0 kapsamında açık kaynaklıdır; güncellemeler App Store üzerinden gelir.
+
+Text³ ücretsizdir ve tüm özellikler dahildir. İsterseniz Yardım menüsündeki isteğe bağlı bir satın almayla (Yardım › Text³’ü Destekle…) geliştirilmesini destekleyebilirsiniz. Bu satın alma hiçbir şeyin kilidini açmaz.
 
 DÜZENLEME
 • Sekmeler (yeniden sıralama, sabitleme, diğerlerini kapatma) ve bölünmüş düzenleyici
@@ -41,6 +43,6 @@ KONFOR
 • Arayüz 26 dilde kullanılabilir
 
 GİZLİLİK
-Text³ çevrimdışı çalışır. Hesap, reklam ve telemetri yoktur; bu sürüm hiçbir ağ bağlantısı kurmaz. Dosyalarınız Mac'inizden asla çıkmaz.
+Text³ çevrimdışı çalışır. Hesap, reklam ve telemetri yoktur. App Store’dan fiyatları yalnızca “Text³'ü destekleyin” penceresini açtığınızda, satın almayı ise yalnızca satın alırken ister. Ayrıca açıldığı andan itibaren App Store’un destek satın alımlarınızla ilgili bildirimlerini bekler; bu sırada macOS Apple ile bağlantı kurabilir. Dosyalarınız Mac’inizden asla çıkmaz.
 
 Text³ açık bir şekilde geliştirilir. Kodu, projenin kurucusunun yönetiminde Anthropic'in bir yapay zekâ modeli olan Claude yazar.
