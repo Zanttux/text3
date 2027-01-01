@@ -1,6 +1,8 @@
 Text³ este un editor de text nativ pentru text de zi cu zi, cod, fișiere de configurare, Markdown și date. Este scris în Rust, se deschide rapid și funcționează complet offline.
 
-Această versiune din App Store are aceleași funcții ca descărcarea gratuită. Text³ este open source sub licența Mozilla Public License 2.0, iar cumpărarea lui de aici îi susține dezvoltarea și aduce actualizări prin App Store.
+Această versiune din App Store are aceleași funcții ca descărcarea gratuită. Text³ este open source sub licența Mozilla Public License 2.0, iar actualizările vin prin App Store.
+
+Text³ este gratuit și include toate funcțiile. Dacă dorești, îi poți susține dezvoltarea printr-o achiziție opțională din meniul Ajutor (Ajutor › Susține Text³…). Aceasta nu deblochează nimic.
 
 EDITARE
 • File (reordonare, fixare, închiderea celorlalte) și editor împărțit
@@ -41,6 +43,6 @@ CONFORT
 • Interfața este disponibilă în 26 de limbi
 
 CONFIDENȚIALITATE
-Text³ funcționează offline. Nu are cont, reclame sau telemetrie, iar această versiune nu face deloc conexiuni la rețea. Fișierele tale nu părăsesc niciodată Mac-ul tău.
+Text³ funcționează offline. Nu are cont, reclame sau telemetrie. Cere prețurile de la App Store doar când deschizi fereastra „Susține Text³” și o achiziție doar când o faci. De la pornire așteaptă și anunțurile App Store despre achizițiile tale de susținere, așa că macOS poate contacta atunci Apple. Fișierele tale nu părăsesc niciodată Mac-ul tău.
 
 Text³ este dezvoltat public. Claude, un model AI creat de Anthropic, scrie codul sub îndrumarea fondatorului proiectului.

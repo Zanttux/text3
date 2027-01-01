@@ -1,1 +1,1 @@
-Ein nativer Open-Source-Editor für Text, Code, Markdown und Daten. Funktioniert offline, braucht kein Konto und sammelt keine Daten. Diese Microsoft-Store-Version hat dieselben Funktionen wie der kostenlose Download.
+Ein nativer Open-Source-Editor für Text, Code, Markdown und Daten. Funktioniert offline, braucht kein Konto und sammelt keine Daten. Kostenlos und mit allen Funktionen.

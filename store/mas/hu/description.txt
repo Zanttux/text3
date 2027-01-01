@@ -1,6 +1,8 @@
 A Text³ natív szövegszerkesztő hétköznapi szövegekhez, kódhoz, konfigurációs fájlokhoz, Markdownhoz és adatokhoz. Rust nyelven készült, gyorsan megnyílik, és teljesen offline működik.
 
-Ez az App Store-verzió ugyanazokat a funkciókat tudja, mint az ingyenes letöltés. A Text³ nyílt forráskódú a Mozilla Public License 2.0 alatt; ha itt vásárolja meg, a fejlesztését támogatja, és a frissítéseket az App Store-on keresztül kapja.
+Ez az App Store-verzió ugyanazokat a funkciókat tudja, mint az ingyenes letöltés. A Text³ nyílt forráskódú a Mozilla Public License 2.0 alatt; a frissítések az App Store-on keresztül érkeznek.
+
+A Text³ ingyenes, és minden funkció benne van. Ha szeretné, a Súgó menüben egy nem kötelező vásárlással támogathatja a fejlesztését (Súgó › A Text³ támogatása…). Ez semmit sem old fel.
 
 SZERKESZTÉS
 • Lapok (átrendezés, rögzítés, a többi bezárása) és felosztott szerkesztő
@@ -41,6 +43,6 @@ KÉNYELEM
 • A felület 26 nyelven érhető el
 
 ADATVÉDELEM
-A Text³ offline működik. Nincs fiók, nincsenek hirdetések és nincs telemetria, és ez a verzió egyáltalán nem létesít hálózati kapcsolatot. A fájljai soha nem hagyják el a Macet.
+A Text³ offline működik. Nincs fiók, nincsenek hirdetések és nincs telemetria. Árakat csak akkor kér az App Store-tól, amikor megnyitja a „Támogasd a Text³-at” ablakot, vásárlást pedig csak akkor, amikor vásárol. Az indulásától kezdve figyeli az App Store jelzéseit is a támogatói vásárlásairól, ezért a macOS ilyenkor kapcsolatba léphet az Apple-lel. A fájljai soha nem hagyják el a Macet.
 
 A Text³ nyilvánosan fejlődik. A kódot Claude, az Anthropic MI-modellje írja a projekt alapítójának irányításával.

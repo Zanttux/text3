@@ -1,1 +1,1 @@
-Un editor nativ, open source, pentru text, cod, Markdown și date. Funcționează offline, nu necesită cont și nu colectează date. Această versiune din Microsoft Store are aceleași funcții ca descărcarea gratuită.
+Un editor nativ, open source, pentru text, cod, Markdown și date. Funcționează offline, nu necesită cont și nu colectează date. Gratuit, cu toate funcțiile.

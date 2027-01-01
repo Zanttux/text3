@@ -1,1 +1,1 @@
-Natiivi avoimen lähdekoodin editori tekstille, koodille, Markdownille ja datalle. Toimii ilman verkkoa, ei vaadi tiliä eikä kerää tietoja. Tässä Microsoft Store -versiossa on samat ominaisuudet kuin ilmaisessa latauksessa.
+Natiivi avoimen lähdekoodin editori tekstille, koodille, Markdownille ja datalle. Toimii ilman verkkoa, ei vaadi tiliä eikä kerää tietoja. Ilmainen, kaikki ominaisuudet mukana.

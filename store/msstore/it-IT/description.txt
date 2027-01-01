@@ -2,6 +2,8 @@ Text³ è un editor di testo nativo per testi di tutti i giorni, codice, file di
 
 Questa versione per Microsoft Store ha le stesse funzionalità del download gratuito. Text³ è open source con licenza Mozilla Public License 2.0; gli aggiornamenti arrivano tramite Microsoft Store.
 
+Text³ è gratuito e include tutte le funzionalità. Se vuoi, puoi sostenerne lo sviluppo con un acquisto facoltativo nel menu Aiuto (Aiuto › Sostieni Text³…). Non sblocca nulla.
+
 MODIFICA
 • Schede (riordina, blocca, chiudi le altre) ed editor diviso
 • Cursori multipli, selezione a colonna, Seleziona occorrenza successiva
@@ -41,6 +43,6 @@ COMODITÀ
 • L’interfaccia è disponibile in 26 lingue
 
 PRIVACY
-Text³ funziona offline. Non ha account, pubblicità né telemetria, e questa versione non effettua alcuna connessione di rete. I tuoi file non lasciano mai il tuo PC.
+Text³ funziona offline. Non ha account, pubblicità né telemetria. Contatta il Microsoft Store solo quando apri la finestra “Sostieni Text³” o fai un acquisto di sostegno. I tuoi file non lasciano mai il tuo PC.
 
 Text³ è sviluppato pubblicamente. Claude, un modello di IA di Anthropic, scrive il codice sotto la direzione del fondatore del progetto.

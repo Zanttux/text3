@@ -2,6 +2,8 @@ Text³ là trình soạn thảo văn bản native dành cho văn bản hằng ng
 
 Phiên bản Microsoft Store này có cùng tính năng với bản tải xuống miễn phí. Text³ là mã nguồn mở theo giấy phép Mozilla Public License 2.0, và các bản cập nhật đến qua Microsoft Store.
 
+Text³ miễn phí và có đầy đủ mọi tính năng. Nếu muốn, bạn có thể hỗ trợ quá trình phát triển bằng một giao dịch mua tùy chọn trong menu Trợ giúp (Trợ giúp › Ủng hộ Text³…). Giao dịch này không mở khóa gì cả.
+
 CHỈNH SỬA
 • Thẻ (sắp xếp lại, ghim, đóng các thẻ khác) và trình soạn thảo chia đôi
 • Nhiều con trỏ, chọn theo cột, Chọn lần xuất hiện tiếp theo
@@ -41,6 +43,6 @@ TIỆN NGHI
 • Giao diện có sẵn bằng 26 ngôn ngữ
 
 QUYỀN RIÊNG TƯ
-Text³ hoạt động ngoại tuyến. Ứng dụng không có tài khoản, không quảng cáo và không đo từ xa, và phiên bản này hoàn toàn không tạo kết nối mạng nào. Tệp của bạn không bao giờ rời khỏi máy tính.
+Text³ hoạt động ngoại tuyến. Ứng dụng không có tài khoản, không quảng cáo và không đo từ xa. Ứng dụng chỉ liên hệ với Microsoft Store khi bạn mở cửa sổ “Ủng hộ Text³” hoặc thực hiện giao dịch mua ủng hộ. Tệp của bạn không bao giờ rời khỏi máy tính.
 
 Text³ được phát triển công khai. Claude, một mô hình AI của Anthropic, viết mã dưới sự chỉ đạo của người sáng lập dự án.
