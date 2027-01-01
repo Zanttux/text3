@@ -798,12 +798,13 @@ fn read_same(target: &Path) -> io::Result<(Vec<u8>, fs::Metadata)> {
     Ok((bytes, meta))
 }
 
-/// Open `target` for writing, if it is still the file `meta` is about.
+/// Open `target` for writing, if it is still the file `meta` is about. Never
+/// a device, nor a pipe, which opens when somebody reads it.
 fn open_same(target: &Path, meta: &fs::Metadata) -> io::Result<fs::File> {
     let file = open_nonblocking(fs::OpenOptions::new().write(true), target)?;
     let now = same_file(target, &file)?;
     #[cfg(unix)]
-    if !is_same(meta, &now) {
+    if !now.is_file() || !is_same(meta, &now) {
         return Err(replaced());
     }
     #[cfg(not(unix))]
@@ -1883,10 +1884,15 @@ mod tests {
         let (tx, rx) = std::sync::mpsc::channel();
         std::thread::spawn(move || {
             let meta = fs::symlink_metadata(&pipe).unwrap();
-            let _ = tx.send((read_same(&pipe).is_err(), open_same(&pipe, &meta).is_err()));
+            let alone = (read_same(&pipe).is_err(), open_same(&pipe, &meta).is_err());
+            // With a reader the pipe opens for writing. There can be one by
+            // chance above too: a process another test starts holds the
+            // handle of `read_same` for a moment (#1251).
+            let _reader = open_nonblocking(fs::OpenOptions::new().read(true), &pipe).unwrap();
+            let _ = tx.send((alone, open_same(&pipe, &meta).is_err()));
         });
         let refused = rx.recv_timeout(std::time::Duration::from_secs(30));
-        assert_eq!(refused.expect("it waits"), (true, true));
+        assert_eq!(refused.expect("it waits"), ((true, true), true));
     }
 
     /// The app then asks, as it does for any change by another program.
