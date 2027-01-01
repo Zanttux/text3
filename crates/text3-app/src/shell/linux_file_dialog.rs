@@ -2,10 +2,10 @@
 
 use super::*;
 
-/// Cancel is silent when either backend exists. rfd returns `None` for
-/// both Cancel and backend failure; this runs only after that result.
-fn missing_chooser(portal: bool, zenity: bool) -> bool {
-    !portal && !zenity
+/// Cancel is silent when either chooser works. A portal frontend can own its
+/// bus name without offering FileChooser; rfd returns `None` in both cases.
+fn missing_chooser(frontend: bool, file_chooser: bool, zenity: bool) -> bool {
+    !zenity && !(frontend && file_chooser)
 }
 
 pub(super) struct DialogProbe {
@@ -27,17 +27,30 @@ fn zenity_on_path(paths: &std::ffi::OsStr) -> bool {
     })
 }
 
-fn portal_available() -> bool {
+fn portal_available() -> (bool, bool) {
     let Ok(bus) = zbus::blocking::Connection::session() else {
-        return false;
+        return (false, false);
     };
     let Ok(proxy) = zbus::blocking::fdo::DBusProxy::new(&bus) else {
-        return false;
+        return (false, false);
     };
     let Ok(name) = zbus::names::BusName::try_from("org.freedesktop.portal.Desktop") else {
-        return false;
+        return (false, false);
     };
-    proxy.name_has_owner(name).unwrap_or(false)
+    if !proxy.name_has_owner(name).unwrap_or(false) {
+        return (false, false);
+    }
+    // The frontend only exposes this property when a FileChooser backend is
+    // available. Read it instead of treating ownership as chooser support.
+    let Ok(chooser) = zbus::blocking::Proxy::new(
+        &bus,
+        "org.freedesktop.portal.Desktop",
+        "/org/freedesktop/portal/desktop",
+        "org.freedesktop.portal.FileChooser",
+    ) else {
+        return (true, false);
+    };
+    (true, chooser.get_property::<u32>("version").is_ok())
 }
 
 impl Shell {
@@ -50,8 +63,15 @@ impl Shell {
             .name("text3-file-dialog-check".into())
             .spawn(move || {
                 let zenity = zenity_available();
-                let portal = !zenity && portal_available();
-                if send.send(missing_chooser(portal, zenity)).is_ok() {
+                let (frontend, file_chooser) = if zenity {
+                    (false, false)
+                } else {
+                    portal_available()
+                };
+                if send
+                    .send(missing_chooser(frontend, file_chooser, zenity))
+                    .is_ok()
+                {
                     ctx.request_repaint();
                 }
             })
@@ -90,9 +110,13 @@ mod tests {
 
     #[test]
     fn chooser_failure_and_cancel_are_distinct_without_a_desktop() {
-        assert!(missing_chooser(false, false));
-        assert!(!missing_chooser(true, false), "portal Cancel");
-        assert!(!missing_chooser(false, true), "zenity Cancel");
+        assert!(missing_chooser(false, false, false));
+        assert!(
+            missing_chooser(true, false, false),
+            "frontend without FileChooser"
+        );
+        assert!(!missing_chooser(true, true, false), "portal Cancel");
+        assert!(!missing_chooser(false, false, true), "zenity Cancel");
     }
 
     #[test]

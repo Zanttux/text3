@@ -1,6 +1,6 @@
 # Status
 
-Updated 2026-12-31. Version 0.2.7 (pre-alpha; released 2026-12-28;
+Updated 2027-01-01. Version 0.2.7 (pre-alpha; released 2026-12-28;
 published in the Microsoft Store by 2026-12-29). `nightly`
 pre-release published automatically from main (D23); its macOS build is
 signed and notarized, Windows and Linux builds are not signed.
@@ -58,6 +58,18 @@ verification and the public launch.
   available to the account); the loop falls back to Claude.
 
 ## Done
+- #1237 review follow-up: the Linux dialog probe reads the FileChooser
+  `version` property after checking portal ownership, so a running frontend
+  without that chooser shows the existing localized recovery status. The
+  Debian control file recommends portal GTK and Zenity separately. G1
+  designer review kept the status message, background work and status race
+  guard; headless tests cover the missing interface and generated control.
+  `scripts/check.sh`, `cargo test -p text3-app --locked`, and the focused
+  Debian packaging test passed. Locked workspace tests passed the app, then
+  reached the known sandbox-only `text3-io` 4755 mode assertion. The Linux
+  target check stopped before the app at missing `x86_64-linux-gnu-gcc`; no
+  Linux GUI or runtime run. No new string, crate or asset; no first-frame
+  work or byte handling changed.
 - #1191 review follow-up: Cut with carets on a line and the empty line after
   a trailing newline now preserves the uncut line's break; Find and Replace
   seed only from selected text, so a caret line is never materialized for
