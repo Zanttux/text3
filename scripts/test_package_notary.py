@@ -69,6 +69,14 @@ class Notarize(unittest.TestCase):
         self.assertIsNone(self.notarize(LOST, SENT, verdict("Accepted")))
         self.assertEqual(self.steps(), ["submit", "submit", "wait"])
 
+    def test_an_upload_that_failed_with_an_id_is_sent_again(self):
+        self.assertIsNone(self.notarize((1, SENT[1], "upload failed"), SENT, verdict("Accepted")))
+        self.assertEqual(self.steps(), ["submit", "submit", "wait"])
+
+    def test_undecided_to_the_end_is_a_failure(self):
+        tries = len(package.RETRY_DELAYS) + 1
+        self.assertIn("In Progress", self.notarize(SENT, *[verdict("In Progress")] * tries))
+
     def test_a_refusal_fails_at_once_and_shows_apples_log(self):
         for status in ("Invalid", "Rejected"):
             with self.subTest(status):

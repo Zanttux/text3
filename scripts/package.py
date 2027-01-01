@@ -371,14 +371,15 @@ NOTARY_LIMIT = 30 * 60
 
 
 def notarytool(*args):
-    """Run notarytool and return its JSON answer, {} when it gave none."""
+    """Run notarytool; returns whether it succeeded and its JSON answer, {}
+    when it gave none."""
     out = subprocess.run(["xcrun", "notarytool", *args, "--output-format", "json", *notary_args()],
                          capture_output=True, text=True)
     print(out.stdout, out.stderr, sep="\n", flush=True)
     try:
-        return json.loads(out.stdout)
+        return out.returncode == 0, json.loads(out.stdout)
     except ValueError:
-        return {}
+        return False, {}
 
 
 def notarize(path):
@@ -386,14 +387,15 @@ def notarize(path):
     Fails the build unless Apple accepts it. A lost connection is no verdict
     (#1228): the upload is sent again, and the wait goes on for the same
     submission. A refusal fails at once."""
-    sub = status = None
+    status = None
     for wait in (0,) + RETRY_DELAYS:
         if wait:
             pause(wait)
-        sub = notarytool("submit", path).get("id")
-        if sub:
+        sent, answer = notarytool("submit", path)
+        sub = answer.get("id")
+        if sent and sub:
             break
-    if not sub:
+    else:
         raise SystemExit(f"notarization of {path} failed: it could not be sent")
     deadline = time.monotonic() + NOTARY_LIMIT
     for wait in (0,) + RETRY_DELAYS:
@@ -402,7 +404,8 @@ def notarize(path):
         left = int(deadline - time.monotonic())
         if left <= 0:
             break
-        status = notarytool("wait", sub, "--timeout", f"{left}s").get("status")
+        _, answer = notarytool("wait", sub, "--timeout", f"{left}s")
+        status = answer.get("status")
         if status == "Accepted":
             return
         if status in ("Invalid", "Rejected"):
