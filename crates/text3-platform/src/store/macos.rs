@@ -12,6 +12,7 @@
 // call.
 #![allow(deprecated)]
 
+use std::io::Write;
 use std::panic::{AssertUnwindSafe, catch_unwind};
 use std::sync::{Mutex, PoisonError};
 
@@ -63,8 +64,11 @@ define_class!(
     unsafe impl SKRequestDelegate for Observer {
         // SAFETY: as in the protocol.
         #[unsafe(method(request:didFailWithError:))]
-        fn failed(&self, _request: &SKRequest, _error: &NSError) {
-            guarded(|| self.send(Event::Unreachable));
+        fn failed(&self, _request: &SKRequest, error: &NSError) {
+            guarded(|| {
+                note(error);
+                self.send(Event::Unreachable);
+            });
         }
     }
 
@@ -89,6 +93,18 @@ define_class!(
         }
     }
 );
+
+/// What the store said went wrong, as its domain and code only (no
+/// description or user info, which may name the person), on stderr as the
+/// app's other notes. A write that fails is ignored.
+fn note(error: &NSError) {
+    let _ = writeln!(
+        std::io::stderr(),
+        "text3: store error {} {}",
+        error.domain(),
+        error.code()
+    );
+}
 
 /// A panic must not unwind into Objective-C.
 fn guarded(work: impl FnOnce()) {
@@ -170,6 +186,12 @@ impl Observer {
             SKPaymentTransactionState::Deferred => State::Deferred,
             _ => State::Unknown,
         };
+        // A closed purchase sheet arrives as one too.
+        if state == State::Failed
+            && let Some(error) = &error
+        {
+            note(error);
+        }
         let error = error.map(|e| (e.domain().to_string(), e.code()));
         let error = error
             .as_ref()

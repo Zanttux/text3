@@ -309,7 +309,7 @@ fn try_again_asks_again_once() {
     let mut h = Harness::new();
     h.open();
     h.say(Event::Unreachable);
-    assert!(h.shows("Could not reach the store. Check your connection."));
+    assert!(h.shows("Could not reach the store."));
     assert!(!h.button(SMALL));
     h.click(Role::Button, "Try again");
     assert_eq!(h.calls(), [Call::Prices, Call::Prices]);
@@ -522,7 +522,7 @@ fn try_again_connects_again() {
     h.shell.disconnect_store();
     h.refuse.set(1);
     h.open();
-    assert!(h.shows("Could not reach the store. Check your connection."));
+    assert!(h.shows("Could not reach the store."));
     assert_eq!(h.calls(), []);
     let before = h.connects.get();
     h.click(Role::Button, "Try again");

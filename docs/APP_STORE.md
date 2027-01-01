@@ -10,7 +10,7 @@ support the project and get automatic updates.
 |---|---|---|
 | Bundle id | unchanged from earlier versions, so upgrades keep settings (`MAC_BUNDLE_ID`, docs/COMPATIBILITY.md) | `io.github.zanttux.text3` (new store app) |
 | Build | default features | `--features store` |
-| Updates | optional GitHub check (off by default) | the App Store; no update check, no network |
+| Updates | optional GitHub check (off by default) | the App Store; no update check (the system's store service may contact Apple at any start, see "Support purchase") |
 | Sandbox | no | yes: files the user opens (open panel, Finder, drag and drop) |
 | Default apps, `--register` | offered | not offered (handled by macOS) |
 | Signing | Developer ID + notarization | Apple Distribution + Mac Installer Distribution, App Store review |
@@ -226,6 +226,20 @@ nothing. Code: `text3-platform/src/store/` (`macos.rs` makes the calls,
   Purchased and failed ones are finished as they are reported; one still
   being bought or waiting for approval is not. Unknown product IDs are
   finished and ignored.
+- **Network:** while the app observes the queue, StoreKit may synchronise it
+  with Apple and ask the person to sign in (the header of
+  `addTransactionObserver:`), so the store build may contact Apple at any
+  start, through the system's service (PRIVACY.md).
+- **Lost thanks:** a transaction is finished before the window is told. If
+  Text³ quits before the window shows the thanks (also one approved while it
+  was closed and quit unopened), the thanks is not shown again. The purchase
+  itself stands.
+- **Errors:** a failed transaction or price request writes its error domain
+  and code to stderr (`text3: store error SKErrorDomain 2`), nothing else.
+- **What App Review sees** if the store does not return both products (not
+  created yet, or not available to the reviewer): the window says "Could not
+  reach the store." with Try again and no amounts. So create both products
+  and submit them with the version.
 - **No receipt validation:** nothing is unlocked, so there is nothing to
   protect; no receipt is read or sent.
 - **Purchases started on the App Store page:** not supported. Do not
@@ -246,7 +260,8 @@ nothing. Code: `text3-platform/src/store/` (`macos.rs` makes the calls,
   [third-party test](https://github.com/chaninlaw/Mewt/issues/8) (StoreKit 2)
   bought without it. **Not verified here.** In the signed build: if the
   products are "Ready to Submit", the Mac is online and the window still
-  says it could not reach the store, look in Console for
+  says it could not reach the store, run the app from Terminal for its
+  error line and look in Console for
   `deny network-outbound` from `text3`; only then add the entitlement (and
   update PRIVACY.md).
 
@@ -265,7 +280,10 @@ Access › Sandbox) is for a development-signed build with a development
 profile; the Apple Distribution build cannot be started locally. Check:
 both prices in the Mac's currency; buy each, twice; cancel the sheet; Ask
 to Buy (approve after quitting, then start again); purchases turned off in
-Screen Time; no network.
+Screen Time; no network. Run
+`/Applications/Text³.app/Contents/MacOS/text3` from Terminal to read stderr,
+and write down the domain and code that a closed sheet gives: anything but
+`SKErrorDomain 2` would show as "The purchase did not go through."
 
 **Not run:** no product exists yet, and nothing was bought or asked from
 Apple. The tests use made-up queue, transaction and product objects;

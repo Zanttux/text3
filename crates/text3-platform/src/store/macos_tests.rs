@@ -4,7 +4,7 @@
 
 #![allow(unsafe_code, clippy::undocumented_unsafe_blocks)]
 
-use std::cell::{Cell, RefCell};
+use std::cell::Cell;
 use std::sync::Arc;
 
 use objc2::rc::{Weak, autoreleasepool};
@@ -16,9 +16,20 @@ use crate::store::transaction::ERROR_DOMAIN;
 const SMALL: &str = "io.github.zanttux.text3.support.small";
 const LARGE: &str = "io.github.zanttux.text3.support.large";
 
-/// What was done to the queue.
-#[derive(Default)]
-struct Log(RefCell<Vec<&'static str>>);
+/// What was done to the queue and the request, and what was sent, in order.
+#[derive(Default, Clone)]
+struct Log(Arc<Mutex<Vec<String>>>);
+
+impl Log {
+    fn push(&self, what: impl Into<String>) {
+        let mut log = self.0.lock().unwrap_or_else(PoisonError::into_inner);
+        log.push(what.into());
+    }
+
+    fn take(&self) -> Vec<String> {
+        std::mem::take(&mut self.0.lock().unwrap_or_else(PoisonError::into_inner))
+    }
+}
 
 define_class!(
     #[unsafe(super(NSObject))]
@@ -29,15 +40,20 @@ define_class!(
     impl FakeQueue {
         #[unsafe(method(addTransactionObserver:))]
         fn add(&self, _observer: &NSObject) {
-            self.ivars().0.borrow_mut().push("add");
+            self.ivars().push("add");
         }
         #[unsafe(method(removeTransactionObserver:))]
         fn remove(&self, _observer: &NSObject) {
-            self.ivars().0.borrow_mut().push("remove");
+            self.ivars().push("remove");
         }
         #[unsafe(method(finishTransaction:))]
         fn finish(&self, _transaction: &NSObject) {
-            self.ivars().0.borrow_mut().push("finish");
+            self.ivars().push("finish");
+        }
+        #[unsafe(method(addPayment:))]
+        fn pay(&self, payment: &SKPayment) {
+            let id = unsafe { payment.productIdentifier() };
+            self.ivars().push(format!("pay {id}"));
         }
     }
 );
@@ -78,6 +94,27 @@ define_class!(
     }
 );
 
+define_class!(
+    #[unsafe(super(NSObject))]
+    #[name = "Text3TestRequest"]
+    #[ivars = Log]
+    struct FakeRequest;
+
+    impl FakeRequest {
+        #[unsafe(method(setDelegate:))]
+        fn set_delegate(&self, delegate: Option<&NSObject>) {
+            self.ivars().push(match delegate {
+                Some(_) => "delegate set",
+                None => "delegate cleared",
+            });
+        }
+        #[unsafe(method(cancel))]
+        fn cancel(&self) {
+            self.ivars().push("cancel");
+        }
+    }
+);
+
 struct Priced {
     id: &'static str,
     price: &'static str,
@@ -85,7 +122,8 @@ struct Priced {
 }
 
 define_class!(
-    #[unsafe(super(NSObject))]
+    /// An `SKProduct`, as `paymentWithProduct:` asks for one.
+    #[unsafe(super(SKProduct, NSObject))]
     #[name = "Text3TestProduct"]
     #[ivars = Priced]
     struct FakeProduct;
@@ -128,8 +166,8 @@ fn locale(name: &str) -> Retained<NSLocale> {
     NSLocale::initWithLocaleIdentifier(NSLocale::alloc(), &NSString::from_str(name))
 }
 
-fn queue() -> Retained<FakeQueue> {
-    let this = FakeQueue::alloc().set_ivars(Log::default());
+fn queue(log: &Log) -> Retained<FakeQueue> {
+    let this = FakeQueue::alloc().set_ivars(log.clone());
     unsafe { msg_send![super(this), init] }
 }
 
@@ -166,7 +204,7 @@ struct Rig {
 }
 
 fn rig(may_pay: fn() -> bool) -> Rig {
-    let queue = queue();
+    let queue = queue(&Log::default());
     let events = Arc::new(Mutex::new(Vec::new()));
     let sink = events.clone();
     let store = Connected::new(
@@ -191,8 +229,8 @@ impl Rig {
         std::mem::take(&mut self.events.lock().unwrap_or_else(PoisonError::into_inner))
     }
 
-    fn calls(&self) -> Vec<&'static str> {
-        self.queue.ivars().0.take()
+    fn calls(&self) -> Vec<String> {
+        self.queue.ivars().take()
     }
 
     /// As StoreKit would, through the protocol's selector.
@@ -246,7 +284,7 @@ fn the_observer_answers_the_protocols_and_goes_away() {
         let weak = Weak::from_retained(observer);
         let queue = rig.queue.clone();
         autoreleasepool(|_| drop(rig.store));
-        assert_eq!(queue.ivars().0.take(), ["remove"]);
+        assert_eq!(queue.ivars().take(), ["remove"]);
         assert!(weak.load().is_none(), "the observer is not kept");
     });
 }
@@ -345,7 +383,7 @@ fn a_purchase_without_a_price_fails() {
 fn a_panic_does_not_leave_a_callback() {
     autoreleasepool(|_| {
         let store = Connected::new(
-            unsafe { Retained::cast_unchecked::<SKPaymentQueue>(queue()) },
+            unsafe { Retained::cast_unchecked::<SKPaymentQueue>(queue(&Log::default())) },
             Arc::new(|_| panic!("the sink")),
             || true,
         );
@@ -374,4 +412,55 @@ fn prices_are_written_as_the_stores_locale_does() {
             "{name}"
         );
     }
+}
+
+#[test]
+fn a_payment_is_added_for_the_product_asked_for() {
+    autoreleasepool(|_| {
+        let mut rig = rig(|| true);
+        rig.answer(&response(&[(SMALL, "4.99"), (LARGE, "19.99")]));
+        rig.calls();
+        rig.events();
+        rig.store.buy(Product::Large);
+        assert_eq!(rig.calls(), [format!("pay {LARGE}")]);
+        assert_eq!(rig.events(), [], "StoreKit reports what follows");
+    });
+}
+
+#[test]
+fn a_price_request_is_unhooked_then_cancelled() {
+    autoreleasepool(|_| {
+        let mut rig = rig(|| true);
+        rig.calls();
+        let log = Log::default();
+        let request = FakeRequest::alloc().set_ivars(log.clone());
+        let request: Retained<FakeRequest> = unsafe { msg_send![super(request), init] };
+        rig.store.request = Some(unsafe { Retained::cast_unchecked(request) });
+        drop(rig.store);
+        assert_eq!(log.take(), ["delegate cleared", "cancel"]);
+    });
+}
+
+/// `Bought` means the transaction is finished already.
+#[test]
+fn a_transaction_is_finished_before_it_is_told() {
+    autoreleasepool(|_| {
+        let log = Log::default();
+        let told = log.clone();
+        let store = Connected::new(
+            unsafe { Retained::cast_unchecked::<SKPaymentQueue>(queue(&log)) },
+            Arc::new(move |event| told.push(format!("{event:?}"))),
+            || true,
+        );
+        log.take();
+        let array = NSArray::from_retained_slice(&[transaction(1, SMALL, None)]);
+        let _: () = unsafe {
+            msg_send![
+                &*store.observer,
+                paymentQueue: &*store.queue,
+                updatedTransactions: array.cast_unchecked::<SKPaymentTransaction>()
+            ]
+        };
+        assert_eq!(log.take(), ["finish", "Bought(Small)"]);
+    });
 }
