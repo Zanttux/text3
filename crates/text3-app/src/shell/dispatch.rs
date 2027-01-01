@@ -225,6 +225,32 @@ impl Shell {
     /// Whether a text field other than the editor has keyboard focus. The
     /// CSV grid's own focus (not its cell editor) counts as the editor, so
     /// undo and redo reach the document.
+    /// The part of the input for this frame, in the order it was given
+    /// (#1267, `input_order`).
+    pub(super) fn order_input(&mut self, ctx: &egui::Context, raw: &mut egui::RawInput) {
+        #[cfg(target_os = "macos")]
+        if let Some(menu) = &self.native_menu {
+            self.input_order.choose(menu.poll());
+        }
+        let field = self.palette.open
+            || self.dialog.is_some()
+            || self.vim_prompt.is_some()
+            || self.text_field_focused(ctx);
+        let command_down = ctx.input(|i| i.modifiers.command || i.modifiers.ctrl);
+        // Nothing is held back from an app that is about to end.
+        let all = self.allow_close || self.terminating || text3_platform::terminate_requested();
+        let keymap = &self.settings.keymap;
+        let bound = |key, modifiers: egui::Modifiers| {
+            MenuAction::ALL.iter().any(|a| {
+                a.shortcut(keymap).is_some_and(|s| {
+                    s.logical_key == key && modifiers.matches_logically(s.modifiers)
+                })
+            })
+        };
+        self.input_order
+            .split(raw, &bound, field, command_down, all);
+    }
+
     pub(super) fn text_field_focused(&self, ctx: &egui::Context) -> bool {
         let active = self.ws.active().id;
         let editor = self.views.get(&active).and_then(|v| v.widget_id);

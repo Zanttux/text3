@@ -126,6 +126,7 @@ mod goto_anything;
 mod goto_palette;
 mod history_ui;
 mod icon_packs;
+mod input_order;
 mod language_pick;
 #[cfg(test)]
 mod link_tests;
@@ -1017,6 +1018,8 @@ pub struct Shell {
     tab_scroll_to: Option<f32>,
     /// Keyboard focus between regions (F6, Tab at region edges).
     focus: crate::focus::FocusCycle,
+    /// Input held for the next frame (shell/input_order.rs).
+    input_order: input_order::InputOrder,
     #[cfg(target_os = "macos")]
     native_menu: Option<menu::NativeMenu>,
     /// macOS: the native menu is built once the first frame is on screen
@@ -1546,6 +1549,7 @@ impl Shell {
             tab_arrow_hold: None,
             tab_scroll_to: None,
             focus: Default::default(),
+            input_order: Default::default(),
             #[cfg(target_os = "macos")]
             native_menu: None,
             #[cfg(target_os = "macos")]
@@ -2500,12 +2504,10 @@ impl eframe::App for Shell {
         // Which of them came from a keyboard shortcut.
         let mut keyed = Vec::new();
         #[cfg(target_os = "macos")]
-        if let Some(m) = &self.native_menu {
-            for (a, key) in m.poll() {
-                actions.push(a);
-                if key {
-                    keyed.push(a);
-                }
+        for (a, key) in self.input_order.take_chosen() {
+            actions.push(a);
+            if key {
+                keyed.push(a);
             }
         }
         // Without a native menu, file, tab and quit shortcuts are handled
@@ -2905,6 +2907,10 @@ impl eframe::App for Shell {
         if self.bench.is_some() {
             self.bench_frame_end(&ctx);
         }
+        self.input_order.frame_ran();
+        if self.input_order.pending() {
+            ctx.request_repaint();
+        }
     }
 
     fn raw_input_hook(&mut self, ctx: &egui::Context, raw_input: &mut egui::RawInput) {
@@ -2914,6 +2920,7 @@ impl eframe::App for Shell {
         if self.bench.is_some() {
             self.bench_input(raw_input);
         }
+        self.order_input(ctx, raw_input);
     }
 }
 
@@ -3364,3 +3371,7 @@ fn import_theme_file(path: &Path, dir: Option<&Path>, l10n: &Localizer) -> (Stri
         Err(ImportError::NoColours) => fail(lt("settings-theme-import-no-colours", &[])),
     }
 }
+
+#[cfg(test)]
+#[path = "shell/input_order_tests.rs"]
+mod input_order_tests;
