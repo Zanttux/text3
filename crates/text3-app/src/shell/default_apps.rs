@@ -504,7 +504,10 @@ mod tests {
     fn opened(support: Support) -> Harness {
         let mut h = Harness::new();
         h.shell.open_default_apps();
-        h.shell.default_apps.as_mut().unwrap().support = support;
+        let state = h.shell.default_apps.as_mut().unwrap();
+        state.support = support;
+        // Not what this computer has: it may lack xdg-utils (#1215).
+        state.needs_xdg_utils = false;
         h
     }
 
@@ -680,7 +683,10 @@ mod tests {
         let mut h = Harness::new();
         h.shell.build = None;
         h.shell.open_setup(true, true);
-        h.shell.default_apps.as_mut().unwrap().support = support;
+        let state = h.shell.default_apps.as_mut().unwrap();
+        state.support = support;
+        // Not what this computer has: it may lack xdg-utils (#1215).
+        state.needs_xdg_utils = false;
         h
     }
 

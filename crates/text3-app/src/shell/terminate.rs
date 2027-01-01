@@ -13,7 +13,13 @@ impl Shell {
     /// Each frame (also while the window is hidden): quit if a signal
     /// asked for it.
     pub(super) fn poll_terminate(&mut self, ctx: &egui::Context) {
-        self.terminate_if(text3_platform::terminate_requested(), ctx);
+        // Held input is applied first (#1267); the next frame gets it all.
+        let requested = text3_platform::terminate_requested();
+        if requested && self.input_order.holding() {
+            ctx.request_repaint();
+            return;
+        }
+        self.terminate_if(requested, ctx);
     }
 
     /// [`Self::poll_terminate`] with the signal's flag given.
