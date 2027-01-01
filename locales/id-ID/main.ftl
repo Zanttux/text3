@@ -1234,3 +1234,4 @@ save-cut-delete = Hapus Teks Lama
 save-cut-tab = { $name } (teks lama)
 save-cut-conflict-body = Penyimpanan terakhir berkas ini tidak selesai. Menimpa akan menggantikan isinya sekarang.
 save-cut-delete-failed = Tidak dapat menghapus teks lama: { $reason }
+error-file-dialog-unavailable = Dialog berkas tidak ditemukan. Pasang xdg-desktop-portal-gtk atau zenity; perubahan Anda tetap terbuka.

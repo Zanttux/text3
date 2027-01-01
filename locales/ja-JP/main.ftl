@@ -1234,3 +1234,4 @@ save-cut-delete = 古いテキストを削除
 save-cut-tab = { $name }（古いテキスト）
 save-cut-conflict-body = このファイルの前回の保存は完了しませんでした。上書きすると現在の内容は置き換えられます。
 save-cut-delete-failed = 古いテキストを削除できませんでした: { $reason }
+error-file-dialog-unavailable = ファイルダイアログが見つかりません。xdg-desktop-portal-gtk または zenity をインストールしてください。編集中の内容は開いたままです。

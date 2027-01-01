@@ -129,6 +129,8 @@ mod icon_packs;
 mod language_pick;
 #[cfg(test)]
 mod link_tests;
+#[cfg(target_os = "linux")]
+mod linux_file_dialog;
 #[cfg(test)]
 mod locale_memory_tests;
 mod macros;
@@ -183,9 +185,16 @@ mod zoom;
 #[cfg(test)]
 mod zoom_tests;
 
-/// A theme choice as applied: Text³ theme, colour theme, and the
-/// system's high-contrast palette under Match system.
-type ThemeKey = (ThemeChoice, Option<String>, Option<egui::Theme>);
+/// A theme choice as applied: Text³ theme, colour theme, and what the
+/// system asks for under Match system.
+type ThemeKey = (ThemeChoice, Option<String>, Option<SystemLook>);
+
+/// What Match system draws when Text³ has to say, not egui.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+struct SystemLook {
+    theme: egui::Theme,
+    high_contrast: bool,
+}
 
 /// Parsed Markdown of a tab: the revision it was parsed at, its blocks and
 /// their digest for the preview's layout (made when the preview needs it).
@@ -693,6 +702,8 @@ pub struct Shell {
     l10n: Localizer,
     dialog: Option<Dialog>,
     status: Option<(String, bool)>,
+    #[cfg(target_os = "linux")]
+    file_dialog_probe: Option<linux_file_dialog::DialogProbe>,
     title: String,
     allow_close: bool,
     find: FindBar,
@@ -963,6 +974,8 @@ pub struct Shell {
     /// The system asks for more contrast (#190), read at start, when the
     /// window regains focus and when the system theme changes.
     os_high_contrast: bool,
+    /// The Linux desktop's light or dark and contrast (#1239).
+    appearance: appearance::SystemAppearance,
     /// Window focus and system theme last frame, to notice those changes.
     seen_system: (bool, Option<egui::Theme>),
     /// Bundled and user colour themes, and user theme files that failed
@@ -1383,6 +1396,8 @@ impl Shell {
             l10n,
             dialog: None,
             status,
+            #[cfg(target_os = "linux")]
+            file_dialog_probe: None,
             title: String::new(),
             allow_close: false,
             find: FindBar::default(),
@@ -1517,6 +1532,7 @@ impl Shell {
             #[cfg(windows)]
             caption_pending: true,
             os_high_contrast: text3_platform::high_contrast(),
+            appearance: Default::default(),
             seen_system: (true, None),
             themes: Default::default(),
             icon_packs: Default::default(),
@@ -2667,6 +2683,8 @@ impl eframe::App for Shell {
         }
         // Before the editor draws, so it shows what was reloaded.
         self.poll_disk(&ctx);
+        #[cfg(target_os = "linux")]
+        self.poll_file_dialog_probe();
         self.update_syntax(&ctx);
         self.update_words();
         self.update_changes();
@@ -3199,6 +3217,9 @@ mod cut_save_tests;
 
 #[cfg(test)]
 mod about_tests;
+mod appearance;
+#[cfg(test)]
+mod appearance_tests;
 #[cfg(test)]
 mod support_tests;
 

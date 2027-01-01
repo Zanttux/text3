@@ -1267,3 +1267,4 @@ save-cut-delete = Borrar texto anterior
 save-cut-tab = { $name } (texto anterior)
 save-cut-conflict-body = El último guardado de este archivo no se terminó. Si lo sobrescribes, se reemplazará lo que contiene ahora.
 save-cut-delete-failed = No se ha podido borrar el texto anterior: { $reason }
+error-file-dialog-unavailable = No se encontró un diálogo de archivos. Instala xdg-desktop-portal-gtk o zenity; tus cambios siguen abiertos.

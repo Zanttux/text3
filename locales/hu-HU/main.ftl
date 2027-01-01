@@ -1263,3 +1263,4 @@ save-cut-delete = Régi szöveg törlése
 save-cut-tab = { $name } (régi szöveg)
 save-cut-conflict-body = A fájl utolsó mentése nem fejeződött be. A felülírás lecseréli a jelenlegi tartalmát.
 save-cut-delete-failed = A régi szöveg nem törölhető: { $reason }
+error-file-dialog-unavailable = Nem található fájlválasztó párbeszédablak. Telepítse az xdg-desktop-portal-gtk vagy a zenity csomagot; a módosításai továbbra is nyitva vannak.
