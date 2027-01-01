@@ -29,7 +29,8 @@ while Text³ runs (#1239). `color-scheme` 1 is dark; 2, 0 and unknown
 values are light, as GNOME's Light style reports 0. `contrast` 1 is high
 contrast; `GTK_THEME` with `HighContrast` counts too. The first frame
 uses the values of the last session, kept in the `appearance` file beside
-the session. Without a session bus, a portal or the key, Text³ is dark.
+the session. Without a session bus, a portal or the key, Text³ is dark, or light high
+contrast with such a `GTK_THEME`.
 A slow or restarting portal changes nothing. There is no fallback through
 gsettings or desktop variables. Choosing another theme ignores both
 values.

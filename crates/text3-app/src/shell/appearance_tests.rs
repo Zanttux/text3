@@ -118,11 +118,15 @@ impl App {
         out
     }
 
-    /// Wait for the thread to ask for a repaint.
-    fn woken(&self) {
-        self.repaints
-            .recv_timeout(Duration::from_secs(10))
-            .expect("a repaint");
+    /// Wait for the thread to ask for a repaint that draws `want`. Another
+    /// request can come first.
+    fn woken_to(&mut self, want: &Palette) {
+        let end = std::time::Instant::now() + Duration::from_secs(10);
+        while self.palette() != want {
+            let left = end.saturating_duration_since(std::time::Instant::now());
+            self.repaints.recv_timeout(left).expect("a repaint");
+            self.frame();
+        }
     }
 
     /// Draw until nothing asks for another frame: only then does a new
@@ -181,9 +185,7 @@ fn an_answer_is_drawn_and_kept() {
     let mut app = App::start(ThemeChoice::System, connect, Some(&state));
     app.settle();
     send.send(answer(2, 2)).unwrap();
-    app.woken();
-    app.frame();
-    assert_eq!(app.palette(), &theme::LIGHT);
+    app.woken_to(&theme::LIGHT);
     // Written after the repaint is asked for, on the portal's thread.
     let end = std::time::Instant::now() + Duration::from_secs(10);
     while appearance::load(&state) != values(Some(false), false) {
@@ -217,9 +219,7 @@ fn a_change_leaves_the_dialog_and_selection() {
         value: Some(2),
     })
     .unwrap();
-    app.woken();
-    app.frame();
-    assert_eq!(app.palette(), &theme::LIGHT);
+    app.woken_to(&theme::LIGHT);
     assert!(matches!(app.shell.dialog, Some(Dialog::ConfirmRevert)));
     assert_eq!(app.shell.editor().selected_text(), selection);
     assert_eq!(app.ctx.memory(|m| m.focused()), focus);
@@ -231,14 +231,10 @@ fn contrast_alone_keeps_dark_when_the_scheme_is_unknown() {
     let mut app = App::start(ThemeChoice::System, connect, None);
     app.settle();
     send.send(answer(3, 1)).unwrap();
-    app.woken();
-    app.frame();
-    assert_eq!(app.palette(), &theme::HIGH_CONTRAST);
+    app.woken_to(&theme::HIGH_CONTRAST);
     app.settle();
     send.send(answer(2, 0)).unwrap();
-    app.woken();
-    app.frame();
-    assert_eq!(app.palette(), &theme::LIGHT_HIGH_CONTRAST);
+    app.woken_to(&theme::LIGHT_HIGH_CONTRAST);
 }
 
 #[test]

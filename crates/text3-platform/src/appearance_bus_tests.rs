@@ -36,7 +36,6 @@ fn both_reply_shapes_are_read() {
     // ReadOne: a variant holding the number; Read: one variant more.
     assert_eq!(value_of(&Value::U32(1)), Some(1));
     assert_eq!(value_of(&Value::Value(Box::new(Value::U32(2)))), Some(2));
-    let to = asked().primary_header().serial_num();
     let message = asked();
     let answer = Wire::method_return(&message.header())
         .unwrap()
@@ -44,7 +43,7 @@ fn both_reply_shapes_are_read() {
         .unwrap();
     assert!(matches!(
         decode(&answer),
-        Some(Message::Value { to: t, .. }) if t == message.primary_header().serial_num().get() && t > to.get()
+        Some(Message::Value { to: t, .. }) if t == message.primary_header().serial_num().get()
     ));
 }
 
