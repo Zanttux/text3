@@ -23,7 +23,7 @@ thiserror.workspace = true
 proptest.workspace = true
 # The probe modules are kept as text. Pinned to the release that uses the
 # same wasmparser as the engine.
-wat = "=1.259.0"
+wat = "=1.264.0"
 
 [lints]
 workspace = true
