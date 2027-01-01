@@ -1252,3 +1252,4 @@ save-cut-delete = Alten Text löschen
 save-cut-tab = { $name } (alter Text)
 save-cut-conflict-body = Das letzte Sichern dieser Datei wurde nicht abgeschlossen. Beim Überschreiben wird ihr jetziger Inhalt ersetzt.
 save-cut-delete-failed = Der alte Text konnte nicht gelöscht werden: { $reason }
+error-file-dialog-unavailable = Kein Dateidialog gefunden. Installieren Sie xdg-desktop-portal-gtk oder zenity; Ihre Änderungen bleiben geöffnet.

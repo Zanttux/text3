@@ -1,0 +1,31 @@
+[package]
+name = "text3-macacl"
+description = "macOS access control lists for Text³'s saves: the few system calls, audited."
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+repository.workspace = true
+publish.workspace = true
+
+# Constants and types only (errno, open flags); already in the build
+# through std. The list calls are declared here: neither libc nor rustix
+# has them.
+[target.'cfg(target_os = "macos")'.dependencies]
+libc = "0.2"
+
+[dev-dependencies]
+tempfile.workspace = true
+
+# Same as the workspace lints, except that unsafe code is denied rather
+# than forbidden, so the audited blocks can allow it one by one.
+[lints.rust]
+unsafe_code = "deny"
+missing_debug_implementations = "warn"
+
+[lints.clippy]
+all = { level = "warn", priority = -1 }
+dbg_macro = "warn"
+todo = "warn"
+unwrap_used = "warn"
+undocumented_unsafe_blocks = "warn"

@@ -126,9 +126,21 @@ impl Shell {
     /// Show a native file dialog: `show` gets a new one and runs it. The
     /// only place a file dialog is made (a test checks), so every one is
     /// preceded by [`Self::before_native_dialog`].
-    pub(super) fn native_dialog<T>(&mut self, show: impl FnOnce(rfd::FileDialog) -> T) -> T {
+    pub(super) fn native_dialog<T>(
+        &mut self,
+        show: impl FnOnce(rfd::FileDialog) -> Option<T>,
+    ) -> Option<T> {
         self.before_native_dialog();
-        show(rfd::FileDialog::new())
+        #[cfg(target_os = "linux")]
+        {
+            self.file_dialog_probe = None;
+        }
+        let chosen = show(rfd::FileDialog::new());
+        #[cfg(target_os = "linux")]
+        if chosen.is_none() {
+            self.probe_file_dialog_backend();
+        }
+        chosen
     }
 
     /// Call just before a blocking native dialog (a file or folder panel,

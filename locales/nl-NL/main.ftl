@@ -1252,3 +1252,4 @@ save-cut-delete = Verwijder oude tekst
 save-cut-tab = { $name } (oude tekst)
 save-cut-conflict-body = De laatste keer bewaren van dit bestand is niet voltooid. Overschrijven vervangt wat er nu in staat.
 save-cut-delete-failed = De oude tekst kan niet worden verwijderd: { $reason }
+error-file-dialog-unavailable = Geen bestandsdialoog gevonden. Installeer xdg-desktop-portal-gtk of zenity; je wijzigingen blijven open.

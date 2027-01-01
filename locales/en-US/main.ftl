@@ -1342,3 +1342,4 @@ save-cut-delete = Delete Old Text
 save-cut-tab = { $name } (old text)
 save-cut-conflict-body = The last save of this file did not finish. Overwriting replaces what is in it now.
 save-cut-delete-failed = Could not delete the old text: { $reason }
+error-file-dialog-unavailable = No file dialog found. Install xdg-desktop-portal-gtk or zenity; your edits are still open.
