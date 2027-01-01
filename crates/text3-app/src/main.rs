@@ -231,6 +231,11 @@ fn main() -> eframe::Result {
         .as_ref()
         .and_then(|d| d.parent())
         .map(|d| d.join("session"));
+    // The desktop's light or dark, for the next first frame (Linux).
+    let appearance_file = recovery_dir
+        .as_ref()
+        .and_then(|d| d.parent())
+        .map(|d| d.join("appearance"));
     // Local history lives next to the recovery directory too.
     let history = recovery_dir
         .as_ref()
@@ -420,6 +425,10 @@ fn main() -> eframe::Result {
             shell.set_window_start(start, saved_window, others == 0);
             shell.reveal_restored_carets();
             shell.show_restore_notes();
+            // Linux only: other systems' themes reach egui by themselves.
+            if let Some(portal) = text3_platform::appearance::system_portal() {
+                shell.follow_system_appearance(portal, appearance_file);
+            }
             // The chosen theme before the first frame: the window is
             // cleared with its canvas colour (`clear_color`), which wgpu
             // reads after the frame, so frame 0 is drawn in it.
