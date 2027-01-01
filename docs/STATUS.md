@@ -58,6 +58,12 @@ verification and the public launch.
   available to the account); the loop falls back to Claude.
 
 ## Done
+- #1271: Linux `.deb` and portable archives now set directory and program
+  modes to 755 and other file modes to 644, independent of umask. Headless
+  regression tests cover both package paths with umask 002. Package tests,
+  129 benchmark-script tests and `scripts/check.sh` passed on macOS;
+  `dpkg-deb` was unavailable here. No UI strings, dependencies, assets, or
+  measured runtime paths changed.
 - #1237 review follow-up: the Linux dialog probe reads the FileChooser
   `version` property after checking portal ownership, so a running frontend
   without that chooser shows the existing localized recovery status. The
