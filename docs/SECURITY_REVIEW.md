@@ -151,7 +151,7 @@ Done: `cargo-deny` runs in the package workflow and publishing needs it (#1023).
   has a macOS or Linux list, the list may deny somebody what the mode allows (and on Linux the
   group bits are its mask), so only the owner keeps rights to the new file. The exception (#1250): on
   macOS, when an empty file made in the folder gets exactly the old file's entries, flags included,
-  that list and the old mode are kept (not for hard-linked files written in place, which keep both
+  and its owner and group, that list and the old mode are kept (not for hard-linked files written in place, which keep both
   anyway). The PDF swap's partial file gets the folder's list either way. A file whose metadata cannot
   be read is taken to be 0600. On Linux the owner-only rule also covers a
   file that may be written but not read, as a list can still be asked about. Still open there: a file without a list, in a folder
@@ -165,8 +165,9 @@ Done: `cargo-deny` runs in the package workflow and publishing needs it (#1023).
   save is refused, as before. Still open: the PDF swap makes its partial file in the ordinary way,
   so it gets what the folder passes on, also over a file with another list; on a file system that
   cannot make a file without its folder's list, the save goes in place; a folder that denies
-  deleting its children keeps an empty temporary file of each save, and of each export over a
-  listed file a second one, made to see what the folder hands on; what the signed Mac App Store build's sandbox does with
+  deleting its children keeps empty temporary files, as a test counts them for a listed file:
+  three of one export (the file made to see what the folder hands on, and two tries) and three of
+  a recipe save or settings import, which then fails; what the signed Mac App Store build's sandbox does with
   these calls has not been run. NFSv4 and CIFS lists are not
   POSIX lists and are not seen, so such a file can become open to more users. Not yet known:
   what the signed Mac App Store build lets a save do with quarantine; it has to be run to see.

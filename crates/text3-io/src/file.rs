@@ -594,7 +594,7 @@ pub fn save_replacing(
         source: e,
     })?;
     let document = Some(encoding);
-    let meta = put(&target, existing.as_ref(), &bytes, backups, document).map_err(io_err)?;
+    let meta = put(&target, existing.as_ref(), &bytes, backups, document, None).map_err(io_err)?;
     // The user's whole text is on the disk: an earlier save that could not be
     // undone matters no more. Not so for `Expect`, whose text may have been
     // read from the damaged file.
@@ -623,14 +623,15 @@ pub fn save_replacing(
 pub fn export(path: &Path, bytes: &[u8], backups: Option<&Path>) -> io::Result<()> {
     // A private file stays private. Not on Windows, where this is only the
     // read-only flag.
-    let mode = match fs::metadata(path) {
-        Ok(meta) if cfg!(unix) => Some(replacement_permissions(path, meta.permissions())),
-        Err(e) if e.kind() != io::ErrorKind::NotFound => unknown_permissions(),
+    // Asked once: on macOS it can take a file made in the folder.
+    let keeps = match fs::metadata(path) {
+        Ok(meta) if cfg!(unix) => Some(export_keeps(path, &meta)),
+        Err(e) if e.kind() != io::ErrorKind::NotFound => unknown_permissions().map(Kept::mode_only),
         _ => None,
     };
-    let refused = match write_atomic(path, bytes, mode) {
+    let refused = match replace_export(path, bytes, keeps.as_ref()) {
         Err(e) if cfg!(unix) && folder_refused(&e) => e,
-        result => return result.map(drop),
+        result => return result,
     };
     let target = resolve_symlink(path)?;
     let existing = match read_same(&target) {
@@ -639,7 +640,30 @@ pub fn export(path: &Path, bytes: &[u8], backups: Option<&Path>) -> io::Result<(
         Err(e) if e.kind() == io::ErrorKind::NotFound => None,
         Err(_) => return Err(refused),
     };
-    put(&target, existing.as_ref(), bytes, backups, None).map(drop)
+    put(&target, existing.as_ref(), bytes, backups, None, keeps).map(drop)
+}
+
+/// [`write_atomic`] for an export, which gets what `keeps` says from the file
+/// it replaces, and is its owner's alone if that cannot be given.
+fn replace_export(target: &Path, bytes: &[u8], keeps: Option<&Kept>) -> io::Result<()> {
+    let Some(keeps) = keeps else {
+        return write_atomic(target, bytes, None).map(drop);
+    };
+    let tmp = TempFile::create_in(folder_of(target), true)?;
+    (&tmp.file)
+        .write_all(bytes)
+        .and_then(|()| {
+            let own = tmp.file.metadata()?.permissions();
+            let permissions = match keeps.give(&tmp.file, own) {
+                Ok(permissions) => Some(permissions),
+                Err(_) => unknown_permissions(),
+            };
+            tmp.seal(permissions)
+        })
+        .inspect_err(|_| tmp.discard())?;
+    tmp.persist(target)?;
+    sync_dir(folder_of(target));
+    Ok(())
 }
 
 /// For a file that is there and cannot be asked about, as when its macOS
@@ -665,16 +689,21 @@ fn export_keeps(target: &Path, meta: &fs::Metadata) -> Kept {
 }
 
 /// The macOS list of the file at `target`, when a file made in its folder
-/// gets just that one: then giving it to the file that replaces `target`
-/// opens it to nobody new. An empty file is made to see what the folder hands
+/// gets just that list, owner and group: then a file with them and the old
+/// mode opens to nobody new. An empty file is made to see what the folder hands
 /// on, as only the system knows its rules, and removed again.
 #[cfg(target_os = "macos")]
 fn handed_on_list(target: &Path) -> Option<text3_macacl::Acl> {
+    use std::os::unix::fs::MetadataExt;
     let old = text3_macacl::Acl::at(target).ok()??;
+    let owned = fs::metadata(target).ok()?;
     let probe = TempFile::create_in(folder_of(target), false).ok()?;
     let given = text3_macacl::Acl::of(&probe.file);
+    let made = probe.file.metadata();
     probe.discard();
-    old.same_as(&given.ok()??).then_some(old)
+    let made = made.ok()?;
+    let theirs = (made.uid(), made.gid()) == (owned.uid(), owned.gid());
+    (theirs && old.same_as(&given.ok()??)).then_some(old)
 }
 
 /// Make `bytes` the contents of `target`, which holds `existing` now.
@@ -686,6 +715,7 @@ fn put(
     bytes: &[u8],
     backups: Option<&Path>,
     document: Option<TextEncoding>,
+    exported: Option<Kept>,
 ) -> io::Result<fs::Metadata> {
     let Some((old, meta)) = existing else {
         return match write_atomic(target, bytes, None) {
@@ -709,7 +739,7 @@ fn put(
             // attributes sends it into the file itself.
             let kept = match document {
                 Some(_) => attributes(target, meta, document)?,
-                None => export_keeps(target, meta),
+                None => exported.unwrap_or_else(|| export_keeps(target, meta)),
             };
             keep_owner(new, meta, kept.has_list())?;
             Ok(kept)
@@ -1390,6 +1420,12 @@ impl TempFile {
         if fs::remove_file(&self.path).is_ok() {
             return;
         }
+        // Only while the path still names this file: a network file system
+        // can report a rename as failed that did happen, and then this is
+        // the user's file.
+        if same_file(&self.path, &self.file).is_err() {
+            return;
+        }
         let _ = self.file.set_len(0);
         // Its own list, given to it from the old file, can deny removing it.
         #[cfg(target_os = "macos")]
@@ -1662,6 +1698,26 @@ mod tests {
         );
     }
 
+    /// As `export`: a list that denies reading it hides the mode too.
+    #[cfg(target_os = "macos")]
+    #[test]
+    fn replace_with_flushed_takes_an_unreadable_file_to_be_private() {
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("f.pdf");
+        fs::write(&path, "old").unwrap();
+        fs::set_permissions(&path, std::os::unix::fs::PermissionsExt::from_mode(0o600)).unwrap();
+        let status = std::process::Command::new("/bin/chmod")
+            .args(["+a", "everyone deny readsecurity"])
+            .arg(&path)
+            .status();
+        assert!(status.unwrap().success());
+        let part = new_partial(&path, ".pdf").unwrap();
+        fs::write(&part, "new").unwrap();
+        replace_with_flushed(&part, &path).unwrap();
+        let mode = std::os::unix::fs::MetadataExt::mode(&fs::metadata(&path).unwrap());
+        assert_eq!(mode & 0o7777, 0o600);
+    }
+
     /// #537: a finished file replaces the target whole, keeping the
     /// target's permissions; a missing file leaves the target as it was,
     /// partial names never collide, and a read-only target is refused.
@@ -1701,26 +1757,6 @@ mod tests {
 
     /// #537: through a symlink the real file is replaced, the link stays,
     /// and the file keeps its mode.
-    /// As `export`: a list that denies reading it hides the mode too.
-    #[cfg(target_os = "macos")]
-    #[test]
-    fn replace_with_flushed_takes_an_unreadable_file_to_be_private() {
-        let dir = tempfile::tempdir().unwrap();
-        let path = dir.path().join("f.pdf");
-        fs::write(&path, "old").unwrap();
-        fs::set_permissions(&path, std::os::unix::fs::PermissionsExt::from_mode(0o600)).unwrap();
-        let status = std::process::Command::new("/bin/chmod")
-            .args(["+a", "everyone deny readsecurity"])
-            .arg(&path)
-            .status();
-        assert!(status.unwrap().success());
-        let part = new_partial(&path, ".pdf").unwrap();
-        fs::write(&part, "new").unwrap();
-        replace_with_flushed(&part, &path).unwrap();
-        let mode = std::os::unix::fs::MetadataExt::mode(&fs::metadata(&path).unwrap());
-        assert_eq!(mode & 0o7777, 0o600);
-    }
-
     #[cfg(unix)]
     #[test]
     fn replace_with_flushed_keeps_mode_and_symlink() {
@@ -1885,6 +1921,37 @@ mod tests {
         fn streamed_load_matches_on_text(s in "\\PC{0,40}") {
             check(s.as_bytes());
         }
+    }
+
+    /// A network file system can report a rename that did happen as failed:
+    /// the file is then the user's, and keeps its text.
+    #[test]
+    fn a_temporary_file_that_did_take_the_targets_place_is_not_emptied() {
+        let dir = tempfile::tempdir().unwrap();
+        let target = dir.path().join("f");
+        fs::write(&target, "old").unwrap();
+        let tmp = TempFile::create_in(dir.path(), true).unwrap();
+        (&tmp.file).write_all(b"new").unwrap();
+        fs::rename(&tmp.path, &target).unwrap();
+        tmp.discard();
+        drop(tmp);
+        assert_eq!(fs::read(&target).unwrap(), b"new");
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn a_temporary_file_that_cannot_be_removed_is_emptied() {
+        use std::os::unix::fs::PermissionsExt;
+        let dir = tempfile::tempdir().unwrap();
+        let tmp = TempFile::create_in(dir.path(), true).unwrap();
+        (&tmp.file).write_all(b"text").unwrap();
+        let mode = |m| fs::set_permissions(dir.path(), fs::Permissions::from_mode(m));
+        mode(0o500).unwrap();
+        tmp.discard();
+        let left = fs::metadata(&tmp.path).map(|m| m.len());
+        mode(0o700).unwrap();
+        // Gone where nothing is refused, as for root.
+        assert_eq!(left.unwrap_or(0), 0);
     }
 
     /// The temporary file holding new content is the owner's alone until it

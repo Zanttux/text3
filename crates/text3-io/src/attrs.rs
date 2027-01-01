@@ -1446,4 +1446,59 @@ mod mac_lists {
         written_in_place(&dir, &path);
         FAIL_LIST_SET.set(false);
     }
+
+    /// A group of the test user other than `than`.
+    fn another_group(than: u32) -> Option<u32> {
+        let out = Command::new("/usr/bin/id").arg("-G").output().unwrap();
+        String::from_utf8(out.stdout)
+            .unwrap()
+            .split_whitespace()
+            .filter_map(|g| g.parse().ok())
+            .find(|g| *g != than)
+    }
+
+    /// A new file gets the folder's group: the folder's list and the old
+    /// mode would then open a file of another group to that one.
+    #[test]
+    fn an_export_over_a_file_of_another_group_leaves_it_to_its_owner() {
+        for write in [export_over, replace] {
+            let dir = team();
+            let path = dir.file("f", 0o640, &[]);
+            let folder_group = fs::metadata(dir.path()).unwrap().gid();
+            let Some(group) = another_group(folder_group) else {
+                use std::io::Write;
+                let mut out = std::io::stderr();
+                writeln!(out, "SKIPPED: the user has no second group").unwrap();
+                return;
+            };
+            std::os::unix::fs::chown(&path, None, Some(group)).unwrap();
+            write(&path);
+            assert_eq!(fs::read(&path).unwrap(), b"exported");
+            assert_eq!((mode(&path), list(&path)), (0o600, Vec::new()));
+        }
+    }
+
+    /// What one export, or a recipe save, leaves in a folder that lets
+    /// nothing be removed: empty files.
+    #[test]
+    fn a_folder_that_denies_deleting_keeps_few_empty_files_of_an_export() {
+        let dir = Dir::new();
+        let path = dir.file("f", 0o640, &["everyone allow read"]);
+        chmod(&["+a", "everyone deny delete_child"], dir.path());
+        let backups = tempfile::tempdir().unwrap();
+        export(&path, b"exported", Some(backups.path())).unwrap();
+        assert_eq!(fs::read(&path).unwrap(), b"exported");
+        let left: Vec<String> = dir.names().into_iter().filter(|n| n != "f").collect();
+        // The probe, the temporary file and the one of the second try.
+        assert_eq!(left.len(), 3, "{left:?}");
+        // A recipe save cannot go in place: it asks twice and fails.
+        let mode = fs::metadata(&path).unwrap().permissions();
+        let mode = crate::replacement_permissions(&path, mode);
+        assert!(crate::write_atomic(&path, b"recipe", Some(mode)).is_err());
+        let all: Vec<String> = dir.names().into_iter().filter(|n| n != "f").collect();
+        assert_eq!(all.len(), 6, "{all:?}");
+        for name in all {
+            assert_eq!(fs::metadata(dir.path().join(name)).unwrap().len(), 0);
+        }
+    }
 }
