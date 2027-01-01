@@ -3806,6 +3806,7 @@ dependencies = [
  "ureq",
  "wat",
  "wgpu",
+ "x11rb",
  "zbus",
 ]
 

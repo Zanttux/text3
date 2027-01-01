@@ -55,29 +55,25 @@ pub type Hook = Box<dyn FnMut(&Frame<'_>) -> Damage>;
 
 thread_local! {
     static HOOK: RefCell<Option<Hook>> = const { RefCell::new(None) };
-    static EGL_FOR_SOFTWARE: Cell<bool> = const { Cell::new(false) };
+    static EGL_FOR_SOFTWARE: Cell<Option<fn() -> bool>> = const { Cell::new(None) };
     static WRITES_ELSEWHERE: Cell<u64> = const { Cell::new(0) };
 }
 
-/// Linux and the BSDs under X11 without a DRM render node (`/dev/dri/
-/// renderD*`; Mesa can then only draw in software): make the window
-/// through EGL, which reports the back buffer's age (Mesa's software GLX
-/// does not), and through GLX if that fails. Call before
-/// [`crate::run_native`], on its thread. Off by default (upstream: GLX).
-pub fn set_egl_for_software(on: bool) {
-    EGL_FOR_SOFTWARE.with(|c| c.set(on));
+/// Linux and the BSDs under X11: when `software` says that Mesa can only
+/// draw in software there, make the window through EGL, which reports the
+/// back buffer's age (Mesa's software GLX does not), and through GLX if
+/// that fails. Asked once, under X11 only. Call before
+/// [`crate::run_native`], on its thread. `None`, the default: GLX, as
+/// upstream.
+pub fn set_egl_for_software(software: Option<fn() -> bool>) {
+    EGL_FOR_SOFTWARE.with(|c| c.set(software));
 }
 
+/// Whether to make an X11 window through EGL first.
 pub(crate) fn egl_for_software() -> bool {
-    EGL_FOR_SOFTWARE.with(Cell::get)
-}
-
-/// Whether a DRM render node exists (`/dev/dri/renderD*`).
-pub(crate) fn render_node() -> bool {
-    std::fs::read_dir("/dev/dri").is_ok_and(|d| {
-        d.flatten()
-            .any(|e| e.file_name().to_string_lossy().starts_with("renderD"))
-    })
+    EGL_FOR_SOFTWARE
+        .with(Cell::get)
+        .is_some_and(|software| software())
 }
 
 pub(crate) fn note_writes_elsewhere() {
