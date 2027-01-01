@@ -258,6 +258,7 @@ impl Shell {
                 SaveOutcome::Saved => {
                     watch.refused = None;
                     self.record_history(i, true);
+                    self.cut_saved(i);
                     self.changes.refresh();
                     self.user_language_saved(&file.0, false);
                     self.theme_file_saved(&file.0, false);

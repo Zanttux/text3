@@ -70,6 +70,13 @@ impl Shell {
         if self.quit_wait.is_some() && !quit_wait::allowed_while_quitting(action) {
             return false;
         }
+        // Later and quitting, which the native menu brings only when its
+        // items are enabled (#1245).
+        if matches!(self.dialog, Some(Dialog::CutSave))
+            && matches!(action, MenuAction::CloseTab | MenuAction::Quit)
+        {
+            return true;
+        }
         let doc = self.editor().document();
         if self.ws.active().viewer && !self.viewer_allows(action) {
             return false;
@@ -261,6 +268,17 @@ impl Shell {
         }
         // A bracket search still running is for where the cursor was.
         self.bracket_jump = None;
+        // The dialog about a save cut short takes both as Later (#1245).
+        match action {
+            MenuAction::CloseTab if matches!(self.dialog, Some(Dialog::CutSave)) => {
+                self.cut_later();
+                self.dialog = None;
+                self.leave_overlay();
+                return;
+            }
+            MenuAction::Quit => self.cut_quit(),
+            _ => {}
+        }
         if self.dialog.is_some() {
             return;
         }

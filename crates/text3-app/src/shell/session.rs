@@ -292,6 +292,8 @@ impl Shell {
             };
             let name = self.name_of(&self.ws.tabs()[i].editor);
             match state {
+                // Said after the look for a save cut short (#1245).
+                Restored::ChangedOnDisk if self.hold_for_cut_saves(id) => {}
                 Restored::ChangedOnDisk => {
                     messages.push(self.t("status-restored-changed", &[("name", name.into())]));
                     if self.dialog.is_none() {

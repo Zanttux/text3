@@ -105,6 +105,8 @@ pub fn contrast(a: Color32, b: Color32) -> f32 {
 pub struct Button {
     pub label: String,
     pub role: Role,
+    /// Takes no click, key or focus for now.
+    pub disabled: bool,
 }
 
 /// The gap that sets the destructive button apart.
@@ -182,7 +184,9 @@ pub fn row(
             button = egui::Button::new(text.color(p.error));
         }
         let r = ui
-            .push_id(("text3-dialog-button", i), |ui| ui.add(button))
+            .push_id(("text3-dialog-button", i), |ui| {
+                ui.add_enabled(!b.disabled, button)
+            })
             .inner;
         // The id the next frame's key check looks for.
         ui.ctx().data_mut(|d| d.insert_temp(keys_of[i], r.id));
@@ -287,10 +291,12 @@ mod key_tests {
             Button {
                 label: "Save".into(),
                 role: Role::Primary,
+                disabled: false,
             },
             Button {
                 label: "Cancel".into(),
                 role: Role::Cancel,
+                disabled: false,
             },
         ];
         let mut picks = Vec::new();
