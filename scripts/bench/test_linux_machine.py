@@ -71,6 +71,7 @@ class Packages(unittest.TestCase):
     def test_older_ubuntu_with_gpu(self):
         _, _, _, line, notes = lm.missing_packages(set(), "22.04", True, False)
         self.assertIn("libgtk-3-0", line.split())
+        self.assertNotIn("dbus-daemon", line.split())  # part of dbus there
         self.assertIn("xserver-xorg", line.split())
         self.assertNotIn("rustup", line.split())
         self.assertIn("rustup.rs", notes[0])
@@ -146,6 +147,16 @@ class Results(unittest.TestCase):
         self.assertIsNone(lm.load_verdict(result(9.9), "start"))
         self.assertIn("load 10", lm.load_verdict(result(10.0), "start"))
         self.assertEqual(lm.load_verdict({}, "start"), "no result for the workload")
+
+    def test_a_program_is_not_compared_with_itself(self):
+        with tempfile.TemporaryDirectory() as temp, mock.patch("builtins.print"):
+            out = Path(temp)
+            for name, data in (("a", b"1"), ("b", b"1"), ("c", b"2")):
+                (out / name).write_bytes(data)
+            step = lm.Step(out, "measure")
+            self.assertFalse(lm.differ(step, out / "a", out / "b"))
+            self.assertTrue(step.failed())
+            self.assertTrue(lm.differ(lm.Step(out, "measure"), out / "a", out / "c"))
 
     def test_failed_runs(self):
         self.assertEqual(lm.failures(result(1, 2)), (["start Text³ 2/3"], []))

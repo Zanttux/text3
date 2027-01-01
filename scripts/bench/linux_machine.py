@@ -45,7 +45,7 @@ RELEASES = "https://github.com/Zanttux/text3/releases/download"
 # What the steps need from Ubuntu's archive (the lists of ci.yml,
 # package.yml and editors.yml, and what a server image lacks).
 BASE = """build-essential pkg-config cmake git curl xz-utils dpkg-dev tmux python3-xlib
- xvfb xauth openbox dbus dbus-x11 dbus-daemon xdotool x11-apps x11-utils x11-xkb-utils
+ xvfb xauth openbox dbus dbus-x11 xdotool x11-apps x11-utils x11-xkb-utils
  imagemagick mesa-vulkan-drivers mesa-utils libegl1 libgl1 libgl1-mesa-dri libx11-6
  libx11-xcb1 libxcursor1 libxi6 libxkbcommon0 libxkbcommon-x11-0 libwayland-client0
  libwayland-cursor0 libwayland-egl1 libfontconfig1 weston mutter poppler-utils
@@ -125,7 +125,8 @@ def installed(dpkg):
 def wanted(version, gpu):
     """(apt packages for tests and measurements, comparison editors)."""
     new = tuple(int(x) for x in version.split(".")[:2]) >= (24, 4)
-    need = BASE + ["libgtk-3-0t64" if new else "libgtk-3-0"] + (GPU_PACKAGES if gpu else [])
+    # 22.04 has no dbus-daemon package: dbus holds the program there.
+    need = BASE + (["libgtk-3-0t64", "dbus-daemon"] if new else ["libgtk-3-0"]) + (GPU_PACKAGES if gpu else [])
     return need, EDITORS
 
 
@@ -624,6 +625,14 @@ def series(step, folder, mode, display, name, workloads, args, a):
         step.save()
 
 
+def differ(step, plain, other):
+    sizes = f"{plain.stat().st_size} and {other.stat().st_size} bytes"
+    same = plain.read_bytes() == other.read_bytes()
+    step.add("the builds with and without extension-code differ", "failed" if same else "passed",
+             "the same program twice" if same else sizes)
+    return not same
+
+
 def measure(out, a):
     step = Step(out, "measure")
     release, machine, _, gpu = facts()
@@ -647,6 +656,9 @@ def measure(out, a):
         return step
     main = bins / "text3"
     shutil.copy2(built, main)
+    if extension:
+        # Cargo may reuse an earlier build; a program against itself is no A/B.
+        extension = differ(step, main, bins / "text3-extension-code")
 
     old, old_label = None, "none"
     if not a.release:
@@ -711,7 +723,7 @@ def measure(out, a):
                             f"{note}; 'Text³ candidate' is built with extension-code"], a)
             elif mode == "software":
                 step.add("extension-code on against off", "skipped",
-                         NO_FEATURE if not has_feature("extension-code") else "its build failed")
+                         NO_FEATURE if not has_feature("extension-code") else "no build of its own")
         for name in not_installed(base / "comparison"):
             step.add(f"{mode} comparison with {name}", "skipped", "not installed")
         manifest(base, mode)
