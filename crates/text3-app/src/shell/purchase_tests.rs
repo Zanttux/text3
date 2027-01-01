@@ -553,12 +553,15 @@ fn palette_and_about_open_it() {
     assert_eq!(h.focused(), SMALL);
 }
 
-/// Without a store to buy from, as in every build but the Mac App Store's,
+/// Without a store to buy from, as in every build but the two stores',
 /// nothing of the purchase shows and nothing is asked.
 #[test]
 fn a_build_without_a_store_shows_nothing() {
     assert!(!crate::menu::purchases());
-    assert_eq!(text3_platform::store::present(), text3_app::MAC_STORE);
+    assert_eq!(
+        text3_platform::store::present(),
+        text3_app::STORE && cfg!(any(target_os = "macos", windows))
+    );
     assert!(!MenuAction::Support.available());
     let mut h = Harness::without_a_store();
     assert_eq!(h.connects.get(), 0, "not even after the first frame");

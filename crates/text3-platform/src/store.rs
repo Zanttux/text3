@@ -1,8 +1,8 @@
 //! The store's side of the optional support purchase (#1262): what the
 //! Mac App Store (StoreKit, `store/macos.rs`) and the Microsoft Store
-//! (Windows.Services.Store) implementations have to do. There is none for
-//! Windows yet: elsewhere than in a Mac App Store build [`present`] is
-//! false, [`connect`] gives nothing and no build shows the purchase.
+//! (Windows.Services.Store, `store/windows.rs`) implementations do. In any
+//! other build [`present`] is false, [`connect`] gives nothing and nothing
+//! shows the purchase.
 //!
 //! The rules for an implementation:
 //!
@@ -37,6 +37,12 @@ mod transaction;
 
 #[cfg(all(target_os = "macos", feature = "store"))]
 mod macos;
+
+#[cfg(any(test, all(windows, feature = "store")))]
+mod addons;
+
+#[cfg(all(windows, feature = "store"))]
+mod windows;
 
 /// The two support purchases. Neither unlocks anything.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
@@ -83,18 +89,23 @@ pub trait Store {
 /// Whether this build can reach a store. Only a store build asks.
 #[must_use]
 pub const fn present() -> bool {
-    cfg!(all(target_os = "macos", feature = "store"))
+    cfg!(all(any(target_os = "macos", windows), feature = "store"))
 }
 
 /// Connect to the store, which sends what it reports to `events`; `window`
 /// is to own its dialogs.
 #[must_use]
 pub fn connect(window: NativeWindow, events: Events) -> Option<Box<dyn Store>> {
-    let _ = window;
+    #[cfg(all(windows, feature = "store"))]
+    return windows::connect(window, events);
     #[cfg(all(target_os = "macos", feature = "store"))]
-    return macos::connect(events);
-    #[cfg(not(all(target_os = "macos", feature = "store")))]
     {
+        let _ = window;
+        macos::connect(events)
+    }
+    #[cfg(not(all(any(target_os = "macos", windows), feature = "store")))]
+    {
+        let _ = window;
         drop(events);
         None
     }

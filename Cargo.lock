@@ -3911,6 +3911,7 @@ dependencies = [
  "wayland-client",
  "wayland-protocols",
  "windows",
+ "windows-collections",
  "windows-core",
  "windows-future",
  "windows-numerics",

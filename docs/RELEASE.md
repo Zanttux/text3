@@ -166,8 +166,8 @@ Tested 2026-12-27 with 0.2.6 on Windows 11 on Arm (build 26300, winget
   review accepts an unsigned installer shows only when it is sent.
 
 ## Microsoft Store (MSIX)
-Paid Microsoft Store build as a support option (#79); every feature stays
-in the free downloads too. The Mac App Store build is in docs/APP_STORE.md.
+Microsoft Store build, free with an optional support purchase (D69, below;
+#79); every feature stays in the free downloads too. The Mac App Store build is in docs/APP_STORE.md.
 
 What the package is:
 - `scripts/make-msix.py` builds the release with the `store` feature (no
@@ -225,6 +225,66 @@ the public `.cer` next to it. Trust it once (elevated:
 `Import-Certificate -FilePath <cer> -CertStoreLocation
 Cert:\LocalMachine\TrustedPeople`), then `Add-AppxPackage <msix>`; remove
 both afterwards. Never ship a test-signed package.
+
+### Support purchase in the Microsoft Store (#1262, D69)
+The store build offers two add-ons that unlock nothing, under Help ›
+Support Text³… (also the command palette and a link in About). Code:
+`text3-platform/src/store/windows.rs` makes the calls
+(Windows.Services.Store), `addons.rs` decides what the answers mean.
+
+| Product ID (`InAppOfferToken`) | Name in the store | About |
+|---|---|---|
+| `text3.support.small` | Small support purchase | 4.99 EUR |
+| `text3.support.large` | Large support purchase | 19.99 EUR |
+
+**Developer-managed consumables**, not Store-managed. A Store-managed one
+would fit a purchase that unlocks nothing better (it can be bought again
+without any report), but the [submission API](https://learn.microsoft.com/en-us/windows/uwp/monetize/create-and-manage-submissions-using-windows-store-services)
+"cannot be used with apps or add-ons that use mandatory app updates and
+Store-managed consumable add-ons" and answers 409, which would end the
+automatic updates below (checked 2027-01-01). A developer-managed one
+[cannot be bought again](https://learn.microsoft.com/en-us/windows/uwp/monetize/enable-consumable-add-on-purchases)
+until the app reports it fulfilled (quantity 1), so:
+
+- After a purchase succeeds the window thanks for it and the app reports it
+  fulfilled.
+- A report that did not get through (connection lost, app closed) is made
+  when the window next asks for the prices: the app asks for the person's
+  unfinished add-ons and reports them, without a dialog or a charge.
+- A purchase the store answers with "already purchased" is reported and then
+  thanked for, without a charge.
+- Nothing is asked of the store before the window opens: not at start-up.
+- Outside a Store package (the exe built with `--features store` and run
+  directly) the window says "Could not reach the store."
+- A failed call writes its error code to stderr (`text3: store error
+  0x803f6107`), nothing else. The purchase window does not work when Text³
+  runs as administrator (Microsoft's limit).
+
+**To create in Partner Center** (owner; the add-ons do not exist yet):
+1. Apps and games › Text³ › Pricing and availability: base price **Free**.
+2. Apps and games › Text³ › Add-ons › **Create a new add-on**. Product type
+   **Developer-managed consumable**, product ID `text3.support.small`. The
+   type and the product ID cannot be changed afterwards. Do **not** choose
+   Store-managed consumable: the submission API would stop working.
+3. Start the submission. Pricing and availability: markets as the app, base
+   price the tier at 4.99 EUR. Properties: content type as offered for a
+   support purchase (Electronic software download fits), no subscription.
+   Store listing (at least English): title "Small support purchase",
+   description "Supports the development of Text³. It unlocks nothing."
+   Submit to the Store.
+4. The same for `text3.support.large`: "Large support purchase", the tier at
+   19.99 EUR.
+5. Publish the app version that has the purchase (the packages must be
+   certified and installed from the Store before add-ons answer). The app
+   finds the add-ons by their product IDs; their Store IDs are not in the
+   code.
+6. Test with the Store install: both prices show; buy, cancel, buy the same
+   amount twice; disconnect the network and open the window.
+
+Not tried with the Microsoft Store: whether certification accepts an add-on
+that unlocks nothing, and what the purchase dialog answers on cancel (the
+code takes "not purchased" with no error, or with a cancel code, as
+cancelled; any other error shows "The purchase did not go through.").
 
 ### Automatic Microsoft Store updates (#417)
 Submissions run one at a time (concurrency group `microsoft-store-submission`); if several tags queue behind a running one, GitHub keeps only the newest pending run, which is fine because a later version supersedes the skipped one.

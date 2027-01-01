@@ -242,7 +242,10 @@ Done: `cargo-deny` runs in the package workflow and publishing needs it (#1023).
     restored), `print.rs` fsync, `xbel.rs` `geteuid`, the Windows system
     folder calls in `lib.rs`. Added after this review and not part of it: the StoreKit calls
     of the Mac App Store build, `store/macos.rs` (#1262), with test doubles in
-    `store/macos_tests.rs`. The GTK and fontconfig `transmute` tables depend on hand-written
+    `store/macos_tests.rs`. Likewise the Windows.Services.Store
+    calls of the Microsoft Store build, `store/windows.rs` (#1262): one `unsafe` block
+    (`IInitializeWithWindow`, the app's own HWND), callbacks that no panic leaves, and the
+    decisions in `store/addons.rs`, tested with a made-up store on every system. The GTK and fontconfig `transmute` tables depend on hand-written
     signatures; they were not compared with the C headers.
 11. **Dependencies**: `deny.toml` had no ignored advisories and no license exceptions when
     reviewed (one was added later the same day: D63, #1037);
