@@ -38,6 +38,34 @@ pub struct Target<'a> {
     pub pixels: &'a mut [u32],
 }
 
+/// Triangles looked at together: about a third of a line of text.
+const GROUP: usize = 64;
+
+/// The smallest rectangle around each [`GROUP`] of a mesh's triangles, so
+/// that a part of the window is drawn without going through all of them.
+struct Groups(Vec<[f32; 4]>);
+
+impl Groups {
+    fn of(p: &ClippedPrimitive) -> Self {
+        let Primitive::Mesh(m) = &p.primitive else {
+            return Self(Vec::new());
+        };
+        let around = |tris: &[u32]| {
+            let mut r = [f32::MAX, f32::MAX, f32::MIN, f32::MIN];
+            for v in tris.iter().filter_map(|i| m.vertices.get(*i as usize)) {
+                r = [
+                    r[0].min(v.pos.x),
+                    r[1].min(v.pos.y),
+                    r[2].max(v.pos.x),
+                    r[3].max(v.pos.y),
+                ];
+            }
+            r
+        };
+        Self(m.indices.chunks(GROUP * 3).map(around).collect())
+    }
+}
+
 /// Whole rows of the window, for one thread.
 struct Band<'a> {
     width: u32,
@@ -137,7 +165,9 @@ impl Raster {
                 first_row: top + i as u32 * rows,
                 pixels,
             });
-        let draw = |band: Band<'_>| self.draw_band(band, target.size, prims, ppp, clear, &rects);
+        let groups: Vec<Groups> = prims.iter().map(Groups::of).collect();
+        let prims: Vec<_> = prims.iter().zip(&groups).collect();
+        let draw = |band: Band<'_>| self.draw_band(band, target.size, &prims, ppp, clear, &rects);
         if threads == 1 {
             bands.for_each(draw);
             return;
@@ -156,7 +186,7 @@ impl Raster {
         &self,
         mut band: Band<'_>,
         size: [u32; 2],
-        prims: &[ClippedPrimitive],
+        prims: &[(&ClippedPrimitive, &Groups)],
         ppp: f32,
         clear: Color32,
         rects: &[PxRect],
@@ -167,7 +197,7 @@ impl Raster {
             for y in r[1]..r[3].max(r[1]) {
                 band.span(y, r[0], r[2]).fill(opaque(clear));
             }
-            for p in prims {
+            for (p, groups) in prims {
                 let c = clip_px(p.clip_rect, ppp, size);
                 let c = [
                     c[0].max(r[0]),
@@ -181,7 +211,7 @@ impl Raster {
                 if let Primitive::Mesh(m) = &p.primitive
                     && let Some(t) = self.textures.get(&m.texture_id)
                 {
-                    mesh(&mut band, m, t, ppp, c);
+                    mesh(&mut band, m, groups, t, ppp, c);
                 }
             }
         }
@@ -319,7 +349,7 @@ impl Texture {
     }
 }
 
-fn mesh(target: &mut Band<'_>, m: &Mesh, t: &Texture, ppp: f32, clip: PxRect) {
+fn mesh(target: &mut Band<'_>, m: &Mesh, groups: &Groups, t: &Texture, ppp: f32, clip: PxRect) {
     if t.texels.is_empty() {
         return;
     }
@@ -331,32 +361,28 @@ fn mesh(target: &mut Band<'_>, m: &Mesh, t: &Texture, ppp: f32, clip: PxRect) {
             color: v.color,
         })
     };
-    let mut tris = m.indices.as_chunks::<3>().0;
-    while let Some((first, rest)) = tris.split_first() {
-        tris = rest;
-        let [Some(a), Some(b), Some(c)] = first.map(at) else {
-            return; // not a valid mesh
-        };
-        // Nothing of it in the clip rectangle: most of a frame, when only a
-        // part is drawn.
-        let out = |f: fn(&Vertex) -> f32, lo: f32, hi: f32| {
-            let v = [f(&a), f(&b), f(&c)];
-            v.iter().all(|v| *v <= lo) || v.iter().all(|v| *v >= hi)
-        };
-        if out(|v| v.pos.y, clip[1] as f32, clip[3] as f32)
-            || out(|v| v.pos.x, clip[0] as f32, clip[2] as f32)
-        {
+    let bounds = clip.map(|v| v as f32);
+    for (group, r) in m.indices.chunks(GROUP * 3).zip(&groups.0) {
+        let r = r.map(|v| v * ppp);
+        if r[0] >= bounds[2] || r[1] >= bounds[3] || r[2] <= bounds[0] || r[3] <= bounds[1] {
             continue;
         }
-        if let Some((second, rest)) = tris.split_first()
-            && let [Some(d), Some(e), Some(f)] = second.map(at)
-            && let Some((min, max)) = upright([a, b, c, d, e, f])
-        {
+        let mut tris = group.as_chunks::<3>().0;
+        while let Some((first, rest)) = tris.split_first() {
             tris = rest;
-            rectangle(target, t, min, max, clip);
-            continue;
+            let [Some(a), Some(b), Some(c)] = first.map(at) else {
+                return; // not a valid mesh
+            };
+            if let Some((second, rest)) = tris.split_first()
+                && let [Some(d), Some(e), Some(f)] = second.map(at)
+                && let Some((min, max)) = upright([a, b, c, d, e, f])
+            {
+                tris = rest;
+                rectangle(target, t, min, max, clip);
+                continue;
+            }
+            triangle(target, t, [a, b, c], clip);
         }
-        triangle(target, t, [a, b, c], clip);
     }
 }
 
@@ -402,7 +428,10 @@ fn upright(v: [Vertex; 6]) -> Option<(Vertex, Vertex)> {
 /// The first pixel whose centre is at or after `v`.
 #[inline]
 fn first(v: f32) -> i64 {
-    (v - 0.5).ceil() as i64
+    // `ceil` is a call on processors without SSE 4.1.
+    let v = v - 0.5;
+    let whole = v as i64;
+    whole.saturating_add(i64::from(v > whole as f32))
 }
 
 /// Pixels with their centre in `from..to`, within `lo..hi`.
@@ -441,20 +470,19 @@ fn rectangle(target: &mut Band<'_>, t: &Texture, min: Vertex, max: Vertex, clip:
     // A glyph: one texel a pixel, centre on centre.
     let on_texels =
         |v: f32, d: f32| (d - 1.0).abs() < 1e-3 && (v - 0.5 - (v - 0.5).round()).abs() < 1.0 / 64.0;
-    let whole = on_texels(u0, dx);
-    for y in y0..y1 {
-        let v = min.uv.y + (y as f32 + 0.5 - min.pos.y) * dy;
-        let span = target.span(y, x0, x1);
-        if whole && on_texels(v, dy) {
-            let (u, v) = ((u0 - 0.5).round(), (v - 0.5).round());
-            let from = v.max(0.0) as usize * t.size[0] + u.max(0.0) as usize;
-            if u >= 0.0
-                && v >= 0.0
-                && (v as usize) < t.size[1]
-                && u as usize + span.len() <= t.size[0]
-            {
-                let ink = Ink::from(color);
-                for (p, texel) in span.iter_mut().zip(&t.texels[from..]) {
+    let v_of = |y: u32| min.uv.y + (y as f32 + 0.5 - min.pos.y) * dy;
+    if on_texels(u0, dx) && on_texels(v_of(y0), dy) && on_texels(v_of(y1 - 1), dy) {
+        let (u, v) = ((u0 - 0.5).round(), (v_of(y0) - 0.5).round());
+        let (cols, rows) = ((x1 - x0) as usize, (y1 - y0) as usize);
+        if u >= 0.0
+            && v >= 0.0
+            && (u as usize).saturating_add(cols) <= t.size[0]
+            && (v as usize).saturating_add(rows) <= t.size[1]
+        {
+            let ink = Ink::from(color);
+            let texels = t.texels[v as usize * t.size[0] + u as usize..].chunks(t.size[0]);
+            for (y, texels) in (y0..y1).zip(texels) {
+                for (p, texel) in target.span(y, x0, x1).iter_mut().zip(texels) {
                     let [r, g, b, a] = texel.to_array();
                     if r == a && g == a && b == a {
                         if a != 0 {
@@ -464,9 +492,13 @@ fn rectangle(target: &mut Band<'_>, t: &Texture, min: Vertex, max: Vertex, clip:
                         over(p, tint(*texel, color));
                     }
                 }
-                continue;
             }
+            return;
         }
+    }
+    for y in y0..y1 {
+        let v = v_of(y);
+        let span = target.span(y, x0, x1);
         for (i, p) in span.iter_mut().enumerate() {
             over(p, tint(t.sample(u0 + i as f32 * dx, v), color));
         }
@@ -528,12 +560,24 @@ fn triangle(target: &mut Band<'_>, t: &Texture, mut v: [Vertex; 3], clip: PxRect
         }
         let (sx, sy) = (x0 as f32 + 0.5 - a.pos.x, cy - a.pos.y);
         let start: [f32; 6] = std::array::from_fn(|i| fa[i] + right[i] * sx + down[i] * sy);
+        let number =
+            |f: &[f32; 6]| [f[2], f[3], f[4], f[5]].map(|c| (c.clamp(0.0, 255.0) + 0.5) as u32);
+        // One color along the row, as in a shade from top to bottom.
+        if let Some(texel) = plain
+            && right[2..]
+                .iter()
+                .all(|r| (r * span.len() as f32).abs() < 1.0 / 64.0)
+        {
+            let c = Ink::from(tint(texel, number(&start)));
+            if c != Ink::from([0; 4]) {
+                span.iter_mut().for_each(|p| c.over(p));
+            }
+            continue;
+        }
         for (i, p) in span.iter_mut().enumerate() {
             let f: [f32; 6] = std::array::from_fn(|k| start[k] + right[k] * i as f32);
             let texel = plain.unwrap_or_else(|| t.sample(f[0], f[1]));
-            let color = flat.unwrap_or_else(|| {
-                [f[2], f[3], f[4], f[5]].map(|c| (c.clamp(0.0, 255.0) + 0.5) as u32)
-            });
+            let color = flat.unwrap_or_else(|| number(&f));
             over(p, tint(texel, color));
         }
     }
@@ -692,6 +736,93 @@ mod tests {
         let white = pixels.iter().filter(|p| **p == 0xFF_FF_FF).count();
         assert_eq!(white, 4 + 4 * 8);
         assert_eq!(pixels[0], 7);
+    }
+
+    #[test]
+    fn the_first_pixel_is_the_one_rounding_up_gives() {
+        for v in [
+            -3.5,
+            -1.2,
+            -0.5,
+            0.0,
+            0.3,
+            0.5,
+            0.51,
+            7.5,
+            7.500_001,
+            1e7,
+            1e20,
+            -1e20,
+            f32::INFINITY,
+            f32::NEG_INFINITY,
+            f32::NAN,
+        ] {
+            assert_eq!(super::first(v), (v - 0.5).ceil() as i64, "{v}");
+        }
+    }
+
+    /// Triangles far apart in one mesh: a part of the window shows what the
+    /// whole window has there, whatever lies between.
+    #[test]
+    fn parts_of_a_long_mesh_are_the_same_as_the_whole() {
+        let size = [300u32, 300];
+        let mut m = Mesh::default();
+        for i in 0..400 {
+            let at = pos2((i * 37 % 290) as f32 + 0.3, (i * 53 % 290) as f32 + 0.6);
+            let c = Color32::from_rgba_premultiplied(40, (i % 90) as u8, 10, 90);
+            m.add_colored_rect(Rect::from_min_size(at, vec2(9.4, 7.7)), c);
+            if i % 3 == 0 {
+                // An odd triangle moves the pairs along.
+                let n = m.vertices.len() as u32;
+                m.colored_vertex(at, c);
+                m.colored_vertex(at + vec2(12.0, 1.0), Color32::WHITE);
+                m.colored_vertex(at + vec2(3.0, 14.0), c);
+                m.add_triangle(n, n + 1, n + 2);
+            }
+        }
+        let prims = [ClippedPrimitive {
+            clip_rect: Rect::from_min_size(Pos2::ZERO, vec2(300.0, 300.0)),
+            primitive: Primitive::Mesh(m),
+        }];
+        let draw = |r: PxRect| {
+            let mut pixels = vec![0; 300 * 300];
+            let mut target = Target {
+                size,
+                pixels: &mut pixels,
+            };
+            white().draw(&mut target, &prims, 1.0, Color32::BLACK, &[r]);
+            pixels
+        };
+        let whole = draw([0, 0, 300, 300]);
+        for r in [[0, 0, 20, 20], [140, 90, 200, 101], [280, 200, 300, 300]] {
+            let part = draw(r);
+            for y in r[1]..r[3] {
+                let row = (y * 300 + r[0]) as usize..(y * 300 + r[2]) as usize;
+                assert!(part[row.clone()] == whole[row], "{r:?} row {y}");
+            }
+        }
+    }
+
+    /// A shade from top to bottom, as where a scrolled text ends.
+    #[test]
+    fn a_shade_has_one_color_a_row() {
+        let mut m = Mesh::default();
+        let (top, low) = (
+            Color32::from_rgba_premultiplied(200, 100, 50, 255),
+            Color32::TRANSPARENT,
+        );
+        for (x, y, c) in [(0., 0., top), (9., 0., top), (0., 8., low), (9., 8., low)] {
+            m.colored_vertex(pos2(x, y), c);
+        }
+        m.add_triangle(0, 1, 2);
+        m.add_triangle(2, 1, 3);
+        let px = draw(&white(), m);
+        for (y, row) in px.chunks(W as usize).take(8).enumerate() {
+            let row = &row[..9];
+            assert!(row.iter().all(|p| *p == row[0]), "row {y}: {row:x?}");
+            let want = (200.0 * (1.0 - (y as f32 + 0.5) / 8.0)) as i32;
+            assert!(((row[0] >> 16) as i32 - want).abs() <= 1, "row {y}");
+        }
     }
 
     /// Two colors at once give what one at a time gives, for every number.
