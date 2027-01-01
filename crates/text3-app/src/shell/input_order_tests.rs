@@ -23,6 +23,8 @@ struct Win {
     ctx: egui::Context,
     frame: eframe::Frame,
     time: f64,
+    /// How long one frame takes.
+    step: f64,
 }
 
 impl Win {
@@ -43,6 +45,7 @@ impl Win {
             ctx,
             frame: eframe::Frame::_new_kittest(),
             time: 0.0,
+            step: 0.05,
         };
         w.shell
             .editor_mut()
@@ -55,7 +58,7 @@ impl Win {
     }
 
     fn input(&mut self, events: Vec<Event>) -> egui::RawInput {
-        self.time += 0.05;
+        self.time += self.step;
         egui::RawInput {
             screen_rect: Some(egui::Rect::from_min_size(
                 egui::Pos2::ZERO,
@@ -407,13 +410,60 @@ fn vim_keys_in_one_frame_do_the_same() {
 fn a_hidden_window_can_still_be_closed() {
     let mut w = Win::new("", 0, Settings::default());
     let mut input = w.input(typed("a"));
-    eframe::App::raw_input_hook(&mut w.shell, &w.ctx, &mut input);
     input
         .viewports
         .entry(egui::ViewportId::ROOT)
         .or_default()
         .events
         .push(egui::ViewportEvent::Close);
+    assert!(!w.ctx.has_requested_repaint());
+    eframe::App::raw_input_hook(&mut w.shell, &w.ctx, &mut input);
+    assert!(!input.viewport().close_requested(), "deferred");
+    assert!(w.ctx.has_requested_repaint(), "a frame is asked for");
     eframe::App::raw_input_hook(&mut w.shell, &w.ctx, &mut input);
     assert!(input.viewport().close_requested());
+}
+
+/// Two and three clicks in one slow frame are still a double and a triple
+/// click, and a drag stays a drag.
+#[test]
+fn clicks_in_a_slow_frame_still_count() {
+    let text = "wwwwwwwwwwww wwwwwwwwwwww wwwwwwwwwwww\n".repeat(30);
+    let pos = egui::pos2(120.0, 300.0);
+    let button = |pressed| Event::PointerButton {
+        pos,
+        button: PointerButton::Primary,
+        pressed,
+        modifiers: Modifiers::NONE,
+    };
+    for (clicks, selected) in [(1, 0), (2, 12), (3, 39)] {
+        let mut w = Win::new(&text, 0, Settings::default());
+        w.step = 0.4;
+        let mut events = vec![Event::PointerMoved(pos)];
+        for _ in 0..clicks {
+            events.extend([button(true), button(false)]);
+        }
+        w.slow(events);
+        let s = w.shell.editor().selections().primary().range();
+        assert_eq!(s.len(), selected, "{clicks} clicks");
+    }
+}
+
+/// Vim's `/` and `?` open a prompt: what follows is for it, not commands.
+#[test]
+fn a_vim_search_typed_in_one_frame_leaves_the_text_alone() {
+    for open in ["/", "?"] {
+        let settings = Settings {
+            vim_keys: true,
+            ..Settings::default()
+        };
+        let mut w = Win::new("one two", 0, settings);
+        w.slow(join(vec![
+            vec![Event::Text(open.into())],
+            typed("two"),
+            press(Key::Enter),
+        ]));
+        assert_eq!(w.text(), "one two");
+        assert_eq!(w.shell.editor().selections().primary().head, 4);
+    }
 }

@@ -222,9 +222,6 @@ impl Shell {
         false
     }
 
-    /// Whether a text field other than the editor has keyboard focus. The
-    /// CSV grid's own focus (not its cell editor) counts as the editor, so
-    /// undo and redo reach the document.
     /// The part of the input for this frame, in the order it was given
     /// (#1267, `input_order`).
     pub(super) fn order_input(&mut self, ctx: &egui::Context, raw: &mut egui::RawInput) {
@@ -236,7 +233,11 @@ impl Shell {
             || self.dialog.is_some()
             || self.vim_prompt.is_some()
             || self.text_field_focused(ctx);
-        let command_down = ctx.input(|i| i.modifiers.command || i.modifiers.ctrl);
+        let keys = super::input_order::Keys {
+            field,
+            vim: self.settings.vim_keys && !field,
+            command_down: ctx.input(|i| i.modifiers.command || i.modifiers.ctrl),
+        };
         // Nothing is held back from an app that is about to end.
         let all = self.allow_close || self.terminating || text3_platform::terminate_requested();
         let keymap = &self.settings.keymap;
@@ -247,10 +248,14 @@ impl Shell {
                 })
             })
         };
-        self.input_order
-            .split(raw, &bound, field, command_down, all);
+        if self.input_order.split(raw, &bound, keys, all) {
+            ctx.request_repaint();
+        }
     }
 
+    /// Whether a text field other than the editor has keyboard focus. The
+    /// CSV grid's own focus (not its cell editor) counts as the editor, so
+    /// undo and redo reach the document.
     pub(super) fn text_field_focused(&self, ctx: &egui::Context) -> bool {
         let active = self.ws.active().id;
         let editor = self.views.get(&active).and_then(|v| v.widget_id);

@@ -68,21 +68,18 @@ impl InputOrder {
 
     /// Give `raw` the part of the input for this frame and hold the rest.
     ///
-    /// `bound` says whether a command has this key; `field` that a prompt,
-    /// dialog or text field has the keyboard, where Enter, Tab and the
-    /// arrows act too; `command_down` that a command modifier was already
-    /// held. `all` gives everything: nothing may stay behind when the app
-    /// is about to end.
+    /// `bound` says whether a command has this key. `all` gives everything:
+    /// nothing may stay behind when the app is about to end. True when a
+    /// close request was put off, which needs another frame.
     pub(super) fn split(
         &mut self,
         raw: &mut egui::RawInput,
         bound: &dyn Fn(Key, Modifiers) -> bool,
-        field: bool,
-        command_down: bool,
+        keys: Keys,
         all: bool,
-    ) {
+    ) -> bool {
         if raw.viewport_id != ViewportId::ROOT {
-            return;
+            return false;
         }
         // Nonzero: no frame read the last part; this window is hidden.
         let unseen = self.unseen.min(raw.events.len());
@@ -98,9 +95,9 @@ impl InputOrder {
         let mut at = None;
         self.wait = false;
         if !all {
-            at = cut(&raw.events, bound, field);
-            if self.chosen.iter().any(|(_, key)| *key) && !command_down {
-                let (before, after) = menu_cut(&raw.events);
+            at = cut(&raw.events, bound, keys);
+            if self.chosen.iter().any(|(_, key)| *key) {
+                let (before, after) = menu_cut(&raw.events, keys.command_down);
                 self.wait = before > 0 && !self.waited;
                 let menu = if self.wait { Some(before) } else { after };
                 at = at.into_iter().chain(menu).min();
@@ -127,12 +124,14 @@ impl InputOrder {
         } else {
             !self.held.is_empty() || !self.files.is_empty() || raw.events.iter().any(is_input)
         };
+        let mut deferred = false;
         if !all && unread {
             if let Some(v) = raw.viewports.get_mut(&ViewportId::ROOT)
                 && v.events.contains(&ViewportEvent::Close)
             {
                 v.events.retain(|e| *e != ViewportEvent::Close);
                 self.close = true;
+                deferred = true;
             }
         } else if std::mem::take(&mut self.close) {
             raw.viewports
@@ -142,7 +141,30 @@ impl InputOrder {
                 .push(ViewportEvent::Close);
         }
         self.unseen = raw.events.len();
+        deferred
     }
+}
+
+/// What the keyboard's state in this frame adds to [`cut`].
+#[derive(Clone, Copy, Default)]
+pub(super) struct Keys {
+    /// A prompt, dialog or text field has the keyboard: Enter, Tab and the
+    /// arrows act too.
+    pub field: bool,
+    /// Vim keys are on: `/`, `?` and `:` open a prompt.
+    pub vim: bool,
+    /// A command modifier was already held when the frame began.
+    pub command_down: bool,
+}
+
+/// A command the input is cut around.
+#[derive(Clone, Copy)]
+enum Command {
+    Key(Key),
+    Press(egui::PointerButton, egui::Pos2),
+    Reader,
+    /// Vim's `/`, `?` or `:`: only what follows it is cut off.
+    Prompt,
 }
 
 /// Text, and what else the editor or a field applies itself.
@@ -202,14 +224,18 @@ fn is_command(
 /// one: before a command that follows input, and before input that follows
 /// a command. A command is a shortcut, a pointer press or a request from a
 /// screen reader.
-fn cut(events: &[Event], bound: &dyn Fn(Key, Modifiers) -> bool, field: bool) -> Option<usize> {
+///
+/// Presses with no input between them share a frame when apart they would
+/// be something else: a double click is two presses close in time, which a
+/// later frame is not.
+fn cut(events: &[Event], bound: &dyn Fn(Key, Modifiers) -> bool, keys: Keys) -> Option<usize> {
     if events.len() < 2 {
         return None;
     }
     // The end of the input so far.
     let mut input = 0;
-    // The command so far: its key and whether that was let go.
-    let mut command: Option<(Option<Key>, bool)> = None;
+    // The command so far, and whether its key was let go.
+    let mut command: Option<(Command, bool)> = None;
     // Where the modifiers changed after it: the command's frame ends with
     // them as they were.
     let mut changed = None;
@@ -226,8 +252,8 @@ fn cut(events: &[Event], bound: &dyn Fn(Key, Modifiers) -> bool, field: bool) ->
                 // alone give no text, so text after them is not this key's.
                 let types = (m.alt || !(m.command || m.ctrl || m.mac_cmd))
                     && matches!(events.get(i + 1), Some(Event::Text(_)));
-                if is_command(*key, *m, types, bound, field) {
-                    Some((Some(*key), types))
+                if is_command(*key, *m, types, bound, keys.field) {
+                    Some((Command::Key(*key), types))
                 } else {
                     // Input, like the text it may give.
                     if command.is_some() {
@@ -237,15 +263,19 @@ fn cut(events: &[Event], bound: &dyn Fn(Key, Modifiers) -> bool, field: bool) ->
                     None
                 }
             }
-            Event::PointerButton { pressed: true, .. } | Event::AccessKitActionRequest(_) => {
-                Some((None, false))
-            }
+            Event::PointerButton {
+                pos,
+                button,
+                pressed: true,
+                ..
+            } => Some((Command::Press(*button, *pos), false)),
+            Event::AccessKitActionRequest(_) => Some((Command::Reader, false)),
             Event::Key {
                 key,
                 pressed: false,
                 ..
             } => {
-                if let Some((Some(k), released)) = &mut command {
+                if let Some((Command::Key(k), released)) = &mut command {
                     *released |= k == key;
                 }
                 None
@@ -261,6 +291,10 @@ fn cut(events: &[Event], bound: &dyn Fn(Key, Modifiers) -> bool, field: bool) ->
                     return Some(changed.unwrap_or(i));
                 }
                 input = i + 1;
+                if keys.vim && matches!(e, Event::Text(t) if matches!(t.as_str(), "/" | "?" | ":"))
+                {
+                    command = Some((Command::Prompt, false));
+                }
                 None
             }
             _ => None,
@@ -268,8 +302,7 @@ fn cut(events: &[Event], bound: &dyn Fn(Key, Modifiers) -> bool, field: bool) ->
         if let Some((key, types)) = next {
             match command {
                 None if input > 0 => return Some(input),
-                // A key held down repeats with no release in between.
-                Some((k, false)) if k.is_some() && k == key => {}
+                Some((last, released)) if changed.is_none() && joins(last, released, key) => {}
                 Some(_) => return Some(changed.unwrap_or(i)),
                 None => {}
             }
@@ -285,24 +318,69 @@ fn cut(events: &[Event], bound: &dyn Fn(Key, Modifiers) -> bool, field: bool) ->
     None
 }
 
+/// Whether the next command may share the last one's frame.
+fn joins(last: Command, released: bool, next: Command) -> bool {
+    match (last, next) {
+        // A key held down repeats with no release in between.
+        (Command::Key(a), Command::Key(b)) => a == b && !released,
+        // The presses of a double or triple click.
+        (Command::Press(a, at), Command::Press(b, to)) => {
+            a == b && at.distance(to) <= egui::InputOptions::default().max_click_dist
+        }
+        // A screen reader acts on the tree it has seen: one frame's.
+        (Command::Reader, Command::Reader) => true,
+        _ => false,
+    }
+}
+
 /// For a command the Mac's menu chose with a key: how many events come
 /// before it, and where to end the frame that runs it if none do.
-fn menu_cut(events: &[Event]) -> (usize, Option<usize>) {
-    let down = |m: &Modifiers| m.command || m.ctrl;
-    let press = events
+///
+/// The menu keeps the key, so the command belongs to a time Cmd or Ctrl was
+/// down: the first one begun in these events with nothing else in it. One
+/// held from the frame before (`held`) counts when there is none.
+fn menu_cut(events: &[Event], held: bool) -> (usize, Option<usize>) {
+    let down = |e: &Event| match e {
+        Event::ModifiersChanged(m) => Some(m.command || m.ctrl),
+        _ => None,
+    };
+    let release = |from: usize| {
+        events[from..]
+            .iter()
+            .position(|e| down(e) == Some(false))
+            .map(|n| from + n)
+    };
+    let quiet = |from: usize| {
+        !events[from..release(from).unwrap_or(events.len())]
+            .iter()
+            .any(|e| is_input(e) || matches!(e, Event::PointerButton { .. }))
+    };
+    let mut was = held;
+    let mut presses = Vec::new();
+    for (i, e) in events.iter().enumerate() {
+        if let Some(now) = down(e) {
+            if now && !was {
+                presses.push(i);
+            }
+            was = now;
+        }
+    }
+    let chosen = presses
         .iter()
-        .position(|e| matches!(e, Event::ModifiersChanged(m) if down(m)));
-    let before = &events[..press.unwrap_or(events.len())];
-    if let Some(last) = before.iter().rposition(is_input) {
+        .copied()
+        .find(|&p| quiet(p))
+        .or_else(|| {
+            if held {
+                Some(0)
+            } else {
+                presses.last().copied()
+            }
+        })
+        .unwrap_or(events.len());
+    if let Some(last) = events[..chosen].iter().rposition(is_input) {
         return (last + 1, None);
     }
-    let after = press.and_then(|p| {
-        let up = events[p..]
-            .iter()
-            .position(|e| matches!(e, Event::ModifiersChanged(m) if !down(m)))?
-            + p;
-        events[up..].iter().any(is_input).then_some(up)
-    });
+    let after = release(chosen).filter(|&up| events[up..].iter().any(is_input));
     (0, after)
 }
 
@@ -323,7 +401,7 @@ mod tests {
             events,
             ..Default::default()
         };
-        order.split(&mut raw, &|_, _| false, false, false, all);
+        order.split(&mut raw, &|_, _| false, Keys::default(), all);
         order.frame_ran();
         raw.events
     }
@@ -395,7 +473,7 @@ mod tests {
             focused: false,
             ..Default::default()
         };
-        order.split(&mut raw, &|_, _| false, false, false, false);
+        order.split(&mut raw, &|_, _| false, Keys::default(), false);
         order.frame_ran();
         assert!(raw.focused);
         assert_eq!(
@@ -442,5 +520,47 @@ mod tests {
         assert_eq!(first, [text("a")]);
         assert_eq!(split(&mut order, Vec::new(), false), [click]);
         assert_eq!(split(&mut order, Vec::new(), false), [text("b")]);
+    }
+
+    /// Cmd held from the frame before, and a Cmd press that was not the
+    /// menu's: the command still comes after the text typed before it.
+    #[test]
+    fn a_menu_command_is_not_run_ahead_of_earlier_text() {
+        let down = modifiers(Modifiers::COMMAND);
+        let up = modifiers(Modifiers::NONE);
+        let mut order = chose();
+        let mut raw = egui::RawInput {
+            events: vec![up.clone(), text("a"), down.clone(), up.clone()],
+            ..Default::default()
+        };
+        let keys = Keys {
+            command_down: true,
+            ..Keys::default()
+        };
+        order.split(&mut raw, &|_, _| false, keys, false);
+        assert_eq!(raw.events, [up.clone(), text("a")]);
+        assert!(order.take_chosen().is_empty());
+
+        // Cmd+Left, which is not the menu's, then text, then Cmd+S.
+        let left = Event::Key {
+            key: Key::ArrowLeft,
+            physical_key: None,
+            pressed: true,
+            repeat: false,
+            modifiers: Modifiers::COMMAND,
+        };
+        let all = vec![
+            down.clone(),
+            left,
+            up.clone(),
+            text("a"),
+            down.clone(),
+            up.clone(),
+        ];
+        let mut order = chose();
+        assert_eq!(split(&mut order, all.clone(), false), all[..4]);
+        assert!(order.take_chosen().is_empty());
+        assert_eq!(split(&mut order, Vec::new(), false), all[4..]);
+        assert_eq!(order.take_chosen().len(), 1);
     }
 }
