@@ -15,44 +15,103 @@
 //! encoding=<as in a recovery snapshot>
 //! old=<length> <FNV-1a, hex>
 //! new=<length> <FNV-1a, hex>
-//! backup=<folder|beside> <number of the backup's name>
+//! backup=<folder|beside> <token of the backup's name, 32 hex digits>
 //! path=<the file's absolute path, hex: bytes, on Windows UTF-16 units>
 //! end
 //! ```
 //!
-//! Records are not trusted. One names no file to remove: only where among
-//! our own names for a backup of `path` it is, in the backups folder or
-//! next to the file. That file is removed only while it holds the old bytes
-//! the record tells of.
+//! It is `<token>.text3-save` while the save goes on or was cut short, and
+//! `<token>.text3-failed` once the old text could not be written back. A
+//! flush can then succeed though data was lost, so such a record is never
+//! removed by itself, whatever the file seems to hold.
 //!
-//! The new bytes have no copy to compare with, so "the file holds them" is
-//! their length and 64-bit FNV-1a. What can be there after a crash is
+//! Records are not trusted. One names no file to remove: only whether the
+//! backup is in the backups folder or next to `path`, and the token in our
+//! own name for it. Every recorded save has a token of its own, so a record
+//! left behind never meets the backup of another save. That file is removed
+//! only while it holds the old bytes the record tells of, and only after the
+//! record is gone.
+//!
+//! Before anything is removed, the file is flushed to the disk, as what was
+//! read of it may only be in memory. Lengths and 64-bit FNV-1a tell whether
+//! it holds the old or the new bytes. What can be there after a crash is
 //! accident (a file cut off, blocks of zeros or of older data), and FNV-1a
 //! gives another value for any change of one byte, and for other accidents
 //! but about once in 2^57 or less. It is not cryptographic, and need not
 //! be: whoever could forge a match can change the file anyway. It is the
 //! hash that already decides whether a file changed since it was opened.
+//!
+//! The lock keeps apart the processes that see each other's locks. Two
+//! machines sharing a recovery folder on a mount without working locks are
+//! not protected from each other. Windows writes no records in use, as it
+//! does not save in place.
 
 use std::fs;
 use std::io::{self, Read, Write};
 use std::path::{Path, PathBuf};
+use std::sync::{Mutex, PoisonError};
 use std::time::{Duration, SystemTime, UNIX_EPOCH};
 
 use crate::encoding::TextEncoding;
-use crate::file::{backup_names, folder_of, open_loadable, private_folder, same_file, sync_dir};
+use crate::file::{backup_name, folder_of, open_nonblocking, private_folder, same_file, sync_dir};
 use crate::fnv;
 use crate::recovery::{encoding_name, encoding_named};
 
 const EXTENSION: &str = "text3-save";
+/// The extension of a record whose save could not be undone.
+const FAILED: &str = "text3-failed";
 const FIRST_LINE: &str = "text3-save 1";
 /// Room for the longest path any system takes, twice over in hex.
 const MAX_RECORD: u64 = 256 * 1024;
 const CHUNK: usize = 64 * 1024;
 
+/// Makes sure what was read of the file at a path is on the disk.
+type Flush = fn(&Path, &fs::File) -> io::Result<()>;
+
+#[cfg(not(windows))]
+fn flush(_: &Path, file: &fs::File) -> io::Result<()> {
+    file.sync_all()
+}
+
+/// Windows flushes only a handle open for writing.
+#[cfg(windows)]
+fn flush(path: &Path, _: &fs::File) -> io::Result<()> {
+    fs::OpenOptions::new().write(true).open(path)?.sync_all()
+}
+
+/// The saves of this process that could not be undone: the file and the
+/// record of each.
+static UNRESTORED: Mutex<Vec<(PathBuf, PathBuf)>> = Mutex::new(Vec::new());
+
+/// `target` was saved whole: the records of its earlier failed saves go.
+/// Their backups stay.
+pub(crate) fn saved(target: &Path) {
+    let mut failed = UNRESTORED.lock().unwrap_or_else(PoisonError::into_inner);
+    if failed.is_empty() {
+        return;
+    }
+    let Ok(target) = std::path::absolute(target) else {
+        return;
+    };
+    failed.retain(|(file, record)| *file != target || remove_record(record).is_err());
+}
+
+/// Remove a record for good. One that is not there is removed.
+fn remove_record(record: &Path) -> io::Result<()> {
+    match fs::remove_file(record) {
+        Err(e) if e.kind() != io::ErrorKind::NotFound => Err(e),
+        _ => {
+            sync_dir(folder_of(record));
+            Ok(())
+        }
+    }
+}
+
 /// What is wrong with the file of a save that did not finish.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum CutState {
-    /// It holds neither the text it had before the save nor the new one.
+    /// It does not surely hold the text it had before the save, or the new
+    /// one.
     Incomplete,
     /// It is not there.
     Missing,
@@ -87,7 +146,7 @@ impl CutSave {
     /// Fails when the backup cannot be read, and with
     /// [`io::ErrorKind::InvalidData`] when it does not hold those bytes.
     pub fn read_old(&self) -> io::Result<Vec<u8>> {
-        let (file, meta) = open_plain(&self.backup)?;
+        let (file, meta) = open_plain(&self.backup, false)?;
         let mut bytes = Vec::new();
         if meta.len() == self.old.len {
             file.take(self.old.len).read_to_end(&mut bytes)?;
@@ -102,13 +161,13 @@ impl CutSave {
         }
     }
 
-    /// Remove the backup and the record. A file under the backup's name
-    /// that does not hold the old bytes stays: it may be another save's.
+    /// Remove the record and then the backup. A file under the backup's
+    /// name that does not hold the old bytes stays.
     ///
     /// # Errors
     ///
-    /// Fails when either cannot be read or removed; it is then told of
-    /// again.
+    /// Fails when either cannot be read or removed. The backup is kept then;
+    /// the save is told of again unless its record was already removed.
     pub fn delete(self) -> io::Result<()> {
         discard(&self.record, &self.backup, self.old)
     }
@@ -137,7 +196,7 @@ struct Told {
     old: Sum,
     new: Sum,
     beside: bool,
-    number: usize,
+    token: String,
     path: PathBuf,
 }
 
@@ -153,7 +212,7 @@ impl Told {
             self.new.len,
             self.new.hash,
             if self.beside { "beside" } else { "folder" },
-            self.number,
+            self.token,
             encode_path(&self.path),
         )
     }
@@ -179,14 +238,14 @@ impl Told {
         };
         let old = sum(value("old")?)?;
         let new = sum(value("new")?)?;
-        let (place, n) = value("backup")?.split_once(' ')?;
+        let (place, token) = value("backup")?.split_once(' ')?;
         let beside = match place {
             "folder" => false,
             "beside" => true,
             _ => return None,
         };
         let path = decode_path(value("path")?)?;
-        if lines.next().is_some() || !path.is_absolute() {
+        if lines.next().is_some() || !path.is_absolute() || !is_token(token) {
             return None;
         }
         Some(Self {
@@ -195,21 +254,46 @@ impl Told {
             old,
             new,
             beside,
-            number: number(n)?,
+            token: token.to_owned(),
             path,
         })
     }
 
-    /// The backup the record is about, which is always one of our own names
-    /// for a backup of `path`.
+    /// The backup the record is about, which is always our own name for a
+    /// backup of `path`.
     fn backup(&self, backups: &Path) -> Option<PathBuf> {
         let dir = if self.beside {
             folder_of(&self.path)
         } else {
             backups
         };
-        backup_names(&dir.join(self.path.file_name()?)).nth(self.number)
+        let at = dir.join(self.path.file_name()?);
+        Some(recorded_name(&at, &self.token))
     }
+}
+
+/// A token no other save has: the time, the process and a count.
+pub(crate) fn new_token() -> String {
+    use std::sync::atomic::{AtomicU32, Ordering};
+    static COUNTER: AtomicU32 = AtomicU32::new(0);
+    let nanos = SystemTime::now()
+        .duration_since(UNIX_EPOCH)
+        .unwrap_or_default()
+        .as_nanos() as u64;
+    let n = COUNTER.fetch_add(1, Ordering::Relaxed);
+    format!("{nanos:016x}{:08x}{n:08x}", std::process::id())
+}
+
+fn is_token(token: &str) -> bool {
+    token.len() == 32
+        && token
+            .bytes()
+            .all(|b| matches!(b, b'0'..=b'9' | b'a'..=b'f'))
+}
+
+/// The name of the backup of `target` that the record with `token` is about.
+fn recorded_name(target: &Path, token: &str) -> PathBuf {
+    backup_name(target, &format!("-{token}"))
 }
 
 /// Digits only: no sign, no space.
@@ -272,19 +356,28 @@ pub(crate) fn records_made() -> usize {
     RECORDS.with(std::cell::Cell::take)
 }
 
+#[cfg(test)]
+thread_local! {
+    /// As on a file system without locks, on this thread.
+    static NO_RECORD: std::cell::Cell<bool> = const { std::cell::Cell::new(false) };
+}
+
 /// The record of a save going on.
 #[derive(Debug)]
 pub(crate) struct Record {
     path: PathBuf,
+    /// The file being saved.
+    target: PathBuf,
     /// Locked until the save is over.
     _lock: fs::File,
 }
 
 impl Record {
     /// Record in `backups` that `target`, holding the bytes of `old` with a
-    /// copy at `backup`, is about to get those of `new`. On the disk and locked when this
-    /// returns. It is written under another name first, so that no half of
-    /// a record is ever read.
+    /// copy at `backup`, named with `token`, is about to get those of `new`.
+    /// On the disk and locked when this returns, and so is the name of a
+    /// backup in `backups`. It is written under another name first, so that
+    /// no half of a record is ever read.
     ///
     /// # Errors
     ///
@@ -293,43 +386,37 @@ impl Record {
     pub(crate) fn make(
         backups: &Path,
         target: &Path,
+        token: &str,
         backup: &Path,
         old: Sum,
         new: Sum,
         encoding: TextEncoding,
     ) -> io::Result<Self> {
-        use std::sync::atomic::{AtomicU32, Ordering};
-        static COUNTER: AtomicU32 = AtomicU32::new(0);
+        #[cfg(test)]
+        if NO_RECORD.get() {
+            return Err(io::ErrorKind::Unsupported.into());
+        }
         let invalid = || io::Error::from(io::ErrorKind::InvalidInput);
         let target = std::path::absolute(target)?;
-        let name = backup.file_name();
-        let number = backup_names(&target)
-            .position(|p| p.file_name() == name)
-            .ok_or_else(invalid)?;
-        let saved = SystemTime::now();
+        if recorded_name(&target, token).file_name() != backup.file_name() {
+            return Err(invalid());
+        }
         let text = Told {
-            saved,
+            saved: SystemTime::now(),
             encoding,
             old,
             new,
             beside: folder_of(backup) != backups,
-            number,
-            path: target,
+            token: token.to_owned(),
+            path: target.clone(),
         }
         .text();
         if text.len() as u64 > MAX_RECORD {
             return Err(invalid());
         }
         private_folder(backups)?;
-        let nanos = saved.duration_since(UNIX_EPOCH).unwrap_or_default();
-        let unique = format!(
-            "{:x}-{}-{}.{EXTENSION}",
-            nanos.as_nanos(),
-            std::process::id(),
-            COUNTER.fetch_add(1, Ordering::Relaxed)
-        );
-        let path = backups.join(&unique);
-        let new_path = backups.join(format!("{unique}-new"));
+        let path = backups.join(format!("{token}.{EXTENSION}"));
+        let new_path = backups.join(format!("{token}.{EXTENSION}-new"));
         let mut options = fs::OpenOptions::new();
         options.write(true).create_new(true);
         #[cfg(unix)]
@@ -348,18 +435,41 @@ impl Record {
         sync_dir(backups);
         #[cfg(test)]
         RECORDS.with(|n| n.set(n.get() + 1));
-        Ok(Self { path, _lock: file })
+        Ok(Self {
+            path,
+            target,
+            _lock: file,
+        })
     }
 
-    /// The save is over.
-    pub(crate) fn remove(self) {
-        // Removed before the lock goes.
-        let _ = fs::remove_file(&self.path);
+    /// The save is over. Removed before the lock goes.
+    ///
+    /// # Errors
+    ///
+    /// When it cannot be removed, so its backup must stay.
+    pub(crate) fn remove(self) -> io::Result<()> {
+        remove_record(&self.path)
+    }
+
+    /// The old text could not be written back: this is to be told of
+    /// whatever the file seems to hold.
+    pub(crate) fn mark(self) {
+        let failed = self.path.with_extension(FAILED);
+        let path = match fs::rename(&self.path, &failed) {
+            Ok(()) => failed,
+            Err(_) => self.path,
+        };
+        sync_dir(folder_of(&path));
+        UNRESTORED
+            .lock()
+            .unwrap_or_else(PoisonError::into_inner)
+            .push((self.target, path));
     }
 }
 
-/// A plain file at `path` itself, opened, never through a link.
-fn open_plain(path: &Path) -> io::Result<(fs::File, fs::Metadata)> {
+/// A plain file at `path` itself, opened, never through a link; for writing
+/// too when `write` is set, though nothing is written to it.
+fn open_plain(path: &Path, write: bool) -> io::Result<(fs::File, fs::Metadata)> {
     let plain = |meta: &fs::Metadata| {
         if meta.is_file() {
             Ok(())
@@ -371,7 +481,7 @@ fn open_plain(path: &Path) -> io::Result<(fs::File, fs::Metadata)> {
         }
     };
     plain(&fs::symlink_metadata(path)?)?;
-    let file = open_loadable(path)?;
+    let file = open_nonblocking(fs::OpenOptions::new().read(true).write(write), path)?;
     let meta = same_file(path, &file)?;
     plain(&meta)?;
     Ok((file, meta))
@@ -380,12 +490,12 @@ fn open_plain(path: &Path) -> io::Result<(fs::File, fs::Metadata)> {
 /// Whether `backup` holds the bytes `old` tells of. An error when that
 /// cannot be told, [`io::ErrorKind::NotFound`] when it is not there.
 fn holds(backup: &Path, old: Sum) -> io::Result<bool> {
-    let (file, meta) = open_plain(backup)?;
-    Ok(meta.len() == old.len && sum_of(file, old.len)? == old)
+    let (file, meta) = open_plain(backup, false)?;
+    Ok(meta.len() == old.len && sum_of(&file, old.len)? == old)
 }
 
 /// The [`Sum`] of the first `len` bytes of `file` (fewer if it has fewer).
-fn sum_of(file: fs::File, len: u64) -> io::Result<Sum> {
+fn sum_of(file: &fs::File, len: u64) -> io::Result<Sum> {
     let mut file = file.take(len);
     let mut chunk = vec![0; CHUNK];
     let mut sum = Sum {
@@ -405,54 +515,44 @@ fn sum_of(file: fs::File, len: u64) -> io::Result<Sum> {
     }
 }
 
-/// Whether the two files hold the very same bytes.
-fn same_bytes(a: &Path, b: &Path) -> io::Result<bool> {
-    let ((mut a, a_meta), (b, b_meta)) = (open_plain(a)?, open_plain(b)?);
-    if a_meta.len() != b_meta.len() {
-        return Ok(false);
-    }
-    let mut b = io::BufReader::with_capacity(CHUNK, b);
-    let mut chunk = vec![0; CHUNK];
-    let mut other = vec![0; CHUNK];
-    loop {
-        let n = match a.read(&mut chunk) {
-            Ok(0) => return Ok(b.read(&mut other)? == 0),
-            Ok(n) => n,
-            Err(e) if e.kind() == io::ErrorKind::Interrupted => continue,
-            Err(e) => return Err(e),
-        };
-        match b.read_exact(&mut other[..n]) {
-            Ok(()) if chunk[..n] == other[..n] => {}
-            Err(e) if e.kind() != io::ErrorKind::UnexpectedEof => return Err(e),
-            _ => return Ok(false),
-        }
-    }
-}
-
-/// Remove `backup`, if it holds `old`, and then the record.
+/// Remove the record, then `backup` if it holds `old`.
 fn discard(record: &Path, backup: &Path, old: Sum) -> io::Result<()> {
-    let gone = |result: io::Result<()>| match result {
-        Err(e) if e.kind() == io::ErrorKind::NotFound => Ok(()),
-        result => result,
+    let ours = match holds(backup, old) {
+        Ok(ours) => ours,
+        // Not there, or something else than a file is under its name.
+        Err(e)
+            if matches!(
+                e.kind(),
+                io::ErrorKind::NotFound | io::ErrorKind::InvalidInput
+            ) =>
+        {
+            false
+        }
+        Err(e) => return Err(e),
     };
-    gone(match holds(backup, old) {
-        Ok(true) => fs::remove_file(backup),
-        result => result.map(drop),
-    })?;
-    gone(fs::remove_file(record))
+    remove_record(record)?;
+    match ours.then(|| fs::remove_file(backup)) {
+        Some(Err(e)) if e.kind() != io::ErrorKind::NotFound => Err(e),
+        _ => Ok(()),
+    }
 }
 
 /// The saves that were cut short, newest first, from the records in
 /// `backups` (the folder given to [`crate::save_replacing`]).
 ///
 /// A record another save or window holds is left alone. Where the file has
-/// exactly the new bytes, or exactly the old ones, nothing was lost: the
-/// backup and the record are removed, as after a save that succeeded. A
-/// record whose backup is gone is removed too. A damaged record is left as
-/// it is, and so are backups without one.
+/// the new bytes, or the old ones, and can be flushed to the disk, nothing
+/// was lost: the record and the backup are removed, as after a save that
+/// succeeded. A record whose backup is gone is removed too. A save that
+/// could not be undone is always returned. A damaged record is left as it
+/// is, and so are backups without one.
 ///
 /// Reads the files concerned, so not for the UI thread.
 pub fn cut_saves(backups: &Path) -> Vec<CutSave> {
+    cut_saves_with(backups, flush)
+}
+
+fn cut_saves_with(backups: &Path, flush: Flush) -> Vec<CutSave> {
     let Ok(backups) = std::path::absolute(backups) else {
         return Vec::new();
     };
@@ -462,16 +562,20 @@ pub fn cut_saves(backups: &Path) -> Vec<CutSave> {
     let mut found: Vec<CutSave> = entries
         .filter_map(Result::ok)
         .map(|entry| entry.path())
-        .filter(|path| path.extension().is_some_and(|e| e == EXTENSION))
-        .filter_map(|record| examine(&backups, record))
+        .filter(|path| {
+            path.extension()
+                .is_some_and(|e| e == EXTENSION || e == FAILED)
+        })
+        .filter_map(|record| examine(&backups, record, flush))
         .collect();
     found.sort_by(|a, b| b.saved.cmp(&a.saved).then_with(|| a.path.cmp(&b.path)));
     found
 }
 
 /// What the record at `record` leaves to tell.
-fn examine(backups: &Path, record: PathBuf) -> Option<CutSave> {
-    let (file, _) = open_plain(&record).ok()?;
+fn examine(backups: &Path, record: PathBuf, flush: Flush) -> Option<CutSave> {
+    // Open for writing: NFS locks no other handle for one alone.
+    let (file, _) = open_plain(&record, true).ok()?;
     file.try_lock().ok()?;
     // The save it was of may have ended between the opening and the lock.
     same_file(&record, &file).ok()?;
@@ -487,14 +591,16 @@ fn examine(backups: &Path, record: PathBuf) -> Option<CutSave> {
         return None;
     }
     let told = Told::parse(&text)?;
+    let failed = record.extension().is_some_and(|e| e == FAILED);
     let backup = told.backup(backups)?;
     let holds_old = match holds(&backup, told.old) {
         Ok(holds_old) => holds_old,
+        Err(_) if failed => false,
         Err(e) if e.kind() == io::ErrorKind::NotFound => {
             // Not there for good only if its folder is there: a drive or a
             // share may be away.
             if folder_of(&backup).is_dir() {
-                let _ = fs::remove_file(&record);
+                let _ = remove_record(&record);
             }
             return None;
         }
@@ -502,13 +608,7 @@ fn examine(backups: &Path, record: PathBuf) -> Option<CutSave> {
         Err(e) if e.kind() == io::ErrorKind::InvalidInput => return None,
         Err(_) => false,
     };
-    let state = match open_plain(&told.path) {
-        Err(e) if e.kind() == io::ErrorKind::NotFound => Some(CutState::Missing),
-        Err(_) => Some(CutState::Unreadable),
-        Ok((file, meta)) => state_of(file, meta.len(), &told, &backup, holds_old)
-            .unwrap_or(Some(CutState::Unreadable)),
-    };
-    let Some(state) = state else {
+    let Some(state) = state_of(&told, holds_old, failed, flush) else {
         let _ = discard(&record, &backup, told.old);
         return None;
     };
@@ -524,18 +624,25 @@ fn examine(backups: &Path, record: PathBuf) -> Option<CutSave> {
     })
 }
 
-/// The state of the file that is there, `None` when nothing was lost.
-fn state_of(
-    file: fs::File,
-    len: u64,
-    told: &Told,
-    backup: &Path,
-    holds_old: bool,
-) -> io::Result<Option<CutState>> {
+/// The state of the file of a record, `None` when nothing was lost.
+fn state_of(told: &Told, holds_old: bool, failed: bool, flush: Flush) -> Option<CutState> {
+    let (file, meta) = match open_plain(&told.path, false) {
+        Ok(opened) => opened,
+        Err(e) if e.kind() == io::ErrorKind::NotFound => return Some(CutState::Missing),
+        Err(_) => return Some(CutState::Unreadable),
+    };
+    // The old bytes count only while there is a copy that holds them.
+    let old = holds_old.then_some(told.old);
+    let len = meta.len();
     // A file of neither length is not read through.
-    let new = len == told.new.len && sum_of(file, len)? == told.new;
-    let old = !new && holds_old && len == told.old.len && same_bytes(&told.path, backup)?;
-    Ok((!new && !old).then_some(CutState::Incomplete))
+    if failed || (len != told.new.len && old.is_none_or(|old| len != old.len)) {
+        return Some(CutState::Incomplete);
+    }
+    match sum_of(&file, len) {
+        Ok(sum) if sum != told.new && Some(sum) != old => Some(CutState::Incomplete),
+        Ok(_) => flush(&told.path, &file).err().map(|_| CutState::Incomplete),
+        Err(_) => Some(CutState::Unreadable),
+    }
 }
 
 #[cfg(test)]
@@ -610,8 +717,52 @@ mod tests {
         }
 
         fn record(&self) -> PathBuf {
-            let name = self.kept().into_iter().find(|n| n.ends_with(".text3-save"));
-            self.backups.join(name.expect("a record"))
+            self.one(".text3-sa")
+        }
+
+        /// The backup in the backups folder.
+        fn backup(&self) -> PathBuf {
+            self.one(".text3-backup")
+        }
+
+        fn one(&self, part: &str) -> PathBuf {
+            let name = self.kept().into_iter().find(|n| n.contains(part));
+            self.backups.join(name.expect(part))
+        }
+
+        /// The value of `key` in the record.
+        fn said(&self, key: &str) -> String {
+            let text = fs::read_to_string(self.record()).unwrap();
+            let line = text.lines().find_map(|l| l.strip_prefix(key)).unwrap();
+            line.strip_prefix('=').unwrap().to_owned()
+        }
+
+        /// Change the value of `key` in the record.
+        fn say(&self, key: &str, value: &str) {
+            let text = fs::read_to_string(self.record()).unwrap();
+            let line = format!("{key}={}\n", self.said(key));
+            fs::write(
+                self.record(),
+                text.replace(&line, &format!("{key}={value}\n")),
+            )
+            .unwrap();
+        }
+
+        fn token(&self) -> String {
+            self.said("backup").split_once(' ').unwrap().1.to_owned()
+        }
+
+        /// A document save from [`OLD`] to [`NEW`] in place, with `write`
+        /// for both the writing and the writing back.
+        fn save_with(
+            &self,
+            write: impl FnMut(&fs::File, &[u8]) -> io::Result<()>,
+        ) -> io::Result<()> {
+            fs::write(&self.file, OLD).unwrap();
+            let meta = fs::metadata(&self.file).unwrap();
+            let (to, encoding) = (Some(self.backups.as_path()), Some(TextEncoding::Utf8));
+            write_in_place_with(&self.file, OLD, NEW, &meta, to, encoding, write, set_time)
+                .map(drop)
         }
 
         fn only(&self) -> CutSave {
@@ -666,13 +817,16 @@ mod tests {
             (half, &NEW[..NEW.len() / 2]),
         ] {
             let place = Place::new();
-            let before = SystemTime::now();
             place.crash(cut);
+            let nanos = place.said("time").parse().unwrap();
             let found = place.only();
             assert_eq!(found.path, place.file);
             assert_eq!(found.state, CutState::Incomplete);
             assert_eq!(found.encoding, TextEncoding::Utf8Bom);
-            assert!(found.saved >= before && found.saved <= SystemTime::now());
+            assert_eq!(
+                found.saved,
+                SystemTime::UNIX_EPOCH + std::time::Duration::from_nanos(nanos)
+            );
             assert_eq!(found.read_old().unwrap(), OLD);
             // Looking changes nothing, and it is told of again.
             drop(found);
@@ -823,25 +977,23 @@ mod tests {
     }
 
     /// A file under the backup's name that does not hold what the record
-    /// says may be another save's: it is never removed.
+    /// says is never removed.
     #[test]
     fn another_backup_under_the_name_is_not_removed() {
         for (cut, reported) in [(truncated as fn(&fs::File), true), (whole, false)] {
             let place = Place::new();
             place.crash(cut);
-            let backup = place.backups.join(".a.txt.text3-backup");
+            let backup = place.backup();
             fs::write(&backup, "somebody else's only copy").unwrap();
             let found = cut_saves(&place.backups);
             assert_eq!(found.len(), usize::from(reported));
             for found in found {
-                assert_eq!(
-                    found.read_old().unwrap_err().kind(),
-                    io::ErrorKind::InvalidData
-                );
+                let e = found.read_old().unwrap_err();
+                assert_eq!(e.kind(), io::ErrorKind::InvalidData);
                 found.delete().unwrap();
             }
             assert_eq!(fs::read(&backup).unwrap(), b"somebody else's only copy");
-            assert_eq!(place.kept(), [".a.txt.text3-backup"]);
+            assert_eq!(place.kept().len(), 1);
         }
     }
 
@@ -852,11 +1004,10 @@ mod tests {
         let place = Place::new();
         place.crash(truncated);
         // As the record would say it had the backup gone next to the file.
-        let record = place.record();
-        let text = fs::read_to_string(&record).unwrap();
-        fs::write(&record, text.replace("backup=folder 0", "backup=beside 3")).unwrap();
-        let beside = place.file.with_file_name(".a.txt.text3-backup-3");
-        fs::rename(place.backups.join(".a.txt.text3-backup"), &beside).unwrap();
+        let backup = place.backup();
+        let beside = place.file.with_file_name(backup.file_name().unwrap());
+        place.say("backup", &format!("beside {}", place.token()));
+        fs::rename(backup, &beside).unwrap();
         let found = place.only();
         assert_eq!(found.read_old().unwrap(), OLD);
         found.delete().unwrap();
@@ -871,8 +1022,7 @@ mod tests {
         let place = Place::new();
         place.crash(truncated);
         let record = place.record();
-        let text = fs::read_to_string(&record).unwrap();
-        fs::write(&record, text.replace("backup=folder", "backup=beside")).unwrap();
+        place.say("backup", &format!("beside {}", place.token()));
         let docs = place.file.parent().unwrap();
         fs::rename(docs, docs.with_file_name("away")).unwrap();
         assert!(cut_saves(&place.backups).is_empty());
@@ -883,14 +1033,22 @@ mod tests {
     fn newest_first() {
         let place = Place::new();
         place.crash(truncated);
-        std::thread::sleep(std::time::Duration::from_millis(20));
+        let older = place.record();
         let second = place.file.with_file_name("b.txt");
-        let first = Place {
+        let other = Place {
             file: second.clone(),
             backups: place.backups.clone(),
             _dir: tempfile::tempdir().unwrap(),
         };
-        first.crash(truncated);
+        other.crash(truncated);
+        // The times are set here, as the clock may be set back meanwhile.
+        for name in place.kept().iter().filter(|n| n.ends_with(".text3-save")) {
+            let record = place.backups.join(name);
+            let time = if record == older { 1 } else { 2 };
+            let text = fs::read_to_string(&record).unwrap();
+            let line = text.lines().find(|l| l.starts_with("time=")).unwrap();
+            fs::write(&record, text.replace(line, &format!("time={time}"))).unwrap();
+        }
         let found = cut_saves(&place.backups);
         let paths: Vec<_> = found.iter().map(|c| c.path.clone()).collect();
         assert_eq!(paths, [second, place.file.clone()]);
@@ -919,7 +1077,7 @@ mod tests {
             swap("encoding=", "encoding=no-such"),
             swap("old=", "old=1"),
             swap("new=", "new=-1 00"),
-            swap("backup=", "backup=folder 100"),
+            swap("backup=", "backup=folder 0"),
             swap("backup=", "backup=folder ../x"),
             swap("backup=", "backup=/etc/passwd"),
             swap("path=", "path="),
@@ -929,7 +1087,8 @@ mod tests {
             swap("path=", &format!("path={}", encoded(Path::new("a.txt")))),
             swap("path=", &format!("path={}", encoded(Path::new("/")))),
         ];
-        bad.push(format!("{good}{}", " ".repeat(1 << 20)));
+        // Right in every way but its size.
+        bad.push(good.replace("time=", &format!("time={}", "0".repeat(1 << 20))));
         for text in bad {
             fs::write(&record, &text).unwrap();
             assert!(cut_saves(&place.backups).is_empty(), "{text:.200}");
@@ -958,9 +1117,11 @@ mod tests {
         fs::write(&record, text).unwrap();
         // The backup is named after another file: as far as the record goes
         // it is gone, so only the record goes.
+        let backup = place.backup();
         assert!(cut_saves(&place.backups).is_empty());
         assert_eq!(fs::read(&victim).unwrap(), NEW);
-        assert_eq!(place.kept(), [".a.txt.text3-backup"]);
+        assert_eq!(fs::read(&backup).unwrap(), OLD);
+        assert_eq!(place.kept().len(), 1);
     }
 
     #[cfg(unix)]
@@ -980,7 +1141,7 @@ mod tests {
         // The backup is a link to a file with the very same bytes.
         let place = Place::new();
         place.crash(whole);
-        let backup = place.backups.join(".a.txt.text3-backup");
+        let backup = place.backup();
         let theirs = place.file.with_file_name("theirs");
         fs::write(&theirs, OLD).unwrap();
         fs::remove_file(&backup).unwrap();
@@ -1044,18 +1205,20 @@ mod tests {
             assert_eq!(found.state, CutState::Incomplete);
             assert_eq!(found.read_old().unwrap(), OLD);
         } else {
+            assert_eq!(std::env::consts::OS, "macos", "the name was refused");
             fs::create_dir_all(&place.backups).unwrap();
-            let backup = crate::file::backup_names(&place.backups.join(name))
-                .next()
-                .unwrap();
+            let token = new_token();
+            let backup = recorded_name(&place.backups.join(name), &token);
             fs::write(&backup, OLD).unwrap();
             let utf8 = TextEncoding::Utf8;
             let (old, new) = (Sum::of(OLD), Sum::of(NEW));
-            let made = Record::make(&place.backups, &place.file, &backup, old, new, utf8);
+            let made = Record::make(&place.backups, &place.file, &token, &backup, old, new, utf8);
             drop(made.unwrap());
             let found = place.only();
             assert_eq!(found.path, place.file);
-            assert_ne!(found.state, CutState::Incomplete);
+            // A lookup of it says there is no such file.
+            assert_eq!(found.state, CutState::Missing);
+            assert_eq!(found.read_old().unwrap(), OLD);
         }
     }
 
@@ -1091,6 +1254,229 @@ mod tests {
         assert_eq!(place.kept(), Vec::<String>::new());
         let beside = fs::read_dir(place.file.parent().unwrap()).unwrap().count();
         assert_eq!(beside, 1, "nothing left");
+    }
+
+    /// A read may be answered from memory while the disk holds something
+    /// else, so nothing goes before the file is known to be on the disk.
+    #[test]
+    fn nothing_is_removed_when_the_file_cannot_be_flushed() {
+        for cut in [nothing as fn(&fs::File), whole] {
+            let place = Place::new();
+            place.crash(cut);
+            let mut found = cut_saves_with(&place.backups, |_, _| Err(io::Error::other("EIO")));
+            assert_eq!(found.len(), 1);
+            assert_eq!(found.pop().unwrap().state, CutState::Incomplete);
+            assert_eq!(place.kept().len(), 2);
+            place.nothing_to_report_or_keep();
+        }
+    }
+
+    /// A flush can succeed after one that failed, with the data lost: when
+    /// the old text could not be put back, the file is not believed.
+    #[test]
+    fn a_save_that_could_not_be_undone_is_told_of_whatever_the_file_holds() {
+        for left in [OLD, NEW] {
+            let place = Place::new();
+            place
+                .save_with(|file, _| {
+                    overwrite(file, left)?;
+                    Err(io::Error::other("EIO"))
+                })
+                .unwrap_err();
+            assert_eq!(fs::read(&place.file).unwrap(), left);
+            let found = place.only();
+            assert_eq!(found.state, CutState::Incomplete);
+            assert_eq!(found.read_old().unwrap(), OLD);
+            drop(found);
+            assert_eq!(place.only().state, CutState::Incomplete);
+            assert_eq!(place.kept().len(), 2);
+            place.only().delete().unwrap();
+            assert_eq!(place.kept(), Vec::<String>::new());
+        }
+    }
+
+    /// Nor is it removed when its backup is not there.
+    #[test]
+    fn a_marked_record_stays_without_its_backup() {
+        let place = Place::new();
+        place.save_with(broken).unwrap_err();
+        fs::remove_file(place.backup()).unwrap();
+        let found = place.only();
+        assert_eq!(
+            found.read_old().unwrap_err().kind(),
+            io::ErrorKind::NotFound
+        );
+        drop(found);
+        assert_eq!(place.kept().len(), 1);
+    }
+
+    fn broken(file: &fs::File, _: &[u8]) -> io::Result<()> {
+        file.set_len(0)?;
+        Err(io::Error::other("broken disk"))
+    }
+
+    /// Saved again all right, the file is whole: the record goes, the old
+    /// text stays.
+    #[test]
+    fn a_later_save_ends_the_report_and_keeps_the_old_text() {
+        use crate::{SaveMode, save_replacing};
+        let place = Place::new();
+        place.save_with(broken).unwrap_err();
+        let backup = place.backup();
+        let to = Some(place.backups.as_path());
+        let save = |path: &Path| {
+            let mode = SaveMode::Overwrite;
+            save_replacing(path, "newer", TextEncoding::Utf8, mode, to).unwrap();
+        };
+        save(&place.file.with_file_name("other.txt"));
+        assert_eq!(place.kept().len(), 2, "another file");
+        save(&place.file);
+        assert!(cut_saves(&place.backups).is_empty());
+        assert_eq!(fs::read(&backup).unwrap(), OLD);
+        assert_eq!(place.kept().len(), 1);
+    }
+
+    /// Two files of one name with the same old text, as in two windows: a
+    /// record left behind for one never gets the backup of the other.
+    #[test]
+    fn a_stale_record_does_not_take_another_saves_backup() {
+        for beside in [false, true] {
+            let place = Place::new();
+            place.crash(truncated);
+            if beside {
+                place.say("backup", &format!("beside {}", place.token()));
+            }
+            // Stale: its backup is gone.
+            fs::remove_file(place.backup()).unwrap();
+            let blocked = place.file.parent().unwrap().with_file_name("a file");
+            fs::write(&blocked, "").unwrap();
+            let other = Place {
+                file: if beside {
+                    place.file.clone()
+                } else {
+                    place.file.parent().unwrap().with_file_name("a.txt")
+                },
+                // A backup next to the file, as `save-backups` cannot take it.
+                backups: if beside {
+                    blocked
+                } else {
+                    place.backups.clone()
+                },
+                _dir: tempfile::tempdir().unwrap(),
+            };
+            let mut kept = false;
+            other
+                .save_with(|file, data| {
+                    for found in cut_saves(&place.backups) {
+                        found.delete()?;
+                    }
+                    let mut all = fs::read_dir(&place.backups)?
+                        .chain(fs::read_dir(other.file.parent().unwrap())?);
+                    kept = all.any(|e| {
+                        let name = e.unwrap().file_name();
+                        name.to_string_lossy().contains("text3-backup")
+                    });
+                    overwrite(file, data)
+                })
+                .unwrap();
+            assert!(kept, "beside: {beside}");
+            place.nothing_to_report_or_keep();
+        }
+    }
+
+    /// The backup goes only after the record is gone for good.
+    #[test]
+    fn the_backup_stays_while_its_record_cannot_be_removed() {
+        let in_the_way = |record: &Path| {
+            fs::rename(record, record.with_extension("moved")).unwrap();
+            fs::create_dir(record).unwrap();
+        };
+        let place = Place::new();
+        place
+            .save_with(|file, data| {
+                in_the_way(&place.record());
+                overwrite(file, data)
+            })
+            .unwrap();
+        assert_eq!(fs::read(place.backup()).unwrap(), OLD, "after a save");
+
+        let place = Place::new();
+        place.crash(truncated);
+        let found = place.only();
+        in_the_way(&place.record());
+        assert!(found.delete().is_err());
+        assert_eq!(fs::read(place.backup()).unwrap(), OLD, "on delete");
+    }
+
+    /// Only the record cannot be made: the save goes on, with the backup.
+    #[test]
+    fn a_save_goes_on_when_only_the_record_cannot_be_made() {
+        let place = Place::new();
+        NO_RECORD.set(true);
+        let mut seen = Vec::new();
+        let done = place.save_with(|file, data| {
+            seen = place.kept();
+            overwrite(file, data)
+        });
+        place.crash(truncated);
+        NO_RECORD.set(false);
+        done.unwrap();
+        assert!(
+            seen.len() == 1 && seen[0].contains("text3-backup"),
+            "{seen:?}"
+        );
+        assert_eq!(fs::read(place.backup()).unwrap(), OLD, "kept by a crash");
+        assert_eq!(place.kept().len(), 1);
+        assert!(cut_saves(&place.backups).is_empty());
+    }
+
+    /// The backup is there; what the record says about it is not right.
+    #[test]
+    fn a_wrong_record_leaves_the_backup() {
+        let other = "0".repeat(32);
+        let long = "0".repeat(33);
+        let cases: [(&str, String, usize); 7] = [
+            // Rejected, so left as it is.
+            ("backup", "folder ..".to_owned(), 2),
+            (
+                "backup",
+                "folder ../../etc/passwd/aaaaaaaaaaaa".to_owned(),
+                2,
+            ),
+            ("backup", format!("folder {long}"), 2),
+            ("backup", format!("folder {}", &other[1..]), 2),
+            ("path", encode_path(Path::new("/tmp/..")), 2),
+            // About a backup that is not there.
+            ("backup", format!("folder {other}"), 1),
+            // About other old bytes.
+            ("old", "1 0".to_owned(), 1),
+        ];
+        for (key, value, left) in cases {
+            let place = Place::new();
+            place.crash(whole);
+            let backup = place.backup();
+            place.say(key, &value);
+            assert!(cut_saves(&place.backups).is_empty(), "{value}");
+            assert_eq!(fs::read(&backup).unwrap(), OLD, "{value}");
+            assert_eq!(place.kept().len(), left, "{value}");
+        }
+    }
+
+    /// The lock needs a handle open for writing on NFS.
+    #[cfg(unix)]
+    #[test]
+    fn a_record_that_cannot_be_opened_for_writing_is_left() {
+        use std::os::unix::fs::PermissionsExt;
+        let place = Place::new();
+        place.crash(whole);
+        let record = place.record();
+        fs::set_permissions(&record, fs::Permissions::from_mode(0o400)).unwrap();
+        if fs::OpenOptions::new().write(true).open(&record).is_ok() {
+            eprintln!("skipped: root may write everything");
+            return;
+        }
+        assert!(cut_saves(&place.backups).is_empty());
+        assert_eq!(place.kept().len(), 2);
     }
 
     /// Only a document written in place is recorded: not an export, not a

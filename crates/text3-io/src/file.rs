@@ -3,7 +3,7 @@ use std::io::{self, Read, Seek, Write};
 use std::path::{Path, PathBuf};
 use std::time::SystemTime;
 
-use crate::cut::{Record, Sum};
+use crate::cut::{self, Record, Sum, new_token};
 use crate::encoding::{DecodeError, EncodeError, TextEncoding, decode, decode_as, encode};
 use crate::fnv;
 
@@ -379,7 +379,7 @@ pub fn open_loadable(path: &Path) -> io::Result<fs::File> {
 /// plain open). Own copy, not `git::open_nonblocking`, so this file
 /// stands alone.
 #[cfg(unix)]
-fn open_nonblocking(options: &mut fs::OpenOptions, path: &Path) -> io::Result<fs::File> {
+pub(crate) fn open_nonblocking(options: &mut fs::OpenOptions, path: &Path) -> io::Result<fs::File> {
     use std::os::unix::fs::OpenOptionsExt;
     // O_NONBLOCK: 0o4000 on Linux and Android, 0x4 on the BSDs and macOS.
     #[cfg(any(target_os = "linux", target_os = "android"))]
@@ -390,7 +390,7 @@ fn open_nonblocking(options: &mut fs::OpenOptions, path: &Path) -> io::Result<fs
 }
 
 #[cfg(not(unix))]
-fn open_nonblocking(options: &mut fs::OpenOptions, path: &Path) -> io::Result<fs::File> {
+pub(crate) fn open_nonblocking(options: &mut fs::OpenOptions, path: &Path) -> io::Result<fs::File> {
     options.open(path)
 }
 
@@ -575,6 +575,8 @@ pub fn save_replacing(
     })?;
     let document = Some(encoding);
     let meta = put(&target, existing.as_ref(), &bytes, backups, document).map_err(io_err)?;
+    // An earlier save that could not be undone matters no more.
+    cut::saved(&target);
     Ok(Written {
         fingerprint: Fingerprint::of(&bytes, &meta),
         before: existing.map(|(old, _)| old),
@@ -813,9 +815,9 @@ pub(crate) fn folder_of(target: &Path) -> &Path {
         .unwrap_or(Path::new("."))
 }
 
-/// Names for a backup of `target` in the same folder, a long one cut so that it
-/// stays within the usual 255 bytes.
-pub(crate) fn backup_names(target: &Path) -> impl Iterator<Item = PathBuf> {
+/// A name for a backup of `target` in the same folder, ending in `suffix`. A
+/// long one is cut so that it stays within the usual 255 bytes.
+pub(crate) fn backup_name(target: &Path, suffix: &str) -> PathBuf {
     let name = target.file_name().unwrap_or_default().to_string_lossy();
     let fits = |&(at, c): &(usize, char)| at + c.len_utf8() <= 200;
     let name: String = name
@@ -823,6 +825,11 @@ pub(crate) fn backup_names(target: &Path) -> impl Iterator<Item = PathBuf> {
         .take_while(fits)
         .map(|(_, c)| c)
         .collect();
+    target.with_file_name(format!(".{name}.text3-backup{suffix}"))
+}
+
+/// The names for a backup without a record, the first free one taken.
+fn backup_names(target: &Path) -> impl Iterator<Item = PathBuf> {
     let target = target.to_owned();
     (0..100).map(move |i| {
         let suffix = if i == 0 {
@@ -830,7 +837,7 @@ pub(crate) fn backup_names(target: &Path) -> impl Iterator<Item = PathBuf> {
         } else {
             format!("-{i}")
         };
-        target.with_file_name(format!(".{name}.text3-backup{suffix}"))
+        backup_name(&target, &suffix)
     })
 }
 
@@ -850,28 +857,42 @@ pub(crate) fn set_time(file: &fs::File, time: SystemTime) -> io::Result<()> {
 /// Write `old` to a new file in `backups`, or next to `target` when that is
 /// not possible. Only this user can read it. It never replaces a file: the
 /// backup of another save, going on or failed, may hold the only good copy.
+///
+/// With `token`, for a save that is recorded, the name is this save's own,
+/// so that no record can later meet another save's backup. In `backups` its
+/// folder is then not synced yet, as writing the record there does it; the
+/// flag says so.
 fn back_up(
     target: &Path,
     old: &[u8],
     meta: &fs::Metadata,
     backups: Option<&Path>,
-) -> io::Result<PathBuf> {
-    let write = |dir: &Path| {
+    token: Option<&str>,
+) -> io::Result<(PathBuf, bool)> {
+    let write = |dir: &Path, synced: bool| {
         #[cfg(unix)]
         let private = std::os::unix::fs::PermissionsExt::from_mode(0o600);
         #[cfg(not(unix))]
         let private = meta.permissions();
         #[cfg(unix)]
         let _ = meta;
-        let name = target.file_name().unwrap_or_default();
-        write_new(dir, old, Some(private), backup_names(&dir.join(name)))
+        let at = dir.join(target.file_name().unwrap_or_default());
+        let own = token.map(|token| backup_name(&at, &format!("-{token}")));
+        let numbered = token.is_none().then(|| backup_names(&at));
+        let names = own.into_iter().chain(numbered.into_iter().flatten());
+        let backup = write_new_unsynced(dir, old, Some(private), names)?;
+        if synced {
+            sync_dir(dir);
+        }
+        Ok::<_, io::Error>((backup, !synced))
     };
-    let first = match backups.map(|dir| private_folder(dir).and_then(|()| write(dir))) {
-        Some(Ok(backup)) => return Ok(backup),
-        Some(Err(e)) => Some(e),
-        None => None,
-    };
-    write(folder_of(target)).map_err(|e| match first {
+    let first =
+        match backups.map(|dir| private_folder(dir).and_then(|()| write(dir, token.is_none()))) {
+            Some(Ok(backup)) => return Ok(backup),
+            Some(Err(e)) => Some(e),
+            None => None,
+        };
+    write(folder_of(target), true).map_err(|e| match first {
         // The disk with the backups is full, which can be helped.
         Some(f)
             if matches!(
@@ -914,7 +935,9 @@ pub(crate) fn private_folder(dir: &Path) -> io::Result<()> {
 /// `backups`, on the disk before the file is touched, so that
 /// [`crate::cut_saves`] can tell of a save that was cut short. Without a
 /// record (no `backups`, it cannot be written, or no file locks) the save
-/// goes on all the same.
+/// goes on all the same. The record is marked when the old text could not be
+/// written back. When the save is over the record is removed first and the
+/// backup only after it, so no record is left to speak of a removed backup.
 fn write_in_place(
     target: &Path,
     old: &[u8],
@@ -943,6 +966,7 @@ pub(crate) fn write_in_place_with(
 ) -> io::Result<fs::Metadata> {
     let file = open_same(target, meta)?;
     let recorded = document.zip(backups);
+    let token = recorded.map(|_| new_token());
     let (backup, sums) = std::thread::scope(|scope| {
         // The record's hashes are made while the backup is written, which
         // takes longer than they do, so a large file saves hardly slower.
@@ -952,25 +976,27 @@ pub(crate) fn write_in_place_with(
                 thread.spawn_scoped(scope, move || Sum::of(data))
             })
         });
-        let backup = back_up(target, old, meta, backups);
+        let backup = back_up(target, old, meta, backups, token.as_deref());
         let sums = sums.map(|sums| sums.map(|sum| sum.ok().and_then(|sum| sum.join().ok())));
         (backup, sums)
     });
-    let backup = backup?;
-    // Only now: a record never names a backup that is not on the disk.
-    let record = match (recorded, sums) {
-        (Some((encoding, dir)), Some([Some(before), Some(after)])) => {
-            Record::make(dir, target, &backup, before, after, encoding).ok()
+    let (backup, unsynced) = backup?;
+    // Only now: a record never names a backup that is not written.
+    let record = match (recorded, &token, sums) {
+        (Some((encoding, dir)), Some(token), Some([Some(before), Some(after)])) => {
+            Record::make(dir, target, token, &backup, before, after, encoding).ok()
         }
         _ => None,
     };
-    // The record goes first: one left behind without its backup could later
-    // meet the backup of another save under the same name.
+    // Without a record nothing has synced the backup's folder yet.
+    if record.is_none() && unsynced {
+        sync_dir(folder_of(&backup));
+    }
+    // The backup stays if the record cannot be removed.
     let done = |record: Option<Record>| {
-        if let Some(record) = record {
-            record.remove();
+        if record.is_none_or(|record| record.remove().is_ok()) {
+            let _ = fs::remove_file(&backup);
         }
-        let _ = fs::remove_file(&backup);
     };
     match write(&file, bytes).and_then(|()| file.metadata()) {
         Ok(meta) => {
@@ -988,10 +1014,15 @@ pub(crate) fn write_in_place_with(
                 done(record);
                 Err(e)
             }
-            Err(_) => Err(io::Error::other(format!(
-                "{e}; the file may be incomplete and its previous contents are in {}",
-                backup.display()
-            ))),
+            Err(_) => {
+                if let Some(record) = record {
+                    record.mark();
+                }
+                Err(io::Error::other(format!(
+                    "{e}; the file may be incomplete and its previous contents are in {}",
+                    backup.display()
+                )))
+            }
         },
     }
 }
@@ -1036,6 +1067,18 @@ pub fn write_new(
     permissions: Option<fs::Permissions>,
     names: impl IntoIterator<Item = PathBuf>,
 ) -> io::Result<PathBuf> {
+    let written = write_new_unsynced(dir, bytes, permissions, names)?;
+    sync_dir(dir);
+    Ok(written)
+}
+
+/// [`write_new`] without syncing `dir`, for a caller that syncs it later.
+fn write_new_unsynced(
+    dir: &Path,
+    bytes: &[u8],
+    permissions: Option<fs::Permissions>,
+    names: impl IntoIterator<Item = PathBuf>,
+) -> io::Result<PathBuf> {
     let tmp = TempFile::create_in(dir, permissions.is_some())?;
     let mut file = &tmp.file;
     file.write_all(bytes)?;
@@ -1048,14 +1091,12 @@ pub fn write_new(
         match fs::hard_link(&tmp.path, &target) {
             Ok(()) => {
                 drop(tmp);
-                sync_dir(dir);
                 return Ok(target);
             }
             Err(e) if e.kind() == io::ErrorKind::AlreadyExists => continue,
             Err(_) if fs::symlink_metadata(&target).is_ok() => continue,
             Err(_) => {
                 tmp.persist(&target)?;
-                sync_dir(dir);
                 return Ok(target);
             }
         }
