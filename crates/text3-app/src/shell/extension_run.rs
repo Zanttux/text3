@@ -26,6 +26,8 @@ pub(super) struct ExtCommand {
     package: String,
     package_name: String,
     number: u8,
+    /// The command's own name.
+    command: String,
     /// `Extension “Package”: Command`, the first words Text³'s own.
     pub label: String,
     /// The package's files as the list saw them.
@@ -33,9 +35,12 @@ pub(super) struct ExtCommand {
 }
 
 impl ExtCommand {
-    /// Whether `other` is this command under the same name.
+    /// Whether `other` is this command, under the same name of its own. The
+    /// label can differ: it has the package's id while another has its name.
     fn same_row(&self, other: &Self) -> bool {
-        self.package == other.package && self.number == other.number && self.label == other.label
+        self.package == other.package
+            && self.number == other.number
+            && self.command == other.command
     }
 }
 
@@ -62,7 +67,7 @@ pub(super) struct Code {
     /// highlight.
     rows: Option<(u32, Vec<ExtCommand>)>,
     /// The packages were being read when those rows were made.
-    waiting: bool,
+    pub(super) waiting: bool,
     /// What one command may use; tests make it smaller.
     pub limits: Limits,
     /// Modules loaded so far.
@@ -112,6 +117,7 @@ impl Shell {
                     package: p.id.clone(),
                     package_name: name.clone(),
                     number: *number,
+                    command: clean_label(command),
                     label,
                     listed: listed.clone(),
                 });

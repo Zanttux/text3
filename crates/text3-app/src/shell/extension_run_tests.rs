@@ -1127,3 +1127,52 @@ fn rows_already_listed_keep_their_place_when_a_package_arrives() {
     let title = w.says("recipe-preview-title", &[("name", two)]);
     assert!(w.labelled(&title).is_some(), "the highlighted one ran");
 }
+
+/// Its label changes when another package has the same name, and it is
+/// still one row.
+#[test]
+fn a_row_is_listed_once_when_its_label_changes() {
+    let mut w = Win::new("abc", &[("one", "Same", UP, &["Run"])]);
+    install(&w.config(), "two", "Same", UP, &["Run"]);
+    let ctx = w.ctx.clone();
+    w.s.dispatch(MenuAction::RunExtensionCommand, &ctx);
+    assert_eq!(w.s.extension_rows().len(), 1, "before the new read is used");
+    w.tick();
+    w.until(|w| !w.s.ext.is_loading());
+    w.tick();
+    let rows = w.s.extension_rows();
+    let labels: Vec<_> = rows.iter().map(|c| c.label.as_str()).collect();
+    let both = ["Extension “Same (one)”: Run", "Extension “Same (two)”: Run"];
+    assert_eq!(labels, both);
+}
+
+/// In the palette the rows of an extension come in above the recipes.
+#[test]
+fn a_highlighted_recipe_stays_when_extension_rows_arrive() {
+    let highlighted = |w: &Win| -> String {
+        let mut rows = w
+            .nodes
+            .iter()
+            .filter(|(_, n)| n.is_selected() == Some(true));
+        let found = rows.find_map(|(_, n)| n.label().filter(|l| l.contains("Recipe")));
+        found.expect("a highlighted row").to_owned()
+    };
+    let mut w = Win::new("abc", &[]);
+    let ctx = w.ctx.clone();
+    w.s.dispatch(MenuAction::CommandPalette, &ctx);
+    w.tick();
+    w.until(|w| !w.s.ext.is_loading());
+    w.send(vec![Event::Text("recipe:".into())]);
+    w.tick();
+    w.key(Key::ArrowDown, Modifiers::NONE);
+    w.tick();
+    let before = highlighted(&w);
+    // As if the read that began with the opening took this long.
+    install(&w.config(), "late", "Recipe", UP, &["Recipe: late"]);
+    w.s.code.waiting = true;
+    w.s.read_extensions(true);
+    w.until(|w| !w.s.ext.is_loading());
+    w.tick();
+    assert_eq!(w.s.extension_rows().len(), 1, "it arrived");
+    assert_eq!(highlighted(&w), before);
+}
