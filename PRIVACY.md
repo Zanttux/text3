@@ -54,8 +54,10 @@ USB and already-added printers working.
   with a file opened on its own in the Mac App Store version): the old
   contents are copied to `save-backups` in the recovery folder, or next to
   the file, and the file's full path is written beside that copy in
-  `save-backups`. Both are removed when the save is over; they stay only if
-  the save was cut short or its clean-up failed.
+  `save-backups`. Both are removed when the save is over; they stay if the
+  save was cut short, failed and could not be undone, or its clean-up
+  failed. After a later successful save of such a file the copy still stays
+  until you delete it.
 - **File access** (Mac App Store version only): the sandbox lets Text³
   open only files and folders you chose, so it keeps a record of them
   (`bookmarks` in the settings folder) to reopen them after a restart.

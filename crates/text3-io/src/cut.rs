@@ -23,7 +23,11 @@
 //! It is `<token>.text3-save` while the save goes on or was cut short, and
 //! `<token>.text3-failed` once the old text could not be written back. A
 //! flush can then succeed though data was lost, so such a record is never
-//! removed by itself, whatever the file seems to hold.
+//! removed by itself, whatever the file seems to hold. A later Overwrite of
+//! the file by the same process removes it, and not the backup. Should the
+//! renaming fail, the process still remembers the save; a restart within the
+//! same boot, which may read the file from memory, is not covered, nor is an
+//! app killed while the old text is being written back after a sync error.
 //!
 //! Records are not trusted. One names no file to remove: only whether the
 //! backup is in the backups folder or next to `path`, and the token in our
@@ -83,7 +87,7 @@ fn flush(path: &Path, _: &fs::File) -> io::Result<()> {
 /// record of each.
 static UNRESTORED: Mutex<Vec<(PathBuf, PathBuf)>> = Mutex::new(Vec::new());
 
-/// `target` was saved whole: the records of its earlier failed saves go.
+/// `target` was saved whole, over whatever it held: the records of its earlier failed saves go.
 /// Their backups stay.
 pub(crate) fn saved(target: &Path) {
     let mut failed = UNRESTORED.lock().unwrap_or_else(PoisonError::into_inner);
@@ -96,15 +100,21 @@ pub(crate) fn saved(target: &Path) {
     failed.retain(|(file, record)| *file != target || remove_record(record).is_err());
 }
 
-/// Remove a record for good. One that is not there is removed.
+/// Remove a record. One that is not there is removed.
 fn remove_record(record: &Path) -> io::Result<()> {
     match fs::remove_file(record) {
         Err(e) if e.kind() != io::ErrorKind::NotFound => Err(e),
-        _ => {
-            sync_dir(folder_of(record));
-            Ok(())
-        }
+        _ => Ok(()),
     }
+}
+
+/// Whether the save of `record` is one this process could not undo. The
+/// names are compared, as each has a token of its own.
+fn unrestored(record: &Path) -> bool {
+    let failed = UNRESTORED.lock().unwrap_or_else(PoisonError::into_inner);
+    failed
+        .iter()
+        .any(|(_, r)| r.file_stem() == record.file_stem())
 }
 
 /// What is wrong with the file of a save that did not finish.
@@ -531,6 +541,9 @@ fn discard(record: &Path, backup: &Path, old: Sum) -> io::Result<()> {
         Err(e) => return Err(e),
     };
     remove_record(record)?;
+    // On the disk before the backup goes: a marked record that came back
+    // without it would still be told of, after the user deleted it.
+    sync_dir(folder_of(record));
     match ours.then(|| fs::remove_file(backup)) {
         Some(Err(e)) if e.kind() != io::ErrorKind::NotFound => Err(e),
         _ => Ok(()),
@@ -591,7 +604,7 @@ fn examine(backups: &Path, record: PathBuf, flush: Flush) -> Option<CutSave> {
         return None;
     }
     let told = Told::parse(&text)?;
-    let failed = record.extension().is_some_and(|e| e == FAILED);
+    let failed = record.extension().is_some_and(|e| e == FAILED) || unrestored(&record);
     let backup = told.backup(backups)?;
     let holds_old = match holds(&backup, told.old) {
         Ok(holds_old) => holds_old,
@@ -1336,6 +1349,42 @@ mod tests {
         assert_eq!(place.kept().len(), 1);
     }
 
+    /// Only an Overwrite is surely the whole text the user has: a save that
+    /// expects what is on the disk may be built on the damaged file.
+    #[test]
+    fn a_later_save_over_what_was_read_keeps_the_report() {
+        use crate::{SaveMode, load, save_replacing};
+        let place = Place::new();
+        place.save_with(broken).unwrap_err();
+        let known = load(&place.file).unwrap().fingerprint;
+        let to = Some(place.backups.as_path());
+        let mode = SaveMode::Expect(&known);
+        save_replacing(&place.file, "built on it", TextEncoding::Utf8, mode, to).unwrap();
+        assert_eq!(place.only().read_old().unwrap(), OLD);
+    }
+
+    /// The record cannot be marked: this process remembers.
+    #[test]
+    fn a_save_whose_record_cannot_be_marked_is_still_told_of() {
+        let place = Place::new();
+        let mut calls = 0;
+        place
+            .save_with(|file, _| {
+                calls += 1;
+                if calls == 1 {
+                    // A folder where the marked record would go.
+                    fs::create_dir(place.record().with_extension(FAILED)).unwrap();
+                }
+                overwrite(file, OLD)?;
+                Err(io::Error::other("EIO"))
+            })
+            .unwrap_err();
+        assert!(place.record().is_file());
+        let found = place.only();
+        assert_eq!(found.state, CutState::Incomplete);
+        assert_eq!(found.read_old().unwrap(), OLD);
+    }
+
     /// Two files of one name with the same old text, as in two windows: a
     /// record left behind for one never gets the backup of the other.
     #[test]
@@ -1435,7 +1484,10 @@ mod tests {
     fn a_wrong_record_leaves_the_backup() {
         let other = "0".repeat(32);
         let long = "0".repeat(33);
-        let cases: [(&str, String, usize); 7] = [
+        // Of the right length: only the characters are wrong.
+        let slash = format!("/{}", "0".repeat(31));
+        let letters = "g".repeat(32);
+        let cases: [(&str, String, usize); 9] = [
             // Rejected, so left as it is.
             ("backup", "folder ..".to_owned(), 2),
             (
@@ -1444,6 +1496,8 @@ mod tests {
                 2,
             ),
             ("backup", format!("folder {long}"), 2),
+            ("backup", format!("folder {slash}"), 2),
+            ("backup", format!("folder {letters}"), 2),
             ("backup", format!("folder {}", &other[1..]), 2),
             ("path", encode_path(Path::new("/tmp/..")), 2),
             // About a backup that is not there.
@@ -1456,8 +1510,22 @@ mod tests {
             place.crash(whole);
             let backup = place.backup();
             place.say(key, &value);
+            // Files where an unchecked token would lead, with the old bytes,
+            // so that they would be taken for the backup and removed.
+            let planted = value.strip_prefix("folder ").filter(|t| t.len() == 32);
+            let planted = planted.filter(|t| *t != other).map(|token| {
+                let at = recorded_name(&place.backups.join("a.txt"), token);
+                fs::create_dir_all(at.parent().unwrap()).unwrap();
+                fs::write(&at, OLD).unwrap();
+                at
+            });
             assert!(cut_saves(&place.backups).is_empty(), "{value}");
             assert_eq!(fs::read(&backup).unwrap(), OLD, "{value}");
+            let mut left = left;
+            if let Some(planted) = planted {
+                assert_eq!(fs::read(planted).unwrap(), OLD, "{value}");
+                left += 1;
+            }
             assert_eq!(place.kept().len(), left, "{value}");
         }
     }

@@ -575,8 +575,12 @@ pub fn save_replacing(
     })?;
     let document = Some(encoding);
     let meta = put(&target, existing.as_ref(), &bytes, backups, document).map_err(io_err)?;
-    // An earlier save that could not be undone matters no more.
-    cut::saved(&target);
+    // The user's whole text is on the disk: an earlier save that could not be
+    // undone matters no more. Not so for `Expect`, whose text may have been
+    // read from the damaged file.
+    if matches!(mode, SaveMode::Overwrite) {
+        cut::saved(&target);
+    }
     Ok(Written {
         fingerprint: Fingerprint::of(&bytes, &meta),
         before: existing.map(|(old, _)| old),
@@ -854,12 +858,32 @@ pub(crate) fn set_time(file: &fs::File, time: SystemTime) -> io::Result<()> {
     file.sync_all()
 }
 
+/// Give `write` the names a backup of `at` may get. With `token` that is the
+/// save's own, and the flag says it was taken. A file system whose names are
+/// shorter than usual refuses it: then the numbered names are tried, as for a
+/// save without a record.
+fn own_or_numbered(
+    at: &Path,
+    token: Option<&str>,
+    mut write: impl FnMut(&mut dyn Iterator<Item = PathBuf>) -> io::Result<PathBuf>,
+) -> io::Result<(PathBuf, bool)> {
+    if let Some(token) = token {
+        let own = backup_name(at, &format!("-{token}"));
+        match write(&mut std::iter::once(own)) {
+            Err(e) if e.kind() == io::ErrorKind::InvalidFilename => {}
+            result => return result.map(|name| (name, true)),
+        }
+    }
+    write(&mut backup_names(at)).map(|name| (name, false))
+}
+
 /// Write `old` to a new file in `backups`, or next to `target` when that is
 /// not possible. Only this user can read it. It never replaces a file: the
 /// backup of another save, going on or failed, may hold the only good copy.
 ///
 /// With `token`, for a save that is recorded, the name is this save's own,
-/// so that no record can later meet another save's backup. In `backups` its
+/// so that no record can later meet another save's backup (see
+/// [`own_or_numbered`]; a numbered name gets no record). In `backups` the
 /// folder is then not synced yet, as writing the record there does it; the
 /// flag says so.
 fn back_up(
@@ -869,30 +893,29 @@ fn back_up(
     backups: Option<&Path>,
     token: Option<&str>,
 ) -> io::Result<(PathBuf, bool)> {
-    let write = |dir: &Path, synced: bool| {
+    let write = |dir: &Path, sync_later: bool| {
         #[cfg(unix)]
-        let private = std::os::unix::fs::PermissionsExt::from_mode(0o600);
+        let private: fs::Permissions = std::os::unix::fs::PermissionsExt::from_mode(0o600);
         #[cfg(not(unix))]
         let private = meta.permissions();
         #[cfg(unix)]
         let _ = meta;
         let at = dir.join(target.file_name().unwrap_or_default());
-        let own = token.map(|token| backup_name(&at, &format!("-{token}")));
-        let numbered = token.is_none().then(|| backup_names(&at));
-        let names = own.into_iter().chain(numbered.into_iter().flatten());
-        let backup = write_new_unsynced(dir, old, Some(private), names)?;
-        if synced {
+        let (backup, own) = own_or_numbered(&at, token, |names| {
+            write_new_unsynced(dir, old, Some(private.clone()), names)
+        })?;
+        let unsynced = sync_later && own;
+        if !unsynced {
             sync_dir(dir);
         }
-        Ok::<_, io::Error>((backup, !synced))
+        Ok::<_, io::Error>((backup, unsynced))
     };
-    let first =
-        match backups.map(|dir| private_folder(dir).and_then(|()| write(dir, token.is_none()))) {
-            Some(Ok(backup)) => return Ok(backup),
-            Some(Err(e)) => Some(e),
-            None => None,
-        };
-    write(folder_of(target), true).map_err(|e| match first {
+    let first = match backups.map(|dir| private_folder(dir).and_then(|()| write(dir, true))) {
+        Some(Ok(backup)) => return Ok(backup),
+        Some(Err(e)) => Some(e),
+        None => None,
+    };
+    write(folder_of(target), false).map_err(|e| match first {
         // The disk with the backups is full, which can be helped.
         Some(f)
             if matches!(
@@ -981,7 +1004,8 @@ pub(crate) fn write_in_place_with(
         (backup, sums)
     });
     let (backup, unsynced) = backup?;
-    // Only now: a record never names a backup that is not written.
+    // Only now: a record never names a backup that is not written. It is not
+    // made for a numbered name either, which is not the token's.
     let record = match (recorded, &token, sums) {
         (Some((encoding, dir)), Some(token), Some([Some(before), Some(after)])) => {
             Record::make(dir, target, token, &backup, before, after, encoding).ok()
@@ -992,7 +1016,10 @@ pub(crate) fn write_in_place_with(
     if record.is_none() && unsynced {
         sync_dir(folder_of(&backup));
     }
-    // The backup stays if the record cannot be removed.
+    // The backup stays if the record cannot be removed. Neither removal is
+    // synced: every save has a token of its own, so in whatever order they
+    // reach the disk, a record that comes back finds its own backup or none,
+    // never another's, and the file it is about was synced before.
     let done = |record: Option<Record>| {
         if record.is_none_or(|record| record.remove().is_ok()) {
             let _ = fs::remove_file(&backup);
@@ -2161,6 +2188,39 @@ mod tests {
         }
         let left = fs::read_dir(root.join("data/backups")).unwrap().count();
         assert_eq!(left, 0);
+    }
+
+    /// A file system that takes only short names (eCryptfs and some shares)
+    /// refuses a save's own name for its backup: the numbered one it had
+    /// before is used instead.
+    #[test]
+    fn a_name_too_long_for_a_token_gets_a_numbered_one() {
+        let at = Path::new("dir").join("n".repeat(100));
+        let token = "0".repeat(32);
+        let short_only = |names: &mut dyn Iterator<Item = PathBuf>| {
+            let name = names.next().unwrap();
+            if name.file_name().unwrap().len() > 143 {
+                return Err(io::ErrorKind::InvalidFilename.into());
+            }
+            Ok(name)
+        };
+        let (name, own) = own_or_numbered(&at, Some(&token), short_only).unwrap();
+        assert_eq!((name, own), (backup_name(&at, ""), false));
+
+        let any = |names: &mut dyn Iterator<Item = PathBuf>| Ok(names.next().unwrap());
+        let (name, own) = own_or_numbered(&at, Some(&token), any).unwrap();
+        assert_eq!((name, own), (backup_name(&at, &format!("-{token}")), true));
+        let (name, own) = own_or_numbered(&at, None, any).unwrap();
+        assert_eq!((name, own), (backup_name(&at, ""), false));
+
+        // Any other error is not a reason to try again.
+        let mut tries = 0;
+        let full = |_: &mut dyn Iterator<Item = PathBuf>| -> io::Result<PathBuf> {
+            tries += 1;
+            Err(io::ErrorKind::StorageFull.into())
+        };
+        let e = own_or_numbered(&at, Some(&token), full).unwrap_err();
+        assert_eq!((e.kind(), tries), (io::ErrorKind::StorageFull, 1));
     }
 
     /// A file only its owner may read stays so when exported over.

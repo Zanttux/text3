@@ -151,8 +151,11 @@ Done: `cargo-deny` runs in the package workflow and publishing needs it (#1023).
   backup is removed only while it holds the recorded old length and hash, and only after the
   record. Nothing is removed before the saved file has been flushed to the disk. A save whose
   old text could not be written back is marked and always reported, as a later flush can
-  succeed though data was lost; only a later successful save by the same process, or the
-  user, removes that record. Without file locks or a writable folder there is no record and
+  succeed though data was lost; only a later successful Overwrite by the same process, or the
+  user, removes that record. If marking fails, only that process knows; a restart within the
+  same boot is not covered, nor is an app killed while the old text is being written back
+  after a sync error. A file system that refuses the token's name for its length gets the
+  numbered backup name and no record. Without file locks or a writable folder there is no record and
   the save goes on. Two machines sharing a recovery folder on a mount without working locks
   are not protected from each other. Windows writes no records in use, as it does not save in
   place. Left behind by a crash at an unlucky moment, and not cleared: a backup without a
