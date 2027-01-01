@@ -274,16 +274,6 @@ impl From<[u32; 4]> for Ink {
 }
 
 impl Ink {
-    /// This color where `coverage` of 255 is covered: [`tint`] for a texel
-    /// with the same number in every channel, as glyphs have.
-    #[inline]
-    fn covering(self, coverage: u32) -> Self {
-        Self {
-            rb: mul2(self.rb, coverage),
-            ag: mul2(self.ag, coverage),
-        }
-    }
-
     /// Lay it over a pixel.
     #[inline]
     fn over(self, dst: &mut u32) {
@@ -299,6 +289,47 @@ impl Ink {
 #[inline]
 fn over(dst: &mut u32, color: [u32; 4]) {
     Ink::from(color).over(dst);
+}
+
+/// Lay a row of texels, each times `color`, over as many pixels: what
+/// [`tint`] and [`over`] give, four pixels at a time. The loops over 16
+/// numbers of 16 bits become vector instructions on every processor.
+fn lay_row(pixels: &mut [u32], texels: &[Color32], color: [u32; 4]) {
+    /// [`mul`], which fits in 16 bits.
+    #[inline(always)]
+    fn mul16(a: [u16; 16], b: [u16; 16]) -> [u16; 16] {
+        std::array::from_fn(|i| {
+            let x = a[i] * b[i] + 128;
+            (x + (x >> 8)) >> 8
+        })
+    }
+    let n = pixels.len().min(texels.len());
+    let (pixels, rest) = pixels[..n].as_chunks_mut::<4>();
+    let (texels, rest_texels) = texels[..n].as_chunks::<4>();
+    // In a pixel's own order: blue, green, red and one unused.
+    let [r, g, b, a] = color.map(|c| c as u16);
+    let color16: [u16; 16] = std::array::from_fn(|i| [b, g, r, a][i % 4]);
+    for (p, t) in pixels.iter_mut().zip(texels) {
+        if *t == [Color32::TRANSPARENT; 4] {
+            continue;
+        }
+        let t = t.map(|t| t.to_array());
+        let t: [u16; 16] = std::array::from_fn(|i| u16::from(t[i / 4][[2, 1, 0, 3][i % 4]]));
+        let d = p.map(u32::to_le_bytes);
+        let d: [u16; 16] = std::array::from_fn(|i| u16::from(d[i / 4][i % 4]));
+        let src = mul16(t, color16);
+        let keep: [u16; 16] = std::array::from_fn(|i| 255 - src[i | 3]);
+        let kept = mul16(d, keep);
+        let out: [u8; 16] = std::array::from_fn(|i| (src[i] + kept[i]).min(255) as u8);
+        *p = std::array::from_fn(|i| {
+            u32::from_le_bytes([out[i * 4], out[i * 4 + 1], out[i * 4 + 2], 0])
+        });
+    }
+    for (p, t) in rest.iter_mut().zip(rest_texels) {
+        if *t != Color32::TRANSPARENT {
+            over(p, tint(*t, color));
+        }
+    }
 }
 
 #[inline]
@@ -479,19 +510,9 @@ fn rectangle(target: &mut Band<'_>, t: &Texture, min: Vertex, max: Vertex, clip:
             && (u as usize).saturating_add(cols) <= t.size[0]
             && (v as usize).saturating_add(rows) <= t.size[1]
         {
-            let ink = Ink::from(color);
             let texels = t.texels[v as usize * t.size[0] + u as usize..].chunks(t.size[0]);
             for (y, texels) in (y0..y1).zip(texels) {
-                for (p, texel) in target.span(y, x0, x1).iter_mut().zip(texels) {
-                    let [r, g, b, a] = texel.to_array();
-                    if r == a && g == a && b == a {
-                        if a != 0 {
-                            ink.covering(a.into()).over(p);
-                        }
-                    } else {
-                        over(p, tint(*texel, color));
-                    }
-                }
+                lay_row(target.span(y, x0, x1), texels, color);
             }
             return;
         }
@@ -738,6 +759,41 @@ mod tests {
         assert_eq!(pixels[0], 7);
     }
 
+    /// Four pixels at once give what one at a time gives.
+    #[test]
+    fn a_row_of_texels_is_laid_as_one_by_one() {
+        let mut x = 1u32;
+        let mut next = || {
+            x ^= x << 13;
+            x ^= x >> 17;
+            x ^= x << 5;
+            x
+        };
+        for round in 0..20_000 {
+            let n = next() as usize % 12;
+            let color = next().to_le_bytes().map(u32::from);
+            let texels: Vec<Color32> = (0..n)
+                .map(|_| {
+                    let [r, g, b, a] = next().to_le_bytes();
+                    match next() % 4 {
+                        0 => Color32::TRANSPARENT,
+                        // A glyph, a picture, a picture's opaque part.
+                        1 => Color32::from_rgba_premultiplied(a, a, a, a),
+                        2 => Color32::from_rgba_premultiplied(r, g, b, a),
+                        _ => Color32::from_rgba_premultiplied(r, g, b, 255),
+                    }
+                })
+                .collect();
+            let mut pixels: Vec<u32> = (0..n).map(|_| next() & 0x00ff_ffff).collect();
+            let mut want = pixels.clone();
+            for (p, t) in want.iter_mut().zip(&texels) {
+                over(p, tint(*t, color));
+            }
+            lay_row(&mut pixels, &texels, color);
+            assert_eq!(pixels, want, "round {round}: {texels:?} {color:?}");
+        }
+    }
+
     #[test]
     fn the_first_pixel_is_the_one_rounding_up_gives() {
         for v in [
@@ -841,13 +897,6 @@ mod tests {
                     (a + b).min(255) << 16 | (other + b).min(255)
                 );
                 let color = [a, other, 255 - a, 255 - other];
-                assert_eq!(
-                    Ink::from(color).covering(b),
-                    Ink::from(tint(
-                        Color32::from_rgba_premultiplied(b as u8, b as u8, b as u8, b as u8),
-                        color
-                    ))
-                );
                 let mut pixel = a << 16 | b << 8 | other;
                 over(&mut pixel, color);
                 let keep = other;
