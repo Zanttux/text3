@@ -1411,7 +1411,8 @@ impl Vim {
         }
         let (from, mut to) = (ctx.caret.min(to), ctx.caret.max(to));
         let mut linewise = false;
-        // Vim's rule for an exclusive motion that ends at a line's start:
+        // Vim's rule for an exclusive motion that ends at a line's start
+        // (its `:help exclusive`):
         // the line break before it stays. Whole lines when the start is in
         // its line's indent.
         if from < to && line_start(r, to) == to {

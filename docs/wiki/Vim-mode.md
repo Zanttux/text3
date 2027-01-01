@@ -57,8 +57,9 @@ The choice is saved. The editor then starts every tab in Normal mode.
 - **Search as a motion**: `d`, `c` and `y` take `/`, `?`, `n` or `N`,
   with a count (`d2/foo`), and act up to the match, as in Vim; a match
   at the start of a line keeps that line, and from the line's indent
-  takes whole lines. With `Esc` or no match nothing happens. `.` does
-  not repeat such a command.
+  takes whole lines. With `Esc` or no match nothing happens, and
+  leaving the search line by moving the caret or going to another pane
+  gives the command up. `.` does not repeat such a command.
 - **Command line**: `:` opens a one-line field named "Command line"
   above the status bar. `:w` saves, `:q` closes the tab (asking about
   unsaved changes like Close Tab does), `:wq` and `:x` save and close,

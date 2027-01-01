@@ -620,3 +620,166 @@ fn a_search_left_for_another_tab_drops_the_operator() {
     w.keys("x");
     assert_eq!(w.content(), "ne two");
 }
+
+impl Win {
+    fn click(&mut self, pos: egui::Pos2) {
+        let button = |pressed| egui::Event::PointerButton {
+            pos,
+            button: egui::PointerButton::Primary,
+            pressed,
+            modifiers: egui::Modifiers::NONE,
+        };
+        // Apart from the click before, or the two are a double click.
+        self.time += 1.0;
+        self.frame(vec![egui::Event::PointerMoved(pos)]);
+        self.frame(vec![button(true)]);
+        self.frame(vec![button(false)]);
+        self.frame(Vec::new());
+        self.frame(Vec::new());
+    }
+
+    /// Click below the text of the pane in `slot`: its caret goes to the end.
+    fn click_text(&mut self, slot: usize) {
+        let id = self.shell.ws.active().id;
+        let widget = self.shell.slot_view(slot, id).widget_id.unwrap();
+        let rect = self.ctx.read_response(widget).unwrap().rect;
+        self.click(egui::pos2(rect.center().x, rect.bottom() - 20.0));
+    }
+
+    /// Click the search prompt's field, wherever it is drawn.
+    fn click_prompt(&mut self) {
+        self.time += 0.05;
+        let input = egui::RawInput {
+            screen_rect: Some(egui::Rect::from_min_size(
+                egui::Pos2::ZERO,
+                egui::vec2(1000.0, 600.0),
+            )),
+            time: Some(self.time),
+            ..Default::default()
+        };
+        let (shell, frame) = (&mut self.shell, &mut self.frame);
+        let mut out = self
+            .ctx
+            .run_ui(input, |ui| eframe::App::ui(shell, ui, frame));
+        out.textures_delta.clear();
+        let bounds = out.platform_output.accesskit_update.and_then(|u| {
+            u.nodes
+                .into_iter()
+                .find(|(_, n)| n.label() == Some("Search"))
+                .and_then(|(_, n)| n.bounds())
+        });
+        // The prompt may be gone, as it should when its operator is.
+        if let Some(b) = bounds {
+            self.click(egui::pos2(b.x0 as f32 + 5.0, (b.y0 + b.y1) as f32 / 2.0));
+        }
+    }
+
+    fn enter(&mut self) {
+        self.frame(vec![key(egui::Key::Enter)]);
+        self.frame(Vec::new());
+    }
+
+    fn slot(&self) -> usize {
+        self.shell.split.as_ref().map_or(0, |s| s.focused().slot)
+    }
+
+    /// `d/TAR`, not yet accepted.
+    fn open_delete(&mut self, pattern: &str) {
+        self.keys("d");
+        self.type_char('/');
+        self.frame(Vec::new());
+        self.keys(pattern);
+    }
+}
+
+const PANES: &str = "aaa\nbbb\nccc\nTARGET x";
+
+/// An operator waiting in one pane is not for a search opened in another.
+#[test]
+fn an_operator_of_one_pane_is_not_used_by_another_panes_search() {
+    let mut w = Win::with_text(PANES);
+    w.shell.split_pane(Direction::Right);
+    for _ in 0..3 {
+        w.frame(Vec::new());
+    }
+    assert_eq!(w.slot(), 0);
+    w.keys("d");
+    w.type_char('/');
+    w.frame(Vec::new());
+    w.click_text(1);
+    assert_eq!(w.slot(), 1);
+    w.keys("gg");
+    w.open_plain("TAR");
+    w.click_text(0);
+    assert_eq!(w.slot(), 0);
+    w.click_prompt();
+    w.enter();
+    assert_eq!(w.content(), PANES);
+    assert_eq!(w.pending(), "");
+}
+
+/// The other pane and back again, with nothing else done there.
+#[test]
+fn leaving_the_pane_drops_the_operator() {
+    let mut w = Win::with_text(PANES);
+    w.shell.split_pane(Direction::Right);
+    for _ in 0..3 {
+        w.frame(Vec::new());
+    }
+    w.open_delete("TAR");
+    w.click_text(1);
+    assert_eq!(w.pending(), "");
+    w.click_text(0);
+    w.click_prompt();
+    w.enter();
+    assert_eq!(w.content(), PANES);
+}
+
+#[test]
+fn clicking_elsewhere_in_the_text_drops_the_operator() {
+    let mut w = Win::with_text(PANES);
+    w.open_delete("TAR");
+    w.click_text(0);
+    let moved = w.caret();
+    assert_eq!(w.pending(), "", "the status bar's `d` goes too");
+    w.click_prompt();
+    w.enter();
+    assert_eq!(w.content(), PANES);
+    assert_eq!(w.caret(), moved);
+}
+
+/// Find's field is shared: the operator goes by what its prompt says.
+#[test]
+fn an_operator_searches_for_what_its_own_prompt_says() {
+    let mut w = Win::with_text("one two three");
+    w.open_delete("two");
+    w.shell.find.query.pattern = "three".into();
+    w.frame(Vec::new());
+    w.enter();
+    assert_eq!(w.content(), "two three");
+}
+
+#[test]
+fn a_text_changed_under_the_prompt_drops_the_operator_and_goes_back() {
+    let mut w = Win::with_text("one two three");
+    w.open_delete("two");
+    let at = w.caret();
+    // As a reload that keeps the caret would.
+    w.shell.editor_mut().replace_range(13..13, "!");
+    w.shell.editor_mut().set_selection(at, at);
+    w.frame(Vec::new());
+    w.frame(Vec::new());
+    w.enter();
+    assert_eq!(w.content(), "one two three!");
+    assert_eq!(w.caret(), 0);
+    assert_eq!(w.pending(), "");
+}
+
+impl Win {
+    /// `/pattern`, not yet accepted.
+    fn open_plain(&mut self, pattern: &str) {
+        self.type_char('/');
+        self.frame(Vec::new());
+        self.keys(pattern);
+    }
+}
