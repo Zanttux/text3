@@ -138,8 +138,7 @@ impl Shell {
         #[allow(unused_mut)]
         let mut dialog = rfd::FileDialog::new();
         // Above the window and modal to it (#1238): a dialog of its own
-        // could end up behind it, and a click on the window, which does
-        // not answer meanwhile, had the desktop offer to force it to quit.
+        // could end up behind it.
         #[cfg(target_os = "linux")]
         if let Some(window) = self.file_dialog_parent.as_ref().and_then(|w| w.upgrade()) {
             dialog = dialog.set_parent(&*window);
