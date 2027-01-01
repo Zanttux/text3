@@ -1,5 +1,5 @@
 use std::fs;
-use std::io::{self, Seek, Write};
+use std::io::{self, Read, Seek, Write};
 use std::path::{Path, PathBuf};
 use std::time::SystemTime;
 
@@ -531,17 +531,18 @@ pub fn save_replacing(
         source,
     };
     let target = resolve_symlink(path).map_err(io_err)?;
-    let existing = match fs::read(&target) {
-        Ok(bytes) => Some(bytes),
+    let existing = match read_same(&target) {
+        Ok(read) => Some(read),
         Err(e) if e.kind() == io::ErrorKind::NotFound => None,
         Err(e) => return Err(io_err(e)),
     };
     let conflict = match (mode, &existing) {
         (SaveMode::Overwrite, _) | (SaveMode::CreateNew, None) => false,
         (SaveMode::CreateNew, Some(_)) | (SaveMode::Expect(_), None) => true,
-        (SaveMode::Expect(expected), Some(bytes)) => {
-            let meta = fs::metadata(&target).map_err(io_err)?;
-            Fingerprint::of(bytes, &meta) != *expected
+        // The same bytes with another time are no conflict: a failed save
+        // in place cannot always put the time back.
+        (SaveMode::Expect(expected), Some((bytes, meta))) => {
+            !Fingerprint::of(bytes, meta).same_content(expected)
         }
     };
     if conflict {
@@ -550,7 +551,7 @@ pub fn save_replacing(
         });
     }
 
-    if let Some(meta) = existing.as_ref().and(fs::metadata(&target).ok())
+    if let Some((_, meta)) = &existing
         && meta.permissions().readonly()
     {
         return Err(SaveError::ReadOnly {
@@ -566,38 +567,32 @@ pub fn save_replacing(
     // names would still show the old contents: overwrite it in place,
     // behind a backup copy of the old contents.
     let meta = match &existing {
-        Some(old) => {
-            let meta = fs::metadata(&target).map_err(io_err)?;
-            if hard_link_count(&target) > 1 {
-                write_in_place(&target, old, &bytes, &meta)
-            } else {
-                write_over(&target, old, &bytes, &meta, |new| keep_owner(new, &meta))
-            }
-        }
+        Some((old, meta)) if hard_links(meta) > 1 => write_in_place(&target, old, &bytes, meta),
+        Some((old, meta)) => write_over(&target, old, &bytes, meta, |new| keep_owner(new, meta)),
         None => write_atomic(&target, &bytes, None),
     }
     .map_err(io_err)?;
     Ok(Written {
         fingerprint: Fingerprint::of(&bytes, &meta),
-        before: existing,
+        before: existing.map(|(old, _)| old),
         after: bytes,
     })
 }
 
 #[cfg(unix)]
-fn hard_link_count(path: &Path) -> u64 {
-    use std::os::unix::fs::MetadataExt;
-    fs::metadata(path).map_or(1, |m| m.nlink())
+fn hard_links(meta: &fs::Metadata) -> u64 {
+    std::os::unix::fs::MetadataExt::nlink(meta)
 }
 
 /// Hard-link counts are not available on stable Rust elsewhere; those
 /// platforms keep the atomic rename.
 #[cfg(not(unix))]
-fn hard_link_count(_: &Path) -> u64 {
+fn hard_links(_: &fs::Metadata) -> u64 {
     1
 }
 
-/// Give `new` the owner and group of the file it replaces (#1235).
+/// Give `new` the owner and group of the file it replaces (#1235). A group
+/// that cannot be kept is let go when it makes no difference.
 #[cfg(unix)]
 fn keep_owner(new: &fs::File, old: &fs::Metadata) -> io::Result<()> {
     use std::os::unix::fs::{MetadataExt, fchown};
@@ -607,7 +602,17 @@ fn keep_owner(new: &fs::File, old: &fs::Metadata) -> io::Result<()> {
     if uid.is_none() && gid.is_none() {
         return Ok(());
     }
-    fchown(new, uid, gid)
+    match fchown(new, uid, gid) {
+        Err(_) if uid.is_none() && !group_matters(old.mode()) => Ok(()),
+        result => result,
+    }
+}
+
+/// Whether the group of a file with `mode` may do something else with it
+/// than everybody else, or programs run with that group.
+#[cfg(unix)]
+fn group_matters(mode: u32) -> bool {
+    (mode >> 3) & 0o7 != mode & 0o7 || mode & 0o2000 != 0
 }
 
 #[cfg(not(unix))]
@@ -634,20 +639,55 @@ fn write_over(
     tmp.replace(target, bytes, Some(meta.permissions()))
 }
 
-/// Open `target` for writing, if it is still the file `meta` is about: in a
-/// shared folder another user can put a link to something else there.
-fn open_same(target: &Path, meta: &fs::Metadata) -> io::Result<fs::File> {
-    let file = fs::OpenOptions::new().write(true).open(target)?;
+/// Check that `file` was opened at `target` itself, not through a link put
+/// there after the links were followed: in a shared folder another user can
+/// do that at any time. Returns the file's metadata.
+fn same_file(target: &Path, file: &fs::File) -> io::Result<fs::Metadata> {
+    let meta = file.metadata()?;
     #[cfg(unix)]
-    {
-        use std::os::unix::fs::MetadataExt;
-        let now = file.metadata()?;
-        if (now.dev(), now.ino()) != (meta.dev(), meta.ino()) {
-            return Err(io::Error::other("the file was replaced during the save"));
-        }
+    if !is_same(&meta, &fs::symlink_metadata(target)?) {
+        return Err(replaced());
     }
     #[cfg(not(unix))]
-    let _ = meta;
+    let _ = target;
+    Ok(meta)
+}
+
+#[cfg(unix)]
+fn is_same(a: &fs::Metadata, b: &fs::Metadata) -> bool {
+    use std::os::unix::fs::MetadataExt;
+    (a.dev(), a.ino()) == (b.dev(), b.ino())
+}
+
+#[cfg(unix)]
+fn replaced() -> io::Error {
+    io::Error::other("the file was replaced during the save")
+}
+
+/// The contents and metadata of one and the same file, `target`.
+fn read_same(target: &Path) -> io::Result<(Vec<u8>, fs::Metadata)> {
+    let mut file = fs::File::open(target)?;
+    let meta = same_file(target, &file)?;
+    let mut bytes = Vec::new();
+    file.read_to_end(&mut bytes)?;
+    Ok((bytes, meta))
+}
+
+/// Open `target` for writing, if it is still the file `meta` is about.
+fn open_same(target: &Path, meta: &fs::Metadata) -> io::Result<fs::File> {
+    // Before opening too: that would wait forever on a named pipe.
+    #[cfg(unix)]
+    if !is_same(meta, &fs::symlink_metadata(target)?) {
+        return Err(replaced());
+    }
+    let file = fs::OpenOptions::new().write(true).open(target)?;
+    let now = same_file(target, &file)?;
+    #[cfg(unix)]
+    if !is_same(meta, &now) {
+        return Err(replaced());
+    }
+    #[cfg(not(unix))]
+    let _ = (meta, now);
     Ok(file)
 }
 
@@ -659,71 +699,98 @@ fn folder_of(target: &Path) -> &Path {
         .unwrap_or(Path::new("."))
 }
 
+/// Names for a backup of `target` next to it, a long one cut so that it
+/// stays within the usual 255 bytes.
+fn backup_names(target: &Path) -> impl Iterator<Item = PathBuf> {
+    let name = target.file_name().unwrap_or_default().to_string_lossy();
+    let fits = |&(at, c): &(usize, char)| at + c.len_utf8() <= 200;
+    let name: String = name
+        .char_indices()
+        .take_while(fits)
+        .map(|(_, c)| c)
+        .collect();
+    let target = target.to_owned();
+    (0..100).map(move |i| {
+        let suffix = if i == 0 {
+            String::new()
+        } else {
+            format!("-{i}")
+        };
+        target.with_file_name(format!(".{name}.text3-backup{suffix}"))
+    })
+}
+
+/// Make `data` all that `file` holds, on the disk.
+fn overwrite(mut file: &fs::File, data: &[u8]) -> io::Result<()> {
+    file.set_len(0)?;
+    file.rewind()?;
+    file.write_all(data)?;
+    file.sync_all()
+}
+
+fn set_time(file: &fs::File, time: SystemTime) -> io::Result<()> {
+    file.set_modified(time)?;
+    file.sync_all()
+}
+
 /// Overwrite `target` in place (same inode), after writing `old` to a
 /// backup next to it that only this user can read. Nothing is written when
 /// `target` may not be. The backup is removed on success. If the overwrite
-/// fails (e.g. the disk is full), the old contents and modification time
-/// are written back in place, so the file is unchanged, the backup is
-/// removed and the error keeps its kind. Only if that restore fails too
-/// does the backup stay; the error then names it and is no longer
-/// reported as e.g. disk-full, since the file is not unchanged.
+/// fails (e.g. the disk is full), the old contents are written back in
+/// place, so the file is unchanged, the backup is removed and the error
+/// keeps its kind. Only if that restore fails too does the backup stay; the
+/// error then names it and is no longer reported as e.g. disk-full, since
+/// the file is not unchanged. After a crash or power loss during the
+/// overwrite the backup stays as well, and nothing tells of it.
 fn write_in_place(
     target: &Path,
     old: &[u8],
     bytes: &[u8],
     meta: &fs::Metadata,
 ) -> io::Result<fs::Metadata> {
+    write_in_place_with(target, old, bytes, meta, overwrite, set_time)
+}
+
+/// [`write_in_place`], with what writes the file and sets its time, which
+/// tests let fail.
+fn write_in_place_with(
+    target: &Path,
+    old: &[u8],
+    bytes: &[u8],
+    meta: &fs::Metadata,
+    mut write: impl FnMut(&fs::File, &[u8]) -> io::Result<()>,
+    set_time: impl Fn(&fs::File, SystemTime) -> io::Result<()>,
+) -> io::Result<fs::Metadata> {
     let file = open_same(target, meta)?;
-    let name = target
-        .file_name()
-        .map(|n| n.to_string_lossy().into_owned())
-        .unwrap_or_default();
-    // Never replace an existing file (e.g. the backup of an earlier failed
-    // save, which may hold the only good copy).
-    let backup = (0..100)
-        .map(|i| {
-            let suffix = if i == 0 {
-                String::new()
-            } else {
-                format!("-{i}")
-            };
-            target.with_file_name(format!(".{name}.text3-backup{suffix}"))
-        })
-        .find(|p| fs::symlink_metadata(p).is_err())
-        .ok_or_else(|| io::Error::new(io::ErrorKind::AlreadyExists, "too many backups"))?;
-    let modified = meta.modified().ok();
-    TempFile::create_in(folder_of(target), true)?.replace(&backup, old, None)?;
-    let overwrite = |data: &[u8]| -> io::Result<()> {
-        file.set_len(0)?;
-        (&file).rewind()?;
-        (&file).write_all(data)?;
-        file.sync_all()
-    };
-    match overwrite(bytes).and_then(|()| file.metadata()) {
+    #[cfg(unix)]
+    let private = std::os::unix::fs::PermissionsExt::from_mode(0o600);
+    #[cfg(not(unix))]
+    let private = meta.permissions();
+    // Never replaces a file: the backup of another save, going on or
+    // failed, may hold the only good copy.
+    let names = backup_names(target);
+    let backup = write_new(folder_of(target), old, Some(private), names)?;
+    match write(&file, bytes).and_then(|()| file.metadata()) {
         Ok(meta) => {
             let _ = fs::remove_file(&backup);
             Ok(meta)
         }
-        Err(e) => {
-            // Truncating freed the old contents' space, so they fit again.
-            // Restoring the time too keeps the editor's fingerprint valid.
-            let restored = overwrite(old).and_then(|()| {
-                if let Some(t) = modified {
-                    file.set_modified(t)?;
+        // Truncating freed the old contents' space, so they fit again.
+        Err(e) => match write(&file, old) {
+            Ok(()) => {
+                // Only the file's owner can set its time; the same contents
+                // with another time are still the file that was opened.
+                if let Ok(time) = meta.modified() {
+                    let _ = set_time(&file, time);
                 }
-                file.sync_all()
-            });
-            match restored {
-                Ok(()) => {
-                    let _ = fs::remove_file(&backup);
-                    Err(e)
-                }
-                Err(_) => Err(io::Error::other(format!(
-                    "{e}; the file may be incomplete and its previous contents are in {}",
-                    backup.display()
-                ))),
+                let _ = fs::remove_file(&backup);
+                Err(e)
             }
-        }
+            Err(_) => Err(io::Error::other(format!(
+                "{e}; the file may be incomplete and its previous contents are in {}",
+                backup.display()
+            ))),
+        },
     }
 }
 
@@ -1321,7 +1388,10 @@ mod tests {
             eprintln!("skipped: this user has one group");
             return;
         };
-        chown(&path, None, Some(group)).unwrap();
+        if let Err(e) = chown(&path, None, Some(group)) {
+            eprintln!("skipped: group {group}: {e}");
+            return;
+        }
         fs::set_permissions(&path, fs::Permissions::from_mode(0o660)).unwrap();
         let before = fs::metadata(&path).unwrap();
         save(&path, "new", TextEncoding::Utf8, SaveMode::Overwrite).unwrap();
@@ -1392,5 +1462,119 @@ mod tests {
         assert_eq!(fs::read(&mine).unwrap(), b"mine");
         assert_eq!(fs::read(d.path().join("moved")).unwrap(), b"old");
         assert_eq!(fs::read_dir(d.path()).unwrap().count(), 3, "nothing left");
+    }
+
+    /// A real refusal: only root can give a file to root.
+    #[cfg(unix)]
+    #[test]
+    fn a_file_cannot_be_given_to_another_user() {
+        use std::os::unix::fs::MetadataExt;
+        let d = tempfile::tempdir().unwrap();
+        let root = fs::metadata("/").unwrap();
+        let new = fs::File::create(d.path().join("new")).unwrap();
+        let own = new.metadata().unwrap();
+        keep_owner(&new, &own).unwrap();
+        if own.uid() == root.uid() {
+            eprintln!("skipped: run as the owner of /");
+            return;
+        }
+        assert!(keep_owner(&new, &root).is_err());
+        assert_eq!(new.metadata().unwrap().uid(), own.uid());
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn a_group_matters_when_it_may_do_more_or_less_than_others() {
+        for (mode, matters) in [
+            (0o644, false),
+            (0o600, false),
+            (0o755, false),
+            (0o666, false),
+            (0o4755, false),
+            (0o640, true),
+            (0o664, true),
+            (0o604, true),
+            (0o2755, true),
+        ] {
+            assert_eq!(group_matters(mode), matters, "{mode:o}");
+        }
+    }
+
+    /// The disk fills during an in-place write of another user's file, whose
+    /// time only they can set: the old text is back, the error is still
+    /// "disk full", no backup stays, and the next save is no conflict.
+    #[test]
+    fn a_failed_write_in_place_is_undone_though_the_time_cannot_be_set() {
+        let d = tempfile::tempdir().unwrap();
+        let path = d.path().join("theirs.txt");
+        fs::write(&path, "old").unwrap();
+        let long_ago = SystemTime::UNIX_EPOCH + std::time::Duration::from_secs(1_000_000_000);
+        let file = fs::OpenOptions::new().write(true).open(&path).unwrap();
+        file.set_modified(long_ago).unwrap();
+        drop(file);
+        let meta = fs::metadata(&path).unwrap();
+        let known = Fingerprint::of(b"old", &meta);
+        let mut writes = 0;
+        let full = |file: &fs::File, data: &[u8]| {
+            writes += 1;
+            if writes == 1 {
+                overwrite(file, &data[..1])?;
+                return Err(io::ErrorKind::StorageFull.into());
+            }
+            overwrite(file, data)
+        };
+        let not_mine = |_: &fs::File, _| Err(io::ErrorKind::PermissionDenied.into());
+        let e = write_in_place_with(&path, b"old", b"new", &meta, full, not_mine).unwrap_err();
+        assert_eq!(e.kind(), io::ErrorKind::StorageFull);
+        assert_eq!(fs::read(&path).unwrap(), b"old");
+        assert_eq!(fs::read_dir(d.path()).unwrap().count(), 1, "nothing left");
+        assert_ne!(fs::metadata(&path).unwrap().modified().unwrap(), long_ago);
+        save(&path, "next", TextEncoding::Utf8, SaveMode::Expect(&known)).unwrap();
+        assert_eq!(fs::read(&path).unwrap(), b"next");
+    }
+
+    /// When the old text cannot be written back either, the error names a
+    /// backup that holds it, which nobody else can read. Another backup
+    /// that is there stays as it is, and a long name is no problem.
+    #[test]
+    fn the_backup_stays_when_the_old_text_cannot_be_written_back() {
+        let d = tempfile::tempdir().unwrap();
+        let name = format!("{}ä.txt", "x".repeat(240));
+        let path = d.path().join(&name);
+        fs::write(&path, "old").unwrap();
+        let meta = fs::metadata(&path).unwrap();
+        let other = backup_names(&path).next().unwrap();
+        fs::write(&other, "the only copy of something").unwrap();
+        let broken = |file: &fs::File, _: &[u8]| {
+            file.set_len(0)?;
+            Err(io::Error::other("broken disk"))
+        };
+        let e = write_in_place_with(&path, b"old", b"new", &meta, broken, set_time).unwrap_err();
+        let backup = backup_names(&path).nth(1).unwrap();
+        assert!(e.to_string().contains(&*backup.to_string_lossy()), "{e}");
+        assert_eq!(fs::read(&backup).unwrap(), b"old");
+        assert_eq!(fs::read(&other).unwrap(), b"the only copy of something");
+        #[cfg(unix)]
+        {
+            use std::os::unix::fs::PermissionsExt;
+            let mode = fs::metadata(&backup).unwrap().permissions().mode();
+            assert_eq!(mode & 0o777, 0o600);
+        }
+    }
+
+    /// What was read and the metadata are of one file, never of a link that
+    /// took its place.
+    #[cfg(unix)]
+    #[test]
+    fn a_link_in_the_files_place_is_not_read_for_a_save() {
+        let d = tempfile::tempdir().unwrap();
+        let (mine, link) = (d.path().join("mine"), d.path().join("link"));
+        fs::write(&mine, "mine").unwrap();
+        std::os::unix::fs::symlink(&mine, &link).unwrap();
+        let (bytes, meta) = read_same(&mine).unwrap();
+        assert_eq!((bytes.as_slice(), meta.len()), (&b"mine"[..], 4));
+        assert!(read_same(&link).is_err());
+        let gone = read_same(&d.path().join("gone")).unwrap_err();
+        assert_eq!(gone.kind(), io::ErrorKind::NotFound);
     }
 }
