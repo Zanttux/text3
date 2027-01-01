@@ -43,6 +43,8 @@ unsafe extern "C" {
     fn filesec_free(security: *mut c_void);
     fn filesec_set_property(security: *mut c_void, property: c_uint, value: *const c_void)
     -> c_int;
+    fn acl_size(acl: *mut c_void) -> isize;
+    fn acl_copy_ext_native(buffer: *mut c_void, acl: *mut c_void, size: isize) -> isize;
     fn openx_np(path: *const c_char, flags: c_int, security: *mut c_void) -> c_int;
 }
 
@@ -113,6 +115,29 @@ impl Acl {
         NonNull::new(acl)
             .map(Self)
             .ok_or_else(io::Error::last_os_error)
+    }
+
+    /// Whether both have the same entries in the same order: who, allowed or
+    /// denied what, and the flags, `inherited` among them. `false` when
+    /// that cannot be told.
+    pub fn same_as(&self, other: &Self) -> bool {
+        matches!((self.bytes(), other.bytes()), (Ok(a), Ok(b)) if a == b)
+    }
+
+    /// The list in the system's binary form.
+    fn bytes(&self) -> io::Result<Vec<u8>> {
+        // SAFETY: a live list.
+        #[allow(unsafe_code)]
+        let size = unsafe { acl_size(self.0.as_ptr()) };
+        let len = usize::try_from(size).map_err(|_| io::Error::last_os_error())?;
+        let mut bytes = vec![0u8; len];
+        // SAFETY: the buffer has the `size` bytes the call may write.
+        #[allow(unsafe_code)]
+        let written =
+            unsafe { acl_copy_ext_native(bytes.as_mut_ptr().cast(), self.0.as_ptr(), size) };
+        let written = usize::try_from(written).map_err(|_| io::Error::last_os_error())?;
+        bytes.truncate(written);
+        Ok(bytes)
     }
 
     /// Make this the list of `file`, replacing what it has.
@@ -199,12 +224,19 @@ pub fn create_private(path: &Path) -> io::Result<File> {
     let path = c_path(path)?;
     let security = Private::new()?;
     let flags = libc::O_WRONLY | libc::O_CREAT | libc::O_EXCL | libc::O_CLOEXEC;
-    // SAFETY: a NUL-terminated path and a live `filesec_t`.
-    #[allow(unsafe_code)]
-    let fd = unsafe { openx_np(path.as_ptr(), flags, security.0.as_ptr()) };
-    if fd < 0 {
-        return Err(io::Error::last_os_error());
-    }
+    // Again when a signal interrupts it, as `std` opens.
+    let fd = loop {
+        // SAFETY: a NUL-terminated path and a live `filesec_t`.
+        #[allow(unsafe_code)]
+        let fd = unsafe { openx_np(path.as_ptr(), flags, security.0.as_ptr()) };
+        if fd >= 0 {
+            break fd;
+        }
+        let error = io::Error::last_os_error();
+        if error.kind() != io::ErrorKind::Interrupted {
+            return Err(error);
+        }
+    };
     // SAFETY: a descriptor just opened that nothing else owns.
     #[allow(unsafe_code)]
     let file = unsafe { File::from_raw_fd(fd) };

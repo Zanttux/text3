@@ -97,6 +97,15 @@ impl Kept {
         }
     }
 
+    /// Also give the new file `list`.
+    #[cfg(target_os = "macos")]
+    pub(crate) fn with_list(self, list: Option<text3_macacl::Acl>) -> Self {
+        Self {
+            mac_list: list,
+            ..self
+        }
+    }
+
     /// Whether there is an access control list, which makes the group of the
     /// file matter whatever the mode says.
     pub(crate) fn has_list(&self) -> bool {
@@ -118,7 +127,7 @@ impl Kept {
         // the file to anyone.
         #[cfg(target_os = "macos")]
         if let Some(list) = &self.mac_list {
-            list.set(new)?;
+            set_list(list, new)?;
         }
         Ok(permissions)
     }
@@ -206,6 +215,19 @@ impl Kept {
         Ok(std::os::unix::fs::PermissionsExt::from_mode(bits | special))
     }
 }
+
+#[cfg(target_os = "macos")]
+pub(crate) fn set_list(list: &text3_macacl::Acl, new: &fs::File) -> io::Result<()> {
+    #[cfg(test)]
+    if FAIL_LIST_SET.get() {
+        return Err(io::ErrorKind::Unsupported.into());
+    }
+    list.set(new)
+}
+
+// Tests: setting a macOS list fails on this thread.
+#[cfg(all(test, target_os = "macos"))]
+thread_local!(static FAIL_LIST_SET: std::cell::Cell<bool> = const { std::cell::Cell::new(false) });
 
 /// Whether the attribute `name` goes to a file that replaces another.
 ///
@@ -1233,5 +1255,195 @@ mod mac_lists {
         export(&path, b"exported", None).unwrap();
         assert_eq!(fs::read(&path).unwrap(), b"exported");
         assert_eq!((mode(&path), list(&path)), (0o600, Vec::new()));
+    }
+
+    /// What a team folder hands on to its files.
+    const TEAM: &str = "everyone allow read,write,delete,file_inherit";
+
+    fn team() -> Dir {
+        let dir = Dir::new();
+        chmod(&["+a", TEAM], dir.path());
+        dir
+    }
+
+    /// As a recipe save and a settings import write.
+    fn replace(path: &Path) {
+        let mode = fs::metadata(path).unwrap().permissions();
+        let mode = crate::replacement_permissions(path, mode);
+        crate::write_atomic(path, b"exported", Some(mode)).unwrap();
+    }
+
+    fn export_over(path: &Path) {
+        export(path, b"exported", None).unwrap();
+    }
+
+    /// Colleagues keep their rights when the folder gives the new file just
+    /// what the old one had.
+    #[test]
+    fn an_export_keeps_the_list_the_folder_hands_on() {
+        for write in [export_over, replace] {
+            let dir = team();
+            let path = dir.file("f", 0o660, &[]);
+            let entries = list(&path);
+            assert_eq!(entries.len(), 1, "{entries:?}");
+            write(&path);
+            assert_eq!(fs::read(&path).unwrap(), b"exported");
+            assert_eq!((mode(&path), list(&path)), (0o660, entries));
+            assert_eq!(dir.names(), ["f"], "nothing left");
+        }
+    }
+
+    #[test]
+    fn an_export_over_another_list_leaves_the_file_to_its_owner() {
+        let other: [&[&[&str]]; 3] = [
+            // Another list altogether.
+            &[&["-N"], &["+a", "everyone allow read"]],
+            // The same entry, but not an inherited one.
+            &[&["-N"], &["+a", "everyone allow read,write,delete"]],
+            // One of the owner's on top of the inherited one.
+            &[&["+a", "everyone deny execute"]],
+        ];
+        for changes in other {
+            for write in [export_over, replace] {
+                let dir = team();
+                let path = dir.file("f", 0o660, &[]);
+                for change in changes {
+                    chmod(change, &path);
+                }
+                write(&path);
+                assert_eq!(fs::read(&path).unwrap(), b"exported");
+                assert_eq!((mode(&path), list(&path)), (0o600, Vec::new()));
+            }
+        }
+    }
+
+    /// A list that denies reading it hides the mode too.
+    #[test]
+    fn a_file_that_cannot_be_asked_about_is_taken_to_be_private() {
+        let dir = Dir::new();
+        let path = dir.file("f", 0o600, &["everyone deny readsecurity"]);
+        assert!(fs::metadata(&path).is_err());
+        export_over(&path);
+        assert_eq!(fs::read(&path).unwrap(), b"exported");
+        assert_eq!(mode(&path), 0o600);
+    }
+
+    #[test]
+    fn a_list_that_cannot_be_set_leads_to_a_save_in_place() {
+        let dir = Dir::new();
+        let path = dir.file("f", 0o640, &["everyone allow read"]);
+        let (before, entries) = (ino(&path), list(&path));
+        FAIL_LIST_SET.set(true);
+        let saved = save(&path, "new", TextEncoding::Utf8, SaveMode::Overwrite);
+        FAIL_LIST_SET.set(false);
+        saved.unwrap();
+        assert_eq!(fs::read(&path).unwrap(), b"new");
+        assert_eq!((ino(&path), list(&path)), (before, entries));
+        assert_eq!(dir.names(), ["f"]);
+    }
+
+    fn without_private_files<T>(run: impl FnOnce() -> T) -> T {
+        crate::file::FAIL_PRIVATE_CREATE.set(true);
+        let result = run();
+        crate::file::FAIL_PRIVATE_CREATE.set(false);
+        result
+    }
+
+    /// Where no file can be made without the folder's list: an ordinary one
+    /// that got nothing will do, one that got the list is not written.
+    #[test]
+    fn a_folder_whose_list_cannot_be_kept_out_leads_to_a_save_in_place() {
+        // A list that passes nothing on to files.
+        let dir = Dir::new();
+        chmod(&["+a", "everyone deny delete"], dir.path());
+        let path = dir.file("f", 0o640, &[]);
+        let before = ino(&path);
+        without_private_files(|| save(&path, "new", TextEncoding::Utf8, SaveMode::Overwrite))
+            .unwrap();
+        assert_ne!(ino(&path), before, "replaced");
+        assert_eq!(dir.names(), ["f"]);
+
+        let dir = team();
+        let path = dir.file("f", 0o640, &[]);
+        chmod(&["-N"], &path);
+        let before = ino(&path);
+        // Without backups there is no way in: the system's own error.
+        let refused =
+            without_private_files(|| save(&path, "new", TextEncoding::Utf8, SaveMode::Overwrite));
+        let Err(crate::SaveError::Io { source, .. }) = refused else {
+            panic!("{refused:?}");
+        };
+        assert_eq!(source.kind(), io::ErrorKind::Unsupported);
+        assert_eq!(fs::read(&path).unwrap(), b"old");
+        assert_eq!(dir.names(), ["f"]);
+        let backups = tempfile::tempdir().unwrap();
+        without_private_files(|| {
+            save_replacing(
+                &path,
+                "new",
+                TextEncoding::Utf8,
+                SaveMode::Overwrite,
+                Some(backups.path()),
+            )
+        })
+        .unwrap();
+        assert_eq!(fs::read(&path).unwrap(), b"new");
+        assert_eq!((ino(&path), list(&path)), (before, Vec::new()), "in place");
+        without_private_files(|| export(&path, b"exported", Some(backups.path()))).unwrap();
+        assert_eq!(fs::read(&path).unwrap(), b"exported");
+        assert_eq!((ino(&path), list(&path)), (before, Vec::new()), "in place");
+        assert_eq!(dir.names(), ["f"]);
+    }
+
+    /// A save and an export over the file `f` of `dir`, with backups
+    /// elsewhere, both in place.
+    fn written_in_place(dir: &Dir, path: &Path) {
+        let (before, entries, mode_before) = (ino(path), list(path), mode(path));
+        let backups = tempfile::tempdir().unwrap();
+        let backups = Some(backups.path());
+        save_replacing(
+            path,
+            "new",
+            TextEncoding::Utf8,
+            SaveMode::Overwrite,
+            backups,
+        )
+        .unwrap();
+        assert_eq!(fs::read(path).unwrap(), b"new");
+        export(path, b"exported", backups).unwrap();
+        assert_eq!(fs::read(path).unwrap(), b"exported");
+        assert_eq!(
+            (ino(path), list(path), mode(path)),
+            (before, entries, mode_before)
+        );
+        // What could not be removed again holds nothing.
+        for name in dir.names().iter().filter(|n| *n != "f") {
+            assert_eq!(
+                fs::metadata(dir.path().join(name)).unwrap().len(),
+                0,
+                "{name}"
+            );
+        }
+    }
+
+    #[test]
+    fn a_folder_that_denies_adding_files_has_them_written_in_place() {
+        let dir = Dir::new();
+        let path = dir.file("f", 0o640, &["everyone allow read"]);
+        chmod(&["+a", "everyone deny add_file"], dir.path());
+        written_in_place(&dir, &path);
+        assert_eq!(dir.names(), ["f"]);
+    }
+
+    #[test]
+    fn a_folder_that_denies_deleting_has_files_written_in_place() {
+        let dir = Dir::new();
+        let path = dir.file("f", 0o640, &["everyone allow read"]);
+        chmod(&["+a", "everyone deny delete_child"], dir.path());
+        written_in_place(&dir, &path);
+        // Also when the temporary file was written and then not used.
+        FAIL_LIST_SET.set(true);
+        written_in_place(&dir, &path);
+        FAIL_LIST_SET.set(false);
     }
 }
