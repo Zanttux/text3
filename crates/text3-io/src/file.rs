@@ -580,26 +580,25 @@ pub fn save_replacing(
 }
 
 /// Write `bytes` to a file the user chose, which is not a document (an
-/// export), over what is there. As a save in all else: see
-/// [`save_replacing`], also for `backups`.
+/// export), replacing what is there as [`write_atomic`] does. Where only the
+/// file itself may be written, as in the Mac App Store's sandbox (#1246), it
+/// is written as [`save_replacing`] would, also for `backups`.
 ///
 /// # Errors
 ///
-/// [`io::ErrorKind::PermissionDenied`] when the file is read-only or may not
-/// be written, and any other I/O error. What was there is then unchanged, as
-/// far as [`save_replacing`] promises it.
+/// As [`write_atomic`]. What was there is then unchanged, as far as
+/// [`save_replacing`] promises it.
 pub fn export(path: &Path, bytes: &[u8], backups: Option<&Path>) -> io::Result<()> {
+    let refused = match write_atomic(path, bytes, None) {
+        Err(e) if cfg!(unix) && e.kind() == io::ErrorKind::PermissionDenied => e,
+        result => return result.map(drop),
+    };
     let target = resolve_symlink(path)?;
     let existing = match read_same(&target) {
-        Ok((_, meta)) if meta.permissions().readonly() => {
-            return Err(io::Error::new(
-                io::ErrorKind::PermissionDenied,
-                "the file is read-only",
-            ));
-        }
+        Ok((_, meta)) if meta.permissions().readonly() => return Err(refused),
         Ok(read) => Some(read),
         Err(e) if e.kind() == io::ErrorKind::NotFound => None,
-        Err(e) => return Err(e),
+        Err(_) => return Err(refused),
     };
     put(&target, existing.as_ref(), bytes, backups).map(drop)
 }
@@ -648,8 +647,9 @@ fn write_first(
         _ => e,
     })?;
     let written = write(&file, bytes).and_then(|()| file.metadata());
-    drop(file);
-    if written.is_err() {
+    // Another program can have put its own file there meanwhile.
+    if written.is_err() && same_file(target, &file).is_ok() {
+        drop(file); // Windows removes no open file.
         let _ = fs::remove_file(target);
     }
     sync_dir(folder_of(target));
@@ -1996,7 +1996,8 @@ mod tests {
                 let path = docs.join(name);
                 save_replacing(&path, "new", TextEncoding::Utf8, mode, Some(&backups)).unwrap();
             };
-            save_it("old.txt", SaveMode::Overwrite);
+            let known = load(&docs.join("old.txt")).unwrap().fingerprint;
+            save_it("old.txt", SaveMode::Expect(&known));
             save_it("as.txt", SaveMode::Overwrite);
             save_it("again.txt", SaveMode::CreateNew);
             export(&docs.join("old.zip"), b"new", Some(&backups)).unwrap();
@@ -2028,6 +2029,10 @@ mod tests {
             .output()
             .unwrap();
         let said = String::from_utf8_lossy(&out.stdout) + String::from_utf8_lossy(&out.stderr);
+        if said.contains("sandbox_apply: Operation not permitted") {
+            eprintln!("skipped: already in a sandbox, which cannot hold another");
+            return;
+        }
         assert!(out.status.success() && said.contains("1 passed"), "{said}");
         let mut found: Vec<_> = fs::read_dir(root.join("docs"))
             .unwrap()
@@ -2044,6 +2049,56 @@ mod tests {
         }
         let left = fs::read_dir(root.join("data/backups")).unwrap().count();
         assert_eq!(left, 0);
+    }
+
+    /// Outside a sandbox an export replaces what is there, as it always did:
+    /// another name of the old file keeps the old export.
+    #[test]
+    fn an_export_replaces_the_file() {
+        let d = tempfile::tempdir().unwrap();
+        let (path, other) = (d.path().join("s.zip"), d.path().join("other.zip"));
+        export(&path, b"first", None).unwrap();
+        fs::hard_link(&path, &other).unwrap();
+        export(&path, b"second", None).unwrap();
+        assert_eq!(fs::read(&path).unwrap(), b"second");
+        assert_eq!(fs::read(&other).unwrap(), b"first");
+        assert_eq!(fs::read_dir(d.path()).unwrap().count(), 2, "nothing left");
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn an_export_in_a_closed_folder_is_written_in_place_or_refused() {
+        use std::os::unix::fs::PermissionsExt;
+        let d = tempfile::tempdir().unwrap();
+        let Some((_closed, path)) = Closed::new(d.path(), false) else {
+            return;
+        };
+        let to = d.path().join("backups");
+        export(&path, b"new", Some(&to)).unwrap();
+        assert_eq!(fs::read(&path).unwrap(), b"new");
+        fs::set_permissions(&path, fs::Permissions::from_mode(0o444)).unwrap();
+        let new = path.with_file_name("new.zip");
+        for refused in [&path, &new] {
+            let e = export(refused, b"newer", Some(&to)).unwrap_err();
+            assert_eq!(e.kind(), io::ErrorKind::PermissionDenied);
+        }
+        assert_eq!(fs::read(&path).unwrap(), b"new");
+        assert!(!new.exists());
+    }
+
+    /// Somebody else's file that took the place of ours is not removed.
+    #[cfg(unix)]
+    #[test]
+    fn a_failed_first_write_removes_only_its_own_file() {
+        let d = tempfile::tempdir().unwrap();
+        let (path, theirs) = (d.path().join("new.txt"), d.path().join("theirs"));
+        fs::write(&theirs, "theirs").unwrap();
+        let taken = |_: &fs::File, _: &[u8]| {
+            fs::rename(&theirs, &path)?;
+            Err(io::ErrorKind::StorageFull.into())
+        };
+        write_first(&path, b"x", taken).unwrap_err();
+        assert_eq!(fs::read(&path).unwrap(), b"theirs");
     }
 
     /// A file made under its own name never replaces one, and a failed

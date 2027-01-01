@@ -41,11 +41,14 @@ The store app and the download are separate apps with separate settings.
 
 - Saving (#1246): the sandbox gives access to the file the user chose, not
   to its folder, so no temporary file can be made there. Up to and
-  including 0.2.5, which was submitted on 2026-12-20, Save and Save As are
-  expected to fail for such files: **do not release that version.** Now a
+  including 0.2.7, Save and Save As are expected to fail for such files:
+  **no store version before this fix is to be released** (0.2.6 is in
+  review since 2026-12-22). Now a
   file is written in place behind a backup, and a new one directly under
-  its own name; the same goes for exported settings. Tested under
-  `sandbox-exec` with the same limits
+  its own name; the same goes for exported settings. Writing in place is
+  not atomic: after a crash meanwhile the old text is only in the backup,
+  in the app's container (#1245). Tested under `sandbox-exec` with a
+  profile that imitates this one limit
   (`files_the_user_chose_are_saved_in_a_sandbox`). Not checked yet: the
   signed store build with the open and save panels, files from Finder, and
   after a restart.
