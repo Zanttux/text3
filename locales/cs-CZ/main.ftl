@@ -1329,3 +1329,4 @@ save-cut-delete = Odstranit starý text
 save-cut-tab = { $name } (starý text)
 save-cut-conflict-body = Poslední uložení tohoto souboru se nedokončilo. Přepsáním nahradíte jeho současný obsah.
 save-cut-delete-failed = Starý text se nepodařilo odstranit: { $reason }
+error-file-dialog-unavailable = Nebyl nalezen dialog pro výběr souboru. Nainstalujte xdg-desktop-portal-gtk nebo zenity; vaše úpravy zůstávají otevřené.

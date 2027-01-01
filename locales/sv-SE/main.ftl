@@ -1266,3 +1266,4 @@ save-cut-delete = Radera gammal text
 save-cut-tab = { $name } (gammal text)
 save-cut-conflict-body = Den senaste sparningen av den här filen blev inte klar. Om du skriver över ersätts det som finns i den nu.
 save-cut-delete-failed = Det gick inte att radera den gamla texten: { $reason }
+error-file-dialog-unavailable = Ingen fildialog hittades. Installera xdg-desktop-portal-gtk eller zenity; dina ändringar är fortfarande öppna.

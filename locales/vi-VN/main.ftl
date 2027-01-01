@@ -1234,3 +1234,4 @@ save-cut-delete = Xóa văn bản cũ
 save-cut-tab = { $name } (văn bản cũ)
 save-cut-conflict-body = Lần lưu gần nhất của tệp này chưa hoàn tất. Ghi đè sẽ thay thế nội dung hiện có trong tệp.
 save-cut-delete-failed = Không thể xóa văn bản cũ: { $reason }
+error-file-dialog-unavailable = Không tìm thấy hộp thoại tệp. Hãy cài đặt xdg-desktop-portal-gtk hoặc zenity; các chỉnh sửa của bạn vẫn đang mở.

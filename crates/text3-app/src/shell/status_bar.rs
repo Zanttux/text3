@@ -37,13 +37,23 @@ impl Shell {
             .anchor(egui::Align2::CENTER_BOTTOM, egui::vec2(0.0, -24.0))
             .interactable(false)
             .show(ctx, |ui| {
+                // Long translated recovery instructions stay inside a
+                // narrow window when the regular status bar is hidden.
+                ui.set_max_width((ctx.content_rect().width() - 48.0).max(120.0));
                 egui::Frame::NONE
                     .fill(p.surface)
                     .stroke(egui::Stroke::new(1.0, p.border))
                     .corner_radius(12.0)
                     .inner_margin(egui::Margin::symmetric(12, 6))
                     .show(ui, |ui| {
-                        let r = ui.colored_label(if is_error { p.error } else { p.text }, &msg);
+                        let r = ui.add(
+                            egui::Label::new(egui::RichText::new(&msg).color(if is_error {
+                                p.error
+                            } else {
+                                p.text
+                            }))
+                            .wrap(),
+                        );
                         crate::structured::announce(ui, r.id);
                     });
             });

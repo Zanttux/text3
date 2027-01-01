@@ -92,7 +92,7 @@ class MetainfoTest(unittest.TestCase):
 
 @unittest.skipIf(os.name == "nt", "the .deb is built on Linux")
 class DebTest(unittest.TestCase):
-    def test_deb_installs_the_metainfo(self):
+    def test_deb_installs_metainfo_and_recommends_both_choosers(self):
         """linux_deb with a stand-in program and dpkg-deb."""
         with tempfile.TemporaryDirectory() as tmp:
             root = Path(tmp, "repo")
@@ -106,6 +106,7 @@ class DebTest(unittest.TestCase):
                 share = Path(cmd[-2], "usr/share")
                 for path in share.rglob(f"{APP_ID}.*"):
                     installed[path.relative_to(share).as_posix()] = path.read_bytes()
+                installed["control"] = Path(cmd[-2], "DEBIAN/control").read_text()
 
             with mock.patch.object(package, "ROOT", str(root)), \
                     mock.patch.object(package, "run", dpkg_deb), \
@@ -113,6 +114,9 @@ class DebTest(unittest.TestCase):
                 package.linux_deb("1.2.3", "x86_64", tmp, str(ROOT / "LICENSE"))
         self.assertEqual(installed.get(f"metainfo/{METAINFO.name}"), METAINFO.read_bytes())
         self.assertIn(f"applications/{DESKTOP.name}", installed)
+        recommends = re.search(r"^Recommends: (.+)$", installed["control"], re.M).group(1)
+        self.assertIn("xdg-desktop-portal-gtk", recommends.split(", "))
+        self.assertIn("zenity", recommends.split(", "))
 
 
 if __name__ == "__main__":

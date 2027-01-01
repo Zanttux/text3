@@ -3806,6 +3806,7 @@ dependencies = [
  "ureq",
  "wat",
  "wgpu",
+ "zbus",
 ]
 
 [[package]]
@@ -3916,6 +3917,7 @@ dependencies = [
  "windows-future",
  "windows-numerics",
  "windows-sys 0.59.0",
+ "zbus",
 ]
 
 [[package]]

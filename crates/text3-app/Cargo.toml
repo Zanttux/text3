@@ -113,6 +113,11 @@ embed-resource = "3"
 [target.'cfg(unix)'.dependencies]
 libc = "0.2"
 
+# Already used by Linux accessibility; query the session bus only after a
+# file chooser returns nothing, to distinguish a missing portal from Cancel.
+[target.'cfg(target_os = "linux")'.dependencies]
+zbus = "5.19.3"
+
 [dev-dependencies]
 tempfile.workspace = true
 # Probe modules of the extension-code tests, kept as text; the same pin as

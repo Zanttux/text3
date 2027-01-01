@@ -1271,3 +1271,4 @@ save-cut-delete = Eski Metni Sil
 save-cut-tab = { $name } (eski metin)
 save-cut-conflict-body = Bu dosyanın son kaydı tamamlanmadı. Üzerine yazmak şu anki içeriğini değiştirir.
 save-cut-delete-failed = Eski metin silinemedi: { $reason }
+error-file-dialog-unavailable = Dosya iletişim kutusu bulunamadı. xdg-desktop-portal-gtk veya zenity yükleyin; düzenlemeleriniz açık kalır.
