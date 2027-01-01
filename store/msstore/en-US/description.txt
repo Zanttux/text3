@@ -1,6 +1,6 @@
 Text³ ("Text Cubed") is a native text editor for everyday text, code, configuration files, Markdown and data. It is written in Rust and works entirely offline.
 
-This Microsoft Store version has the same features as the free download from the Text³ website. Text³ is open source under the Mozilla Public License 2.0. Buying it here is a way to support its development and to get updates through the Microsoft Store.
+This Microsoft Store version has the same features as the free download from the Text³ website. Text³ is open source under the Mozilla Public License 2.0. Updates come through the Microsoft Store.
 
 Editing: tabs and a split editor, multiple cursors and column selection, keyboard macros, code folding, a command palette and Goto Anything, spell check with the Windows spell checker, and configurable shortcuts with a Notepad++ preset.
 

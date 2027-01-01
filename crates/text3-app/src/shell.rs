@@ -141,6 +141,8 @@ mod panes;
 mod preview_bench;
 mod preview_pane;
 mod print;
+#[cfg(test)]
+mod purchase_tests;
 mod quit_wait;
 mod recipe_editor;
 #[cfg(test)]
@@ -770,6 +772,8 @@ pub struct Shell {
     /// first frame (Done takes focus).
     support_open: bool,
     support_off: bool,
+    /// The support window's purchases (#1262).
+    shop: support_note::Shop,
     /// The Text³ lockups shown in About, light and dark (each decoded the
     /// first time About shows it).
     about_logo: [Option<egui::TextureHandle>; 2],
@@ -1439,6 +1443,7 @@ impl Shell {
             about_open: false,
             support_open: false,
             support_off: false,
+            shop: Default::default(),
             about_logo: [None, None],
             headings: None,
             goto: Default::default(),
@@ -1790,7 +1795,8 @@ impl Shell {
             | A::About
             | A::Help
             | A::KeyboardShortcuts
-            | A::ReportProblem => true,
+            | A::ReportProblem
+            | A::Support => true,
             A::Find | A::GoToLine | A::CopyPath | A::Reveal | A::LogFollow => log,
             A::CompareIgnoreWhitespace => !log,
             _ => false,
@@ -2435,6 +2441,7 @@ impl eframe::App for Shell {
             release_free_memory_later();
         }
         self.track_window(&ctx);
+        self.connect_store_after_first_frame(&ctx);
         self.poll_fonts(&ctx);
         self.poll_bracket_jump(&ctx);
         self.poll_user_languages();

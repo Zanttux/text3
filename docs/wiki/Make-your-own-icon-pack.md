@@ -83,7 +83,7 @@ picked. Three more ids are in the tab strip and one on the toolbar:
 **App**
 
 `app.quit`, `app.settings`, `app.check-updates`, `app.about`, `app.help`,
-`app.keyboard-shortcuts`, `app.report-problem`
+`app.keyboard-shortcuts`, `app.report-problem`, `app.support`
 ## Complete example
 
 ```
