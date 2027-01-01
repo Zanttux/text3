@@ -224,8 +224,14 @@ impl Workspace {
         self.store.is_some()
     }
 
+    /// Backups during a save, when they cannot be next to the file (#1236).
+    fn save_backups(&self) -> Option<PathBuf> {
+        self.store.as_ref().map(|s| s.dir().join("save-backups"))
+    }
+
     fn push(&mut self, mut editor: Editor, recovery_id: Option<String>) -> usize {
         editor.set_read_only(self.read_only);
+        editor.set_backups(self.save_backups());
         let recovery = self.store.clone().map(|s| Recovery::start(s, recovery_id));
         let id = self.next_id;
         self.next_id += 1;
@@ -353,6 +359,7 @@ impl Workspace {
     ) -> Result<usize, LoadError> {
         let mut ed = Editor::open_as(path, encoding)?;
         ed.set_read_only(self.read_only);
+        ed.set_backups(self.save_backups());
         match self.find(path) {
             Some(i) => {
                 self.tabs[i].editor = ed;
@@ -1842,5 +1849,50 @@ mod tests {
         let (ws, ..) = Workspace::startup(Some(store), snapshots, &[]);
         assert_eq!(ws.active().editor.document().text(), "only copy\r\n");
         assert!(ws.active().editor.is_missing());
+    }
+
+    /// #1236: a file that may be written in a folder that may not, also
+    /// after its encoding was chosen again and under a new name.
+    #[cfg(unix)]
+    #[test]
+    fn a_file_in_a_closed_folder_is_saved() {
+        use std::os::unix::fs::PermissionsExt;
+        let d = tempfile::tempdir().unwrap();
+        let dir = d.path().join("closed");
+        std::fs::create_dir(&dir).unwrap();
+        let (path, other) = (dir.join("mine.txt"), dir.join("other.txt"));
+        std::fs::write(&path, "a").unwrap();
+        std::fs::write(&other, "b").unwrap();
+        let mode = |m| std::fs::set_permissions(&dir, std::fs::Permissions::from_mode(m)).unwrap();
+        mode(0o555);
+        if std::fs::write(dir.join("probe"), "").is_ok() {
+            eprintln!("skipped: root may write everywhere");
+            return;
+        }
+        let store = RecoveryStore::open(d.path().join("recovery")).unwrap();
+        let mut ws = Workspace::new(Some(store));
+        ws.open(&path).unwrap();
+        let edit = |ws: &mut Workspace| {
+            let insert = crate::Command::Insert("x".into());
+            ws.active_mut().editor.execute(insert);
+        };
+        edit(&mut ws);
+        assert!(matches!(
+            ws.active_mut().editor.save(),
+            crate::SaveOutcome::Saved
+        ));
+        ws.open_as(&path, text3_io::TextEncoding::Utf8).unwrap();
+        edit(&mut ws);
+        assert!(matches!(
+            ws.active_mut().editor.save(),
+            crate::SaveOutcome::Saved
+        ));
+        assert_eq!(std::fs::read_to_string(&path).unwrap().len(), 3);
+        assert!(matches!(
+            ws.active_mut().editor.save_as(&other),
+            crate::SaveOutcome::Saved
+        ));
+        assert_eq!(std::fs::read_to_string(&other).unwrap().len(), 3);
+        mode(0o755);
     }
 }

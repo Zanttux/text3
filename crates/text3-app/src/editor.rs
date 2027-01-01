@@ -393,6 +393,9 @@ pub struct Editor {
     /// What the last save replaced and wrote, for local history, until
     /// [`Self::take_saved_bytes`].
     saved_bytes: Option<SavedBytes>,
+    /// Where a save keeps the old contents when it cannot do so next to
+    /// the file (#1236).
+    backups: Option<PathBuf>,
 }
 
 /// One view's Vim layer (#959): the key machine, and in Visual mode what it
@@ -487,6 +490,7 @@ impl Editor {
             held: None,
             only_copy: false,
             saved_bytes: None,
+            backups: None,
             closers: Default::default(),
         }
     }
@@ -834,6 +838,7 @@ impl Editor {
             held: None,
             only_copy: false,
             saved_bytes: None,
+            backups: None,
             closers: Default::default(),
             doc: Document::from_saved_rope(rope),
             sels: Selections::single(Selection::cursor(0)),
@@ -2378,6 +2383,12 @@ impl Editor {
         self.folds = folds;
     }
 
+    /// The folder for backups during a save (see
+    /// [`text3_io::save_replacing`]).
+    pub fn set_backups(&mut self, folder: Option<PathBuf>) {
+        self.backups = folder;
+    }
+
     pub fn save(&mut self) -> SaveOutcome {
         let Some(file) = &self.file else {
             return SaveOutcome::NeedsPath;
@@ -2427,7 +2438,13 @@ impl Editor {
     }
 
     fn write(&mut self, path: &Path, encoding: TextEncoding, mode: SaveMode<'_>) -> SaveOutcome {
-        match text3_io::save_replacing(path, &self.doc.text(), encoding, mode) {
+        match text3_io::save_replacing(
+            path,
+            &self.doc.text(),
+            encoding,
+            mode,
+            self.backups.as_deref(),
+        ) {
             Ok(text3_io::Written {
                 fingerprint,
                 before,

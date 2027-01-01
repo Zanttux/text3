@@ -134,7 +134,9 @@ Done: `cargo-deny` runs in the package workflow and publishing needs it (#1023).
 - Saving replaces the inode: ACLs and extended attributes (including macOS quarantine) are not
   kept (#1242). Fixed in #1235: owner and group are kept, so a group-specific mode no longer
   applies to a different group. A file that cannot be given to its owner again is written in
-  place behind a private backup (`.NAME.text3-backup`), as files with several hard links are. A
+  place behind a private backup (`.NAME.text3-backup`), as files with several hard links are and,
+  since #1236, files in a folder that cannot be written (the backup is then in `save-backups` in
+  the recovery folder). A
   crash or power loss during that write can leave the file cut off; the old text is then in the
   backup, which only the user who saved can read, and Text³ does not point to it. A file in a
   group its owner does not belong to is replaced, and changes group, only when the group may do
