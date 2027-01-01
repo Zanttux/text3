@@ -131,7 +131,20 @@ against these before it is built.
    configuration and data files may appear after three letters (never in
    Markdown, plain text or untitled tabs, never during an IME composition,
    not again for a word after Esc); one check box in Settings › Editor
-   turns them off, and Edit › Complete Word asks for them anywhere.
+   turns them off, and Edit › Complete Word asks for them anywhere. One
+   exception at start-up (#1245): a save that a crash or power loss cut
+   short is told of, after the first frame and when no other dialog is
+   open, one file at a time, newest first: Open Old Text (default; a new
+   unsaved tab without a path), Later (Esc, the close shortcut, quitting),
+   Delete Old Text (the only thing that removes the copy; it
+   works once the dialog has been left alone for 0.7 s, so a double click
+   or typing aimed elsewhere does not reach it). A restored tab's "changed
+   on disk" notice waits for that look, at most 5 s; coming up by itself
+   then, its Overwrite waits the same 0.7 s (not in the dialog the user's
+   own Save raises). An ordinary save does not end the report: Delete Old
+   Text does, and so does saving, after the dialog was shown, the restored
+   tab that holds the newer unsaved text to that same file (not once that
+   tab has taken the file's text again).
 8. **States.** Every list or panel has a localized empty state saying what
    fills it; progress for anything over about 300 ms; errors give the
    cause, what was kept and the next step.
