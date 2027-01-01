@@ -1,6 +1,6 @@
 Text³ is een native teksteditor voor alledaagse tekst, code, configuratiebestanden, Markdown en data. Hij is geschreven in Rust en werkt volledig offline.
 
-Deze Microsoft Store-versie heeft dezelfde functies als de gratis download. Text³ is opensource onder de Mozilla Public License 2.0; door hem hier te kopen steun je de ontwikkeling en krijg je updates via de Microsoft Store.
+Deze Microsoft Store-versie heeft dezelfde functies als de gratis download. Text³ is opensource onder de Mozilla Public License 2.0; je krijgt updates via de Microsoft Store.
 
 BEWERKEN
 • Tabbladen (volgorde wijzigen, vastmaken, andere sluiten) en een gesplitste editor

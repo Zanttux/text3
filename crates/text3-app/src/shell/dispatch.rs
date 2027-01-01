@@ -898,6 +898,10 @@ impl Shell {
                 self.dialog = Some(Dialog::OpenLink(GUIDE_URL.to_owned()));
                 return;
             }
+            MenuAction::Support => {
+                self.open_support(ctx);
+                return;
+            }
             MenuAction::ReportProblem => {
                 self.dialog = Some(Dialog::OpenLink(REPORT_URL.to_owned()));
                 return;

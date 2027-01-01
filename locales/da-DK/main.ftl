@@ -598,6 +598,20 @@ support-done = Færdig
 support-dont-show = Vis ikke dette igen
 settings-support-note = Vis støttenotatet efter opdateringer
 support-link-hint = Åbner github.com i din browser
+# The optional support purchase of the store builds. "Support" means backing
+# the project, not technical help; do not write "donate". $price is the
+# store's own price text, such as "4.99 €".
+app-support = Støt Text³…
+support-once = Et støttekøb er en engangsbetaling. Det er frivilligt og låser ikke noget op.
+support-buy = Støt med { $price }
+support-loading = Henter priser fra butikken.
+support-unreachable = Der kunne ikke oprettes forbindelse til butikken.
+support-retry = Prøv igen
+support-disabled = Køb er slået fra på denne enhed.
+support-working = Venter på butikken.
+support-pending = Venter på godkendelse.
+support-failed = Købet blev ikke gennemført.
+support-bought = Tak for din støtte.
 tools-xml-validate = Valider XML
 tools-yaml-validate = Valider YAML
 tools-markup-valid = { $format } er gyldig

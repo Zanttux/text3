@@ -598,6 +598,20 @@ support-done = Τέλος
 support-dont-show = Να μην εμφανιστεί ξανά
 settings-support-note = Εμφάνιση της σημείωσης υποστήριξης μετά από ενημερώσεις
 support-link-hint = Ανοίγει το github.com στο πρόγραμμα περιήγησης
+# The optional support purchase of the store builds. "Support" means backing
+# the project, not technical help; do not write "donate". $price is the
+# store's own price text, such as "4.99 €".
+app-support = Υποστήριξη του Text³…
+support-once = Η αγορά υποστήριξης είναι μια εφάπαξ πληρωμή. Είναι προαιρετική και δεν ξεκλειδώνει τίποτα.
+support-buy = Υποστήριξη με { $price }
+support-loading = Λήψη τιμών από το κατάστημα.
+support-unreachable = Δεν ήταν δυνατή η σύνδεση με το κατάστημα.
+support-retry = Δοκιμή ξανά
+support-disabled = Οι αγορές είναι απενεργοποιημένες σε αυτή τη συσκευή.
+support-working = Αναμονή για το κατάστημα.
+support-pending = Αναμονή για έγκριση.
+support-failed = Η αγορά δεν ολοκληρώθηκε.
+support-bought = Σας ευχαριστούμε για την υποστήριξη.
 tools-xml-validate = Επικύρωση XML
 tools-yaml-validate = Επικύρωση YAML
 tools-markup-valid = Το { $format } είναι έγκυρο

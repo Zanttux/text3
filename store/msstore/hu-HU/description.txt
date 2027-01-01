@@ -1,6 +1,6 @@
 A Text³ natív szövegszerkesztő hétköznapi szövegekhez, kódhoz, konfigurációs fájlokhoz, Markdownhoz és adatokhoz. Rust nyelven készült, és teljesen offline működik.
 
-Ez az Microsoft Store-verzió ugyanazokat a funkciókat tudja, mint az ingyenes letöltés. A Text³ nyílt forráskódú a Mozilla Public License 2.0 alatt; ha itt vásárolja meg, a fejlesztését támogatja, és a frissítéseket az Microsoft Store-on keresztül kapja.
+Ez a Microsoft Store-verzió ugyanazokat a funkciókat tudja, mint az ingyenes letöltés. A Text³ nyílt forráskódú a Mozilla Public License 2.0 alatt; a frissítések a Microsoft Store-on keresztül érkeznek.
 
 SZERKESZTÉS
 • Lapok (átrendezés, rögzítés, a többi bezárása) és felosztott szerkesztő

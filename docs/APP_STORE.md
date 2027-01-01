@@ -10,7 +10,7 @@ support the project and get automatic updates.
 |---|---|---|
 | Bundle id | unchanged from earlier versions, so upgrades keep settings (`MAC_BUNDLE_ID`, docs/COMPATIBILITY.md) | `io.github.zanttux.text3` (new store app) |
 | Build | default features | `--features store` |
-| Updates | optional GitHub check (off by default) | the App Store; no update check, no network |
+| Updates | optional GitHub check (off by default) | the App Store; no update check (the system's store service may contact Apple at any start, see "Support purchase") |
 | Sandbox | no | yes: files the user opens (open panel, Finder, drag and drop) |
 | Default apps, `--register` | offered | not offered (handled by macOS) |
 | Signing | Developer ID + notarization | Apple Distribution + Mac Installer Distribution, App Store review |
@@ -91,8 +91,9 @@ Engineering (Claude):
    5.1.1(i) asks for one inside the app, not only in the listing.
 
 Owner decisions:
-- ~~**Price**~~ decided: 4.99 € (D31), one paid tier, no in-app
-  purchases, every feature identical to the free download.
+- ~~**Price**~~ decided: free, with an optional support purchase that
+  unlocks nothing (D69, replaces the 4.99 € of D31); every feature
+  identical to the free download. The price is 0 € since 2027-01-01.
 - Submitting for review, once the build and listing are ready.
 
 ## Store listing (#225)
@@ -165,9 +166,11 @@ so take them again on another machine or after a visible UI change.
 
 ### App Store Connect answers
 - **Category:** primary Developer Tools, secondary Productivity.
-- **Price:** 4.99 € (D31), no in-app purchases.
+- **Price:** 0 € (D69). The two in-app purchases: "Support purchase"
+  below.
 - **App Privacy:** "Data Not Collected". The store build makes no network
-  connections (no network entitlement, no update check), has no account,
+  connections of its own (no network entitlement, no update check; Apple's
+  store service handles the support purchase), has no account,
   analytics, advertising or crash reporting service; settings, recovery
   files and local history stay in the app's container on the Mac.
 - **Age rating:** every content question "None" or "No": no violence,
@@ -186,7 +189,9 @@ so take them again on another machine or after a visible UI change.
 - **Notes for Review:** no account or sign-in is needed. Open any text
   file with File › Open; View › Markdown Source and Preview and View ›
   Structured View show the main views. The app is open source
-  (MPL-2.0); the same features are in the free download.
+  (MPL-2.0); the same features are in the free download. The optional
+  support purchase is under Help › Support Text³… (also a link in About):
+  two consumable purchases that unlock nothing and can be repeated.
 
 ### Entering the listing (manual)
 Screenshots can be uploaded with `scripts/store/screenshots.py mas`
@@ -203,6 +208,86 @@ answers have no API anyway. Until then, for each version:
    --skip_binary_upload --skip_screenshots` (screenshots need the
    `screenshots/<code>/` layout of fastlane, so upload them by hand).
    Not tried yet.
+
+## Support purchase (#1262, D69)
+The store build offers two consumable in-app purchases that unlock
+nothing. Code: `text3-platform/src/store/` (`macos.rs` makes the calls,
+`transaction.rs` decides what a transaction means).
+
+| Product ID | Name in the store | About |
+|---|---|---|
+| `io.github.zanttux.text3.support.small` | Small support purchase | 4.99 EUR |
+| `io.github.zanttux.text3.support.large` | Large support purchase | 19.99 EUR |
+
+- **Where:** Help › Support Text³… (also the command palette and a link in
+  About). Prices are asked for when the window opens.
+- **Transactions:** the app observes the payment queue from its first frame
+  on, so a purchase left unfinished or approved later is finished then.
+  Purchased and failed ones are finished as they are reported; one still
+  being bought or waiting for approval is not. Unknown product IDs are
+  finished and ignored.
+- **Network:** while the app observes the queue, StoreKit may synchronise it
+  with Apple and ask the person to sign in (the header of
+  `addTransactionObserver:`), so the store build may contact Apple at any
+  start, through the system's service (PRIVACY.md).
+- **Lost thanks:** a transaction is finished before the window is told. If
+  Text³ quits before the window shows the thanks (also one approved while it
+  was closed and quit unopened), the thanks is not shown again. The purchase
+  itself stands.
+- **Errors:** a failed transaction or price request writes its error domain
+  and code to stderr (`text3: store error SKErrorDomain 2`), nothing else.
+- **What App Review sees** if the store does not return both products (not
+  created yet, or not available to the reviewer): the window says "Could not
+  reach the store." with Try again and no amounts. So create both products
+  and submit them with the version.
+- **No receipt validation:** nothing is unlocked, so there is nothing to
+  protect; no receipt is read or sent.
+- **Purchases started on the App Store page:** not supported. Do not
+  promote these purchases in App Store Connect: the app does not implement
+  `paymentQueue:shouldAddStorePayment:forProduct:`, which would open a
+  payment sheet at start-up with no window asking for it.
+- **StoreKit 1:** the original API (`SKProductsRequest`, `SKPaymentQueue`),
+  because StoreKit 2 is Swift only and would add a Swift build step. Apple
+  [deprecated it](https://developer.apple.com/documentation/storekit/choosing-a-storekit-api-for-in-app-purchases)
+  (SDK: macOS 15) and points to it for apps that run on macOS 11 or
+  earlier, as Text³ does (`LSMinimumSystemVersion` 11.0); an Apple engineer wrote that no removal date exists and one would
+  be [announced in advance](https://developer.apple.com/forums/thread/851655)
+  (both checked 2027-01-01). Risk: Apple may remove it or App Review may
+  object; then `store/macos.rs` needs a Swift shim.
+- **Network entitlement:** not added. No Apple documentation was found that
+  says StoreKit needs `com.apple.security.network.client`; the traffic is a
+  system service's, and one
+  [third-party test](https://github.com/chaninlaw/Mewt/issues/8) (StoreKit 2)
+  bought without it. **Not verified here.** In the signed build: if the
+  products are "Ready to Submit", the Mac is online and the window still
+  says it could not reach the store, run the app from Terminal for its
+  error line and look in Console for
+  `deny network-outbound` from `text3`; only then add the entitlement (and
+  update PRIVACY.md).
+
+### Owner steps in App Store Connect
+1. Text³ › In-App Purchases: create both as **Consumable** with the IDs
+   above, set the price and the name and description in each language,
+   and add a screenshot of the Support window for review.
+2. The first in-app purchases are submitted together with an app version.
+   `scripts/store/mas-submit.py` does not add them: choose them on the
+   version's page.
+
+### Trying it (sandbox)
+Upload a build and install it with **TestFlight**: its purchases go to
+Apple's sandbox and cost nothing. A sandbox tester account (Users and
+Access › Sandbox) is for a development-signed build with a development
+profile; the Apple Distribution build cannot be started locally. Check:
+both prices in the Mac's currency; buy each, twice; cancel the sheet; Ask
+to Buy (approve after quitting, then start again); purchases turned off in
+Screen Time; no network. Run
+`/Applications/Text³.app/Contents/MacOS/text3` from Terminal to read stderr,
+and write down the domain and code that a closed sheet gives: anything but
+`SKErrorDomain 2` would show as "The purchase did not go through."
+
+**Not run:** no product exists yet, and nothing was bought or asked from
+Apple. The tests use made-up queue, transaction and product objects;
+`SKPaymentQueue addPayment:`, the real request and the sheet are untried.
 
 ## Uploading a build
 ### Private API rejection (#849)
