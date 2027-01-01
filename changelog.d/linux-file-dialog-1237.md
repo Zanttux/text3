@@ -1,0 +1,5 @@
+### Fixed
+- On Linux, Open and Save As explain how to restore file dialogs when neither a desktop portal nor zenity is available. Unsaved edits stay open.
+
+## Status
+- #1237: An on-demand background check distinguishes a missing Linux file chooser from Cancel and shows the status message in all 26 locales (machine translations). The .deb recommends `xdg-desktop-portal-gtk | zenity`; headless tests cover the decision, delayed-result race, and full accessible message. G1 designer review: build with changes; reused the existing error status and kept long text within the hidden-bar chip. The probe follows rfd 0.18's documented portal/zenity fallback and the D-Bus `NameHasOwner` API; no outside code was copied. `scripts/check.sh` and 129 benchmark-script tests passed (check used a writable advisory cache). Locked workspace tests passed the app, then reached the known sandbox-only `text3-io` 4755 mode assertion. No GUI or Linux runtime run; Linux cross-check stopped before the app at the missing cross compiler.

@@ -1206,3 +1206,4 @@ recipe-step-remove-empty = Xóa dòng trống
 recipe-step-reverse = Đảo ngược thứ tự dòng
 recipe-name-taken = Đã có công thức mang tên này.
 settings-editor-example-recipes = Hiện công thức ví dụ
+error-file-dialog-unavailable = Không tìm thấy hộp thoại tệp. Hãy cài đặt xdg-desktop-portal-gtk hoặc zenity; các chỉnh sửa của bạn vẫn đang mở.

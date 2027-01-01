@@ -1242,3 +1242,4 @@ recipe-step-remove-empty = Fjern tomme linjer
 recipe-step-reverse = Vend linjernes rækkefølge
 recipe-name-taken = Der findes allerede en opskrift med dette navn.
 settings-editor-example-recipes = Vis eksempelopskrifter
+error-file-dialog-unavailable = Ingen fildialog blev fundet. Installer xdg-desktop-portal-gtk eller zenity; dine ændringer er stadig åbne.

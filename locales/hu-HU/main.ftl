@@ -1235,3 +1235,4 @@ recipe-step-remove-empty = Üres sorok eltávolítása
 recipe-step-reverse = Sorok sorrendjének megfordítása
 recipe-name-taken = Már van ilyen nevű recept.
 settings-editor-example-recipes = Példareceptek megjelenítése
+error-file-dialog-unavailable = Nem található fájlválasztó párbeszédablak. Telepítse az xdg-desktop-portal-gtk vagy a zenity csomagot; a módosításai továbbra is nyitva vannak.

@@ -1206,3 +1206,4 @@ recipe-step-remove-empty = Hapus Baris Kosong
 recipe-step-reverse = Balik Urutan Baris
 recipe-name-taken = Resep dengan nama ini sudah ada.
 settings-editor-example-recipes = Tampilkan resep contoh
+error-file-dialog-unavailable = Dialog berkas tidak ditemukan. Pasang xdg-desktop-portal-gtk atau zenity; perubahan Anda tetap terbuka.

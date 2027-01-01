@@ -1249,3 +1249,4 @@ recipe-step-remove-empty = Poista tyhjät rivit
 recipe-step-reverse = Käännä rivien järjestys
 recipe-name-taken = Tämänniminen resepti on jo olemassa.
 settings-editor-example-recipes = Näytä esimerkkireseptit
+error-file-dialog-unavailable = Tiedostovalintaikkunaa ei löytynyt. Asenna xdg-desktop-portal-gtk tai zenity; muokkauksesi ovat yhä avoinna.

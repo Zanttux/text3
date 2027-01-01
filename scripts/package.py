@@ -589,8 +589,9 @@ def linux_deb(ver, arch, dist, notices):
             "Maintainer: Text³ project <https://github.com/Zanttux/text3>\n"
             f"Installed-Size: {size_kb}\n"
             f"Depends: {depends}\n"
-            # Print… and Export as PDF… load GTK 3 when used (#538).
-            "Recommends: libgtk-3-0t64 | libgtk-3-0\n"
+            # Print… and Export as PDF… load GTK 3 when used (#538);
+            # file choosers need a portal backend or zenity (#1237).
+            "Recommends: libgtk-3-0t64 | libgtk-3-0, xdg-desktop-portal-gtk | zenity\n"
             "Section: editors\n"
             # Installing text3 replaces the earlier versions' package.
             "Conflicts: sanain\n"

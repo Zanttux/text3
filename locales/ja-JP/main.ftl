@@ -1206,3 +1206,4 @@ recipe-step-remove-empty = 空行を削除
 recipe-step-reverse = 行の順序を逆にする
 recipe-name-taken = この名前のレシピは既にあります。
 settings-editor-example-recipes = サンプルレシピを表示する
+error-file-dialog-unavailable = ファイルダイアログが見つかりません。xdg-desktop-portal-gtk または zenity をインストールしてください。編集中の内容は開いたままです。

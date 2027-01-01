@@ -1243,3 +1243,4 @@ recipe-step-remove-empty = Boş Satırları Kaldır
 recipe-step-reverse = Satır Sırasını Ters Çevir
 recipe-name-taken = Bu adda bir tarif zaten var.
 settings-editor-example-recipes = Örnek tarifleri göster
+error-file-dialog-unavailable = Dosya iletişim kutusu bulunamadı. xdg-desktop-portal-gtk veya zenity yükleyin; düzenlemeleriniz açık kalır.

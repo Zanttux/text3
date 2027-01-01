@@ -1328,3 +1328,4 @@ recipe-step-remove-empty = Remove Empty Lines
 recipe-step-reverse = Reverse Lines
 recipe-name-taken = A recipe with this name already exists.
 settings-editor-example-recipes = Show example recipes
+error-file-dialog-unavailable = No file dialog found. Install xdg-desktop-portal-gtk or zenity; your edits are still open.

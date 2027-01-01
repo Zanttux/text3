@@ -1239,3 +1239,4 @@ recipe-step-remove-empty = Rimuovi righe vuote
 recipe-step-reverse = Inverti l’ordine delle righe
 recipe-name-taken = Esiste già una ricetta con questo nome.
 settings-editor-example-recipes = Mostra le ricette di esempio
+error-file-dialog-unavailable = Nessuna finestra di dialogo per i file trovata. Installa xdg-desktop-portal-gtk o zenity; le modifiche restano aperte.

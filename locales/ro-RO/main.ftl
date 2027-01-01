@@ -1265,3 +1265,4 @@ recipe-step-remove-empty = Elimină liniile goale
 recipe-step-reverse = Inversează ordinea liniilor
 recipe-name-taken = Există deja o rețetă cu acest nume.
 settings-editor-example-recipes = Afișează rețetele exemplu
+error-file-dialog-unavailable = Nu s-a găsit dialogul pentru fișiere. Instalați xdg-desktop-portal-gtk sau zenity; modificările rămân deschise.

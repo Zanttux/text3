@@ -1206,3 +1206,4 @@ recipe-step-remove-empty = 移除空行
 recipe-step-reverse = 反轉行序
 recipe-name-taken = 已有同名配方。
 settings-editor-example-recipes = 顯示範例配方
+error-file-dialog-unavailable = 找不到檔案對話框。請安裝 xdg-desktop-portal-gtk 或 zenity；您的編輯內容仍保持開啟。

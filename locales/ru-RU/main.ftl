@@ -1302,3 +1302,4 @@ recipe-step-remove-empty = Удалить пустые строки
 recipe-step-reverse = Обратить порядок строк
 recipe-name-taken = Рецепт с таким названием уже есть.
 settings-editor-example-recipes = Показывать примеры рецептов
+error-file-dialog-unavailable = Не найдено диалоговое окно выбора файла. Установите xdg-desktop-portal-gtk или zenity; ваши изменения остаются открытыми.

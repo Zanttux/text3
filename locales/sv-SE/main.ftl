@@ -1238,3 +1238,4 @@ recipe-step-remove-empty = Ta bort tomma rader
 recipe-step-reverse = Vänd radernas ordning
 recipe-name-taken = Det finns redan ett recept med det här namnet.
 settings-editor-example-recipes = Visa exempelrecept
+error-file-dialog-unavailable = Ingen fildialog hittades. Installera xdg-desktop-portal-gtk eller zenity; dina ändringar är fortfarande öppna.

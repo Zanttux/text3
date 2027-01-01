@@ -1206,3 +1206,4 @@ recipe-step-remove-empty = 빈 줄 제거
 recipe-step-reverse = 줄 순서 뒤집기
 recipe-name-taken = 이 이름의 레시피가 이미 있습니다.
 settings-editor-example-recipes = 예제 레시피 표시
+error-file-dialog-unavailable = 파일 대화 상자를 찾을 수 없습니다. xdg-desktop-portal-gtk 또는 zenity를 설치하세요. 편집 중인 내용은 열린 상태로 유지됩니다.

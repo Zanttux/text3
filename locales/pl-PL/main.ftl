@@ -1294,3 +1294,4 @@ recipe-step-remove-empty = Usuń puste wiersze
 recipe-step-reverse = Odwróć kolejność wierszy
 recipe-name-taken = Przepis o tej nazwie już istnieje.
 settings-editor-example-recipes = Pokazuj przykładowe przepisy
+error-file-dialog-unavailable = Nie znaleziono okna wyboru pliku. Zainstaluj xdg-desktop-portal-gtk lub zenity; zmiany pozostają otwarte.

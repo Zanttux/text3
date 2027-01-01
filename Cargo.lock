@@ -3796,6 +3796,7 @@ dependencies = [
  "ureq",
  "wat",
  "wgpu",
+ "zbus",
 ]
 
 [[package]]

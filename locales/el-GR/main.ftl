@@ -1238,3 +1238,4 @@ recipe-step-remove-empty = Κατάργηση κενών γραμμών
 recipe-step-reverse = Αντιστροφή σειράς γραμμών
 recipe-name-taken = Υπάρχει ήδη συνταγή με αυτό το όνομα.
 settings-editor-example-recipes = Εμφάνιση συνταγών-παραδειγμάτων
+error-file-dialog-unavailable = Δεν βρέθηκε παράθυρο επιλογής αρχείου. Εγκαταστήστε το xdg-desktop-portal-gtk ή το zenity· οι αλλαγές σας παραμένουν ανοιχτές.

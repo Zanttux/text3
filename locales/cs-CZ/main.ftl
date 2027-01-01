@@ -1301,3 +1301,4 @@ recipe-step-remove-empty = Odstranit prázdné řádky
 recipe-step-reverse = Obrátit pořadí řádků
 recipe-name-taken = Recept s tímto názvem už existuje.
 settings-editor-example-recipes = Zobrazovat ukázkové recepty
+error-file-dialog-unavailable = Nebyl nalezen dialog pro výběr souboru. Nainstalujte xdg-desktop-portal-gtk nebo zenity; vaše úpravy zůstávají otevřené.

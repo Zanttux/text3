@@ -1238,3 +1238,4 @@ recipe-step-remove-empty = Verwijder lege regels
 recipe-step-reverse = Keer de volgorde van regels om
 recipe-name-taken = Er bestaat al een recept met deze naam.
 settings-editor-example-recipes = Voorbeeldrecepten tonen
+error-file-dialog-unavailable = Geen bestandsdialoog gevonden. Installeer xdg-desktop-portal-gtk of zenity; je wijzigingen blijven open.
