@@ -477,14 +477,23 @@ pub fn load_with_bytes(path: &Path) -> Result<(Loaded, Vec<u8>), LoadError> {
 /// links, is overwritten in place behind a backup. Only a group that may do
 /// the same as everybody else is let go instead.
 ///
-/// A replaced file also keeps, on Linux, its access control list (or it is
-/// written in place, and so it is when it has a list and its owner or group
-/// cannot be kept), its `user.` attributes and its SELinux label; on macOS,
-/// its attributes, tags and quarantine among them (without quarantine it is
-/// written in place). Known limits: macOS access control lists are lost, as
-/// are other Linux attributes (`security.capability` on purpose), attributes
-/// over 1 MiB each or 4 MiB in all, and on other systems all of these and
-/// hard links.
+/// A replaced file also keeps, on Linux, its POSIX access control list (when
+/// the list cannot be read or set, or the file's owner or group cannot be
+/// kept with it, the file is written in place), its `user.` attributes and
+/// its SELinux label. `user.` attributes that describe the old contents, such
+/// as checksums of other programs, are kept too, apart from a `user.charset`
+/// that is no longer true. On macOS it keeps its attributes, tags and
+/// quarantine among them, except those the system owns, code signatures, a
+/// false `com.apple.TextEncoding` and names flagged `C` or `N`
+/// (xattr_flags(3)); it is written in place when the names cannot be listed,
+/// or quarantine cannot be read, or set on a file that has none.
+///
+/// Known limits: macOS access control lists are lost. Linux lists of NFSv4
+/// and CIFS are not seen, so such a file can become open to more users.
+/// Other Linux attributes are not copied (`security.capability` on purpose),
+/// nor, without a message, are `user.` and other macOS values over 1 MiB or
+/// past 4 MiB in all. Other systems lose all of these, and split hard
+/// links.
 ///
 /// # Errors
 ///
@@ -599,7 +608,8 @@ pub fn save_replacing(
 
 /// Write `bytes` to a file the user chose, which is not a document (an
 /// export), replacing what is there as [`write_atomic`] does and keeping its
-/// permissions on Unix. Where only the
+/// permissions on Unix as [`replacement_permissions`] gives them; its
+/// attributes and access control list are not copied. Where only the
 /// file itself may be written, as in the Mac App Store's sandbox (#1246), it
 /// is written as [`save_replacing`] would, also for `backups`.
 ///
@@ -611,12 +621,12 @@ pub fn export(path: &Path, bytes: &[u8], backups: Option<&Path>) -> io::Result<(
     // A private file stays private. Not on Windows, where this is only the
     // read-only flag.
     let mode = match fs::metadata(path) {
-        Ok(meta) if cfg!(unix) => Some(meta.permissions()),
+        Ok(meta) if cfg!(unix) => Some(replacement_permissions(path, meta.permissions())),
         _ => None,
     };
-    let refused = match write_export(path, bytes, mode) {
+    let refused = match write_atomic(path, bytes, mode) {
         Err(e) if cfg!(unix) && e.kind() == io::ErrorKind::PermissionDenied => e,
-        result => return result,
+        result => return result.map(drop),
     };
     let target = resolve_symlink(path)?;
     let existing = match read_same(&target) {
@@ -626,32 +636,6 @@ pub fn export(path: &Path, bytes: &[u8], backups: Option<&Path>) -> io::Result<(
         Err(_) => return Err(refused),
     };
     put(&target, existing.as_ref(), bytes, backups, None).map(drop)
-}
-
-/// [`write_atomic`] for an export: over a file that can be read, the new one
-/// gets the attributes of the old, as a saved document does. `PermissionDenied`
-/// when it cannot be given what it must have, so that the file is written
-/// where it is.
-fn write_export(path: &Path, bytes: &[u8], mode: Option<fs::Permissions>) -> io::Result<()> {
-    if mode.is_some()
-        && let Ok(old) = open_loadable(path)
-        && let Ok(meta) = old.metadata()
-        && meta.is_file()
-    {
-        let keep = |new: &fs::File| {
-            let kept = Kept::of(&old, None)?;
-            // With a list, the owner and group it speaks of must stay.
-            if kept.has_list() {
-                keep_owner(new, &meta, true)?;
-            }
-            Ok(kept)
-        };
-        return match replace_keeping(path, bytes, &meta, None, keep)? {
-            Some(_) => Ok(()),
-            None => Err(io::ErrorKind::PermissionDenied.into()),
-        };
-    }
-    write_atomic(path, bytes, mode).map(drop)
 }
 
 /// Make `bytes` the contents of `target`, which holds `existing` now.
@@ -682,7 +666,12 @@ fn put(
         write_in_place(target, old, bytes, meta, backups, document)
     } else {
         let keep = |new: &fs::File| {
-            let kept = attributes(target, meta, document)?;
+            // An export takes the mode and owner only: nothing about its
+            // attributes sends it into the file itself.
+            let kept = match document {
+                Some(_) => attributes(target, meta, document)?,
+                None => Kept::mode_only(replacement_permissions(target, meta.permissions())),
+            };
             keep_owner(new, meta, kept.has_list())?;
             Ok(kept)
         };
@@ -739,8 +728,42 @@ fn keep_owner(new: &fs::File, old: &fs::Metadata, listed: bool) -> io::Result<()
         return Ok(());
     }
     match fchown(new, uid, gid) {
-        Err(_) if uid.is_none() && !listed && !group_matters(old.mode()) => Ok(()),
+        Err(_) if may_let_group_go(uid.is_some(), listed, old.mode()) => Ok(()),
         result => result,
+    }
+}
+
+/// Whether a group that could not be kept may be let go: only when the owner
+/// did not have to be changed too, and never with an access control list.
+#[cfg(unix)]
+fn may_let_group_go(new_owner: bool, listed: bool, mode: u32) -> bool {
+    !new_owner && !listed && !group_matters(mode)
+}
+
+/// The mode bits of a file that replaces one with `mode` and takes nothing
+/// else from it.
+#[cfg(any(target_os = "linux", target_os = "android", all(test, unix)))]
+fn replacement_bits(mode: u32, listed: bool) -> u32 {
+    if listed { mode & !0o070 } else { mode }
+}
+
+/// The permissions for a file that takes the place of the one at `path`,
+/// links followed, whose permissions are `old`, and gets nothing else of it:
+/// what [`export`], [`replace_with_flushed`] and callers of [`write_atomic`]
+/// do. With a Linux access control list the group bits of the mode are the
+/// list's mask, not the group's rights, so without the list the group gets
+/// none. Elsewhere `old` unchanged.
+pub fn replacement_permissions(path: &Path, old: fs::Permissions) -> fs::Permissions {
+    #[cfg(any(target_os = "linux", target_os = "android"))]
+    {
+        use std::os::unix::fs::PermissionsExt;
+        let listed = crate::attrs::has_list_at(path);
+        fs::Permissions::from_mode(replacement_bits(old.mode(), listed))
+    }
+    #[cfg(not(any(target_os = "linux", target_os = "android")))]
+    {
+        let _ = path;
+        old
     }
 }
 
@@ -773,7 +796,7 @@ fn attributes(
 
 #[cfg(not(any(target_os = "linux", target_os = "android", target_os = "macos")))]
 fn attributes(_: &Path, _: &fs::Metadata, _: Option<TextEncoding>) -> io::Result<Kept> {
-    Ok(Kept)
+    Ok(Kept::none())
 }
 
 /// Whether `e`, from making a file in a folder or replacing one there, says
@@ -789,6 +812,10 @@ fn closed(e: &io::Error, backups: Option<&Path>) -> bool {
 /// private, what else it must have from the old one, and says which
 /// attributes it gets when it is written. When either cannot be done,
 /// `target` is overwritten in place.
+///
+/// By its mode and any Linux list, the new file is the writer's alone until it
+/// is complete: attributes are set while it is, and its mode and list only
+/// after them. A list that a macOS folder passes on applies to it all along.
 pub(crate) fn write_over(
     target: &Path,
     old: &[u8],
@@ -798,45 +825,29 @@ pub(crate) fn write_over(
     document: Option<TextEncoding>,
     keep: impl FnOnce(&fs::File) -> io::Result<Kept>,
 ) -> io::Result<fs::Metadata> {
-    match replace_keeping(target, bytes, meta, backups, keep)? {
-        Some(new) => Ok(new),
-        None => write_in_place(target, old, bytes, meta, backups, document),
-    }
-}
-
-/// The replacing half of [`write_over`]: `None`, with `target` untouched, when
-/// it has to be written in place.
-///
-/// By its mode and any Linux list, the new file is the writer's alone until it
-/// is complete: attributes are set while it is, and its mode and list only
-/// after them. A list that a macOS folder passes on applies to it all along.
-fn replace_keeping(
-    target: &Path,
-    bytes: &[u8],
-    meta: &fs::Metadata,
-    backups: Option<&Path>,
-    keep: impl FnOnce(&fs::File) -> io::Result<Kept>,
-) -> io::Result<Option<fs::Metadata>> {
+    let in_place = || write_in_place(target, old, bytes, meta, backups, document);
     let tmp = match TempFile::create_in(folder_of(target), true) {
-        Err(e) if closed(&e, backups) => return Ok(None),
+        Err(e) if closed(&e, backups) => return in_place(),
         result => result?,
     };
     let Ok(kept) = keep(&tmp.file) else {
-        return Ok(None);
+        drop(tmp);
+        return in_place();
     };
     // An error here is about the disk or the contents, never a reason to
     // write the same to the file itself.
     (&tmp.file).write_all(bytes)?;
     let Ok(permissions) = kept.give(&tmp.file, meta.permissions()) else {
-        return Ok(None);
+        drop(tmp);
+        return in_place();
     };
     let new = tmp.seal(Some(permissions))?;
     match tmp.persist(target) {
-        Err(e) if closed(&e, backups) => Ok(None),
+        Err(e) if closed(&e, backups) => in_place(),
         result => {
             result?;
             sync_dir(folder_of(target));
-            Ok(Some(new))
+            Ok(new)
         }
     }
 }
@@ -1404,7 +1415,8 @@ pub fn new_partial(target: &Path, suffix: &str) -> io::Result<PathBuf> {
 /// and [`write_new`] flush their own data. The test
 /// `replace_with_flushed_callers_flush_first` lists every caller.
 ///
-/// `temp` gets the target's permissions and is renamed over the target
+/// `temp` gets the target's permissions, as [`replacement_permissions`] gives
+/// them, and is renamed over the target
 /// atomically, so the target is either its old contents or the whole new
 /// file; the folder is synced after. A read-only target is refused, as
 /// [`save`] refuses it. On failure `temp` stays for the caller to remove
@@ -1424,7 +1436,7 @@ pub fn replace_with_flushed(temp: &Path, target: &Path) -> io::Result<()> {
                 "the file is read-only",
             ));
         }
-        fs::set_permissions(temp, meta.permissions())?;
+        fs::set_permissions(temp, replacement_permissions(&target, meta.permissions()))?;
     }
     fs::rename(temp, &target)?;
     if let Some(dir) = target.parent().filter(|p| !p.as_os_str().is_empty()) {
@@ -1777,6 +1789,53 @@ mod tests {
     #[cfg(unix)]
     fn refuse(_: &fs::File) -> io::Result<Kept> {
         Err(io::ErrorKind::PermissionDenied.into())
+    }
+
+    #[cfg(target_os = "linux")]
+    #[test]
+    fn replace_with_flushed_gives_the_group_nothing_for_a_list() {
+        use crate::attrs::saved::{one_reader, set};
+        use std::os::unix::fs::MetadataExt;
+        let d = tempfile::tempdir().unwrap();
+        let (path, part) = (d.path().join("f"), d.path().join("part"));
+        fs::write(&path, "old").unwrap();
+        if !set(&path, "system.posix_acl_access", &one_reader()) {
+            return;
+        }
+        fs::write(&part, "").unwrap();
+        write_flushed(&part, b"pdf");
+        replace_with_flushed(&part, &path).unwrap();
+        assert_eq!(fs::metadata(&path).unwrap().mode() & 0o7777, 0o600);
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn a_group_is_never_let_go_with_a_list_or_a_new_owner() {
+        assert!(may_let_group_go(false, false, 0o644));
+        assert!(!may_let_group_go(false, false, 0o640), "the group matters");
+        assert!(!may_let_group_go(false, true, 0o644), "a list");
+        assert!(!may_let_group_go(true, false, 0o644), "the owner too");
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn a_list_not_carried_over_leaves_the_group_nothing() {
+        assert_eq!(replacement_bits(0o100_664, false), 0o100_664);
+        assert_eq!(replacement_bits(0o106_674, true), 0o106_604);
+    }
+
+    /// Attributes are read only from the file the contents came from.
+    #[cfg(any(target_os = "linux", target_os = "android", target_os = "macos"))]
+    #[test]
+    fn attributes_of_another_file_are_not_read() {
+        let d = tempfile::tempdir().unwrap();
+        let (path, other) = (d.path().join("f"), d.path().join("other"));
+        fs::write(&path, "x").unwrap();
+        fs::write(&other, "x").unwrap();
+        let meta = fs::metadata(&path).unwrap();
+        assert!(attributes(&path, &meta, None).is_ok());
+        let e = attributes(&other, &meta, None).unwrap_err();
+        assert!(e.get_ref().is_some_and(|e| e.is::<Replaced>()), "{e}");
     }
 
     /// Another user's file cannot be given to them again, so it is written

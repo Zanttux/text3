@@ -64,6 +64,8 @@ pub(crate) struct Kept {
     rules: Option<Rules>,
     list: Option<Vec<u8>>,
     values: Vec<(Vec<u8>, Vec<u8>)>,
+    /// For an export, which gets no attributes: the mode the new file gets.
+    mode: Option<fs::Permissions>,
 }
 
 impl Kept {
@@ -75,6 +77,14 @@ impl Kept {
     pub(crate) fn unkeepable() -> Self {
         Self {
             unkeepable: true,
+            ..Self::default()
+        }
+    }
+
+    /// No attributes, and `mode` for the new file.
+    pub(crate) fn mode_only(mode: fs::Permissions) -> Self {
+        Self {
+            mode: Some(mode),
             ..Self::default()
         }
     }
@@ -133,6 +143,7 @@ impl Kept {
             rules: Some(rules),
             list,
             values,
+            mode: None,
         })
     }
 
@@ -142,12 +153,16 @@ impl Kept {
     /// their bits from it. `old` are those of the replaced file.
     fn apply(&self, new: &impl Store, old: fs::Permissions) -> io::Result<fs::Permissions> {
         let Some(rules) = self.rules else {
-            return Ok(old);
+            return Ok(self.mode.clone().unwrap_or(old));
         };
         // While the mode still lets the owner write.
         for (name, value) in &self.values {
             if let Err(e) = new.set(name, value)
                 && must_keep(name, rules)
+                // A sandbox marks a new file itself and can refuse to have
+                // the mark changed: the file is guarded either way.
+                && !(e.kind() == io::ErrorKind::PermissionDenied
+                    && matches!(new.get(name, MAX_VALUE), Ok(Some(_))))
             {
                 return Err(e);
             }
@@ -178,8 +193,9 @@ impl Kept {
 ///
 /// macOS: all, tags, Finder information, resource fork and quarantine among
 /// them, but not what the system keeps itself (provenance, privacy grants,
-/// `rootless`, `com.apple.system.`), the compression of the old contents, or
-/// a code signature of them.
+/// `rootless`, `com.apple.system.`), the compression of the old contents, a
+/// code signature of them, or a name flagged as theirs or never to be
+/// preserved (see [`flagged`]).
 fn wanted(name: &[u8], rules: Rules) -> bool {
     match rules {
         Rules::Linux => name.starts_with(b"user.") || name == SELINUX,
@@ -193,7 +209,38 @@ fn wanted(name: &[u8], rules: Rules) -> bool {
             .contains(&name)
                 && !name.starts_with(b"com.apple.system.")
                 && !name.starts_with(b"com.apple.cs.")
+                && !flagged(name)
         }
+    }
+}
+
+/// Whether the flags at the end of a name, xattr_flags(3), say it is not for a
+/// file with new contents: after the last `#`, `C` (tied to the contents) or
+/// `N` (never preserved). A lowercase letter takes the flag away; others say
+/// nothing of these two. The letters are what `xattr_name_with_flags` writes.
+fn flagged(name: &[u8]) -> bool {
+    let Some(at) = name.iter().rposition(|b| *b == b'#') else {
+        return false;
+    };
+    let (mut content, mut never) = (false, false);
+    for letter in &name[at + 1..] {
+        match letter {
+            b'C' | b'c' => content = *letter == b'C',
+            b'N' | b'n' => never = *letter == b'N',
+            _ => {}
+        }
+    }
+    content || never
+}
+
+/// Whether the file at `path`, links followed, has a POSIX access control
+/// list. Asking needs no right to read the file. One that cannot be asked
+/// about is taken to have one, which only makes a new file more private.
+#[cfg(any(target_os = "linux", target_os = "android"))]
+pub(crate) fn has_list_at(path: &std::path::Path) -> bool {
+    match rustix::fs::getxattr_query(path, ACL) {
+        Ok(_) => true,
+        Err(e) => !missing(e) && !unsupported(e),
     }
 }
 
@@ -308,6 +355,8 @@ mod tests {
         values: RefCell<BTreeMap<Vec<u8>, Vec<u8>>>,
         /// Reading, setting or removing these fails.
         broken: Vec<&'static [u8]>,
+        /// Setting or changing these is refused; they can be read.
+        refused: Vec<&'static [u8]>,
         /// The file system has no attributes at all.
         unsupported: bool,
         no_names: bool,
@@ -355,6 +404,9 @@ mod tests {
         }
         fn set(&self, name: &[u8], value: &[u8]) -> io::Result<()> {
             self.check(name)?;
+            if self.refused.contains(&name) {
+                return Err(io::ErrorKind::PermissionDenied.into());
+            }
             if self.unsupported {
                 return Err(io::ErrorKind::Unsupported.into());
             }
@@ -545,6 +597,47 @@ mod tests {
         copy(&fake(&[(b"org.example", b"1")]), &new, Rules::Mac).unwrap();
     }
 
+    /// The Mac App Store's sandbox marks a new file itself and may not let
+    /// the mark be changed: a marked file is guarded, whatever the mark says.
+    #[test]
+    fn a_refused_quarantine_is_fine_on_a_file_that_has_one() {
+        let old = fake(&[(QUARANTINE, b"old")]);
+        let mut new = fake(&[(QUARANTINE, b"the system's")]);
+        new.refused = vec![QUARANTINE];
+        copy(&old, &new, Rules::Mac).unwrap();
+        let mut unmarked = fake(&[]);
+        unmarked.refused = vec![QUARANTINE];
+        assert!(copy(&old, &unmarked, Rules::Mac).is_err());
+    }
+
+    /// The flags of xattr_flags(3) after the last `#`: `C` is tied to the
+    /// contents, `N` is never preserved, lowercase takes a flag away.
+    #[test]
+    fn mac_leaves_what_its_name_says_not_to_keep() {
+        let left = [
+            "a#C", "a#N", "a#CS", "a#SC", "a#PCS", "a#pN", "a#cC", "a#b#N",
+        ];
+        let kept = [
+            "a#S", "a#P", "a#B", "a#PS", "a#Cc", "a#", "a#1", "issue#12", "a#C#S", "C", "N#x",
+        ];
+        for name in left {
+            assert!(!wanted(name.as_bytes(), Rules::Mac), "{name}");
+            assert!(wanted(format!("user.{name}").as_bytes(), Rules::Linux));
+        }
+        for name in kept {
+            assert!(wanted(name.as_bytes(), Rules::Mac), "{name}");
+        }
+    }
+
+    #[test]
+    fn only_a_missing_list_fails_a_test_in_ci() {
+        assert!(!saved::may_skip("system.posix_acl_access", true));
+        assert!(!saved::may_skip("system.posix_acl_default", true));
+        assert!(saved::may_skip("system.posix_acl_access", false));
+        assert!(saved::may_skip("user.note", true));
+        assert!(saved::may_skip("security.capability", true));
+    }
+
     /// The claimed encoding is kept only when it is the one that was saved.
     #[test]
     fn a_claimed_encoding_is_kept_only_when_true() {
@@ -575,25 +668,44 @@ mod tests {
 /// The same on real files, through [`crate::save`]. Each test says so and
 /// passes where the file system or the user cannot set what it needs.
 #[cfg(test)]
-mod saved {
+pub(crate) mod saved {
+    use std::io::Write;
     use std::os::unix::fs::{MetadataExt, PermissionsExt};
     use std::path::Path;
 
     use super::*;
     use crate::{SaveMode, export, save};
 
-    fn set(path: &Path, name: &str, value: &[u8]) -> bool {
+    /// Whether a test may be skipped because `name` cannot be set. Not in CI
+    /// for a list: nobody would notice that its tests never run.
+    pub(super) fn may_skip(name: &str, ci: bool) -> bool {
+        !(ci && name.starts_with("system.posix_acl"))
+    }
+
+    /// Set the attribute, or say that the test is skipped. Written past the
+    /// test harness, which hides what a passing test prints.
+    pub(crate) fn set(path: &Path, name: &str, value: &[u8]) -> bool {
         let file = fs::File::open(path).unwrap();
         match Store::set(&file, name.as_bytes(), value) {
-            Ok(()) => true,
+            Ok(()) => {
+                // Through the same handle: the list may forbid another read.
+                let now = Store::get(&file, name.as_bytes(), MAX_VALUE).unwrap();
+                assert_eq!(now.as_deref(), Some(value), "{name}");
+                true
+            }
             Err(e) => {
-                eprintln!("skipped: {name} cannot be set here: {e}");
+                let ci = std::env::var_os("CI").is_some();
+                assert!(may_skip(name, ci), "{name} cannot be set in CI: {e}");
+                let test = std::thread::current();
+                let test = test.name().unwrap_or("a test");
+                let mut out = std::io::stderr();
+                writeln!(out, "SKIPPED {test}: {name} cannot be set here: {e}").unwrap();
                 false
             }
         }
     }
 
-    fn get(path: &Path, name: &str) -> Option<Vec<u8>> {
+    pub(crate) fn get(path: &Path, name: &str) -> Option<Vec<u8>> {
         let file = fs::File::open(path).unwrap();
         Store::get(&file, name.as_bytes(), MAX_VALUE).unwrap()
     }
@@ -605,7 +717,7 @@ mod saved {
     }
 
     #[test]
-    fn a_save_and_an_export_keep_attributes() {
+    fn a_save_keeps_attributes() {
         let dir = tempfile::tempdir().unwrap();
         let path = dir.path().join("f");
         fs::write(&path, "old").unwrap();
@@ -633,9 +745,22 @@ mod saved {
         };
         overwrite(&path, "new", TextEncoding::Utf8);
         check();
+    }
+
+    /// An export is a new file in the old one's place, with its mode only.
+    #[test]
+    fn an_export_copies_no_attributes() {
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("f");
+        fs::write(&path, "old").unwrap();
+        if !set(&path, "user.note", b"hi") {
+            return;
+        }
+        fs::set_permissions(&path, fs::Permissions::from_mode(0o640)).unwrap();
         export(&path, b"exported", None).unwrap();
         assert_eq!(fs::read(&path).unwrap(), b"exported");
-        check();
+        assert_eq!(get(&path, "user.note"), None);
+        assert_eq!(fs::metadata(&path).unwrap().mode() & 0o7777, 0o640);
     }
 
     /// A read-only mode for the owner does not lose them either.
@@ -702,7 +827,7 @@ mod saved {
     /// `posix_acl_xattr` of the Linux user API: version 2, then entries of
     /// tag, permissions and id, little-endian.
     #[cfg(target_os = "linux")]
-    fn acl(entries: &[(u16, u16, u32)]) -> Vec<u8> {
+    pub(crate) fn acl(entries: &[(u16, u16, u32)]) -> Vec<u8> {
         let mut out = 2u32.to_le_bytes().to_vec();
         for (tag, perm, id) in entries {
             out.extend(tag.to_le_bytes());
@@ -713,12 +838,12 @@ mod saved {
     }
 
     #[cfg(target_os = "linux")]
-    const NONE: u32 = u32::MAX;
+    pub(crate) const NONE: u32 = u32::MAX;
 
     /// Owner rw, user 12345 r, owning group nothing, mask r, others nothing:
     /// mode 0640, though the group may do nothing.
     #[cfg(target_os = "linux")]
-    fn one_reader() -> Vec<u8> {
+    pub(crate) fn one_reader() -> Vec<u8> {
         acl(&[
             (1, 6, NONE),
             (2, 4, 12345),
@@ -740,8 +865,39 @@ mod saved {
         overwrite(&path, "new", TextEncoding::Utf8);
         assert_eq!(get(&path, "system.posix_acl_access"), Some(one_reader()));
         assert_eq!(fs::metadata(&path).unwrap().mode() & 0o7777, 0o640);
+    }
+
+    /// The writes that carry over the mode only: with a list, its group bits
+    /// are the mask, which would become the owning group's right.
+    #[cfg(target_os = "linux")]
+    #[test]
+    fn linux_gives_the_group_nothing_for_a_list_not_kept() {
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("f");
+        let mode = || fs::metadata(&path).unwrap().mode() & 0o7777;
+        let listed = |list: &[u8]| {
+            let _ = fs::remove_file(&path);
+            fs::write(&path, "old").unwrap();
+            set(&path, "system.posix_acl_access", list)
+        };
+        if !listed(&one_reader()) {
+            return;
+        }
         export(&path, b"exported", None).unwrap();
-        assert_eq!(get(&path, "system.posix_acl_access"), Some(one_reader()));
+        assert_eq!(mode(), 0o600);
+        assert_eq!(get(&path, "system.posix_acl_access"), None);
+
+        // Also when the file may be written but not read.
+        let write_only = acl(&[
+            (1, 2, NONE),
+            (2, 4, 12345),
+            (4, 0, NONE),
+            (0x10, 4, NONE),
+            (0x20, 0, NONE),
+        ]);
+        assert!(listed(&write_only));
+        export(&path, b"exported", None).unwrap();
+        assert_eq!(mode(), 0o200);
     }
 
     /// The folder's default list would let user 12345 read and write a
@@ -764,8 +920,6 @@ mod saved {
             return;
         }
         overwrite(&path, "new", TextEncoding::Utf8);
-        assert_eq!(get(&path, "system.posix_acl_access"), None);
-        export(&path, b"exported", None).unwrap();
         assert_eq!(get(&path, "system.posix_acl_access"), None);
         assert_eq!(fs::metadata(&path).unwrap().mode() & 0o7777, 0o660);
     }

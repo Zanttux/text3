@@ -14,14 +14,15 @@ mod attrs;
 /// Elsewhere a replaced file keeps only its mode and owner.
 #[cfg(not(any(target_os = "linux", target_os = "android", target_os = "macos")))]
 mod attrs {
-    pub(crate) struct Kept;
+    pub(crate) struct Kept(Option<std::fs::Permissions>);
 
     impl Kept {
-        pub(crate) fn of(
-            _: &std::fs::File,
-            _: Option<crate::TextEncoding>,
-        ) -> std::io::Result<Self> {
-            Ok(Self)
+        pub(crate) fn none() -> Self {
+            Self(None)
+        }
+
+        pub(crate) fn mode_only(mode: std::fs::Permissions) -> Self {
+            Self(Some(mode))
         }
 
         pub(crate) fn has_list(&self) -> bool {
@@ -33,7 +34,7 @@ mod attrs {
             _: &std::fs::File,
             old: std::fs::Permissions,
         ) -> std::io::Result<std::fs::Permissions> {
-            Ok(old)
+            Ok(self.0.clone().unwrap_or(old))
         }
     }
 }
@@ -55,5 +56,6 @@ pub use encoding::{
 pub use file::{
     Fingerprint, LoadError, LoadInfo, Loaded, SaveError, SaveMode, Written, export, load, load_as,
     load_into, load_with_bytes, new_partial, open_loadable, read_file, read_settled,
-    replace_with_flushed, resolve_target, save, save_replacing, write_atomic, write_new,
+    replace_with_flushed, replacement_permissions, resolve_target, save, save_replacing,
+    write_atomic, write_new,
 };
