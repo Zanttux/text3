@@ -411,3 +411,377 @@ fn with_vim_off_the_keys_are_text_and_no_prompt_exists() {
     assert_eq!(w.shell.editor().document().text(), "/:");
     assert!(w.shell.vim_prompt.is_none());
 }
+
+impl Win {
+    fn content(&self) -> String {
+        self.shell.editor().document().text()
+    }
+
+    fn at(text: &str, at: usize) -> Self {
+        let mut w = Win::with_text(text);
+        w.shell.editor_mut().set_selection(at, at);
+        w.frame(Vec::new());
+        w
+    }
+
+    fn keys(&mut self, keys: &str) {
+        for c in keys.chars() {
+            self.type_char(c);
+        }
+        self.frame(Vec::new());
+    }
+
+    fn esc(&mut self) {
+        self.frame(vec![key(egui::Key::Escape)]);
+        self.frame(Vec::new());
+    }
+
+    fn pending(&self) -> String {
+        let (label, _) = self.shell.vim_status(self.shell.ws.active().id).unwrap();
+        label.trim_start_matches("NORMAL").trim().to_owned()
+    }
+}
+
+/// #1269: the search after an operator is its motion, not more commands.
+#[test]
+fn an_operator_acts_up_to_the_searched_match() {
+    let mut w = Win::with_text("one two three two");
+    w.keys("d");
+    w.line('/', "two");
+    assert_eq!(w.content(), "two three two");
+    assert_eq!(w.caret(), 0);
+    assert_eq!(w.pending(), "");
+
+    let mut w = Win::at("one two three o", 14);
+    w.keys("d");
+    w.line('?', "two");
+    assert_eq!(w.content(), "one o");
+    assert_eq!(w.caret(), 4);
+    // The operator's search is the one `n` repeats, backward still.
+    w.keys("u");
+    w.shell.editor_mut().set_selection(14, 14);
+    w.frame(Vec::new());
+    w.keys("n");
+    assert_eq!(w.caret(), 4);
+}
+
+#[test]
+fn a_deletion_up_to_a_match_is_one_undo_step() {
+    let mut w = Win::with_text("one two three");
+    w.keys("d");
+    w.line('/', "three");
+    assert_eq!(w.content(), "three");
+    w.keys("u");
+    assert_eq!(w.content(), "one two three");
+}
+
+#[test]
+fn change_and_yank_take_the_text_up_to_the_match() {
+    let mut w = Win::with_text("one two three");
+    w.keys("c");
+    w.line('/', "two");
+    w.keys("X");
+    w.esc();
+    assert_eq!(w.content(), "Xtwo three");
+    w.keys("u");
+    assert_eq!(w.content(), "one two three", "change and typing: one step");
+
+    let mut w = Win::with_text("one two three");
+    w.keys("y");
+    w.line('/', "two");
+    assert_eq!(w.content(), "one two three");
+    assert_eq!(w.caret(), 0);
+    w.keys("P");
+    assert_eq!(w.content(), "one one two three");
+}
+
+#[test]
+fn a_count_picks_the_match() {
+    for keys in ["d2", "2d"] {
+        let mut w = Win::with_text("a x b x c");
+        w.keys(keys);
+        assert_eq!(w.pending(), keys);
+        w.line('/', "x");
+        assert_eq!(w.content(), "x c", "{keys}");
+    }
+}
+
+#[test]
+fn an_operator_steps_with_n_and_capital_n() {
+    let mut w = Win::at("x a x b x", 0);
+    w.line('/', "x");
+    assert_eq!(w.caret(), 4);
+    w.keys("dn");
+    assert_eq!(w.content(), "x a x");
+    w.keys("u");
+    w.shell.editor_mut().set_selection(4, 4);
+    w.frame(Vec::new());
+    w.keys("dN");
+    assert_eq!(w.content(), "x b x");
+    w.keys("u");
+    assert_eq!(w.content(), "x a x b x");
+    w.shell.editor_mut().set_selection(0, 0);
+    w.frame(Vec::new());
+    w.keys("c2n");
+    w.keys("Z");
+    w.esc();
+    assert_eq!(w.content(), "Zx");
+    w.keys("u");
+    w.shell.editor_mut().set_selection(0, 0);
+    w.frame(Vec::new());
+    w.keys("ynP");
+    assert_eq!(w.content(), "x a x a x b x");
+}
+
+/// Vim's exclusive motion that ends at a line's start: whole lines when the
+/// operator began in the indent, otherwise up to the line before it.
+#[test]
+fn a_match_at_a_line_start_keeps_the_line_break_or_takes_whole_lines() {
+    for nl in ["\n", "\r\n"] {
+        let text = format!("one two{nl}three{nl}four{nl}");
+        let mut w = Win::at(&text, 4);
+        w.keys("d");
+        w.line('/', "three");
+        assert_eq!(w.content(), format!("one {nl}three{nl}four{nl}"));
+        let mut w = Win::at(&text, 0);
+        w.keys("d");
+        w.line('/', "four");
+        assert_eq!(w.content(), format!("four{nl}"));
+        w.keys("u");
+        assert_eq!(w.content(), text);
+    }
+}
+
+#[test]
+fn escape_and_a_miss_leave_nothing_changed_or_pending() {
+    for text in ["tw", "zzz", ""] {
+        let mut w = Win::with_text("one two");
+        w.keys("d");
+        w.type_char('/');
+        w.frame(Vec::new());
+        w.keys(text);
+        if text == "tw" {
+            w.esc();
+        } else {
+            w.frame(vec![key(egui::Key::Enter)]);
+            w.frame(Vec::new());
+        }
+        assert_eq!(w.content(), "one two", "{text}");
+        assert_eq!(w.caret(), 0);
+        assert_eq!(w.pending(), "");
+        // The next command is on its own, and `.` repeats only that.
+        w.keys("x");
+        assert_eq!(w.content(), "ne two");
+        w.keys(".");
+        assert_eq!(w.content(), "e two");
+    }
+    for keys in ["dn", "cN", "yn"] {
+        let mut w = Win::with_text("one two");
+        w.keys(keys);
+        assert_eq!(w.content(), "one two", "no earlier search: {keys}");
+        assert_eq!(w.pending(), "");
+        w.keys("x");
+        assert_eq!(w.content(), "ne two");
+    }
+}
+
+/// `.` does not repeat a search motion, nor an older change in its place.
+#[test]
+fn the_dot_after_a_search_operator_does_nothing() {
+    let mut w = Win::with_text("ab cd ef");
+    w.keys("x");
+    w.keys("d");
+    w.line('/', "cd");
+    assert_eq!(w.content(), "cd ef");
+    w.keys(".");
+    assert_eq!(w.content(), "cd ef");
+}
+
+/// A search left behind (another tab, the prompt gone) takes its operator.
+#[test]
+fn a_search_left_for_another_tab_drops_the_operator() {
+    let mut w = Win::with_text("one two");
+    w.keys("d");
+    w.type_char('/');
+    w.frame(Vec::new());
+    w.keys("tw");
+    let ctx = w.ctx.clone();
+    w.shell.dispatch(MenuAction::New, &ctx);
+    w.frame(Vec::new());
+    w.frame(Vec::new());
+    assert!(w.shell.vim_prompt.is_none());
+    w.shell.dispatch(MenuAction::PrevTab, &ctx);
+    w.frame(Vec::new());
+    w.frame(Vec::new());
+    assert_eq!(w.content(), "one two");
+    assert_eq!(w.pending(), "");
+    w.shell.editor_mut().set_selection(0, 0);
+    w.frame(Vec::new());
+    w.keys("x");
+    assert_eq!(w.content(), "ne two");
+}
+
+impl Win {
+    fn click(&mut self, pos: egui::Pos2) {
+        let button = |pressed| egui::Event::PointerButton {
+            pos,
+            button: egui::PointerButton::Primary,
+            pressed,
+            modifiers: egui::Modifiers::NONE,
+        };
+        // Apart from the click before, or the two are a double click.
+        self.time += 1.0;
+        self.frame(vec![egui::Event::PointerMoved(pos)]);
+        self.frame(vec![button(true)]);
+        self.frame(vec![button(false)]);
+        self.frame(Vec::new());
+        self.frame(Vec::new());
+    }
+
+    /// Click below the text of the pane in `slot`: its caret goes to the end.
+    fn click_text(&mut self, slot: usize) {
+        let id = self.shell.ws.active().id;
+        let widget = self.shell.slot_view(slot, id).widget_id.unwrap();
+        let rect = self.ctx.read_response(widget).unwrap().rect;
+        self.click(egui::pos2(rect.center().x, rect.bottom() - 20.0));
+    }
+
+    /// Click the search prompt's field, wherever it is drawn.
+    fn click_prompt(&mut self) {
+        self.time += 0.05;
+        let input = egui::RawInput {
+            screen_rect: Some(egui::Rect::from_min_size(
+                egui::Pos2::ZERO,
+                egui::vec2(1000.0, 600.0),
+            )),
+            time: Some(self.time),
+            ..Default::default()
+        };
+        let (shell, frame) = (&mut self.shell, &mut self.frame);
+        let mut out = self
+            .ctx
+            .run_ui(input, |ui| eframe::App::ui(shell, ui, frame));
+        out.textures_delta.clear();
+        let bounds = out.platform_output.accesskit_update.and_then(|u| {
+            u.nodes
+                .into_iter()
+                .find(|(_, n)| n.label() == Some("Search"))
+                .and_then(|(_, n)| n.bounds())
+        });
+        // The prompt may be gone, as it should when its operator is.
+        if let Some(b) = bounds {
+            self.click(egui::pos2(b.x0 as f32 + 5.0, (b.y0 + b.y1) as f32 / 2.0));
+        }
+    }
+
+    fn enter(&mut self) {
+        self.frame(vec![key(egui::Key::Enter)]);
+        self.frame(Vec::new());
+    }
+
+    fn slot(&self) -> usize {
+        self.shell.split.as_ref().map_or(0, |s| s.focused().slot)
+    }
+
+    /// `d/TAR`, not yet accepted.
+    fn open_delete(&mut self, pattern: &str) {
+        self.keys("d");
+        self.type_char('/');
+        self.frame(Vec::new());
+        self.keys(pattern);
+    }
+}
+
+const PANES: &str = "aaa\nbbb\nccc\nTARGET x";
+
+/// An operator waiting in one pane is not for a search opened in another.
+#[test]
+fn an_operator_of_one_pane_is_not_used_by_another_panes_search() {
+    let mut w = Win::with_text(PANES);
+    w.shell.split_pane(Direction::Right);
+    for _ in 0..3 {
+        w.frame(Vec::new());
+    }
+    assert_eq!(w.slot(), 0);
+    w.keys("d");
+    w.type_char('/');
+    w.frame(Vec::new());
+    w.click_text(1);
+    assert_eq!(w.slot(), 1);
+    w.keys("gg");
+    w.open_plain("TAR");
+    w.click_text(0);
+    assert_eq!(w.slot(), 0);
+    w.click_prompt();
+    w.enter();
+    assert_eq!(w.content(), PANES);
+    assert_eq!(w.pending(), "");
+}
+
+/// The other pane and back again, with nothing else done there.
+#[test]
+fn leaving_the_pane_drops_the_operator() {
+    let mut w = Win::with_text(PANES);
+    w.shell.split_pane(Direction::Right);
+    for _ in 0..3 {
+        w.frame(Vec::new());
+    }
+    w.open_delete("TAR");
+    w.click_text(1);
+    assert_eq!(w.pending(), "");
+    w.click_text(0);
+    w.click_prompt();
+    w.enter();
+    assert_eq!(w.content(), PANES);
+}
+
+#[test]
+fn clicking_elsewhere_in_the_text_drops_the_operator() {
+    let mut w = Win::with_text(PANES);
+    w.open_delete("TAR");
+    w.click_text(0);
+    let moved = w.caret();
+    assert_eq!(w.pending(), "", "the status bar's `d` goes too");
+    w.click_prompt();
+    w.enter();
+    assert_eq!(w.content(), PANES);
+    assert_eq!(w.caret(), moved);
+}
+
+/// Find's field is shared: the operator goes by what its prompt says.
+#[test]
+fn an_operator_searches_for_what_its_own_prompt_says() {
+    let mut w = Win::with_text("one two three");
+    w.open_delete("two");
+    w.shell.find.query.pattern = "three".into();
+    w.frame(Vec::new());
+    w.enter();
+    assert_eq!(w.content(), "two three");
+}
+
+#[test]
+fn a_text_changed_under_the_prompt_drops_the_operator_and_keeps_the_prompt() {
+    let mut w = Win::with_text("one two three");
+    w.open_delete("t");
+    let at = w.caret();
+    // As a reload that keeps the caret would.
+    w.shell.editor_mut().replace_range(13..13, "!");
+    w.shell.editor_mut().set_selection(at, at);
+    w.frame(Vec::new());
+    assert_eq!(w.pending(), "");
+    // The rest of the pattern is still a pattern: `o` opens no line.
+    w.keys("wo");
+    w.enter();
+    assert_eq!(w.content(), "one two three!");
+    assert_eq!(w.caret(), 4, "a plain search now");
+    assert!(w.shell.vim_prompt.is_none());
+}
+
+impl Win {
+    /// `/pattern`, not yet accepted.
+    fn open_plain(&mut self, pattern: &str) {
+        self.type_char('/');
+        self.frame(Vec::new());
+        self.keys(pattern);
+    }
+}

@@ -6,7 +6,7 @@
 
 use super::*;
 use text3_core::vim::{Prompt, Request};
-use text3_core::vim_line::{Ex, match_from, parse_ex};
+use text3_core::vim_line::{Ex, match_from, operator_match, parse_ex};
 
 /// The open prompt: a real text field above the status bar.
 pub(super) struct VimPrompt {
@@ -15,6 +15,15 @@ pub(super) struct VimPrompt {
     tab: TabId,
     /// Where the caret was; Esc and a miss go back there.
     origin: usize,
+    /// The text it was in: an operator's search does not act on another.
+    revision: text3_core::Revision,
+    /// The pane slot of the view whose operator asked for this search;
+    /// `None` for a plain search or a command line.
+    operator: Option<usize>,
+    /// Where the prompt itself last put the caret.
+    at: usize,
+    /// The text field, once drawn.
+    field: Option<egui::Id>,
     /// The Find bar as it was, restored by Esc.
     find_was_open: bool,
     find_pattern: String,
@@ -38,11 +47,24 @@ impl Shell {
         match req {
             Request::Prompt(kind) => {
                 let tab = self.ws.active().id;
+                // A search opened here is not for an operator elsewhere.
+                let slot = self.vim_slot();
+                for (other, view) in self.vim_views() {
+                    if other != (slot, tab) {
+                        view.vim_cancel_search();
+                    }
+                }
+                let operator = self.vim_search_count().map(|_| slot);
+                let origin = self.editor().selections().primary().head;
                 self.vim_prompt = Some(VimPrompt {
                     kind,
                     text: String::new(),
                     tab,
-                    origin: self.editor().selections().primary().head,
+                    origin,
+                    operator,
+                    at: origin,
+                    field: None,
+                    revision: self.editor().document().revision(),
                     find_was_open: self.find.open,
                     find_pattern: self.find.query.pattern.clone(),
                     applied: None,
@@ -52,7 +74,9 @@ impl Shell {
                 });
             }
             Request::Step { backward, count } => {
+                let operator = self.vim_search_count().is_some();
                 if self.find.query.pattern.is_empty() {
+                    self.vim_cancel_search(self.ws.active().id);
                     self.status = Some((self.t("vim-no-search", &[]), true));
                     return;
                 }
@@ -60,8 +84,113 @@ impl Shell {
                 let tab = self.ws.active().id;
                 self.find.refresh(tab, &self.ws.active().editor, &self.ctx);
                 let from = self.editor().selections().primary().head;
-                self.vim_land(from, backward, count);
+                if operator {
+                    self.vim_operate(from, backward, count);
+                } else {
+                    self.vim_land(from, backward, count);
+                }
             }
+        }
+    }
+
+    /// Whether the focused view's Vim layer is in Insert mode.
+    pub(super) fn vim_inserting(&mut self) -> bool {
+        let id = self.ws.active().id;
+        let state = self.active_view(id).vim_state();
+        state.is_some_and(|(mode, _)| mode == text3_core::vim::Mode::Insert)
+    }
+
+    fn vim_search_count(&mut self) -> Option<usize> {
+        let id = self.ws.active().id;
+        self.active_view(id).vim_search_count()
+    }
+
+    fn vim_slot(&self) -> usize {
+        self.split.as_ref().map_or(0, |s| s.focused().slot)
+    }
+
+    /// Every view with its pane slot and tab.
+    fn vim_views(&mut self) -> impl Iterator<Item = ((usize, TabId), &mut EditorView)> {
+        let first = self.views.iter_mut().map(|(&id, v)| ((0, id), v));
+        first.chain(self.pane_views.iter_mut().map(|(&key, v)| (key, v)))
+    }
+
+    /// Drop the operator that waits for a search in tab `tab`.
+    fn vim_cancel_search(&mut self, tab: TabId) {
+        for ((_, id), view) in self.vim_views() {
+            if id == tab {
+                view.vim_cancel_search();
+            }
+        }
+    }
+
+    /// An operator is given up once it could act somewhere else than where
+    /// it was typed: the caret or the text was changed by other means,
+    /// another pane has the focus, or the view gave the operator up. A
+    /// plain prompt has none to lose.
+    fn vim_operator_lost(&mut self, prompt: &VimPrompt) -> bool {
+        let Some(slot) = prompt.operator else {
+            return false;
+        };
+        let caret = self.editor().selections().primary();
+        slot != self.vim_slot()
+            || self.editor().document().revision() != prompt.revision
+            || (caret.anchor, caret.head) != (prompt.at, prompt.at)
+            || self.vim_search_count().is_none()
+    }
+
+    /// Give that operator up. While the keyboard is in the prompt it stays
+    /// open as a plain search: what is still typed is a pattern, and in the
+    /// editor it would run as commands. Otherwise the prompt is over, and
+    /// the caret goes back if only the prompt had moved it; Find stays, as
+    /// the user may have typed in it. Returns whether the prompt stays.
+    fn vim_drop_operator(&mut self, prompt: &mut VimPrompt, ctx: &egui::Context) -> bool {
+        self.vim_cancel_search(prompt.tab);
+        prompt.operator = None;
+        let caret = self.editor().selections().primary();
+        if (caret.anchor, caret.head) != (prompt.at, prompt.at) {
+            prompt.origin = caret.head;
+        }
+        let len = self.editor().document().rope().len_chars();
+        prompt.origin = prompt.origin.min(len);
+        ctx.request_repaint();
+        if prompt.field.is_none() || ctx.memory(|m| m.focused()) == prompt.field {
+            return true;
+        }
+        if (caret.anchor, caret.head) == (prompt.at, prompt.at) {
+            self.editor_mut()
+                .set_selection(prompt.origin, prompt.origin);
+        }
+        false
+    }
+
+    /// The pending operator up to the `count`th match from `from` (#1269).
+    /// Searched here and now: Find's list of a large document may still be
+    /// the previous search's, and a wrong match would change text.
+    fn vim_operate(&mut self, from: usize, backward: bool, count: usize) {
+        self.editor_mut().set_selection(from, from);
+        let rope = self.editor().document().rope();
+        let to = self
+            .find
+            .matcher()
+            .and_then(|m| operator_match(&m.find_all(rope), from, backward, count));
+        let id = self.ws.active().id;
+        if let Some(to) = to {
+            let slot = self.split.as_ref().map_or(0, |s| s.focused().slot);
+            let view = if slot == 0 {
+                self.views.entry(id).or_default()
+            } else {
+                self.pane_views.entry((slot, id)).or_default()
+            };
+            view.vim_search_to(&mut self.ws.active_mut().editor, to);
+            view.reveal();
+        } else {
+            self.vim_cancel_search(id);
+            let pattern = self.find.query.pattern.clone();
+            self.status = Some((
+                self.t("vim-not-found", &[("pattern", pattern.into())]),
+                true,
+            ));
         }
     }
 
@@ -99,6 +228,9 @@ impl Shell {
             return;
         }
         let ctx = ui.ctx().clone();
+        if self.vim_operator_lost(&prompt) && !self.vim_drop_operator(&mut prompt, &ctx) {
+            return;
+        }
         let search = matches!(prompt.kind, Prompt::Search { .. });
         let (glyph, name) = match prompt.kind {
             Prompt::Search { backward: false } => ("/", "vim-label-search"),
@@ -109,7 +241,7 @@ impl Shell {
         // A search started in a background thread lands when it is done.
         if search && prompt.jump_due && !self.find.searching() {
             prompt.jump_due = false;
-            self.vim_incremental_jump(&prompt);
+            self.vim_incremental_jump(&mut prompt);
         }
         let mut outcome = Outcome::Keep;
         let mut edited = false;
@@ -128,6 +260,7 @@ impl Shell {
                 ui.horizontal(|ui| {
                     ui.label(egui::RichText::new(glyph).monospace());
                     let id = ui.make_persistent_id("text3-vim-prompt");
+                    prompt.field = Some(id);
                     // Before the field reads this frame's events: they may
                     // already hold what was typed after `/` (#1267).
                     if std::mem::take(&mut prompt.focus) {
@@ -204,19 +337,22 @@ impl Shell {
         }
     }
 
-    fn vim_incremental_jump(&mut self, prompt: &VimPrompt) {
+    fn vim_incremental_jump(&mut self, prompt: &mut VimPrompt) {
         let Prompt::Search { backward } = prompt.kind else {
             return;
         };
         let at = match_from(&self.find.matches.ranges, prompt.origin, backward, 1)
             .map_or(prompt.origin, |i| self.find.matches.ranges[i].start);
         self.editor_mut().set_selection(at, at);
+        prompt.at = at;
         let id = self.ws.active().id;
         self.active_view(id).reveal();
     }
 
     /// Close the prompt; `restore`: put Find and the caret back (Esc).
     fn vim_close_prompt(&mut self, prompt: &VimPrompt, restore: bool) {
+        // An operator waiting for this search goes with it.
+        self.vim_cancel_search(prompt.tab);
         if restore {
             self.editor_mut()
                 .set_selection(prompt.origin, prompt.origin);
@@ -232,11 +368,15 @@ impl Shell {
                 if prompt.text.is_empty() {
                     return self.vim_close_prompt(&prompt, true);
                 }
-                if prompt.applied.as_deref() != Some(prompt.text.as_str()) {
-                    self.vim_apply_text(&mut prompt, ctx);
-                }
+                // The prompt's own text: Find's field may say another.
+                self.vim_apply_text(&mut prompt, ctx);
                 self.focus_active();
-                if !self.vim_land(prompt.origin, backward, 1) {
+                // `vim_operator_lost` has just checked the pane and caret.
+                if prompt.operator.is_some()
+                    && let Some(count) = self.vim_search_count()
+                {
+                    self.vim_operate(prompt.origin, backward, count);
+                } else if !self.vim_land(prompt.origin, backward, 1) {
                     self.editor_mut()
                         .set_selection(prompt.origin, prompt.origin);
                 }
