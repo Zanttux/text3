@@ -223,7 +223,7 @@ fn mul2(pair: u32, b: u32) -> u32 {
 fn add2(a: u32, b: u32) -> u32 {
     let s = a + b;
     // A color past 255 has the bit above it set: fill the color then.
-    (s | (s >> 8 & 0x0001_0001) * 255) & PAIR
+    (s | ((s >> 8 & 0x0001_0001) * 255)) & PAIR
 }
 
 /// A premultiplied color as red and blue, alpha and green.
@@ -621,7 +621,7 @@ mod tests {
         let px = draw(&white(), polygon(&fan, c));
         let drawn = px.iter().filter(|p| **p != 0).count();
         assert!(drawn > 1000, "{drawn}");
-        assert!(px.iter().all(|p| *p == 0 || *p == 0x64_64_64));
+        assert!(px.iter().all(|p| *p == 0 || *p == 0x0064_6464));
         // No hole inside a row.
         for row in px.chunks(W as usize) {
             let first = row.iter().position(|p| *p != 0);
