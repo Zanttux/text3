@@ -207,20 +207,68 @@ fn mul(a: u32, b: u32) -> u32 {
     (x + (x >> 8)) >> 8
 }
 
+/// Every other byte of a number: two colors side by side, each with room
+/// for a product.
+const PAIR: u32 = 0x00ff_00ff;
+
+/// [`mul`] on two colors at once.
+#[inline]
+fn mul2(pair: u32, b: u32) -> u32 {
+    let x = pair * b + 0x0080_0080;
+    ((x + (x >> 8 & PAIR)) >> 8) & PAIR
+}
+
+/// The sum of two pairs, each color at most 255.
+#[inline]
+fn add2(a: u32, b: u32) -> u32 {
+    let s = a + b;
+    // A color past 255 has the bit above it set: fill the color then.
+    (s | (s >> 8 & 0x0001_0001) * 255) & PAIR
+}
+
+/// A premultiplied color as red and blue, alpha and green.
+#[derive(Clone, Copy, Debug, PartialEq)]
+struct Ink {
+    rb: u32,
+    ag: u32,
+}
+
+impl From<[u32; 4]> for Ink {
+    #[inline]
+    fn from([r, g, b, a]: [u32; 4]) -> Self {
+        Self {
+            rb: r << 16 | b,
+            ag: a << 16 | g,
+        }
+    }
+}
+
+impl Ink {
+    /// This color where `coverage` of 255 is covered: [`tint`] for a texel
+    /// with the same number in every channel, as glyphs have.
+    #[inline]
+    fn covering(self, coverage: u32) -> Self {
+        Self {
+            rb: mul2(self.rb, coverage),
+            ag: mul2(self.ag, coverage),
+        }
+    }
+
+    /// Lay it over a pixel.
+    #[inline]
+    fn over(self, dst: &mut u32) {
+        let keep = 255 - (self.ag >> 16);
+        let rb = add2(self.rb, mul2(*dst & PAIR, keep));
+        // Additive colors (alpha 0, color above it) may pass 255.
+        let g = add2(self.ag & 255, mul2(*dst >> 8 & 255, keep));
+        *dst = rb | g << 8;
+    }
+}
+
 /// Lay a premultiplied color over a pixel.
 #[inline]
-fn over(dst: &mut u32, [r, g, b, a]: [u32; 4]) {
-    if a == 255 {
-        *dst = r << 16 | g << 8 | b;
-        return;
-    }
-    let keep = 255 - a;
-    let d = *dst;
-    // Additive colors (alpha 0, color above it) may pass 255.
-    let r = (r + mul(d >> 16 & 255, keep)).min(255);
-    let g = (g + mul(d >> 8 & 255, keep)).min(255);
-    let b = (b + mul(d & 255, keep)).min(255);
-    *dst = r << 16 | g << 8 | b;
+fn over(dst: &mut u32, color: [u32; 4]) {
+    Ink::from(color).over(dst);
 }
 
 #[inline]
@@ -405,8 +453,14 @@ fn rectangle(target: &mut Band<'_>, t: &Texture, min: Vertex, max: Vertex, clip:
                 && (v as usize) < t.size[1]
                 && u as usize + span.len() <= t.size[0]
             {
+                let ink = Ink::from(color);
                 for (p, texel) in span.iter_mut().zip(&t.texels[from..]) {
-                    if *texel != Color32::TRANSPARENT {
+                    let [r, g, b, a] = texel.to_array();
+                    if r == a && g == a && b == a {
+                        if a != 0 {
+                            ink.covering(a.into()).over(p);
+                        }
+                    } else {
                         over(p, tint(*texel, color));
                     }
                 }
@@ -638,6 +692,41 @@ mod tests {
         let white = pixels.iter().filter(|p| **p == 0xFF_FF_FF).count();
         assert_eq!(white, 4 + 4 * 8);
         assert_eq!(pixels[0], 7);
+    }
+
+    /// Two colors at once give what one at a time gives, for every number.
+    #[test]
+    fn colors_in_pairs_are_the_same_as_one_by_one() {
+        for a in 0..256u32 {
+            for b in 0..256u32 {
+                let other = (a * 7 + b) & 255;
+                assert_eq!(
+                    mul2(a << 16 | other, b),
+                    mul(a, b) << 16 | mul(other, b),
+                    "{a} {other} times {b}"
+                );
+                assert_eq!(
+                    add2(a << 16 | other, b << 16 | b),
+                    (a + b).min(255) << 16 | (other + b).min(255)
+                );
+                let color = [a, other, 255 - a, 255 - other];
+                assert_eq!(
+                    Ink::from(color).covering(b),
+                    Ink::from(tint(
+                        Color32::from_rgba_premultiplied(b as u8, b as u8, b as u8, b as u8),
+                        color
+                    ))
+                );
+                let mut pixel = a << 16 | b << 8 | other;
+                over(&mut pixel, color);
+                let keep = other;
+                let want = |c: u32, d: u32| (c + mul(d, keep)).min(255);
+                assert_eq!(
+                    pixel,
+                    want(a, a) << 16 | want(other, b) << 8 | want(255 - a, other)
+                );
+            }
+        }
     }
 
     /// Several threads draw what one draws, whatever the parts.
