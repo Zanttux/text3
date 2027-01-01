@@ -50,15 +50,23 @@ impl Groups {
         let Primitive::Mesh(m) = &p.primitive else {
             return Self(Vec::new());
         };
+        // A group's vertices follow each other, each used by about two of
+        // its triangles: look at each once.
         let around = |tris: &[u32]| {
+            let (mut from, mut to) = (u32::MAX, 0);
+            for i in tris {
+                from = from.min(*i);
+                to = to.max(*i);
+            }
             let mut r = [f32::MAX, f32::MAX, f32::MIN, f32::MIN];
-            for v in tris.iter().filter_map(|i| m.vertices.get(*i as usize)) {
-                r = [
-                    r[0].min(v.pos.x),
-                    r[1].min(v.pos.y),
-                    r[2].max(v.pos.x),
-                    r[3].max(v.pos.y),
-                ];
+            let vertices = m.vertices.get(from as usize..=to as usize);
+            for v in vertices.unwrap_or(&m.vertices) {
+                let (x, y) = (v.pos.x, v.pos.y);
+                // One instruction each, unlike `f32::min`.
+                r[0] = if x < r[0] { x } else { r[0] };
+                r[1] = if y < r[1] { y } else { r[1] };
+                r[2] = if x > r[2] { x } else { r[2] };
+                r[3] = if y > r[3] { y } else { r[3] };
             }
             r
         };
@@ -291,42 +299,41 @@ fn over(dst: &mut u32, color: [u32; 4]) {
     Ink::from(color).over(dst);
 }
 
+/// The four colors of a pixel side by side, each with room for a product.
+const FOUR: u64 = 0x00ff_00ff_00ff_00ff;
+
+/// [`mul`] on four colors at once.
+#[inline]
+fn mul4(four: u64, b: u64) -> u64 {
+    let x = four * b + 0x0080_0080_0080_0080;
+    ((x + (x >> 8 & FOUR)) >> 8) & FOUR
+}
+
 /// Lay a row of texels, each times `color`, over as many pixels: what
-/// [`tint`] and [`over`] give, four pixels at a time. The loops over 16
-/// numbers of 16 bits become vector instructions on every processor.
+/// [`tint`] and [`over`] give, with one product for all four colors where
+/// the texel has the same number in each, as glyphs have.
 fn lay_row(pixels: &mut [u32], texels: &[Color32], color: [u32; 4]) {
-    /// [`mul`], which fits in 16 bits.
-    #[inline(always)]
-    fn mul16(a: [u16; 16], b: [u16; 16]) -> [u16; 16] {
-        std::array::from_fn(|i| {
-            let x = a[i] * b[i] + 128;
-            (x + (x >> 8)) >> 8
-        })
-    }
-    let n = pixels.len().min(texels.len());
-    let (pixels, rest) = pixels[..n].as_chunks_mut::<4>();
-    let (texels, rest_texels) = texels[..n].as_chunks::<4>();
-    // In a pixel's own order: blue, green, red and one unused.
-    let [r, g, b, a] = color.map(|c| c as u16);
-    let color16: [u16; 16] = std::array::from_fn(|i| [b, g, r, a][i % 4]);
+    let [r, g, b, a] = color;
+    // A plain color can pass 255 only when it is brighter than its alpha.
+    let plain = r.max(g).max(b) <= a;
+    let solid = r << 16 | g << 8 | b;
+    let ink = u64::from(r << 16 | b) | u64::from(a << 16 | g) << 32;
     for (p, t) in pixels.iter_mut().zip(texels) {
-        if *t == [Color32::TRANSPARENT; 4] {
-            continue;
-        }
-        let t = t.map(|t| t.to_array());
-        let t: [u16; 16] = std::array::from_fn(|i| u16::from(t[i / 4][[2, 1, 0, 3][i % 4]]));
-        let d = p.map(u32::to_le_bytes);
-        let d: [u16; 16] = std::array::from_fn(|i| u16::from(d[i / 4][i % 4]));
-        let src = mul16(t, color16);
-        let keep: [u16; 16] = std::array::from_fn(|i| 255 - src[i | 3]);
-        let kept = mul16(d, keep);
-        let out: [u8; 16] = std::array::from_fn(|i| (src[i] + kept[i]).min(255) as u8);
-        *p = std::array::from_fn(|i| {
-            u32::from_le_bytes([out[i * 4], out[i * 4 + 1], out[i * 4 + 2], 0])
-        });
-    }
-    for (p, t) in rest.iter_mut().zip(rest_texels) {
-        if *t != Color32::TRANSPARENT {
+        let bytes = t.to_array();
+        let coverage = bytes[3];
+        if plain && bytes == [coverage; 4] {
+            if coverage == 0 {
+                continue;
+            }
+            if coverage == 255 && a == 255 {
+                *p = solid;
+                continue;
+            }
+            let src = mul4(ink, coverage.into());
+            let below = u64::from(*p & PAIR) | u64::from(*p >> 8 & 255) << 32;
+            let sum = src + mul4(below, 255 - (src >> 48));
+            *p = sum as u32 & PAIR | (sum >> 24) as u32 & 0xff00;
+        } else if *t != Color32::TRANSPARENT {
             over(p, tint(*t, color));
         }
     }
@@ -759,7 +766,7 @@ mod tests {
         assert_eq!(pixels[0], 7);
     }
 
-    /// Four pixels at once give what one at a time gives.
+    /// Four colors at once give what one at a time gives.
     #[test]
     fn a_row_of_texels_is_laid_as_one_by_one() {
         let mut x = 1u32;
