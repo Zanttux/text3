@@ -176,82 +176,82 @@
   },
   {
    "name": "Linux",
-   "editors": 8,
-   "machine": "VM, no GPU",
-   "date": "2026-12-23",
-   "version": "0.2.6",
-   "commit": "f3ccd54",
+   "editors": 6,
+   "machine": "no GPU",
+   "date": "2027-01-01",
+   "version": "0.2.7",
+   "commit": "4cb9c1b",
    "cells": {
     "Start-up": {
      "rank": 1,
-     "of": 8,
-     "value": "500 ms",
+     "of": 6,
+     "value": "391 ms",
      "other_word": "next",
-     "other": "Geany",
-     "other_value": "574 ms",
+     "other": "Mousepad",
+     "other_value": "550 ms",
      "reason": null
     },
     "Memory, small file": {
      "rank": 5,
-     "of": 8,
-     "value": "142 MiB",
+     "of": 6,
+     "value": "205 MiB",
      "other_word": "best",
-     "other": "Geany",
-     "other_value": "77 MiB",
+     "other": "Kate",
+     "other_value": "69 MiB",
      "reason": 2
     },
     "Open a 10 MB file": {
      "rank": 2,
-     "of": 8,
-     "value": "1.1 s",
+     "of": 6,
+     "value": "922 ms",
      "other_word": "best",
      "other": "Geany",
-     "other_value": "750 ms",
+     "other_value": "784 ms",
      "reason": null
     },
     "Open a 100 MB file": {
      "rank": 1,
-     "of": 7,
-     "value": "1.7 s",
+     "of": 5,
+     "value": "1.2 s",
      "other_word": "next",
      "other": "Geany",
-     "other_value": "3.4 s",
+     "other_value": "1.9 s",
      "reason": null
     },
     "Memory, 100 MB file": {
-     "rank": 1,
-     "of": 7,
-     "value": "282 MiB",
-     "other_word": "next",
+     "rank": 2,
+     "of": 5,
+     "value": "344 MiB",
+     "other_word": "best",
      "other": "Geany",
-     "other_value": "295 MiB",
+     "other_value": "325 MiB",
      "reason": null
     },
     "Typing latency": {
-     "rank": 5,
-     "of": 8,
-     "value": "28 ms",
+     "rank": 6,
+     "of": 6,
+     "value": "46 ms",
      "other_word": "best",
-     "other": "gedit",
-     "other_value": "14 ms",
+     "other": "Mousepad",
+     "other_value": "26 ms",
      "reason": 4
     },
     "Typing, 10 MB file": {
      "rank": 6,
-     "of": 8,
-     "value": "34 ms",
+     "of": 6,
+     "value": "46 ms",
      "other_word": "best",
-     "other": "gedit",
-     "other_value": "19 ms",
+     "other": "Mousepad",
+     "other_value": "26 ms",
      "reason": 5
     },
     "Page Down, 10 MB file": {
      "rank": 6,
-     "of": 8,
-     "value": "41 ms",
+     "of": 6,
+     "value": "61 ms",
      "other_word": "best",
-     "other": "Kate",
-     "other_value": "30 ms",
+     "other": "Geany",
+     "other_value": "31 ms",
      "reason": 7
     }
    }
@@ -266,7 +266,7 @@
   {
    "system": "Linux",
    "row": "Memory, small file",
-   "text": "about half is Mesa's software OpenGL, not loaded with a graphics driver (#740)"
+   "text": "Mesa's software OpenGL, not loaded with a graphics driver (#740)"
   },
   {
    "system": "Windows",
@@ -276,12 +276,12 @@
   {
    "system": "Linux",
    "row": "Typing latency",
-   "text": "no GPU: Mesa redraws the whole window in software; slower first frame since #521 (#742, #741)"
+   "text": "drawn in software: this build drew the whole window for each key (#874)"
   },
   {
    "system": "Linux",
    "row": "Typing, 10 MB file",
-   "text": "the same software-rendering cost as typing in the small file (#743)"
+   "text": "the same software drawing as typing in the small file (#874)"
   },
   {
    "system": "Windows",
@@ -291,7 +291,7 @@
   {
    "system": "Linux",
    "row": "Page Down, 10 MB file",
-   "text": "no GPU: a full frame rasterised in software costs several times Mousepad's drawing (#744)"
+   "text": "the whole text area is drawn in software (#874)"
   }
  ],
  "page": "docs/PERFORMANCE.md"
