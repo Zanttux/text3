@@ -139,8 +139,7 @@ Done: `cargo-deny` runs in the package workflow and publishing needs it (#1023).
   or removed, when a file with a list cannot keep its owner and group, or on macOS when the names
   cannot be listed or quarantine cannot be read or set (a refusal is accepted when the new file
   already has a quarantine mark, as the store sandbox may give one). The list is set last, so by
-  mode and Linux list the temporary file is the writer's alone until it is complete (a macOS
-  folder's inheritable list applies to it as to any new file there). Not copied:
+  mode and list the temporary file is the writer's alone until it is complete. Not copied:
   `security.capability` (a write clears it); the rest of Linux `security.`, `trusted.` and
   `system.`; on macOS what the system keeps (`com.apple.provenance`, `macl`, `rootless`,
   `decmpfs`, `com.apple.system.`), code signatures of the old contents (`com.apple.cs.`), names
@@ -149,14 +148,27 @@ Done: `cargo-deny` runs in the package workflow and publishing needs it (#1023).
   quarantine that cannot be set is lost without a message. `user.` attributes that describe the
   old contents, such as checksums of other programs, are kept and are then stale.
   Exports, the PDF swap, recipe saves and settings imports copy no attributes. Where the old file
-  has a Linux list, the group bits of its mode are the list's mask, and the list may deny somebody
-  what the other bits allow, so only the owner keeps rights to the new file; this also covers a
+  has a macOS or Linux list, the list may deny somebody what the mode allows (and on Linux the
+  group bits are its mask), so only the owner keeps rights to the new file. The exception (#1250): on
+  macOS, when an empty file made in the folder gets exactly the old file's entries, flags included,
+  and its owner and group, that list and the old mode are kept (not for hard-linked files written in place, which keep both
+  anyway). The PDF swap's partial file gets the folder's list either way. A file whose metadata cannot
+  be read is taken to be 0600. On Linux the owner-only rule also covers a
   file that may be written but not read, as a list can still be asked about. Still open there: a file without a list, in a folder
   with a default list, gets that list, and the copied group bits become its mask.
-  Still open: macOS access control lists are lost, and the new file gets what its folder passes
-  on, so a file can become open to more users than before if its own list was narrower. Keeping
-  them needs `acl_get_fd_np` and `acl_set_fd_np`, which have no safe interface: a small reviewed
-  `unsafe` module outside this crate, or a dependency that has one. NFSv4 and CIFS lists are not
+  Fixed in #1250: a document save keeps a macOS access control list (`text3-macacl`, the
+  reviewed `unsafe` calls). In a folder with a list, private temporary files and backups are made
+  with none of its entries, from the moment they exist; the old file's list is set after the
+  content and before the mode, so a file without one stays without. A list that cannot be set
+  leads to a save in place, as does one that denies deleting (the temporary file is emptied, its
+  list taken off and it is removed). A list that denies reading it also denies `stat`, so such a
+  save is refused, as before. Still open: the PDF swap makes its partial file in the ordinary way,
+  so it gets what the folder passes on, also over a file with another list; on a file system that
+  cannot make a file without its folder's list, the save goes in place; a folder that denies
+  deleting its children keeps empty temporary files, as a test counts them for a listed file:
+  three of one export (the file made to see what the folder hands on, and two tries) and three of
+  a recipe save or settings import, which then fails; what the signed Mac App Store build's sandbox does with
+  these calls has not been run. NFSv4 and CIFS lists are not
   POSIX lists and are not seen, so such a file can become open to more users. Not yet known:
   what the signed Mac App Store build lets a save do with quarantine; it has to be run to see.
   A file that cannot be given to its owner again is written in

@@ -22,6 +22,11 @@ thiserror.workspace = true
 [target.'cfg(any(target_os = "linux", target_os = "android", target_os = "macos"))'.dependencies]
 rustix = { version = "1.1.6", default-features = false, features = ["fs", "std"] }
 
+# macOS access control lists (#1250): the audited calls, apart, as this
+# crate forbids unsafe code.
+[target.'cfg(target_os = "macos")'.dependencies]
+text3-macacl = { path = "../text3-macacl" }
+
 [dev-dependencies]
 encoding_rs = "0.8.44"
 tempfile.workspace = true

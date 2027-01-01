@@ -60,3 +60,7 @@ mark `unsafe`.
   behaviour still needs verification on Windows.
 - Tested on macOS 27.2 with `open -a` both at launch and while running.
   Finder's Open With uses the same event.
+- `crates/text3-macacl` (#1250) is a second such crate, under the same
+  rules: the few macOS access control list calls `text3-io` needs. It is
+  apart so that `text3-io` keeps `forbid` and does not depend on
+  `text3-platform`, which brings in AppKit and printing.
