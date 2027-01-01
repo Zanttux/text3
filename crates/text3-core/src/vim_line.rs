@@ -4,6 +4,8 @@
 
 use std::ops::Range;
 
+use crate::search::Matches;
+
 /// The index of the `count`th match from `caret` in the given direction,
 /// wrapping past either end of the document. `ranges` are ascending and
 /// non-overlapping, as `Matches` keeps them. A match that starts at the
@@ -33,6 +35,22 @@ pub fn match_from(
     } else {
         (first + step) % n
     })
+}
+
+/// Where an operator's search ends (#1269): as [`match_from`], but `None`
+/// also when the list was cut short and the answer lies past its end, as a
+/// wrong one would change text.
+pub fn operator_match(m: &Matches, caret: usize, backward: bool, count: usize) -> Option<usize> {
+    let i = match_from(&m.ranges, caret, backward, count)?;
+    let at = m.ranges[i].start;
+    if m.truncated {
+        let wrapped = if backward { at >= caret } else { at <= caret };
+        let unseen = backward && m.ranges.last().is_some_and(|r| r.start < caret);
+        if wrapped || unseen || count > m.ranges.len() {
+            return None;
+        }
+    }
+    Some(at)
 }
 
 /// A `:` command line, read.
@@ -108,6 +126,24 @@ mod tests {
     fn no_matches_is_none() {
         assert_eq!(match_from(&[], 0, false, 1), None);
         assert_eq!(match_from(&[], 0, true, 1), None);
+    }
+
+    #[test]
+    fn an_operator_never_guesses_past_a_cut_list() {
+        let mut m = Matches {
+            ranges: r(&[2, 8, 14]),
+            truncated: false,
+        };
+        assert_eq!(operator_match(&m, 14, false, 1), Some(2), "wraps");
+        assert_eq!(operator_match(&m, 20, true, 1), Some(14));
+        m.truncated = true;
+        assert_eq!(operator_match(&m, 2, false, 2), Some(14));
+        assert_eq!(operator_match(&m, 2, false, 3), None);
+        assert_eq!(operator_match(&m, 14, false, 1), None);
+        assert_eq!(operator_match(&m, 14, true, 2), Some(2));
+        assert_eq!(operator_match(&m, 14, true, 3), None);
+        assert_eq!(operator_match(&m, 20, true, 1), None);
+        assert_eq!(operator_match(&m, 2, true, 1), None);
     }
 
     #[test]

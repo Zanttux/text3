@@ -478,3 +478,28 @@ fn a_vim_search_typed_in_one_frame_leaves_the_text_alone() {
         assert_eq!(w.shell.editor().selections().primary().head, 4);
     }
 }
+
+/// #1269: an operator, its search and what follows, all in one slow frame.
+#[test]
+fn a_vim_operator_and_search_in_one_frame_act_as_typed_apart() {
+    let settings = || Settings {
+        vim_keys: true,
+        ..Settings::default()
+    };
+    let mut w = Win::new("one two", 0, settings());
+    w.slow(join(vec![typed("d/two"), press(Key::Enter)]));
+    assert_eq!(w.text(), "two");
+
+    let mut w = Win::new("one two", 0, settings());
+    w.slow(join(vec![
+        typed("c/two"),
+        press(Key::Enter),
+        typed("Z"),
+        press(Key::Escape),
+    ]));
+    assert_eq!(w.text(), "Ztwo");
+
+    let mut w = Win::new("a x b x c", 0, settings());
+    w.slow(join(vec![typed("/x"), press(Key::Enter), typed("dnx")]));
+    assert_eq!(w.text(), "a  c");
+}
