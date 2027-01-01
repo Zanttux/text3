@@ -1,6 +1,6 @@
 # Status
 
-Updated 2026-12-31. Version 0.2.7 (pre-alpha; released 2026-12-28;
+Updated 2027-01-01. Version 0.2.7 (pre-alpha; released 2026-12-28;
 published in the Microsoft Store by 2026-12-29). `nightly`
 pre-release published automatically from main (D23); its macOS build is
 signed and notarized, Windows and Linux builds are not signed.
@@ -58,6 +58,20 @@ verification and the public launch.
   available to the account); the loop falls back to Claude.
 
 ## Done
+- #1240 review follow-up: Linux PRIMARY offers are capped at 1 MiB without
+  materializing larger selections on the UI thread; over-limit offers clear
+  any earlier offer. Middle click reaches visible text at the right edge
+  without a vertical scrollbar and still excludes the minimap. Headless
+  tests cover the edge, no-scroll minimap, UTF-8/CRLF paste, undo and redo.
+  G1/G6 read-only review passed after a minimap overlap was fixed. G2
+  headless 3.05 MiB selection-frame measurement against main, same debug
+  workload, six interleaved runs each: median of run medians 332 → 343 µs
+  (+3.3%). `scripts/check.sh` passed with a writable copy of the advisory
+  database; 148 focused view tests passed. `cargo test --workspace --locked`
+  passed app and core, then hit the known sandbox-only `text3-io` mode
+  assertion (requested 4755, observed 0755). Linux desktop behavior and
+  Windows CI have not been verified. No dependency, asset, locale string or
+  outside code added.
 - #1255 CI follow-up: the portal appearance tests use a fixed contrast
   setting, independent of the Windows runner; Windows' native contrast
   colour is consulted only for native high contrast. `scripts/check.sh`

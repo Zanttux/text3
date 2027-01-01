@@ -66,6 +66,28 @@ pub(crate) fn forget_line_copy_when_unfocused(ctx: &egui::Context) {
     }
 }
 
+/// Bound the automatic Linux PRIMARY offer. Copy remains explicit and can
+/// carry larger selections; a too-large offer clears a previously offered
+/// selection instead of leaving stale text available to middle click.
+#[cfg(any(target_os = "linux", test))]
+fn primary_selection_text(editor: &Editor) -> Option<String> {
+    const MAX_PRIMARY_BYTES: usize = 1024 * 1024;
+    let rope = editor.document().rope();
+    let mut bytes = 0usize;
+    let mut selected = false;
+    for selection in editor.selections().iter().filter(|s| !s.is_empty()) {
+        if selected {
+            bytes = bytes.saturating_add(1); // Join separate selections with LF.
+        }
+        selected = true;
+        bytes = bytes.saturating_add(rope.slice(selection.range()).len_bytes());
+        if bytes > MAX_PRIMARY_BYTES {
+            return Some(String::new());
+        }
+    }
+    selected.then(|| editor.selected_text().unwrap_or_default())
+}
+
 /// Per-frame options from user settings.
 #[derive(Debug, Clone)]
 pub struct ViewOptions {
@@ -1702,13 +1724,17 @@ impl EditorView {
             });
             let origin = rect.min;
             let text_x = origin.x + gutter_w;
-            // The scrollbar and minimap live at the visible right edge,
-            // even when horizontal scrolling makes `rect` much wider.
+            // The minimap and any vertical scrollbar live at the visible
+            // right edge, even when horizontal scrolling widens `rect`.
             #[cfg(any(target_os = "linux", test))]
-            let paste_right = viewport.translate(origin.to_vec2()).intersect(rect).right()
-                - ui.spacing().scroll.bar_width
-                - ui.spacing().scroll.bar_outer_margin
-                - mini_w;
+            let paste_right = {
+                let bar = if mini || (rows.count() + END_ROWS) as f32 * row_h > viewport.height() {
+                    ui.spacing().scroll.bar_width + ui.spacing().scroll.bar_outer_margin
+                } else {
+                    0.0
+                };
+                viewport.translate(origin.to_vec2()).intersect(rect).right() - bar - mini_w
+            };
 
             if self.focus_requested {
                 response.request_focus();
@@ -2598,7 +2624,7 @@ impl EditorView {
                     .as_ref()
                     .is_none_or(|(rev, old)| *rev != revision || old != selections)
                 {
-                    if let Some(text) = editor.selected_text() {
+                    if let Some(text) = primary_selection_text(editor) {
                         ui.output_mut(|o| {
                             o.commands
                                 .push(egui::OutputCommand::TextSelectionSettled(text));
@@ -6631,6 +6657,69 @@ mod tests {
     }
 
     #[test]
+    fn middle_click_pastes_visible_text_at_right_edge_without_vertical_scrollbar() {
+        let original = "a".repeat(150);
+        let mut p = Probe::new(&original, false, SCREEN);
+        let at = pos2(SCREEN.x - 5.0, p.caret_y() + 5.0);
+        p.frame(vec![
+            Event::PointerMoved(at),
+            Event::MiddleClickPaste {
+                pos: at,
+                text: "X".into(),
+            },
+        ]);
+        assert_eq!(p.editor.document().len_chars(), original.len() + 1);
+        assert!(p.editor.document().text().contains('X'));
+        p.editor.execute(Command::Undo);
+        assert_eq!(p.editor.document().text(), original);
+    }
+
+    #[test]
+    fn primary_utf8_crlf_middle_paste_round_trips_through_undo_and_redo() {
+        let selected = "é🙂\r\n界";
+        let mut source = Probe::new(selected, false, SCREEN);
+        source.editor.set_selection(0, selected.chars().count());
+        let out = source.frame(Vec::new());
+        let offered = out
+            .platform_output
+            .commands
+            .into_iter()
+            .find_map(|command| match command {
+                egui::OutputCommand::TextSelectionSettled(text) => Some(text),
+                _ => None,
+            })
+            .unwrap();
+        assert_eq!(offered.as_bytes(), selected.as_bytes());
+
+        let original = "αβ\r\nγδ";
+        let expected = "αé🙂\r\n界β\r\nγδ";
+        let mut target = Probe::new(original, false, SCREEN);
+        target.place(0, 1);
+        let at = pos2(target.caret_x(), target.caret_y() + 5.0);
+        target.frame(vec![
+            Event::PointerMoved(at),
+            Event::MiddleClickPaste {
+                pos: at,
+                text: offered,
+            },
+        ]);
+        assert_eq!(
+            target.editor.document().text().as_bytes(),
+            expected.as_bytes()
+        );
+        target.editor.execute(Command::Undo);
+        assert_eq!(
+            target.editor.document().text().as_bytes(),
+            original.as_bytes()
+        );
+        target.editor.execute(Command::Redo);
+        assert_eq!(
+            target.editor.document().text().as_bytes(),
+            expected.as_bytes()
+        );
+    }
+
+    #[test]
     fn middle_click_outside_editor_or_on_read_only_text_does_nothing() {
         let mut p = Probe::new("abcd", false, SCREEN);
         let outside = pos2(-10.0, -10.0);
@@ -6694,6 +6783,25 @@ mod tests {
     }
 
     #[test]
+    fn middle_click_on_minimap_without_scrollbar_does_not_edit() {
+        let original = "a".repeat(150);
+        let mut p = Probe::new(&original, false, SCREEN);
+        p.opts.minimap = true;
+        p.settle();
+        // The left edge of the strip remains offset from the visible
+        // boundary even while no vertical scrollbar is needed.
+        let at = pos2(SCREEN.x - MINI_W - 5.0, 100.0);
+        p.frame(vec![
+            Event::PointerMoved(at),
+            Event::MiddleClickPaste {
+                pos: at,
+                text: "X".into(),
+            },
+        ]);
+        assert_eq!(p.editor.document().text(), original);
+    }
+
+    #[test]
     fn primary_selection_is_offered_only_after_it_settles() {
         let mut p = Probe::new("alpha beta", false, SCREEN);
         let selected = |out: egui::FullOutput| {
@@ -6753,6 +6861,29 @@ mod tests {
         p.editor.set_read_only(true);
         p.editor.set_selection(0, 5);
         assert_eq!(selected(p.frame(Vec::new())), ["alpha"]);
+    }
+
+    #[test]
+    fn oversized_primary_selection_clears_the_previous_offer() {
+        let mut p = Probe::new("small", false, SCREEN);
+        p.editor.set_selection(0, 5);
+        let offered = |out: egui::FullOutput| {
+            out.platform_output
+                .commands
+                .into_iter()
+                .find_map(|command| match command {
+                    egui::OutputCommand::TextSelectionSettled(text) => Some(text),
+                    _ => None,
+                })
+        };
+        assert_eq!(offered(p.frame(Vec::new())).as_deref(), Some("small"));
+
+        let large = "🙂".repeat(1024 * 1024 / 4 + 1);
+        p.editor = Editor::new();
+        p.editor.execute(Command::Insert(large));
+        p.editor.set_selection(0, p.editor.document().len_chars());
+        assert_eq!(offered(p.frame(Vec::new())).as_deref(), Some(""));
+        assert!(offered(p.frame(Vec::new())).is_none());
     }
 
     #[test]
