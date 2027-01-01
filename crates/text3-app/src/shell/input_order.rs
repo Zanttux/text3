@@ -153,6 +153,8 @@ pub(super) struct Keys {
     pub field: bool,
     /// Vim keys are on: `/`, `?` and `:` open a prompt.
     pub vim: bool,
+    /// And not in Insert mode: `n` and `N` move, or finish an operator.
+    pub vim_step: bool,
     /// A command modifier was already held when the frame began.
     pub command_down: bool,
 }
@@ -163,7 +165,8 @@ enum Command {
     Key(Key),
     Press(egui::PointerButton, egui::Pos2),
     Reader,
-    /// Vim's `/`, `?` or `:`: only what follows it is cut off.
+    /// Vim's `/`, `?`, `:`, `n` or `N`: only what follows it is cut off,
+    /// as the shell answers it after the editor's part of the frame.
     Prompt,
 }
 
@@ -291,7 +294,9 @@ fn cut(events: &[Event], bound: &dyn Fn(Key, Modifiers) -> bool, keys: Keys) -> 
                     return Some(changed.unwrap_or(i));
                 }
                 input = i + 1;
-                if keys.vim && matches!(e, Event::Text(t) if matches!(t.as_str(), "/" | "?" | ":"))
+                if let Event::Text(t) = e
+                    && ((keys.vim && matches!(t.as_str(), "/" | "?" | ":"))
+                        || (keys.vim_step && matches!(t.as_str(), "n" | "N")))
                 {
                     command = Some((Command::Prompt, false));
                 }
