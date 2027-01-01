@@ -63,7 +63,7 @@ impl App {
             theme,
             ..Settings::default()
         };
-        let shell = Shell::new(
+        let mut shell = Shell::new(
             Workspace::new(None),
             Localizer::new(&["en-US"]).unwrap(),
             Vec::new(),
@@ -72,6 +72,9 @@ impl App {
             settings,
             None,
         );
+        // These tests supply a portal; the runner's own contrast setting
+        // must not change what that portal asks the app to draw.
+        shell.os_high_contrast = false;
         let ctx = egui::Context::default();
         ctx.enable_accesskit();
         theme::install(&ctx);

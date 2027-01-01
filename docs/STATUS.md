@@ -58,6 +58,13 @@ verification and the public launch.
   available to the account); the loop falls back to Claude.
 
 ## Done
+- #1255 CI follow-up: the portal appearance tests use a fixed contrast
+  setting, independent of the Windows runner; Windows' native contrast
+  colour is consulted only for native high contrast. `scripts/check.sh`
+  and `cargo test -p text3-app -p text3-platform --locked` passed for the
+  app; three platform integration tests needed normal macOS access, then
+  `cargo test -p text3-platform --locked` passed (104 tests). Windows CI
+  has not run on this local commit. No new dependency or UI string.
 - #1191 review follow-up: Cut with carets on a line and the empty line after
   a trailing newline now preserves the uncut line's break; Find and Replace
   seed only from selected text, so a caret line is never materialized for

@@ -34,14 +34,18 @@ impl Shell {
         {
             return None;
         }
-        let light = text3_platform::high_contrast_is_light().unwrap_or_else(|| {
-            match seen.dark {
-                Some(dark) => !dark,
-                // Asked for by the portal alone, without a scheme: dark,
-                // as without the portal's contrast.
-                None => self.os_high_contrast && ctx.system_theme() != Some(egui::Theme::Dark),
-            }
-        });
+        let light = self
+            .os_high_contrast
+            .then(text3_platform::high_contrast_is_light)
+            .flatten()
+            .unwrap_or_else(|| {
+                match seen.dark {
+                    Some(dark) => !dark,
+                    // Asked for by the portal alone, without a scheme: dark,
+                    // as without the portal's contrast.
+                    None => self.os_high_contrast && ctx.system_theme() != Some(egui::Theme::Dark),
+                }
+            });
         Some(if light {
             egui::Theme::Light
         } else {
