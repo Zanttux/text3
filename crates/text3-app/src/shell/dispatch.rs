@@ -261,6 +261,17 @@ impl Shell {
         }
         // A bracket search still running is for where the cursor was.
         self.bracket_jump = None;
+        // The dialog about a save cut short takes both as Later (#1245).
+        match action {
+            MenuAction::CloseTab if matches!(self.dialog, Some(Dialog::CutSave)) => {
+                self.cut_later();
+                self.dialog = None;
+                self.leave_overlay();
+                return;
+            }
+            MenuAction::Quit => self.cut_quit(),
+            _ => {}
+        }
         if self.dialog.is_some() {
             return;
         }

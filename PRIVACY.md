@@ -56,7 +56,9 @@ USB and already-added printers working.
   the file, and the file's full path is written beside that copy in
   `save-backups`. Both are removed when the save is over; they stay if the
   save was cut short, failed and could not be undone, or its clean-up
-  failed. After a later successful save of such a file the copy still stays
+  failed. At a later start Text³ looks at the files concerned: where
+  nothing was lost, both are removed; otherwise it asks, and Delete Old
+  Text removes them. After a later successful save of such a file the copy still stays
   until you delete it.
 - **File access** (Mac App Store version only): the sandbox lets Text³
   open only files and folders you chose, so it keeps a record of them

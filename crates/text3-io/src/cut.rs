@@ -171,6 +171,11 @@ impl CutSave {
         }
     }
 
+    /// Where the copy of the old text is.
+    pub fn backup(&self) -> &Path {
+        &self.backup
+    }
+
     /// Remove the record and then the backup. A file under the backup's
     /// name that does not hold the old bytes stays.
     ///

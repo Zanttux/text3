@@ -396,6 +396,8 @@ pub struct Editor {
     /// Where a save keeps the old contents when it cannot do so next to
     /// the file (#1236).
     backups: Option<PathBuf>,
+    /// What a buffer without a file is called, when not "Untitled".
+    untitled_name: Option<String>,
 }
 
 /// One view's Vim layer (#959): the key machine, and in Visual mode what it
@@ -491,6 +493,7 @@ impl Editor {
             only_copy: false,
             saved_bytes: None,
             backups: None,
+            untitled_name: None,
             closers: Default::default(),
         }
     }
@@ -839,6 +842,7 @@ impl Editor {
             only_copy: false,
             saved_bytes: None,
             backups: None,
+            untitled_name: None,
             closers: Default::default(),
             doc: Document::from_saved_rope(rope),
             sels: Selections::single(Selection::cursor(0)),
@@ -938,12 +942,19 @@ impl Editor {
         or_default(detected, self.newline)
     }
 
-    /// File name for titles and dialogs; `None` for an untitled buffer.
+    /// File name for titles and dialogs; `None` for an untitled buffer
+    /// that was given no name.
     pub fn file_name(&self) -> Option<String> {
-        self.file
-            .as_ref()
-            .and_then(|f| f.path.file_name())
-            .map(|n| n.to_string_lossy().into_owned())
+        match &self.file {
+            Some(f) => f.path.file_name().map(|n| n.to_string_lossy().into_owned()),
+            None => self.untitled_name.clone(),
+        }
+    }
+
+    /// Call a buffer without a file `name`: its title, and what Save As
+    /// suggests. Not kept over a restart.
+    pub fn set_untitled_name(&mut self, name: String) {
+        self.untitled_name = Some(name);
     }
 
     /// The line break to insert: the document's first existing break, so

@@ -594,7 +594,33 @@ impl Shell {
         // before, and one short dialog would squeeze the next.
         let kind = std::mem::discriminant(&dialog);
         let modal_id = egui::Id::unique("text3-dialog").with(kind);
+        let (cut, readable) = match dialog {
+            Dialog::CutSave => self.cut_dialog().unzip(),
+            _ => (None, None),
+        };
+        if matches!(dialog, Dialog::CutSave) {
+            if cut.is_none() {
+                self.dialog = None;
+                return;
+            }
+            // The close and quit shortcuts, where no native menu brings them.
+            if !self.has_native_menu() {
+                let pressed = |a: MenuAction| {
+                    a.shortcut(&self.settings.keymap)
+                        .is_some_and(|s| ctx.input_mut(|i| i.consume_shortcut(&s)))
+                };
+                if pressed(MenuAction::Quit) {
+                    self.dispatch(MenuAction::Quit, ctx);
+                    return;
+                }
+                if pressed(MenuAction::CloseTab) {
+                    self.dispatch(MenuAction::CloseTab, ctx);
+                    return;
+                }
+            }
+        }
         let extension = match dialog {
+            Dialog::CutSave => cut,
             Dialog::ConfirmExtension => self.extension_confirmation(),
             Dialog::ImportSettings => self.settings_import.as_ref().map(|i| i.text.clone()),
             _ => None,
@@ -611,7 +637,11 @@ impl Shell {
                 ),
                 Dialog::Conflict => (
                     self.t("dialog-conflict-title", &[("name", name.clone().into())]),
-                    self.t("dialog-conflict-body", &[]),
+                    if self.cut_conflict(self.ws.active().id) {
+                        self.t("save-cut-conflict-body", &[])
+                    } else {
+                        self.t("dialog-conflict-body", &[])
+                    },
                 ),
                 Dialog::UnsavedRecipe(_) => (
                     self.t(
@@ -678,17 +708,19 @@ impl Shell {
                         ),
                     )
                 }
-                Dialog::ConfirmExtension | Dialog::ImportSettings => match &extension {
-                    Some(c) => (
-                        c.title.clone(),
-                        c.lines
-                            .iter()
-                            .map(|(l, _)| l.as_str())
-                            .collect::<Vec<_>>()
-                            .join("\n"),
-                    ),
-                    None => Default::default(),
-                },
+                Dialog::ConfirmExtension | Dialog::ImportSettings | Dialog::CutSave => {
+                    match &extension {
+                        Some(c) => (
+                            c.title.clone(),
+                            c.lines
+                                .iter()
+                                .map(|(l, _)| l.as_str())
+                                .collect::<Vec<_>>()
+                                .join("\n"),
+                        ),
+                        None => Default::default(),
+                    }
+                }
                 Dialog::ConfirmReplaceFiles(count, files) => (
                     self.t(
                         "replace-files-title",
@@ -802,6 +834,29 @@ impl Shell {
                     vec![Then::Close(Some(Action::SaveAs)), Then::Close(None)],
                     0,
                 ),
+                Dialog::CutSave => {
+                    let mut row = vec![
+                        (
+                            b(self.t("save-cut-delete", &[]), Role::Destructive),
+                            Action::CutDelete,
+                        ),
+                        (
+                            b(self.t("save-cut-later", &[]), Role::Cancel),
+                            Action::CutLater,
+                        ),
+                    ];
+                    // Open is the default; without it, Later.
+                    let mut default = 1;
+                    if readable == Some(true) {
+                        let open = extension.as_ref().map(|c| c.button.clone());
+                        let open = b(open.unwrap_or_default(), Role::Primary);
+                        row.insert(0, (open, Action::CutOpen));
+                        default = 0;
+                    }
+                    let (buttons, actions): (Vec<_>, Vec<_>) = row.into_iter().unzip();
+                    let thens = actions.into_iter().map(|a| Then::Close(Some(a))).collect();
+                    (buttons, thens, default)
+                }
                 Dialog::ConfirmRevert => (
                     vec![
                         b(self.t("revert-confirm", &[]), Role::Destructive),
@@ -966,6 +1021,9 @@ impl Shell {
                     self.save_as();
                 }
                 Some(Action::Revert) => self.revert(),
+                Some(Action::CutOpen) => self.cut_open(),
+                Some(Action::CutDelete) => self.cut_delete(),
+                Some(Action::CutLater) => self.cut_later(),
                 Some(Action::ReplaceInFiles) => self.replace_in_files(ctx),
                 Some(Action::PurgeHistory) => self.purge_history(),
                 Some(Action::InstallExtension) => self.finish_install(),
