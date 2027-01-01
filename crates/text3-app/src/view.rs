@@ -1889,7 +1889,9 @@ impl EditorView {
             // middle drag selects, as before.
             let pasting = cfg!(any(target_os = "linux", test))
                 && ui.input(|i| {
-                    i.pointer.button_down(egui::PointerButton::Middle) && !i.pointer.primary_down()
+                    i.pointer.button_down(egui::PointerButton::Middle)
+                        && !i.pointer.primary_down()
+                        && !i.pointer.primary_released()
                 });
             if let Some(pos) = response
                 .interact_pointer_pos()
@@ -6989,6 +6991,30 @@ mod tests {
         p.frame(vec![middle_button(at, false, NONE)]);
         assert_eq!(p.editor.document().text(), "abPRIMARYcd");
         assert_eq!(p.pairs(), [(9, 9)]);
+    }
+
+    /// A window that loses the focus may never hear of the middle button's
+    /// release: left clicks still work.
+    #[test]
+    fn left_click_works_while_the_middle_button_is_down() {
+        let mut p = Probe::new("abcd", false, SCREEN);
+        let at = point_at(&mut p, 2);
+        let start = point_at(&mut p, 0);
+        middle_press(&mut p, at, "PRIMARY", NONE);
+        p.time += 1.0;
+        for pressed in [true, false] {
+            p.frame(vec![
+                Event::PointerMoved(start),
+                Event::PointerButton {
+                    pos: start,
+                    button: egui::PointerButton::Primary,
+                    pressed,
+                    modifiers: NONE,
+                },
+            ]);
+        }
+        assert_eq!(p.editor.document().text(), "abPRIMARYcd");
+        assert_eq!(p.pairs(), [(0, 0)]);
     }
 
     #[test]
