@@ -598,6 +598,20 @@ support-done = Bitti
 support-dont-show = Bunu bir daha gösterme
 settings-support-note = Güncellemelerden sonra destek notunu göster
 support-link-hint = github.com'u tarayıcıda açar
+# The optional support purchase of the store builds. "Support" means backing
+# the project, not technical help; do not write "donate". $price is the
+# store's own price text, such as "4.99 €".
+app-support = Text³’ü Destekle…
+support-once = Destek satın alımı tek seferlik bir ödemedir. İsteğe bağlıdır ve hiçbir şeyin kilidini açmaz.
+support-buy = { $price } ile destekle
+support-loading = Fiyatlar mağazadan alınıyor.
+support-unreachable = Mağazaya ulaşılamadı.
+support-retry = Yeniden dene
+support-disabled = Bu aygıtta satın alımlar kapalı.
+support-working = Mağaza bekleniyor.
+support-pending = Onay bekleniyor.
+support-failed = Satın alma gerçekleşmedi.
+support-bought = Desteğiniz için teşekkürler.
 tools-xml-validate = XML'i Doğrula
 tools-yaml-validate = YAML'ı Doğrula
 tools-markup-valid = { $format } geçerli

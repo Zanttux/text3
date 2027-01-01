@@ -358,7 +358,9 @@ impl Shell {
             ),
             self.t("support-link-hint", &[]),
         );
+        let buy_l = crate::menu::purchases().then(|| self.t("app-support", &[]));
         let mut open = true;
+        let mut support = false;
         let mut link: Option<&'static str> = None;
         let about_title = self.t("app-about", &[]).trim_end_matches('…').to_owned();
         let close_l = self.t("window-close", &[]);
@@ -413,6 +415,11 @@ impl Shell {
                             link = Some(SPONSORS);
                         }
                     }
+                    // The support window with its purchases (#1262).
+                    if let Some(l) = buy_l {
+                        ui.add_space(4.0);
+                        support |= ui.link(l).clicked();
+                    }
                     ui.add_space(4.0);
                     let r = ui.link(star_l);
                     ui.ctx()
@@ -425,6 +432,9 @@ impl Shell {
             },
         );
         self.note_floating(Floating::About, shown);
+        if support {
+            self.open_support(ctx);
+        }
         if !open {
             self.about_open = false;
             self.focus_active();

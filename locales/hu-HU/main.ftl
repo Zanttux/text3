@@ -598,6 +598,20 @@ support-done = Kész
 support-dont-show = Ne jelenjen meg többé
 settings-support-note = Támogatási üzenet megjelenítése frissítések után
 support-link-hint = Megnyitja a github.com oldalt a böngészőben
+# The optional support purchase of the store builds. "Support" means backing
+# the project, not technical help; do not write "donate". $price is the
+# store's own price text, such as "4.99 €".
+app-support = A Text³ támogatása…
+support-once = A támogatói vásárlás egyszeri fizetés. Nem kötelező, és semmit sem old fel.
+support-buy = Támogatás ennyivel: { $price }
+support-loading = Árak lekérése az áruházból.
+support-unreachable = Az áruház nem érhető el.
+support-retry = Újrapróbálás
+support-disabled = A vásárlás ki van kapcsolva ezen az eszközön.
+support-working = Várakozás az áruházra.
+support-pending = Jóváhagyásra vár.
+support-failed = A vásárlás nem sikerült.
+support-bought = Köszönjük a támogatást.
 tools-xml-validate = XML ellenőrzése
 tools-yaml-validate = YAML ellenőrzése
 tools-markup-valid = A { $format } érvényes

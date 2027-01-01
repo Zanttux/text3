@@ -1,6 +1,6 @@
 Text³ es un editor de texto nativo para texto cotidiano, código, archivos de configuración, Markdown y datos. Está escrito en Rust y funciona totalmente sin conexión.
 
-Esta versión de Microsoft Store tiene las mismas funciones que la descarga gratuita. Text³ es de código abierto bajo la Mozilla Public License 2.0; comprarlo aquí apoya su desarrollo y trae las actualizaciones a través de Microsoft Store.
+Esta versión de Microsoft Store tiene las mismas funciones que la descarga gratuita. Text³ es de código abierto bajo la Mozilla Public License 2.0; las actualizaciones llegan a través de Microsoft Store.
 
 EDICIÓN
 • Pestañas (reordenar, fijar, cerrar las demás) y editor dividido
