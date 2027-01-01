@@ -66,6 +66,28 @@ pub(crate) fn forget_line_copy_when_unfocused(ctx: &egui::Context) {
     }
 }
 
+/// Bound the automatic Linux PRIMARY offer. Copy remains explicit and can
+/// carry larger selections; a too-large offer clears a previously offered
+/// selection instead of leaving stale text available to middle click.
+#[cfg(any(target_os = "linux", test))]
+fn primary_selection_text(editor: &Editor) -> Option<String> {
+    const MAX_PRIMARY_BYTES: usize = 1024 * 1024;
+    let rope = editor.document().rope();
+    let mut bytes = 0usize;
+    let mut selected = false;
+    for selection in editor.selections().iter().filter(|s| !s.is_empty()) {
+        if selected {
+            bytes = bytes.saturating_add(1); // Join separate selections with LF.
+        }
+        selected = true;
+        bytes = bytes.saturating_add(rope.slice(selection.range()).len_bytes());
+        if bytes > MAX_PRIMARY_BYTES {
+            return Some(String::new());
+        }
+    }
+    selected.then(|| editor.selected_text().unwrap_or_default())
+}
+
 /// Per-frame options from user settings.
 #[derive(Debug, Clone)]
 pub struct ViewOptions {
@@ -744,6 +766,10 @@ struct ZoomAnchor {
 #[derive(Debug, Default)]
 pub struct EditorView {
     drawn: Option<Drawn>,
+    /// Last Linux PRIMARY selection offered to the window backend. Keep the
+    /// positions, not the text, so a drag or idle frame never copies a rope.
+    #[cfg(any(target_os = "linux", test))]
+    primary_offered: Option<(text3_core::Revision, text3_core::selection::Selections)>,
     /// The pointer of a zoom step, for the next frame shown.
     zoom_at: Option<Pos2>,
     /// The line a zoom keeps in place while a large document wraps again.
@@ -1719,6 +1745,19 @@ impl EditorView {
             });
             let origin = rect.min;
             let text_x = origin.x + gutter_w;
+            // Where a middle click reaches the text: short of the minimap
+            // and the scrollbars at the visible right and bottom edges, even
+            // when horizontal scrolling widens `rect`.
+            #[cfg(any(target_os = "linux", test))]
+            let paste_max = {
+                let bar = ui.spacing().scroll.bar_width + ui.spacing().scroll.bar_outer_margin;
+                let tall = (rows.count() + END_ROWS) as f32 * row_h > viewport.height();
+                let wide = wrap_cols.is_none() && rect.width() > viewport.width();
+                let seen = viewport.translate(origin.to_vec2()).intersect(rect);
+                let right = if mini || tall { bar } else { 0.0 };
+                let bottom = if wide { bar } else { 0.0 };
+                pos2(seen.right() - right - mini_w, seen.bottom() - bottom)
+            };
 
             if self.focus_requested {
                 response.request_focus();
@@ -1866,7 +1905,19 @@ impl EditorView {
                 toggled = editor.toggle_fold(rows.at(row_at(pos, &rows)).line, tab);
                 changed |= toggled;
             }
-            if let Some(pos) = response.interact_pointer_pos().filter(|_| !toggled) {
+            // On Linux the middle button pastes: holding or dragging it
+            // moves no caret and selects nothing (#1240). Elsewhere a
+            // middle drag selects, as before.
+            let pasting = cfg!(any(target_os = "linux", test))
+                && ui.input(|i| {
+                    i.pointer.button_down(egui::PointerButton::Middle)
+                        && !i.pointer.primary_down()
+                        && !i.pointer.primary_released()
+                });
+            if let Some(pos) = response
+                .interact_pointer_pos()
+                .filter(|_| !toggled && !pasting)
+            {
                 let shift = ui.input(|i| i.modifiers.shift);
                 let alt = ui.input(|i| i.modifiers.alt);
                 if alt && response.drag_started() {
@@ -1945,6 +1996,41 @@ impl EditorView {
                 };
                 editor.execute(Command::SetSelections(vec![(range.start, range.end)]));
                 changed = true;
+            }
+
+            // egui-winit captured PRIMARY when the middle button went down.
+            // The editor may not have focus yet, and a tab or popup can own
+            // the same click, so only the visible text surface accepts it.
+            #[cfg(any(target_os = "linux", test))]
+            let middle_pasted = ui.input(|i| {
+                i.events.iter().find_map(|e| match e {
+                    Event::MiddleClickPaste { pos, text }
+                        if !text.is_empty()
+                            && !editor.document().is_read_only()
+                            && ui.is_enabled()
+                            && self.preedit.is_empty()
+                            && response.contains_pointer()
+                            && response.rect.intersect(ui.clip_rect()).contains(*pos)
+                            && pos.x < paste_max.x
+                            && pos.y < paste_max.y
+                            && !on_list =>
+                    {
+                        Some((*pos, text.clone()))
+                    }
+                    _ => None,
+                })
+            });
+            // A paste by pointer: the view follows it as it does a key's.
+            let mut pasted = false;
+            #[cfg(any(target_os = "linux", test))]
+            if let Some((pos, text)) = middle_pasted {
+                response.request_focus();
+                let at = hit(ui, pos, &rows, editor);
+                editor.execute(Command::PlaceCaret { at, extend: false });
+                editor.execute(Command::Insert(text));
+                self.words = None;
+                changed = true;
+                pasted = true;
             }
 
             // Right-click: a caret moves to the pointer unless the click
@@ -2071,6 +2157,7 @@ impl EditorView {
                             Command::Insert(t)
                         };
                         editor.execute(cmd);
+                        pasted = true;
                     }
                     done = true;
                 }
@@ -2127,6 +2214,7 @@ impl EditorView {
             // What the frame's events did to the word before the caret.
             let mut typed: Option<Typed> = None;
             let mut close_words = false;
+            close_words |= pasted;
             let mut accepted = false;
             editor.settle_closers();
             if response.has_focus() {
@@ -2562,6 +2650,28 @@ impl EditorView {
                 && response.has_focus()
             {
                 editor.vim_sync(v);
+            }
+            // PRIMARY is updated after a drag ends, or immediately for a
+            // keyboard selection. Only the focused pane offers it: split
+            // panes can show the same document. Comparing positions and
+            // revision is cheap even when the selected text is very large.
+            #[cfg(any(target_os = "linux", test))]
+            if response.has_focus() && ui.input(|i| i.focused && !i.pointer.primary_down()) {
+                let revision = editor.document().revision();
+                let selections = editor.selections();
+                if self
+                    .primary_offered
+                    .as_ref()
+                    .is_none_or(|(rev, old)| *rev != revision || old != selections)
+                {
+                    if let Some(text) = primary_selection_text(editor) {
+                        ui.output_mut(|o| {
+                            o.commands
+                                .push(egui::OutputCommand::TextSelectionSettled(text));
+                        });
+                    }
+                    self.primary_offered = Some((revision, selections.clone()));
+                }
             }
             // Block caret in the Vim Normal and Visual modes (#959).
             let vim_block = self
@@ -3170,16 +3280,21 @@ impl EditorView {
                 // Without the second pass it lands in the next frame.
                 self.page_offset = Some(top);
                 ui.ctx().request_discard("page scroll");
-            } else if moved_by_keyboard || reveal {
+            } else if moved_by_keyboard || pasted || reveal {
                 ui.scroll_to_rect(caret_rect.expand2(Vec2::new(char_w * 4.0, row_h)), None);
-                // The caret is past the widest line seen: there is room to
-                // scroll to it only in the next pass, which egui runs at
-                // once.
+                // The content was sized before this frame's edits: a caret
+                // past its end, or past the widest line seen, can be
+                // scrolled to only in the next pass, which egui runs at once
+                // (#1272).
                 let along = caret_rect.min.x - text_x;
-                if wrap_cols.is_none() && along > self.max_width {
-                    self.max_width = along;
+                let wider = wrap_cols.is_none()
+                    && (along > self.max_width || caret_rect.max.x > rect.max.x);
+                if wider || caret_rect.max.y > rect.max.y + 0.5 {
+                    if wider {
+                        self.max_width = self.max_width.max(along);
+                    }
                     self.reveal_requested = true;
-                    ui.ctx().request_discard("wider than seen");
+                    ui.ctx().request_discard("caret past the content");
                 }
             }
             // The suggestion list under the caret's row (#465).
@@ -5253,6 +5368,10 @@ mod tests {
 
         /// A frame that leaves the keyboard focus as it is, as in the app.
         fn frame_keeping_focus(&mut self, events: Vec<Event>) -> egui::FullOutput {
+            self.frame_enabled(events, true)
+        }
+
+        fn frame_enabled(&mut self, events: Vec<Event>, enabled: bool) -> egui::FullOutput {
             self.time += 0.05;
             let input = egui::RawInput {
                 screen_rect: Some(Rect::from_min_size(Pos2::ZERO, self.size)),
@@ -5264,7 +5383,13 @@ mod tests {
             let matches = &self.matches;
             let syntax = &self.syntax;
             let mut out = self.ctx.run_ui(input, |ui| {
-                view.show(ui, editor, "Editor", matches, syntax, opts);
+                if enabled {
+                    view.show(ui, editor, "Editor", matches, syntax, opts);
+                } else {
+                    ui.add_enabled_ui(false, |ui| {
+                        view.show(ui, editor, "Editor", matches, syntax, opts);
+                    });
+                }
             });
             out.textures_delta.clear();
             out
@@ -6537,6 +6662,631 @@ mod tests {
         mark_line_copy(&p.ctx, None);
         p.frame(vec![Event::Paste("other\n".into())]);
         assert_eq!(p.editor.document().text(), "alpha\nalpha\nbeother\nta");
+    }
+
+    #[test]
+    fn middle_click_pastes_at_pointer_as_one_edit_without_copying() {
+        let mut p = Probe::new("abcd", false, SCREEN);
+        p.place(0, 2);
+        let at = pos2(p.caret_x(), p.caret_y() + 5.0);
+        p.place(0, 0);
+        // The middle button itself does not focus a text widget. Start
+        // without focus to exercise the event's positional route.
+        p.ctx
+            .memory_mut(|m| m.surrender_focus(p.view.widget_id.unwrap()));
+        let out = p.frame_keeping_focus(vec![
+            Event::PointerMoved(at),
+            Event::PointerButton {
+                pos: at,
+                button: egui::PointerButton::Middle,
+                pressed: true,
+                modifiers: NONE,
+            },
+            Event::MiddleClickPaste {
+                pos: at,
+                text: "X".into(),
+            },
+        ]);
+        assert_eq!(p.editor.document().text(), "abXcd");
+        assert_eq!(p.head(), 3);
+        assert!(
+            out.platform_output
+                .commands
+                .iter()
+                .all(|c| !matches!(c, egui::OutputCommand::CopyText(_)))
+        );
+        p.editor.execute(Command::Undo);
+        assert_eq!(p.editor.document().text(), "abcd");
+        p.editor.execute(Command::Undo);
+        assert_eq!(p.editor.document().text(), "");
+    }
+
+    #[test]
+    fn middle_click_pastes_visible_text_at_right_edge_without_vertical_scrollbar() {
+        let original = "a".repeat(150);
+        let mut p = Probe::new(&original, false, SCREEN);
+        let at = pos2(SCREEN.x - 5.0, p.caret_y() + 5.0);
+        p.frame(vec![
+            Event::PointerMoved(at),
+            Event::MiddleClickPaste {
+                pos: at,
+                text: "X".into(),
+            },
+        ]);
+        assert_eq!(p.editor.document().len_chars(), original.len() + 1);
+        assert!(p.editor.document().text().contains('X'));
+        p.editor.execute(Command::Undo);
+        assert_eq!(p.editor.document().text(), original);
+    }
+
+    #[test]
+    fn primary_utf8_crlf_middle_paste_round_trips_through_undo_and_redo() {
+        let selected = "é🙂\r\n界";
+        let mut source = Probe::new(selected, false, SCREEN);
+        source.editor.set_selection(0, selected.chars().count());
+        let out = source.frame(Vec::new());
+        let offered = out
+            .platform_output
+            .commands
+            .into_iter()
+            .find_map(|command| match command {
+                egui::OutputCommand::TextSelectionSettled(text) => Some(text),
+                _ => None,
+            })
+            .unwrap();
+        assert_eq!(offered.as_bytes(), selected.as_bytes());
+
+        let original = "αβ\r\nγδ";
+        let expected = "αé🙂\r\n界β\r\nγδ";
+        let mut target = Probe::new(original, false, SCREEN);
+        target.place(0, 1);
+        let at = pos2(target.caret_x(), target.caret_y() + 5.0);
+        target.frame(vec![
+            Event::PointerMoved(at),
+            Event::MiddleClickPaste {
+                pos: at,
+                text: offered,
+            },
+        ]);
+        assert_eq!(
+            target.editor.document().text().as_bytes(),
+            expected.as_bytes()
+        );
+        target.editor.execute(Command::Undo);
+        assert_eq!(
+            target.editor.document().text().as_bytes(),
+            original.as_bytes()
+        );
+        target.editor.execute(Command::Redo);
+        assert_eq!(
+            target.editor.document().text().as_bytes(),
+            expected.as_bytes()
+        );
+    }
+
+    #[test]
+    fn middle_click_outside_editor_or_on_read_only_text_does_nothing() {
+        let mut p = Probe::new("abcd", false, SCREEN);
+        let outside = pos2(-10.0, -10.0);
+        p.frame(vec![Event::MiddleClickPaste {
+            pos: outside,
+            text: "X".into(),
+        }]);
+        assert_eq!(p.editor.document().text(), "abcd");
+        p.editor.set_read_only(true);
+        let at = pos2(p.caret_x(), p.caret_y() + 5.0);
+        p.frame(vec![
+            Event::PointerMoved(at),
+            Event::MiddleClickPaste {
+                pos: at,
+                text: "X".into(),
+            },
+        ]);
+        assert_eq!(p.editor.document().text(), "abcd");
+        assert_eq!(p.head(), 0);
+    }
+
+    #[test]
+    fn middle_click_behind_a_dialog_does_not_edit() {
+        let mut p = Probe::new("abcd", false, SCREEN);
+        let at = pos2(p.caret_x(), p.caret_y() + 5.0);
+        p.frame_enabled(
+            vec![
+                Event::PointerMoved(at),
+                Event::MiddleClickPaste {
+                    pos: at,
+                    text: "X".into(),
+                },
+            ],
+            false,
+        );
+        assert_eq!(p.editor.document().text(), "abcd");
+        assert_eq!(p.head(), 0);
+    }
+
+    #[test]
+    fn middle_click_on_minimap_does_not_edit() {
+        let mut p = Probe::new(&numbered_lines(300), false, SCREEN);
+        p.opts.minimap = true;
+        p.settle();
+        let at = pos2(SCREEN.x - 50.0, 100.0);
+        let before = p.editor.document().text();
+        p.frame(vec![
+            Event::PointerMoved(at),
+            Event::PointerButton {
+                pos: at,
+                button: egui::PointerButton::Middle,
+                pressed: true,
+                modifiers: NONE,
+            },
+            Event::MiddleClickPaste {
+                pos: at,
+                text: "X".into(),
+            },
+        ]);
+        assert_eq!(p.editor.document().text(), before);
+    }
+
+    #[test]
+    fn middle_click_on_minimap_without_scrollbar_does_not_edit() {
+        let original = "a".repeat(150);
+        let mut p = Probe::new(&original, false, SCREEN);
+        p.opts.minimap = true;
+        p.settle();
+        // The left edge of the strip remains offset from the visible
+        // boundary even while no vertical scrollbar is needed.
+        let at = pos2(SCREEN.x - MINI_W - 5.0, 100.0);
+        p.frame(vec![
+            Event::PointerMoved(at),
+            Event::MiddleClickPaste {
+                pos: at,
+                text: "X".into(),
+            },
+        ]);
+        assert_eq!(p.editor.document().text(), original);
+    }
+
+    #[test]
+    fn primary_selection_is_offered_only_after_it_settles() {
+        let mut p = Probe::new("alpha beta", false, SCREEN);
+        let selected = |out: egui::FullOutput| {
+            assert!(
+                out.platform_output
+                    .commands
+                    .iter()
+                    .all(|c| !matches!(c, egui::OutputCommand::CopyText(_)))
+            );
+            out.platform_output
+                .commands
+                .into_iter()
+                .filter_map(|c| match c {
+                    egui::OutputCommand::TextSelectionSettled(text) => Some(text),
+                    _ => None,
+                })
+                .collect::<Vec<_>>()
+        };
+        p.place(0, 5);
+        let end = pos2(p.caret_x(), p.caret_y() + 5.0);
+        p.place(0, 0);
+        let at = pos2(p.caret_x(), p.caret_y() + 5.0);
+        p.frame(vec![
+            Event::PointerMoved(at),
+            Event::PointerButton {
+                pos: at,
+                button: egui::PointerButton::Primary,
+                pressed: true,
+                modifiers: NONE,
+            },
+        ]);
+        p.frame(vec![Event::PointerMoved(end)]);
+        p.frame(vec![Event::PointerMoved(end)]);
+        p.editor.set_selection(0, 5);
+        assert!(selected(p.frame(Vec::new())).is_empty(), "while held");
+        assert!(
+            selected(p.frame(Vec::new())).is_empty(),
+            "no drag-frame copy"
+        );
+        assert_eq!(
+            selected(p.frame(vec![Event::PointerButton {
+                pos: end,
+                button: egui::PointerButton::Primary,
+                pressed: false,
+                modifiers: NONE,
+            }])),
+            ["alpha"]
+        );
+        assert!(selected(p.frame(Vec::new())).is_empty(), "only once");
+        p.editor.set_selection(6, 10);
+        assert_eq!(
+            selected(p.frame(Vec::new())),
+            ["beta"],
+            "keyboard selection"
+        );
+        assert!(selected(p.frame(Vec::new())).is_empty());
+        p.editor.set_read_only(true);
+        p.editor.set_selection(0, 5);
+        assert_eq!(selected(p.frame(Vec::new())), ["alpha"]);
+    }
+
+    #[test]
+    fn oversized_primary_selection_clears_the_previous_offer() {
+        let mut p = Probe::new("small", false, SCREEN);
+        p.editor.set_selection(0, 5);
+        let offered = |out: egui::FullOutput| {
+            out.platform_output
+                .commands
+                .into_iter()
+                .find_map(|command| match command {
+                    egui::OutputCommand::TextSelectionSettled(text) => Some(text),
+                    _ => None,
+                })
+        };
+        assert_eq!(offered(p.frame(Vec::new())).as_deref(), Some("small"));
+
+        let large = "🙂".repeat(1024 * 1024 / 4 + 1);
+        p.editor = Editor::new();
+        p.editor.execute(Command::Insert(large));
+        p.editor.set_selection(0, p.editor.document().len_chars());
+        assert_eq!(offered(p.frame(Vec::new())).as_deref(), Some(""));
+        assert!(offered(p.frame(Vec::new())).is_none());
+    }
+
+    #[test]
+    fn two_panes_showing_one_tab_offer_primary_once() {
+        let mut p = Probe::new("alpha", false, SCREEN);
+        let mut other = EditorView::default();
+        let frame = |p: &mut Probe, other: &mut EditorView| {
+            p.time += 0.05;
+            let input = egui::RawInput {
+                screen_rect: Some(Rect::from_min_size(Pos2::ZERO, p.size)),
+                time: Some(p.time),
+                ..Default::default()
+            };
+            let (view, editor, opts) = (&mut p.view, &mut p.editor, &p.opts);
+            let mut out = p.ctx.run_ui(input, |ui| {
+                ui.columns(2, |cols| {
+                    cols[0].push_id((1, 0), |ui| {
+                        view.show(ui, editor, "Editor", &[], &[], opts);
+                    });
+                    cols[1].push_id((1, 1), |ui| {
+                        other.show(ui, editor, "Editor", &[], &[], opts);
+                    });
+                });
+            });
+            out.textures_delta.clear();
+            out
+        };
+        p.view.request_focus();
+        frame(&mut p, &mut other);
+        p.editor.set_selection(0, 5);
+        let out = frame(&mut p, &mut other);
+        assert_eq!(
+            out.platform_output
+                .commands
+                .iter()
+                .filter(|c| matches!(c, egui::OutputCommand::TextSelectionSettled(_)))
+                .count(),
+            1
+        );
+    }
+
+    fn middle_button(pos: Pos2, pressed: bool, modifiers: egui::Modifiers) -> Event {
+        Event::PointerButton {
+            pos,
+            button: egui::PointerButton::Middle,
+            pressed,
+            modifiers,
+        }
+    }
+
+    /// The frame egui-winit makes of a middle press with PRIMARY text.
+    fn middle_press(p: &mut Probe, at: Pos2, text: &str, modifiers: egui::Modifiers) {
+        p.time += 1.0; // Not a double click with what came before.
+        p.frame(vec![
+            Event::ModifiersChanged(modifiers),
+            Event::PointerMoved(at),
+            middle_button(at, true, modifiers),
+            Event::MiddleClickPaste {
+                pos: at,
+                text: text.into(),
+            },
+        ]);
+    }
+
+    /// A caret position on the first line, and its point on screen.
+    fn point_at(p: &mut Probe, col: usize) -> Pos2 {
+        p.place(0, col);
+        let at = pos2(p.caret_x(), p.caret_y() + 5.0);
+        p.place(0, 0);
+        at
+    }
+
+    #[test]
+    fn holding_the_middle_button_leaves_the_caret_after_the_paste() {
+        let mut p = Probe::new("abcd", false, SCREEN);
+        let at = point_at(&mut p, 2);
+        middle_press(&mut p, at, "PRIMARY", NONE);
+        for _ in 0..40 {
+            p.frame(Vec::new());
+        }
+        p.frame(vec![middle_button(at, false, NONE)]);
+        assert_eq!(p.editor.document().text(), "abPRIMARYcd");
+        assert_eq!(p.pairs(), [(9, 9)]);
+    }
+
+    /// A window that loses the focus may never hear of the middle button's
+    /// release: left clicks still work.
+    #[test]
+    fn left_click_works_while_the_middle_button_is_down() {
+        let mut p = Probe::new("abcd", false, SCREEN);
+        let at = point_at(&mut p, 2);
+        let start = point_at(&mut p, 0);
+        middle_press(&mut p, at, "PRIMARY", NONE);
+        p.time += 1.0;
+        for pressed in [true, false] {
+            p.frame(vec![
+                Event::PointerMoved(start),
+                Event::PointerButton {
+                    pos: start,
+                    button: egui::PointerButton::Primary,
+                    pressed,
+                    modifiers: NONE,
+                },
+            ]);
+        }
+        assert_eq!(p.editor.document().text(), "abPRIMARYcd");
+        assert_eq!(p.pairs(), [(0, 0)]);
+    }
+
+    #[test]
+    fn dragging_the_middle_button_selects_nothing() {
+        // Jitter and a longer drag, also with Alt (a column drag).
+        let alt = egui::Modifiers::ALT;
+        for (dx, dy, mods) in [
+            (12.0, 0.0, NONE),
+            (-12.0, 0.0, NONE),
+            (50.0, 0.0, NONE),
+            (60.0, 40.0, alt),
+        ] {
+            let mut p = Probe::new("abcd\nefgh\nijkl", false, SCREEN);
+            let at = point_at(&mut p, 2);
+            p.time += 1.0;
+            middle_press(&mut p, at, "PRIMARY", mods);
+            let to = at + vec2(dx, dy);
+            p.frame(vec![Event::PointerMoved(to)]);
+            p.frame(Vec::new());
+            let out = p.frame(vec![middle_button(to, false, mods)]);
+            assert_eq!(p.editor.document().text(), "abPRIMARYcd\nefgh\nijkl");
+            assert_eq!(p.pairs(), [(9, 9)], "drag by {dx} {dy}");
+            assert!(
+                out.platform_output
+                    .commands
+                    .iter()
+                    .all(|c| !matches!(c, egui::OutputCommand::TextSelectionSettled(_)))
+            );
+        }
+    }
+
+    #[test]
+    fn middle_click_on_the_horizontal_scroll_bar_does_not_edit() {
+        let original = "a".repeat(400);
+        let mut p = Probe::new(&original, false, SCREEN);
+        p.settle();
+        let at = pos2(200.0, SCREEN.y - 3.0);
+        middle_press(&mut p, at, "X", NONE);
+        assert_eq!(p.editor.document().text(), original);
+        assert_eq!(p.head(), 0);
+        // Without the bar the bottom edge is text.
+        let mut p = Probe::new("abcd", false, SCREEN);
+        middle_press(&mut p, at, "X", NONE);
+        assert_eq!(p.editor.document().len_chars(), 5);
+    }
+
+    #[test]
+    fn a_long_middle_paste_keeps_the_caret_in_view() {
+        for paste in [numbered_lines(100), "b".repeat(300)] {
+            let mut p = Probe::new("abcd", false, SCREEN);
+            let at = point_at(&mut p, 2);
+            middle_press(&mut p, at, &paste, NONE);
+            p.frame(vec![middle_button(at, false, NONE)]);
+            p.settle();
+            assert_eq!(p.editor.document().len_chars(), 4 + paste.len());
+            assert!(p.view.caret_shown);
+            let cursor = p.frame(Vec::new()).platform_output.ime.unwrap().cursor_rect;
+            assert!(
+                (0.0..=SCREEN.x).contains(&cursor.min.x),
+                "caret x {}",
+                cursor.min.x
+            );
+        }
+    }
+
+    /// The caret is drawn inside the screen, both ways (#1272).
+    #[track_caller]
+    fn assert_caret_in_view(p: &mut Probe, what: &str) {
+        let cursor = p.settle().platform_output.ime.unwrap().cursor_rect;
+        assert!(p.view.caret_shown, "{what}: caret y {}", cursor.min.y);
+        assert!(
+            (0.0..=SCREEN.x).contains(&cursor.min.x),
+            "{what}: caret x {}",
+            cursor.min.x
+        );
+    }
+
+    fn paste(text: &str) -> Vec<Event> {
+        vec![Event::Paste(text.into())]
+    }
+
+    #[test]
+    fn a_long_paste_and_its_redo_keep_the_caret_in_view() {
+        for wrap in [false, true] {
+            let mut p = Probe::new("a\nb\nc\nd", wrap, SCREEN);
+            p.place(3, 1);
+            p.frame(paste(&numbered_lines(100)));
+            let pasted = p.editor.document().len_chars();
+            assert_eq!(pasted, 7 + numbered_lines(100).len(), "pasted once");
+            assert_caret_in_view(&mut p, "paste");
+            p.frame(vec![key_event(Key::Z, egui::Modifiers::COMMAND)]);
+            assert_eq!(p.editor.document().rope().len_lines(), 4);
+            assert_caret_in_view(&mut p, "undo");
+            let redo = egui::Modifiers::COMMAND | egui::Modifiers::SHIFT;
+            p.frame(vec![key_event(Key::Z, redo)]);
+            assert!(p.editor.document().rope().len_lines() > 100);
+            assert_caret_in_view(&mut p, "redo");
+        }
+    }
+
+    #[test]
+    fn a_long_undo_keeps_the_caret_in_view() {
+        let mut p = Probe::new(&numbered_lines(100), false, SCREEN);
+        p.editor.execute(Command::SelectAll);
+        p.editor.execute(Command::Insert("a".into()));
+        p.settle();
+        p.frame(vec![key_event(Key::Z, egui::Modifiers::COMMAND)]);
+        assert!(p.editor.document().rope().len_lines() >= 100);
+        assert_caret_in_view(&mut p, "undo");
+    }
+
+    #[test]
+    fn a_pasted_long_line_keeps_the_caret_in_view() {
+        // Wrapped into many rows, then unwrapped and far to the right.
+        for (wrap, text) in [(true, "word ".repeat(1000)), (false, "b".repeat(300))] {
+            let mut p = Probe::new("a\nb\nc\nd", wrap, SCREEN);
+            p.place(3, 1);
+            p.frame(paste(&text));
+            assert_caret_in_view(&mut p, "paste");
+        }
+        // Narrower than a line already seen: nothing new is wider.
+        let text = format!("{}\nd", "x".repeat(300));
+        let mut p = Probe::new(&text, false, SCREEN);
+        p.place(1, 1);
+        p.frame(paste(&"b".repeat(200)));
+        assert_caret_in_view(&mut p, "narrower paste");
+    }
+
+    #[test]
+    fn a_paste_too_large_for_one_screen_of_wrapping_keeps_the_caret_in_view() {
+        let mut p = Probe::new("a\nb\nc\nd", true, SCREEN);
+        p.place(3, 1);
+        p.frame(paste(&large_wrapped_text()));
+        assert_caret_in_view(&mut p, "paste");
+    }
+
+    #[test]
+    fn enter_at_the_very_end_keeps_the_caret_in_view() {
+        let mut p = Probe::new(&numbered_lines(100), false, SCREEN);
+        p.key(Key::End, egui::Modifiers::COMMAND);
+        for _ in 0..8 {
+            let out = p.frame(vec![key_event(Key::Enter, egui::Modifiers::NONE)]);
+            assert_eq!(out.platform_output.num_completed_passes, 1);
+        }
+        assert_caret_in_view(&mut p, "enter");
+    }
+
+    #[test]
+    fn typing_needs_one_pass_and_moves_no_visible_view() {
+        let mut p = Probe::new(&numbered_lines(100), false, SCREEN);
+        p.place(50, 0);
+        let top = p.view.scroll_top;
+        let out = p.frame(vec![Event::Text("x".into())]);
+        assert_eq!(out.platform_output.num_completed_passes, 1);
+        p.settle();
+        assert_eq!(p.view.scroll_top, top);
+        // Scrolled away without editing: the view stays there.
+        p.frame(wheel(-400.0));
+        p.settle();
+        let away = p.view.scroll_top;
+        assert_ne!(away, top);
+        p.settle();
+        assert_eq!(p.view.scroll_top, away);
+    }
+
+    #[test]
+    fn middle_click_during_composition_does_nothing() {
+        let mut p = Probe::new("abcd", false, SCREEN);
+        let at = point_at(&mut p, 2);
+        p.frame(vec![Event::Ime(ImeEvent::Preedit {
+            text: "n".into(),
+            active_range_chars: None,
+        })]);
+        middle_press(&mut p, at, "X", NONE);
+        assert_eq!(p.editor.document().text(), "abcd");
+        assert_eq!(p.head(), 0);
+    }
+
+    #[test]
+    fn middle_click_in_an_unfocused_pane_pastes_there_only() {
+        let mut p = Probe::new("alpha", false, SCREEN);
+        let mut other = EditorView::default();
+        let mut second = Editor::new();
+        second.execute(Command::Insert("beta".into()));
+        second.set_selection(0, 4);
+        let mut frame = |p: &mut Probe, events| {
+            p.time += 0.05;
+            let input = egui::RawInput {
+                screen_rect: Some(Rect::from_min_size(Pos2::ZERO, p.size)),
+                time: Some(p.time),
+                events,
+                ..Default::default()
+            };
+            let (view, editor, opts) = (&mut p.view, &mut p.editor, &p.opts);
+            let mut out = p.ctx.run_ui(input, |ui| {
+                ui.columns(2, |cols| {
+                    cols[0].push_id((1, 0), |ui| {
+                        view.show(ui, editor, "Editor", &[], &[], opts);
+                    });
+                    cols[1].push_id((1, 1), |ui| {
+                        other.show(ui, &mut second, "Editor", &[], &[], opts);
+                    });
+                });
+            });
+            out.textures_delta.clear();
+            out
+        };
+        p.view.request_focus();
+        let first = frame(&mut p, Vec::new());
+        let y = first.platform_output.ime.unwrap().cursor_rect.min.y;
+        // Well past the end of "beta": the caret goes to the line's end.
+        let at = pos2(SCREEN.x - 100.0, y + 5.0);
+        let out = frame(
+            &mut p,
+            vec![
+                Event::PointerMoved(at),
+                middle_button(at, true, NONE),
+                Event::MiddleClickPaste {
+                    pos: at,
+                    text: "X".into(),
+                },
+            ],
+        );
+        let next = frame(&mut p, vec![middle_button(at, false, NONE)]);
+        assert_eq!(p.editor.document().text(), "alpha");
+        assert_eq!(second.document().text(), "betaX");
+        assert!(
+            out.platform_output
+                .commands
+                .iter()
+                .chain(&next.platform_output.commands)
+                .all(|c| !matches!(c, egui::OutputCommand::TextSelectionSettled(_)))
+        );
+    }
+
+    #[test]
+    fn middle_click_on_a_folded_line_keeps_the_hidden_lines() {
+        let original = "a\n    b\n    c\nd";
+        let mut p = Probe::new(original, false, SCREEN);
+        assert!(p.editor.toggle_fold(0, 4));
+        let at = point_at(&mut p, 1);
+        middle_press(&mut p, at, "X", NONE);
+        p.frame(vec![middle_button(at, false, NONE)]);
+        assert_eq!(p.editor.document().text(), "aX\n    b\n    c\nd");
+        // The row below the fold is the line after the hidden ones.
+        let row_h = p.caret_y();
+        p.place(3, 0);
+        let below = pos2(p.caret_x(), p.caret_y() + 5.0);
+        assert!(p.caret_y() > row_h);
+        middle_press(&mut p, below, "Y", NONE);
+        assert_eq!(p.editor.document().text(), "aX\n    b\n    c\nYd");
     }
 
     #[test]
