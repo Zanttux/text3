@@ -58,6 +58,12 @@ verification and the public launch.
   available to the account); the loop falls back to Claude.
 
 ## Done
+- #1271: Linux `.deb` and portable archives now set directory and program
+  modes to 755 and other file modes to 644, independent of umask. Headless
+  regression tests cover both package paths with umask 002. Package tests,
+  129 benchmark-script tests and `scripts/check.sh` passed on macOS;
+  `dpkg-deb` was unavailable here. No UI strings, dependencies, assets, or
+  measured runtime paths changed.
 - #1240 review follow-up: Linux PRIMARY offers are capped at 1 MiB without
   materializing larger selections on the UI thread; over-limit offers clear
   any earlier offer. Middle click reaches visible text at the right edge
