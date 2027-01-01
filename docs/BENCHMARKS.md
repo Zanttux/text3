@@ -31,6 +31,9 @@ docs/PERFORMANCE.md. Decided before a workload's results are read:
   running on the host (other apps, emulators) is listed in the run's
   reading. All editors of a platform are measured in the same run, so
   they see the same host load.
+- **Linux server (the owner's, from 2027-01-01, #1215):** real hardware that
+  nobody else uses during a run. Nothing else is built or measured on it, and
+  its load is sampled every 10 s; the limits are those above.
 - A workload that does not count is run again on its own (`--only`) and
   the attempt is kept in `bench/results/set-aside/`; a result built from
   several runs keeps the raw files, the host-load log and a manifest in
