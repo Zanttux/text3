@@ -2679,7 +2679,8 @@ are covered by the unit tests in `text3_app::damage` only. The render-node
 rule also leaves out systems that draw in software but expose a DRM
 device: VMs with a 2D-only virtual GPU (virtio-gpu without virgl,
 VirtualBox or VMware with 3D off) and VNC/RDP servers keep GLX and whole
-frames.
+frames. (Changed for X servers without a driver extension on 2027-01-01, #874,
+below.)
 
 **What a key still costs (2026-12-24, #874).** Headless, whole shell,
 1000 × 700 px, no VM and no timing comparison: what `text3_app::damage`
@@ -3299,3 +3300,28 @@ ends the wait: of 39 waits during fast typing 23 ended early, most of them
 within 0.1 ms.
 
 At 120 Hz the wait is 8.3 ms, so most of it is spent awake; not measured.
+
+## Damage-limited frames with a GPU the display does not share (2027-01-01, #874)
+Damage-limited frames ("Damage-limited frames without a GPU" above) were used
+only without a DRM render node. On the owner's Linux server (Ubuntu 26.04
+x86-64, AMD Opteron X3418 with a Radeon R6, 4 cores, 7 GB, Mesa 26.2.4) the node
+exists, but Xvfb does not share it: Mesa draws in software, GLX gave no buffer
+age and every frame was drawn whole. Text³ now asks the X server for a driver
+extension (DRI3, DRI2, NV-GLX) when there is a node, and without one makes the
+window through EGL. The server's own VNC desktop (TigerVNC 1.15) has DRI3, draws
+on the GPU and keeps GLX.
+
+One release build (12481f6e), the old behaviour forced with
+`TEXT3_GL_API=glx`; `editors.py`, two alternating rounds under Xvfb 1280 × 900
+with openbox, nothing else running. Key to screen, median / p95:
+
+| | New rule | GLX, as before | Mousepad |
+|---|---|---|---|
+| Typing, 2000 lines (80 keys) | 39.6 / 51.3 ms | 49.3 / 56.6 ms | 27.7 / 34.5 ms |
+| Typing, 10 MB (80 keys) | 45.3 / 55.1 ms | 54.1 / 65.7 ms | 27.8 / 34.6 ms |
+| Page Down, 10 MB (60 keys) | 60.6 / 70.7 ms | 59.2 / 73.1 ms | 34.6 / 47.3 ms |
+
+Page Down redraws the whole text area either way. `scripts/ci/damage-screens.sh`
+on the same machine: 15 captures identical to whole frames. Memory 8 s after the
+start was the same both ways (141 and 142 MiB RSS, one run each). Not tested:
+xrdp, older VNC servers, and virtual machines with a 2D display device.
