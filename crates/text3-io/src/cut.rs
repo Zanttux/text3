@@ -1054,10 +1054,11 @@ mod tests {
             _dir: tempfile::tempdir().unwrap(),
         };
         other.crash(truncated);
-        // The times are set here, as the clock may be set back meanwhile.
+        // The times are set here, as the clock may be set back meanwhile. In
+        // whole seconds: Windows counts in steps of 100 ns.
         for name in place.kept().iter().filter(|n| n.ends_with(".text3-save")) {
             let record = place.backups.join(name);
-            let time = if record == older { 1 } else { 2 };
+            let time = if record == older { 1 } else { 2 } * 1_000_000_000_u64;
             let text = fs::read_to_string(&record).unwrap();
             let line = text.lines().find(|l| l.starts_with("time=")).unwrap();
             fs::write(&record, text.replace(line, &format!("time={time}"))).unwrap();
