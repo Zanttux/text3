@@ -532,6 +532,25 @@ def macos_dmg(stage_app, dist, name, notices):
 LINUX_ICON_SIZES = (16, 22, 24, 32, 48, 64, 128, 256, 512)
 
 
+def linux_modes(root, program):
+    """Set package modes explicitly, independent of source modes and umask."""
+    for directory, dirs, files in os.walk(root):
+        os.chmod(directory, 0o755)
+        for name in dirs + files:
+            path = os.path.join(directory, name)
+            if os.path.islink(path):
+                raise ValueError(f"unexpected symlink in Linux package: {path}")
+            if name in files:
+                mode = 0o755 if os.path.relpath(path, root) == program else 0o644
+                os.chmod(path, mode)
+
+
+def linux_archive(stage, archive, arcname):
+    linux_modes(stage, "text3")
+    with tarfile.open(archive, "w:xz", preset=9) as tf:
+        tf.add(stage, arcname=arcname)
+
+
 def linux_deb(ver, arch, dist, notices):
     deb_arch = {"x86_64": "amd64", "aarch64": "arm64"}.get(arch, arch)
     root = os.path.join(dist, "deb-root")
@@ -609,6 +628,7 @@ def linux_deb(ver, arch, dist, notices):
     deb = os.path.join(dist, f"text3_{ver}_{deb_arch}.deb")
     # xz -9 instead of dpkg-deb's default (zstd on Ubuntu): about 30 %
     # smaller; every dpkg reads it (#310).
+    linux_modes(root, os.path.join("usr", "bin", "text3"))
     run("dpkg-deb", "--root-owner-group", "-Zxz", "-z9", "--build", root, deb)
     shutil.rmtree(root)
     return deb
@@ -705,8 +725,7 @@ def main():
         # xz: about 30 % smaller than gzip; GNU tar unpacks it with plain
         # `tar xf` (#310).
         archive = os.path.join(dist, portable + ".tar.xz")
-        with tarfile.open(archive, "w:xz", preset=9) as tf:
-            tf.add(stage, arcname=portable)
+        linux_archive(stage, archive, portable)
     else:
         archive = os.path.join(dist, portable + ".zip")
         seven = seven_zip()
