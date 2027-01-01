@@ -124,9 +124,10 @@ impl Shell {
         }
     }
 
-    /// An operator is given up once it could act somewhere else than where it was typed: the caret or the text was changed by
-    /// other means, another pane has the focus, or the view gave the
-    /// operator up. A plain prompt never is.
+    /// An operator is given up once it could act somewhere else than where
+    /// it was typed: the caret or the text was changed by other means,
+    /// another pane has the focus, or the view gave the operator up. A
+    /// plain prompt has none to lose.
     fn vim_operator_lost(&mut self, prompt: &VimPrompt) -> bool {
         let Some(slot) = prompt.operator else {
             return false;
