@@ -984,28 +984,35 @@ mod tests {
             prims = ctx.tessellate(out.shapes, 1.0);
         }
         let mut pixels = vec![0; (size[0] * size[1]) as usize];
+        let mut draw = |r: PxRect| {
+            let t = std::time::Instant::now();
+            let target = &mut Target {
+                size,
+                pixels: &mut pixels,
+            };
+            raster.draw(target, &prims, 1.0, Color32::BLACK, &[r]);
+            t.elapsed().as_secs_f64() * 1e3
+        };
         for (name, r) in [
             ("whole window", [0, 0, 1280, 900]),
             ("one line", [0, 320, 1280, 352]),
+            ("a corner", [704, 416, 768, 700]),
         ] {
-            let mut ms: Vec<f64> = (0..60)
-                .map(|_| {
-                    let t = std::time::Instant::now();
-                    raster.draw(
-                        &mut Target {
-                            size,
-                            pixels: &mut pixels,
-                        },
-                        &prims,
-                        1.0,
-                        Color32::BLACK,
-                        &[r],
-                    );
-                    t.elapsed().as_secs_f64() * 1e3
-                })
-                .collect();
-            ms.sort_by(f64::total_cmp);
-            println!("{name}: median {:.2} ms, max {:.2} ms", ms[30], ms[59]);
+            // One after another, and after a rest, as keys come: the
+            // processor is then slow and its caches are empty.
+            for (when, rest) in [("busy", 0), ("rested", 100)] {
+                let mut ms: Vec<f64> = (0..40)
+                    .map(|_| {
+                        std::thread::sleep(std::time::Duration::from_millis(rest));
+                        draw(r)
+                    })
+                    .collect();
+                ms.sort_by(f64::total_cmp);
+                println!(
+                    "{name}, {when}: median {:.2} ms, max {:.2} ms",
+                    ms[20], ms[39]
+                );
+            }
         }
     }
 }
