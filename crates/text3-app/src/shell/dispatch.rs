@@ -1082,7 +1082,6 @@ impl Shell {
             }
             #[cfg(feature = "extension-code")]
             MenuAction::RunExtensionCommand => {
-                self.refresh_extensions();
                 self.palette.open(crate::palette::Mode::ExtensionCommands);
                 return;
             }
