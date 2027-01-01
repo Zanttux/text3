@@ -3323,5 +3323,7 @@ with openbox, nothing else running. Key to screen, median / p95:
 
 Page Down redraws the whole text area either way. `scripts/ci/damage-screens.sh`
 on the same machine: 15 captures identical to whole frames. Memory 8 s after the
-start was the same both ways (141 and 142 MiB RSS, one run each). Not tested:
+start was the same both ways (141 and 142 MiB RSS, one run each). Asking the X
+server costs a start about 1 ms there (0.9 to 1.0 ms in seven of eight calls on
+the VNC desktop, 9.9 ms in the first, cold one). Not tested:
 xrdp, older VNC servers, and virtual machines with a 2D display device.
