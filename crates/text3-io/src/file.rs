@@ -580,7 +580,8 @@ pub fn save_replacing(
 }
 
 /// Write `bytes` to a file the user chose, which is not a document (an
-/// export), replacing what is there as [`write_atomic`] does. Where only the
+/// export), replacing what is there as [`write_atomic`] does and keeping its
+/// permissions on Unix. Where only the
 /// file itself may be written, as in the Mac App Store's sandbox (#1246), it
 /// is written as [`save_replacing`] would, also for `backups`.
 ///
@@ -589,7 +590,13 @@ pub fn save_replacing(
 /// As [`write_atomic`]. What was there is then unchanged, as far as
 /// [`save_replacing`] promises it.
 pub fn export(path: &Path, bytes: &[u8], backups: Option<&Path>) -> io::Result<()> {
-    let refused = match write_atomic(path, bytes, None) {
+    // A private file stays private. Not on Windows, where this is only the
+    // read-only flag.
+    let mode = match fs::metadata(path) {
+        Ok(meta) if cfg!(unix) => Some(meta.permissions()),
+        _ => None,
+    };
+    let refused = match write_atomic(path, bytes, mode) {
         Err(e) if cfg!(unix) && e.kind() == io::ErrorKind::PermissionDenied => e,
         result => return result.map(drop),
     };
@@ -2029,7 +2036,8 @@ mod tests {
             .output()
             .unwrap();
         let said = String::from_utf8_lossy(&out.stdout) + String::from_utf8_lossy(&out.stderr);
-        if said.contains("sandbox_apply: Operation not permitted") {
+        let nested = said.contains("sandbox_apply: Operation not permitted");
+        if nested && std::env::var_os("CI").is_none() {
             eprintln!("skipped: already in a sandbox, which cannot hold another");
             return;
         }
@@ -2049,6 +2057,21 @@ mod tests {
         }
         let left = fs::read_dir(root.join("data/backups")).unwrap().count();
         assert_eq!(left, 0);
+    }
+
+    /// A file only its owner may read stays so when exported over.
+    #[cfg(unix)]
+    #[test]
+    fn an_export_keeps_the_mode_of_the_file() {
+        use std::os::unix::fs::PermissionsExt;
+        let d = tempfile::tempdir().unwrap();
+        let path = d.path().join("s.zip");
+        fs::write(&path, "old").unwrap();
+        fs::set_permissions(&path, fs::Permissions::from_mode(0o600)).unwrap();
+        export(&path, b"new", None).unwrap();
+        let mode = fs::metadata(&path).unwrap().permissions().mode();
+        assert_eq!(mode & 0o777, 0o600);
+        assert_eq!(fs::read(&path).unwrap(), b"new");
     }
 
     /// Outside a sandbox an export replaces what is there, as it always did:
