@@ -79,7 +79,7 @@ mod fileops;
 pub use fileops::{move_to_trash, rename_noreplace};
 pub mod print;
 mod recent_documents;
-#[cfg(unix)]
+#[cfg(all(unix, not(target_vendor = "apple")))]
 pub mod shared_pixels;
 pub mod store;
 #[cfg(unix)]

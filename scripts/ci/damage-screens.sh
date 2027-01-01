@@ -37,7 +37,7 @@ session() { # NAME ENV...
   printf 'text3-settings 1\ncheck_updates=false\ndefault_apps_asked=true\nupdates_asked=true\nsupport_note_off=true\n' > "$home/c/settings"
   cp "$DOC" "$home/sample.txt"
   rc=0
-  xvfb-run -a -s "-screen 0 1280x900x24" sh -s "$dir" "$home" "$BIN" "$STEPS" "$@" <<'INNER' || rc=$?
+  xvfb-run -a -s "-screen 0 1280x900x24 ${XVFB_MORE:-}" sh -s "$dir" "$home" "$BIN" "$STEPS" "$@" <<'INNER' || rc=$?
 dir=$1 home=$2 bin=$3 steps=$4; shift 4
 openbox >/dev/null 2>&1 &
 # Window activation needs the window manager up: wait for it to answer.
@@ -126,15 +126,21 @@ run_session() {
 }
 
 run_session cpu env
+# A server without shared memory: the pixels are sent through the socket.
+XVFB_MORE="-extension MIT-SHM"
+run_session cpu-sent env
+XVFB_MORE=""
 run_session damage env TEXT3_RENDERER=glow
 run_session whole env TEXT3_RENDERER=glow TEXT3_GL_DAMAGE=0
 
 rc=0
-[ ! -s "$OUT/cpu/gl.txt" ] || { echo "cpu run: OpenGL was loaded ($(cat "$OUT/cpu/gl.txt"))"; rc=1; }
+for run in cpu cpu-sent; do
+  [ ! -s "$OUT/$run/gl.txt" ] || { echo "$run run: OpenGL was loaded ($(cat "$OUT/$run/gl.txt"))"; rc=1; }
+done
 grep -q libEGL_mesa "$OUT/damage/gl.txt" || { echo "damage run: not drawn through EGL ($(cat "$OUT/damage/gl.txt"))"; rc=1; }
 grep -q libGLX_mesa "$OUT/whole/gl.txt" || { echo "whole run: not drawn through GLX ($(cat "$OUT/whole/gl.txt"))"; rc=1; }
 n=0
-for run in damage cpu; do
+for run in damage cpu cpu-sent; do
   fuzz=0
   [ $run = damage ] || fuzz=1%
   for a in "$OUT"/whole/s*.png; do
@@ -147,6 +153,6 @@ for run in damage cpu; do
     if [ "$d" != 0 ]; then echo "$run $f: $d pixels differ"; rc=1; else rm -f "$OUT/diff-$run-$f"; fi
   done
 done
-[ "$n" -ge 30 ] || { echo "only $n captures"; rc=1; }
+[ "$n" -ge 45 ] || { echo "only $n captures"; rc=1; }
 [ $rc = 0 ] && echo "damage-limited frames and frames drawn on the processor: $n captures the same as whole frames"
 exit $rc

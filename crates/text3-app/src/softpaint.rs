@@ -6,7 +6,13 @@
 //! is sent again from here. This has its own connection to the server, as
 //! winit does not say which part was uncovered.
 
-use std::collections::HashMap;
+use std::{
+    collections::HashMap,
+    os::{
+        fd::{AsFd as _, OwnedFd},
+        unix::net::UnixStream,
+    },
+};
 
 use eframe::{
     egui::{Color32, ColorImage, ViewportId},
@@ -90,6 +96,8 @@ pub struct SoftPaint {
     conn: RustConnection,
     /// Whether the server makes memory to share (MIT-SHM 1.2).
     shares: bool,
+    /// An error of the server has been written out.
+    told: bool,
     raster: Raster,
     damage: Damage,
     views: HashMap<ViewportId, View>,
@@ -117,14 +125,23 @@ impl SoftPaint {
         if !fits {
             return None;
         }
-        let shares = conn
-            .shm_query_version()
-            .ok()
-            .and_then(|c| c.reply().ok())
-            .is_some_and(|v| (v.major_version, v.minor_version) >= (1, 2));
+        // A server on another computer, or reached through ssh, cannot be
+        // given memory: over TCP, sending it would end the connection.
+        let here = conn
+            .stream()
+            .as_fd()
+            .try_clone_to_owned()
+            .is_ok_and(is_local_socket);
+        let shares = here
+            && conn
+                .shm_query_version()
+                .ok()
+                .and_then(|c| c.reply().ok())
+                .is_some_and(|v| (v.major_version, v.minor_version) >= (1, 2));
         Some(Self {
             conn,
             shares,
+            told: false,
             raster: Raster::default(),
             damage: Damage::default(),
             views: HashMap::new(),
@@ -134,21 +151,11 @@ impl SoftPaint {
     /// Room for `len` pixels, shared with the server if it can be.
     fn room(&self, len: usize) -> Pixels {
         let shared = || {
+            let (pixels, fd) = SharedPixels::new(len).ok()?;
             let seg = self.conn.generate_id().ok()?;
-            let bytes = u32::try_from(len.checked_mul(4)?).ok()?;
-            let reply = self
-                .conn
-                .shm_create_segment(seg, bytes, false)
-                .ok()?
-                .reply()
-                .ok()?;
-            match SharedPixels::map(reply.shm_fd, len) {
-                Ok(p) => Some(Pixels::Shared(p, seg)),
-                Err(_) => {
-                    let _ = self.conn.shm_detach(seg);
-                    None
-                }
-            }
+            let attached = self.conn.shm_attach_fd(seg, fd, true).ok()?;
+            attached.check().ok()?;
+            Some(Pixels::Shared(pixels, seg))
         };
         (self.shares && len > 0)
             .then(shared)
@@ -234,10 +241,18 @@ impl SoftPaint {
             .reply()
             .map_err(text)?;
         while let Some(event) = self.conn.poll_for_event().map_err(text)? {
-            if let Event::Expose(e) = event {
-                let (x, y) = (u32::from(e.x), u32::from(e.y));
-                let part = [x, y, x + u32::from(e.width), y + u32::from(e.height)];
-                uncovered(&mut self.views, e.window, part);
+            match event {
+                Event::Expose(e) => {
+                    let (x, y) = (u32::from(e.x), u32::from(e.y));
+                    let part = [x, y, x + u32::from(e.width), y + u32::from(e.height)];
+                    uncovered(&mut self.views, e.window, part);
+                }
+                // Not worth ending an editor for; once is enough to tell.
+                Event::Error(e) if !self.told => {
+                    self.told = true;
+                    eprintln!("text3: the X server refused to draw: {e:?}");
+                }
+                _ => {}
             }
         }
         Ok(())
@@ -251,6 +266,11 @@ fn uncovered(views: &mut HashMap<ViewportId, View>, window: u32, part: PxRect) {
     if let Some(view) = views.values_mut().find(shown_there) {
         view.unsent.push(part);
     }
+}
+
+/// Whether the socket is one between programs of this computer.
+fn is_local_socket(socket: OwnedFd) -> bool {
+    UnixStream::from(socket).local_addr().is_ok()
 }
 
 fn text(e: impl std::fmt::Display) -> String {
@@ -299,11 +319,11 @@ impl soft::Painter for SoftPaint {
             .flat_map(|(id, deltas)| deltas.iter().map(|d| (*id, d.pos, d.image.size())))
             .collect();
         self.raster.set_textures(f.textures);
-        if self
+        let fresh = self
             .views
             .get(&f.viewport_id)
-            .is_none_or(|v| v.size != f.size_px)
-        {
+            .is_none_or(|v| v.size != f.size_px);
+        if fresh {
             let room = self.room(f.size_px[0] as usize * f.size_px[1] as usize);
             let view = self.views.entry(f.viewport_id).or_default();
             let old = std::mem::replace(&mut view.pixels, room);
@@ -325,6 +345,8 @@ impl soft::Painter for SoftPaint {
                 // The pixels kept are always the last frame's.
                 buffer_age: 1,
             })
+            // Nothing is drawn yet in pixels just made.
+            .filter(|_| !fresh)
             .unwrap_or_else(|| vec![whole(f.size_px)]);
         let [r, g, b, _] = f
             .clear_color
@@ -370,7 +392,9 @@ impl soft::Painter for SoftPaint {
                     &ChangeWindowAttributesAux::new().event_mask(EventMask::EXPOSURE),
                 )
                 .map_err(text)?;
-            view.window = Some(Shown { id, depth, gc });
+            if let Some(old) = view.window.replace(Shown { id, depth, gc }) {
+                let _ = self.conn.free_gc(old.gc);
+            }
             view.unsent = vec![whole(view.size)];
         }
         self.send(viewport)?;
@@ -427,6 +451,15 @@ mod tests {
         let blue: Vec<u8> = sent.iter().step_by(4).copied().collect();
         assert_eq!(blue, [5, 6, 9, 10]);
         assert_eq!(sent[..4], [5, 0x0B, 0x0A, 0]);
+    }
+
+    #[test]
+    fn memory_is_shared_only_through_a_local_socket() {
+        let (local, _other) = UnixStream::pair().unwrap();
+        assert!(is_local_socket(local.into()));
+        let listener = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
+        let tcp = std::net::TcpStream::connect(listener.local_addr().unwrap()).unwrap();
+        assert!(!is_local_socket(tcp.into()));
     }
 
     #[test]

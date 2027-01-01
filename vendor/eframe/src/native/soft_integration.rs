@@ -231,6 +231,17 @@ impl<'app> SoftWinitApp<'app> {
             focused_viewport: Some(ViewportId::ROOT),
         };
         windows.initialize_window(ViewportId::ROOT, event_loop)?;
+        {
+            // Tell egui right away about native_pixels_per_point etc,
+            // so that the app knows about it during app creation:
+            let pixels_per_point =
+                egui_winit::pixels_per_point(egui_ctx, &windows.window(ViewportId::ROOT));
+            let info = windows.viewports[&ViewportId::ROOT].info.clone();
+            egui_ctx.input_mut(|i| {
+                i.raw.viewports.insert(ViewportId::ROOT, info);
+                i.pixels_per_point = pixels_per_point;
+            });
+        }
         epi_integration::apply_window_settings(&windows.window(ViewportId::ROOT), window_settings);
         Ok(windows)
     }
