@@ -56,7 +56,8 @@ fn note_has_sponsor_only_outside_stores() {
     assert!(has("Support Text³"));
     assert!(has("Star on GitHub"));
     assert!(has("Done"));
-    assert!(has("Don’t show this again"));
+    // Store builds have no note after an update, so no box to turn it off.
+    assert_eq!(has("Don’t show this again"), !text3_app::STORE);
     assert_eq!(has("Sponsor on GitHub"), !text3_app::STORE);
     let body = if text3_app::STORE {
         "Text³ is free and works offline, with no ads or tracking."
@@ -103,11 +104,14 @@ fn note_waits_while_another_window_is_open() {
     );
     s.about_open = false;
     s.offer_support_note();
-    assert!(s.support_open);
-    assert_eq!(
-        s.settings.support_note_seen_version.as_deref(),
-        Some(env!("CARGO_PKG_VERSION"))
-    );
+    // Store builds never show it (#1262); see the test below.
+    assert_eq!(s.support_open, !text3_app::STORE);
+    let seen = if text3_app::STORE {
+        "0.0.1"
+    } else {
+        env!("CARGO_PKG_VERSION")
+    };
+    assert_eq!(s.settings.support_note_seen_version.as_deref(), Some(seen));
 }
 
 /// A first install records the version and shows nothing.
@@ -118,6 +122,42 @@ fn first_install_never_shows() {
     assert!(!s.support_open);
     assert_eq!(
         s.settings.support_note_seen_version.as_deref(),
-        Some(env!("CARGO_PKG_VERSION"))
+        (!text3_app::STORE).then_some(env!("CARGO_PKG_VERSION"))
     );
+}
+
+/// An update brings the note in direct builds and never in store builds
+/// (#1262), whose Settings has no check box for it either.
+#[test]
+fn an_update_brings_no_note_to_store_builds() {
+    let mut s = shell(Settings {
+        support_note_seen_version: Some("0.0.1".into()),
+        ..Settings::default()
+    });
+    s.offer_support_note();
+    assert_eq!(s.support_open, !text3_app::STORE);
+    s.settings_open = true;
+    let ctx = egui::Context::default();
+    ctx.enable_accesskit();
+    let mut last = None;
+    for i in 0..4 {
+        let input = egui::RawInput {
+            screen_rect: Some(egui::Rect::from_min_size(
+                egui::Pos2::ZERO,
+                egui::vec2(1000.0, 900.0),
+            )),
+            time: Some(f64::from(i) * 0.05),
+            ..Default::default()
+        };
+        let mut out = ctx.run_ui(input, |ui| {
+            let ctx = ui.ctx().clone();
+            s.settings_window(&ctx);
+        });
+        out.textures_delta.clear();
+        last = out.platform_output.accesskit_update;
+    }
+    let has_box = last.unwrap().nodes.iter().any(|(_, n)| {
+        n.label().or_else(|| n.value()) == Some("Show the support note after updates")
+    });
+    assert_eq!(has_box, !text3_app::STORE);
 }

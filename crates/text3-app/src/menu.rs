@@ -221,10 +221,13 @@ pub enum MenuAction {
     KeyboardShortcuts,
     /// The issue tracker's forms, after a confirmation.
     ReportProblem,
+    /// The Support window with its purchases (#1262), in builds that have a
+    /// store to buy from.
+    Support,
 }
 
 impl MenuAction {
-    pub const ALL: [MenuAction; 183 + cfg!(feature = "extension-code") as usize] = [
+    pub const ALL: [MenuAction; 184 + cfg!(feature = "extension-code") as usize] = [
         Self::New,
         Self::Open,
         Self::Save,
@@ -383,6 +386,7 @@ impl MenuAction {
         Self::Help,
         Self::KeyboardShortcuts,
         Self::ReportProblem,
+        Self::Support,
         Self::XmlValidate,
         Self::XmlFormat,
         Self::YamlValidate,
@@ -574,6 +578,7 @@ impl MenuAction {
             Self::Help => "app.help",
             Self::KeyboardShortcuts => "app.keyboard-shortcuts",
             Self::ReportProblem => "app.report-problem",
+            Self::Support => "app.support",
             Self::XmlValidate => "tools.xml-validate",
             Self::XmlFormat => "tools.xml-format",
             Self::YamlValidate => "tools.yaml-validate",
@@ -615,6 +620,7 @@ impl MenuAction {
     pub fn available(self) -> bool {
         !(text3_app::STORE && self == Self::CheckUpdates)
             && !(text3_app::MAC_STORE && self == Self::StageChange)
+            && (purchases() || self != Self::Support)
             && (prints() || self != Self::Print)
             && (exports() || self != Self::ExportPdf)
     }
@@ -780,6 +786,7 @@ impl MenuAction {
             Self::Help => "app-help",
             Self::KeyboardShortcuts => "app-keyboard-shortcuts",
             Self::ReportProblem => "app-report-problem",
+            Self::Support => "app-support",
             Self::XmlValidate => "tools-xml-validate",
             Self::XmlFormat => "tools-xml-format",
             Self::YamlValidate => "tools-yaml-validate",
@@ -1028,6 +1035,7 @@ impl MenuAction {
             | Self::About
             | Self::KeyboardShortcuts
             | Self::ReportProblem
+            | Self::Support
             | Self::XmlValidate
             | Self::XmlFormat
             | Self::YamlValidate
@@ -1603,6 +1611,51 @@ fn edit_items_for(store: bool) -> Vec<Item> {
     items
 }
 
+/// Whether the support purchase (#1262) is offered: a store build with a
+/// store to buy from. Without one nothing of it shows.
+pub fn purchases() -> bool {
+    #[cfg(test)]
+    if let Some(on) = TEST_PURCHASES.get() {
+        return on;
+    }
+    text3_app::STORE && text3_platform::store::present()
+}
+
+#[cfg(test)]
+thread_local! {
+    /// A test's stand-in for [`purchases`] on its own thread.
+    static TEST_PURCHASES: std::cell::Cell<Option<bool>> = const { std::cell::Cell::new(None) };
+}
+
+/// [`purchases`] is `on` on this thread until the guard drops.
+#[cfg(test)]
+pub struct TestPurchases(());
+
+#[cfg(test)]
+impl TestPurchases {
+    pub fn set(on: bool) -> Self {
+        TEST_PURCHASES.set(Some(on));
+        Self(())
+    }
+}
+
+#[cfg(test)]
+impl Drop for TestPurchases {
+    fn drop(&mut self) {
+        TEST_PURCHASES.set(None);
+    }
+}
+
+/// Help's items before About, which macOS keeps in the app menu (#1100),
+/// with Support Text³… last where it is offered (#1262).
+fn help_items() -> Vec<Item> {
+    let mut help = HELP_ITEMS.to_vec();
+    if purchases() {
+        help.extend([Sep, A(MenuAction::Support)]);
+    }
+    help
+}
+
 /// Help's items before About, which macOS keeps in the app menu (#1100).
 const HELP_ITEMS: &[Item] = &[
     A(MenuAction::Help),
@@ -1627,8 +1680,12 @@ fn top_level_for(store: bool) -> Vec<(&'static str, Vec<Item>)> {
         file.push(A(MenuAction::CheckUpdates));
     }
     file.extend([Sep, A(MenuAction::Quit)]);
-    let mut help = HELP_ITEMS.to_vec();
-    help.extend([Sep, A(MenuAction::About)]);
+    let mut help = help_items();
+    // Support Text³… sits with About, above it.
+    if !purchases() {
+        help.push(Sep);
+    }
+    help.push(A(MenuAction::About));
     vec![
         ("menu-file", file),
         ("menu-edit", edit_items_for(store)),
@@ -2111,6 +2168,7 @@ mod native {
             | MenuAction::Help
             | MenuAction::KeyboardShortcuts
             | MenuAction::ReportProblem
+            | MenuAction::Support
             | MenuAction::XmlValidate
             | MenuAction::XmlFormat
             | MenuAction::YamlValidate
@@ -2237,7 +2295,7 @@ mod native {
                 // live in the app menu.
                 let list: Vec<Item> = match title {
                     "menu-file" => super::file_items(),
-                    "menu-help" => super::HELP_ITEMS.to_vec(),
+                    "menu-help" => super::help_items(),
                     _ => list,
                 };
                 let mut children = section(&list, label, &mut make_one);

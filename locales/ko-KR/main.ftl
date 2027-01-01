@@ -580,6 +580,20 @@ support-done = 완료
 support-dont-show = 다시 표시하지 않음
 settings-support-note = 업데이트 후 후원 안내 표시
 support-link-hint = 브라우저에서 github.com을 엽니다
+# The optional support purchase of the store builds. "Support" means backing
+# the project, not technical help; do not write "donate". $price is the
+# store's own price text, such as "4.99 €".
+app-support = Text³ 후원…
+support-once = 후원 구매는 한 번만 결제합니다. 선택 사항이며 잠금 해제되는 기능은 없습니다.
+support-buy = { $price } 후원
+support-loading = 스토어에서 가격을 가져오는 중입니다.
+support-unreachable = 스토어에 연결할 수 없습니다. 연결을 확인하세요.
+support-retry = 다시 시도
+support-disabled = 이 기기에서는 구매가 꺼져 있습니다.
+support-working = 스토어를 기다리는 중입니다.
+support-pending = 승인을 기다리는 중입니다.
+support-failed = 구매가 완료되지 않았습니다.
+support-bought = 후원해 주셔서 감사합니다.
 tools-xml-validate = XML 검사
 tools-yaml-validate = YAML 검사
 tools-markup-valid = 유효한 { $format }입니다

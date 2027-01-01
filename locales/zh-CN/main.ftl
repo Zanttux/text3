@@ -580,6 +580,20 @@ support-done = 完成
 support-dont-show = 不再显示
 settings-support-note = 更新后显示支持提示
 support-link-hint = 在浏览器中打开 github.com
+# The optional support purchase of the store builds. "Support" means backing
+# the project, not technical help; do not write "donate". $price is the
+# store's own price text, such as "4.99 €".
+app-support = 支持 Text³…
+support-once = 支持性购买是一次性付款。完全自愿，不会解锁任何功能。
+support-buy = 支持 { $price }
+support-loading = 正在从商店获取价格。
+support-unreachable = 无法连接到商店。请检查网络连接。
+support-retry = 重试
+support-disabled = 此设备已关闭购买功能。
+support-working = 正在等待商店响应。
+support-pending = 正在等待批准。
+support-failed = 购买未成功。
+support-bought = 感谢您的支持。
 tools-xml-validate = 验证 XML
 tools-yaml-validate = 验证 YAML
 tools-markup-valid = { $format } 有效

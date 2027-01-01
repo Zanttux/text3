@@ -615,6 +615,20 @@ support-done = Gata
 support-dont-show = Nu mai afișa
 settings-support-note = Afișează mesajul de susținere după actualizări
 support-link-hint = Deschide github.com în browser
+# The optional support purchase of the store builds. "Support" means backing
+# the project, not technical help; do not write "donate". $price is the
+# store's own price text, such as "4.99 €".
+app-support = Susține Text³…
+support-once = O achiziție de susținere este o plată unică. Este opțională și nu deblochează nimic.
+support-buy = Susține cu { $price }
+support-loading = Se obțin prețurile din magazin.
+support-unreachable = Magazinul nu a putut fi contactat. Verificați conexiunea.
+support-retry = Încearcă din nou
+support-disabled = Achizițiile sunt dezactivate pe acest dispozitiv.
+support-working = Se așteaptă magazinul.
+support-pending = Se așteaptă aprobarea.
+support-failed = Achiziția nu s-a finalizat.
+support-bought = Vă mulțumim pentru susținere.
 tools-xml-validate = Validează XML
 tools-yaml-validate = Validează YAML
 tools-markup-valid = { $format } este valid

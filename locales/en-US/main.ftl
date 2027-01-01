@@ -614,6 +614,20 @@ support-done = Done
 support-dont-show = Don’t show this again
 settings-support-note = Show the support note after updates
 support-link-hint = Opens github.com in your browser
+# The optional support purchase of the store builds. "Support" means backing
+# the project, not technical help; do not write "donate". $price is the
+# store's own price text, such as "4.99 €".
+app-support = Support Text³…
+support-once = A support purchase is a one-time payment. It is optional and unlocks nothing.
+support-buy = Support with { $price }
+support-loading = Getting prices from the store.
+support-unreachable = Could not reach the store. Check your connection.
+support-retry = Try again
+support-disabled = Purchases are turned off on this device.
+support-working = Waiting for the store.
+support-pending = Waiting for approval.
+support-failed = The purchase did not go through.
+support-bought = Thank you for your support.
 tools-xml-validate = Validate XML
 tools-yaml-validate = Validate YAML
 tools-markup-valid = Valid { $format }.

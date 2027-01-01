@@ -598,6 +598,20 @@ support-done = Valmis
 support-dont-show = Älä näytä tätä uudelleen
 settings-support-note = Näytä tukimuistutus päivitysten jälkeen
 support-link-hint = Avaa github.comin selaimessa
+# The optional support purchase of the store builds. "Support" means backing
+# the project, not technical help; do not write "donate". $price is the
+# store's own price text, such as "4.99 €".
+app-support = Tue Text³:a…
+support-once = Tukiosto on kertamaksu. Se on vapaaehtoinen eikä avaa mitään lisää.
+support-buy = Tue { $price }
+support-loading = Haetaan hintoja kaupasta.
+support-unreachable = Kauppaan ei saatu yhteyttä. Tarkista yhteytesi.
+support-retry = Yritä uudelleen
+support-disabled = Ostot on poistettu käytöstä tällä laitteella.
+support-working = Odotetaan kauppaa.
+support-pending = Odotetaan hyväksyntää.
+support-failed = Osto ei mennyt läpi.
+support-bought = Kiitos tuestasi.
 tools-xml-validate = Tarkista XML
 tools-yaml-validate = Tarkista YAML
 tools-markup-valid = Kelvollinen { $format }.

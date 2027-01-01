@@ -632,6 +632,20 @@ support-done = Готово
 support-dont-show = Більше не показувати
 settings-support-note = Показувати нагадування про підтримку після оновлень
 support-link-hint = Відкриває github.com у браузері
+# The optional support purchase of the store builds. "Support" means backing
+# the project, not technical help; do not write "donate". $price is the
+# store's own price text, such as "4.99 €".
+app-support = Підтримати Text³…
+support-once = Покупка на підтримку — це разовий платіж. Вона необов’язкова й нічого не відкриває.
+support-buy = Підтримати на { $price }
+support-loading = Отримання цін із крамниці.
+support-unreachable = Не вдалося зв’язатися з крамницею. Перевірте з’єднання.
+support-retry = Спробувати знову
+support-disabled = Покупки на цьому пристрої вимкнено.
+support-working = Очікування крамниці.
+support-pending = Очікування схвалення.
+support-failed = Покупка не відбулася.
+support-bought = Дякуємо за підтримку.
 tools-xml-validate = Перевірити XML
 tools-yaml-validate = Перевірити YAML
 tools-markup-valid = { $format } коректний

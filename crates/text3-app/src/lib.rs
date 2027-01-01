@@ -44,6 +44,7 @@ pub mod npp_shortcuts;
 pub mod pairs;
 pub mod panes;
 pub mod print;
+pub mod purchase;
 pub mod recent;
 pub mod recipe_save;
 pub mod recipes;

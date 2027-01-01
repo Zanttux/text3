@@ -580,6 +580,20 @@ support-done = Xong
 support-dont-show = Không hiển thị lại
 settings-support-note = Hiện lời nhắn ủng hộ sau khi cập nhật
 support-link-hint = Mở github.com trong trình duyệt
+# The optional support purchase of the store builds. "Support" means backing
+# the project, not technical help; do not write "donate". $price is the
+# store's own price text, such as "4.99 €".
+app-support = Ủng hộ Text³…
+support-once = Giao dịch mua ủng hộ là khoản thanh toán một lần. Đây là tùy chọn và không mở khóa gì cả.
+support-buy = Ủng hộ { $price }
+support-loading = Đang lấy giá từ cửa hàng.
+support-unreachable = Không thể kết nối với cửa hàng. Hãy kiểm tra kết nối của bạn.
+support-retry = Thử lại
+support-disabled = Tính năng mua đã bị tắt trên thiết bị này.
+support-working = Đang chờ cửa hàng.
+support-pending = Đang chờ phê duyệt.
+support-failed = Giao dịch mua không thành công.
+support-bought = Cảm ơn bạn đã ủng hộ.
 tools-xml-validate = Kiểm tra XML
 tools-yaml-validate = Kiểm tra YAML
 tools-markup-valid = { $format } hợp lệ
