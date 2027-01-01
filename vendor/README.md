@@ -25,16 +25,16 @@ What the patch does, OpenGL (glow) renderer only:
   rectangles (scissor), the rest of the back buffer is kept, and the whole
   buffer is presented as before (`paint_damaged`). Without a hook nothing
   changes.
-- GLX stays first, as upstream. Only when the application asks for it
-  (`glow_damage::set_egl_for_software`) and an X11 system has no DRM
-  render node (`/dev/dri/renderD*`, so Mesa can only draw in software),
-  the window is made through EGL, and through GLX if that fails (egui
-  #2541, the reason upstream prefers GLX). With Mesa's software
-  rasteriser only EGL reports the back buffer's age; GLX reports 0
-  ("unknown") and every frame would be drawn whole. Switching to EGL after
-  GLX had found a software renderer was tried first: EGL then failed to
-  start in the same process. Wayland (EGL), Windows (WGL) and macOS are
-  unchanged.
+- GLX stays first, as upstream. Only when the application gives a function
+  (`glow_damage::set_egl_for_software`) that says Mesa can only draw in
+  software on this X11 system (Text³'s is `text3_app::x11gpu`: no DRM
+  render node, or an X server that does not share it, #874), the window is
+  made through EGL, and through GLX if that fails (egui #2541, the reason
+  upstream prefers GLX). With Mesa's software rasteriser only EGL reports
+  the back buffer's age; GLX reports 0 ("unknown") and every frame would be
+  drawn whole. Switching to EGL after GLX had found a software renderer was
+  tried first: EGL then failed to start in the same process. Wayland (EGL),
+  Windows (WGL) and macOS are unchanged.
 - Texture writes in immediate viewports (drawn whole) are counted
   (`writes_elsewhere`), so the hook can draw other viewports whole after
   them; textures are shared.
