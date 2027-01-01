@@ -35,6 +35,13 @@ raw-window-handle = "0.6"
 # Scratch folders for the recently-used.xbel tests (#722); the
 # workspace's own, already used by text3-io and text3-app tests.
 tempfile.workspace = true
+# The bus messages of `appearance` are checked on every system (#1239).
+zbus = "5.19.3"
+
+# The settings portal, for the theme under "Match system" (#1239);
+# already in the tree through egui's Linux accessibility.
+[target.'cfg(target_os = "linux")'.dependencies]
+zbus = "5.19.3"
 
 [target.'cfg(unix)'.dependencies]
 # clock_gettime(CLOCK_THREAD_CPUTIME_ID) for the workload bench's
