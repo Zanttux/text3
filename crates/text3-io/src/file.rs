@@ -362,7 +362,7 @@ const BOM_LEN: usize = 3;
 /// An I/O error when opening or inspecting the handle, or `InvalidInput`
 /// when it is a special file.
 pub fn open_loadable(path: &Path) -> io::Result<fs::File> {
-    let file = open_nonblocking(path)?;
+    let file = open_nonblocking(fs::OpenOptions::new().read(true), path)?;
     let kind = file.metadata()?.file_type();
     if kind.is_file() || kind.is_dir() {
         Ok(file)
@@ -374,26 +374,23 @@ pub fn open_loadable(path: &Path) -> io::Result<fs::File> {
     }
 }
 
-/// Open for reading without waiting for a writer (a FIFO would block the
+/// Open without waiting for a writer or a reader (a FIFO would block the
 /// plain open). Own copy, not `git::open_nonblocking`, so this file
 /// stands alone.
 #[cfg(unix)]
-fn open_nonblocking(path: &Path) -> io::Result<fs::File> {
+fn open_nonblocking(options: &mut fs::OpenOptions, path: &Path) -> io::Result<fs::File> {
     use std::os::unix::fs::OpenOptionsExt;
     // O_NONBLOCK: 0o4000 on Linux and Android, 0x4 on the BSDs and macOS.
     #[cfg(any(target_os = "linux", target_os = "android"))]
     const O_NONBLOCK: i32 = 0o4000;
     #[cfg(not(any(target_os = "linux", target_os = "android")))]
     const O_NONBLOCK: i32 = 0x4;
-    fs::OpenOptions::new()
-        .read(true)
-        .custom_flags(O_NONBLOCK)
-        .open(path)
+    options.custom_flags(O_NONBLOCK).open(path)
 }
 
 #[cfg(not(unix))]
-fn open_nonblocking(path: &Path) -> io::Result<fs::File> {
-    fs::File::open(path)
+fn open_nonblocking(options: &mut fs::OpenOptions, path: &Path) -> io::Result<fs::File> {
+    options.open(path)
 }
 
 /// The whole content of a loadable file and its metadata, from one open
@@ -475,7 +472,8 @@ pub fn load_with_bytes(path: &Path) -> Result<(Loaded, Vec<u8>), LoadError> {
 /// Existing permissions are copied to the new file where the platform allows.
 /// Read-only targets are refused. On Unix the owner and group are kept too:
 /// a file that cannot be given to them again, and one with several hard
-/// links, is overwritten in place behind a backup. Known limits: access
+/// links, is overwritten in place behind a backup. Only a group that may do
+/// the same as everybody else is let go instead. Known limits: access
 /// control lists and extended attributes are lost when the file is replaced,
 /// and hard links are split on other systems.
 ///
@@ -526,9 +524,13 @@ pub fn save_replacing(
     encoding: TextEncoding,
     mode: SaveMode<'_>,
 ) -> Result<Written, SaveError> {
-    let io_err = |source| SaveError::Io {
-        path: path.to_owned(),
-        source,
+    let io_err = |source: io::Error| {
+        let path = path.to_owned();
+        if source.get_ref().is_some_and(|e| e.is::<Replaced>()) {
+            SaveError::ExternalChange { path }
+        } else {
+            SaveError::Io { path, source }
+        }
     };
     let target = resolve_symlink(path).map_err(io_err)?;
     let existing = match read_same(&target) {
@@ -659,14 +661,20 @@ fn is_same(a: &fs::Metadata, b: &fs::Metadata) -> bool {
     (a.dev(), a.ino()) == (b.dev(), b.ino())
 }
 
+/// Something else took the file's place during the save: a conflict like
+/// any other change by another program.
+#[derive(Debug, thiserror::Error)]
+#[error("the file was replaced during the save")]
+struct Replaced;
+
 #[cfg(unix)]
 fn replaced() -> io::Error {
-    io::Error::other("the file was replaced during the save")
+    io::Error::other(Replaced)
 }
 
 /// The contents and metadata of one and the same file, `target`.
 fn read_same(target: &Path) -> io::Result<(Vec<u8>, fs::Metadata)> {
-    let mut file = fs::File::open(target)?;
+    let mut file = open_loadable(target)?;
     let meta = same_file(target, &file)?;
     let mut bytes = Vec::new();
     file.read_to_end(&mut bytes)?;
@@ -675,12 +683,7 @@ fn read_same(target: &Path) -> io::Result<(Vec<u8>, fs::Metadata)> {
 
 /// Open `target` for writing, if it is still the file `meta` is about.
 fn open_same(target: &Path, meta: &fs::Metadata) -> io::Result<fs::File> {
-    // Before opening too: that would wait forever on a named pipe.
-    #[cfg(unix)]
-    if !is_same(meta, &fs::symlink_metadata(target)?) {
-        return Err(replaced());
-    }
-    let file = fs::OpenOptions::new().write(true).open(target)?;
+    let file = open_nonblocking(fs::OpenOptions::new().write(true), target)?;
     let now = same_file(target, &file)?;
     #[cfg(unix)]
     if !is_same(meta, &now) {
@@ -1576,5 +1579,34 @@ mod tests {
         assert!(read_same(&link).is_err());
         let gone = read_same(&d.path().join("gone")).unwrap_err();
         assert_eq!(gone.kind(), io::ErrorKind::NotFound);
+    }
+
+    /// A named pipe in the file's place is refused at once, not waited for.
+    #[cfg(unix)]
+    #[test]
+    fn a_pipe_in_the_files_place_does_not_hang_the_save() {
+        let d = tempfile::tempdir().unwrap();
+        let pipe = d.path().join("pipe");
+        let made = std::process::Command::new("mkfifo").arg(&pipe).status();
+        assert!(made.unwrap().success());
+        let (tx, rx) = std::sync::mpsc::channel();
+        std::thread::spawn(move || {
+            let meta = fs::symlink_metadata(&pipe).unwrap();
+            let _ = tx.send((read_same(&pipe).is_err(), open_same(&pipe, &meta).is_err()));
+        });
+        let refused = rx.recv_timeout(std::time::Duration::from_secs(30));
+        assert_eq!(refused.expect("it waits"), (true, true));
+    }
+
+    /// The app then asks, as it does for any change by another program.
+    #[cfg(unix)]
+    #[test]
+    fn a_file_replaced_during_the_save_is_told_apart() {
+        let d = tempfile::tempdir().unwrap();
+        let (a, b) = (d.path().join("a"), d.path().join("b"));
+        fs::write(&a, "a").unwrap();
+        fs::write(&b, "b").unwrap();
+        let e = open_same(&a, &fs::metadata(&b).unwrap()).unwrap_err();
+        assert!(e.get_ref().unwrap().is::<Replaced>());
     }
 }
