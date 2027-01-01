@@ -86,6 +86,24 @@ impl Harness {
 }
 
 #[test]
+fn missing_file_dialog_message_keeps_its_full_accessible_name() {
+    let mut h = Harness::new(Settings::default());
+    h.width = 600.0;
+    let message = h.shell.t("error-file-dialog-unavailable", &[]);
+    h.shell.status = Some((message.clone(), true));
+    let update = h.frame(Vec::new()).expect("status accessibility update");
+    let labels: Vec<_> = update
+        .nodes
+        .iter()
+        .filter_map(|(_, node)| node.label().or(node.value()))
+        .collect();
+    assert!(
+        labels.contains(&message.as_str()),
+        "{message:?}: {labels:?}"
+    );
+}
+
+#[test]
 fn status_bar_shows_document_and_selection_counts() {
     let mut h = Harness::new(Settings::default());
     h.shell

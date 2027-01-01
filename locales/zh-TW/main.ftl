@@ -1220,3 +1220,4 @@ save-cut-delete = 刪除舊文字
 save-cut-tab = { $name }（舊文字）
 save-cut-conflict-body = 此檔案上次儲存未完成。覆寫將取代它現在的內容。
 save-cut-delete-failed = 無法刪除舊文字：{ $reason }
+error-file-dialog-unavailable = 找不到檔案對話框。請安裝 xdg-desktop-portal-gtk 或 zenity；您的編輯內容仍保持開啟。

@@ -129,6 +129,8 @@ mod icon_packs;
 mod language_pick;
 #[cfg(test)]
 mod link_tests;
+#[cfg(target_os = "linux")]
+mod linux_file_dialog;
 #[cfg(test)]
 mod locale_memory_tests;
 mod macros;
@@ -698,6 +700,8 @@ pub struct Shell {
     l10n: Localizer,
     dialog: Option<Dialog>,
     status: Option<(String, bool)>,
+    #[cfg(target_os = "linux")]
+    file_dialog_probe: Option<linux_file_dialog::DialogProbe>,
     title: String,
     allow_close: bool,
     find: FindBar,
@@ -1388,6 +1392,8 @@ impl Shell {
             l10n,
             dialog: None,
             status,
+            #[cfg(target_os = "linux")]
+            file_dialog_probe: None,
             title: String::new(),
             allow_close: false,
             find: FindBar::default(),
@@ -2670,6 +2676,8 @@ impl eframe::App for Shell {
         }
         // Before the editor draws, so it shows what was reloaded.
         self.poll_disk(&ctx);
+        #[cfg(target_os = "linux")]
+        self.poll_file_dialog_probe();
         self.update_syntax(&ctx);
         self.update_words();
         self.update_changes();
