@@ -1078,3 +1078,101 @@ fn a_result_behind_an_error_link_or_update_dialog_says_a_dialog_was_open() {
         assert!(w.s.dialog.is_some(), "{case}: the dialog stays");
     }
 }
+
+/// #1230: the folder is read when the palette opens, and what it finds is
+/// shown then, not at the next opening.
+#[test]
+fn a_package_copied_in_by_hand_is_in_the_palette_the_first_time() {
+    for (action, others) in [
+        (MenuAction::CommandPalette, false),
+        (MenuAction::CommandPalette, true),
+        (MenuAction::RunExtensionCommand, false),
+        (MenuAction::RunExtensionCommand, true),
+    ] {
+        let mut w = Win::new("abc", if others { SHOUT } else { &[] });
+        install(&w.config(), "late", "Late", UP, &["Arrive"]);
+        let ctx = w.ctx.clone();
+        w.s.dispatch(action, &ctx);
+        w.tick();
+        w.until(|w| !w.s.ext.is_loading());
+        w.send(vec![Event::Text("Arrive".into())]);
+        w.tick();
+        let row = "Extension “Late”: Arrive";
+        assert!(w.labelled(row).is_some(), "{action:?}, others: {others}");
+    }
+}
+
+#[test]
+fn rows_already_listed_keep_their_place_when_a_package_arrives() {
+    let mut w = Win::new("abc", &[("zed", "Zed", UP, &["One", "Two"])]);
+    // It sorts before the package that is there.
+    install(&w.config(), "aaa", "Aaa", LOOP, &["First"]);
+    let ctx = w.ctx.clone();
+    w.s.dispatch(MenuAction::RunExtensionCommand, &ctx);
+    // Before the first frame, so before the new read can be used.
+    let labels = |w: &mut Win| -> Vec<String> {
+        let rows = w.s.extension_rows();
+        rows.into_iter().map(|c| c.label).collect()
+    };
+    let (one, two) = ("Extension “Zed”: One", "Extension “Zed”: Two");
+    assert_eq!(labels(&mut w), [one, two]);
+    w.key(Key::ArrowDown, Modifiers::NONE);
+    w.until(|w| !w.s.ext.is_loading());
+    w.tick();
+    assert_eq!(labels(&mut w), [one, two, "Extension “Aaa”: First"]);
+    w.key(Key::Enter, Modifiers::NONE);
+    w.until(|w| !w.s.extension_running());
+    w.tick();
+    w.tick();
+    let title = w.says("recipe-preview-title", &[("name", two)]);
+    assert!(w.labelled(&title).is_some(), "the highlighted one ran");
+}
+
+/// Its label changes when another package has the same name, and it is
+/// still one row.
+#[test]
+fn a_row_is_listed_once_when_its_label_changes() {
+    let mut w = Win::new("abc", &[("one", "Same", UP, &["Run"])]);
+    install(&w.config(), "two", "Same", UP, &["Run"]);
+    let ctx = w.ctx.clone();
+    w.s.dispatch(MenuAction::RunExtensionCommand, &ctx);
+    assert_eq!(w.s.extension_rows().len(), 1, "before the new read is used");
+    w.tick();
+    w.until(|w| !w.s.ext.is_loading());
+    w.tick();
+    let rows = w.s.extension_rows();
+    let labels: Vec<_> = rows.iter().map(|c| c.label.as_str()).collect();
+    let both = ["Extension “Same (one)”: Run", "Extension “Same (two)”: Run"];
+    assert_eq!(labels, both);
+}
+
+/// In the palette the rows of an extension come in above the recipes.
+#[test]
+fn a_highlighted_recipe_stays_when_extension_rows_arrive() {
+    let highlighted = |w: &Win| -> String {
+        let mut rows = w
+            .nodes
+            .iter()
+            .filter(|(_, n)| n.is_selected() == Some(true));
+        let found = rows.find_map(|(_, n)| n.label().filter(|l| l.contains("Recipe")));
+        found.expect("a highlighted row").to_owned()
+    };
+    let mut w = Win::new("abc", &[]);
+    let ctx = w.ctx.clone();
+    w.s.dispatch(MenuAction::CommandPalette, &ctx);
+    w.tick();
+    w.until(|w| !w.s.ext.is_loading());
+    w.send(vec![Event::Text("recipe:".into())]);
+    w.tick();
+    w.key(Key::ArrowDown, Modifiers::NONE);
+    w.tick();
+    let before = highlighted(&w);
+    // As if the read that began with the opening took this long.
+    install(&w.config(), "late", "Recipe", UP, &["Recipe: late"]);
+    w.s.code.waiting = true;
+    w.s.read_extensions(true);
+    w.until(|w| !w.s.ext.is_loading());
+    w.tick();
+    assert_eq!(w.s.extension_rows().len(), 1, "it arrived");
+    assert_eq!(highlighted(&w), before);
+}

@@ -26,10 +26,22 @@ pub(super) struct ExtCommand {
     package: String,
     package_name: String,
     number: u8,
+    /// The command's own name.
+    command: String,
     /// `Extension “Package”: Command`, the first words Text³'s own.
     pub label: String,
     /// The package's files as the list saw them.
     listed: Listed,
+}
+
+impl ExtCommand {
+    /// Whether `other` is this command, under the same name of its own. The
+    /// label can differ: it has the package's id while another has its name.
+    fn same_row(&self, other: &Self) -> bool {
+        self.package == other.package
+            && self.number == other.number
+            && self.command == other.command
+    }
 }
 
 /// A command running.
@@ -54,8 +66,8 @@ pub(super) struct Code {
     /// opening that is: a later read does not move them under the
     /// highlight.
     rows: Option<(u32, Vec<ExtCommand>)>,
-    /// The opening that had no rows yet, as the first read was running.
-    waiting: Option<u32>,
+    /// The packages were being read when those rows were made.
+    pub(super) waiting: bool,
     /// What one command may use; tests make it smaller.
     pub limits: Limits,
     /// Modules loaded so far.
@@ -69,7 +81,7 @@ impl Default for Code {
             strikes: HashMap::new(),
             focused: None,
             rows: None,
-            waiting: None,
+            waiting: false,
             limits: extcode::limits(),
             engines: Arc::default(),
         }
@@ -105,6 +117,7 @@ impl Shell {
                     package: p.id.clone(),
                     package_name: name.clone(),
                     number: *number,
+                    command: clean_label(command),
                     label,
                     listed: listed.clone(),
                 });
@@ -113,23 +126,40 @@ impl Shell {
         out
     }
 
-    /// The rows of the palette or picker being shown: the same ones until
-    /// it is opened again.
+    /// The rows of the palette or picker being shown. Opening it reads the
+    /// packages again if they changed (#1230); what that finds comes after
+    /// the rows already there, which stay until it is opened again.
     pub(super) fn extension_rows(&mut self) -> Vec<ExtCommand> {
         let opening = self.palette.opening;
-        if let Some((_, rows)) = self.code.rows.as_ref().filter(|r| r.0 == opening) {
-            return rows.clone();
-        }
-        let rows = self.extension_commands();
-        if rows.is_empty() && self.ext.is_loading() {
-            self.code.waiting = Some(opening);
-            return rows;
-        }
-        // They come in above the recipes, which keep the highlight.
-        if self.code.waiting.take() == Some(opening) && !rows.is_empty() {
-            let recipes = self.recipe_list.as_ref().map_or(0, Vec::len);
-            self.palette.keep_tail(recipes);
-        }
+        let shown = self.code.rows.take().filter(|r| r.0 == opening);
+        let rows = if let Some((_, mut rows)) = shown {
+            if self.code.waiting && !self.ext.is_loading() {
+                self.code.waiting = false;
+                let before = rows.len();
+                for new in self.extension_commands() {
+                    match rows.iter_mut().find(|old| old.same_row(&new)) {
+                        Some(old) => *old = new,
+                        None => rows.push(new),
+                    }
+                }
+                if rows.len() > before {
+                    // In the palette they come in above the recipes, which
+                    // keep the highlight.
+                    let recipes = match self.palette.mode {
+                        crate::palette::Mode::Commands => {
+                            self.recipe_list.as_ref().map_or(0, Vec::len)
+                        }
+                        _ => 0,
+                    };
+                    self.palette.keep_tail(recipes);
+                }
+            }
+            rows
+        } else {
+            self.refresh_extensions();
+            self.code.waiting = self.ext.is_loading();
+            self.extension_commands()
+        };
         self.code.rows = Some((opening, rows.clone()));
         rows
     }
