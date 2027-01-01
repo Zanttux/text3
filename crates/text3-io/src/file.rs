@@ -486,7 +486,7 @@ pub fn save(
     encoding: TextEncoding,
     mode: SaveMode<'_>,
 ) -> Result<Fingerprint, SaveError> {
-    save_replacing(path, text, encoding, mode).map(|w| w.fingerprint)
+    save_replacing(path, text, encoding, mode, None).map(|w| w.fingerprint)
 }
 
 /// What [`save_replacing`] wrote and replaced.
@@ -504,6 +504,11 @@ pub struct Written {
 /// [`save`], also returning the bytes it replaced and wrote, which it
 /// holds anyway, so keeping them costs no extra I/O. Local history uses
 /// them to keep the version that was replaced and the saved one.
+///
+/// `backups` is a folder of this user's own, made when needed. Every
+/// in-place write keeps the old contents there meanwhile, or next to the
+/// file when it cannot. With it a file that may be written in a folder that
+/// may not (#1236) is written in place; without it such a save fails.
 ///
 /// # Errors
 ///
@@ -523,6 +528,7 @@ pub fn save_replacing(
     text: &str,
     encoding: TextEncoding,
     mode: SaveMode<'_>,
+    backups: Option<&Path>,
 ) -> Result<Written, SaveError> {
     let io_err = |source: io::Error| {
         let path = path.to_owned();
@@ -569,8 +575,12 @@ pub fn save_replacing(
     // names would still show the old contents: overwrite it in place,
     // behind a backup copy of the old contents.
     let meta = match &existing {
-        Some((old, meta)) if hard_links(meta) > 1 => write_in_place(&target, old, &bytes, meta),
-        Some((old, meta)) => write_over(&target, old, &bytes, meta, |new| keep_owner(new, meta)),
+        Some((old, meta)) if hard_links(meta) > 1 => {
+            write_in_place(&target, old, &bytes, meta, backups)
+        }
+        Some((old, meta)) => write_over(&target, old, &bytes, meta, backups, |new| {
+            keep_owner(new, meta)
+        }),
         None => write_atomic(&target, &bytes, None),
     }
     .map_err(io_err)?;
@@ -622,6 +632,14 @@ fn keep_owner(_: &fs::File, _: &fs::Metadata) -> io::Result<()> {
     Ok(())
 }
 
+/// Whether `e`, from making a file in a folder or replacing one there, says
+/// that the folder does not allow it, while the file itself may still be
+/// writable (#1236). Not on Windows: there it can also mean that another
+/// program has the file open.
+fn closed(e: &io::Error, backups: Option<&Path>) -> bool {
+    cfg!(unix) && e.kind() == io::ErrorKind::PermissionDenied && backups.is_some()
+}
+
 /// Replace `target`, whose contents are `old` and metadata `meta`, as
 /// [`write_atomic`] does. `keep` gives the new file what else it must have
 /// from the old one, while it is empty and private. When it cannot, `target`
@@ -631,14 +649,29 @@ fn write_over(
     old: &[u8],
     bytes: &[u8],
     meta: &fs::Metadata,
+    backups: Option<&Path>,
     keep: impl FnOnce(&fs::File) -> io::Result<()>,
 ) -> io::Result<fs::Metadata> {
-    let tmp = TempFile::create_in(folder_of(target), true)?;
+    let in_place = || write_in_place(target, old, bytes, meta, backups);
+    let tmp = match TempFile::create_in(folder_of(target), true) {
+        Err(e) if closed(&e, backups) => return in_place(),
+        result => result?,
+    };
     if keep(&tmp.file).is_err() {
         drop(tmp);
-        return write_in_place(target, old, bytes, meta);
+        return in_place();
     }
-    tmp.replace(target, bytes, Some(meta.permissions()))
+    // An error here is about the disk or the contents, never a reason to
+    // write the same to the file itself.
+    let new = tmp.fill(bytes, Some(meta.permissions()))?;
+    match tmp.persist(target) {
+        Err(e) if closed(&e, backups) => in_place(),
+        result => {
+            result?;
+            sync_dir(folder_of(target));
+            Ok(new)
+        }
+    }
 }
 
 /// Check that `file` was opened at `target` itself, not through a link put
@@ -702,7 +735,7 @@ fn folder_of(target: &Path) -> &Path {
         .unwrap_or(Path::new("."))
 }
 
-/// Names for a backup of `target` next to it, a long one cut so that it
+/// Names for a backup of `target` in the same folder, a long one cut so that it
 /// stays within the usual 255 bytes.
 fn backup_names(target: &Path) -> impl Iterator<Item = PathBuf> {
     let name = target.file_name().unwrap_or_default().to_string_lossy();
@@ -736,8 +769,54 @@ fn set_time(file: &fs::File, time: SystemTime) -> io::Result<()> {
     file.sync_all()
 }
 
+/// Write `old` to a new file in `backups`, or next to `target` when that is
+/// not possible. Only this user can read it. It never replaces a file: the
+/// backup of another save, going on or failed, may hold the only good copy.
+fn back_up(
+    target: &Path,
+    old: &[u8],
+    meta: &fs::Metadata,
+    backups: Option<&Path>,
+) -> io::Result<PathBuf> {
+    let write = |dir: &Path| {
+        #[cfg(unix)]
+        let private = std::os::unix::fs::PermissionsExt::from_mode(0o600);
+        #[cfg(not(unix))]
+        let private = meta.permissions();
+        #[cfg(unix)]
+        let _ = meta;
+        let name = target.file_name().unwrap_or_default();
+        write_new(dir, old, Some(private), backup_names(&dir.join(name)))
+    };
+    let first = match backups.map(|dir| private_folder(dir).and_then(|()| write(dir))) {
+        Some(Ok(backup)) => return Ok(backup),
+        Some(Err(e)) => Some(e),
+        None => None,
+    };
+    write(folder_of(target)).map_err(|e| match first {
+        // The disk with the backups is full, which can be helped.
+        Some(f)
+            if matches!(
+                f.kind(),
+                io::ErrorKind::StorageFull | io::ErrorKind::QuotaExceeded
+            ) =>
+        {
+            f
+        }
+        _ => e,
+    })
+}
+
+fn private_folder(dir: &Path) -> io::Result<()> {
+    let mut builder = fs::DirBuilder::new();
+    builder.recursive(true);
+    #[cfg(unix)]
+    std::os::unix::fs::DirBuilderExt::mode(&mut builder, 0o700);
+    builder.create(dir)
+}
+
 /// Overwrite `target` in place (same inode), after writing `old` to a
-/// backup next to it that only this user can read. Nothing is written when
+/// backup (see [`back_up`]) that only this user can read. Nothing is written when
 /// `target` may not be. The backup is removed on success. If the overwrite
 /// fails (e.g. the disk is full), the old contents are written back in
 /// place, so the file is unchanged, the backup is removed and the error
@@ -750,8 +829,9 @@ fn write_in_place(
     old: &[u8],
     bytes: &[u8],
     meta: &fs::Metadata,
+    backups: Option<&Path>,
 ) -> io::Result<fs::Metadata> {
-    write_in_place_with(target, old, bytes, meta, overwrite, set_time)
+    write_in_place_with(target, old, bytes, meta, backups, overwrite, set_time)
 }
 
 /// [`write_in_place`], with what writes the file and sets its time, which
@@ -761,18 +841,12 @@ fn write_in_place_with(
     old: &[u8],
     bytes: &[u8],
     meta: &fs::Metadata,
+    backups: Option<&Path>,
     mut write: impl FnMut(&fs::File, &[u8]) -> io::Result<()>,
     set_time: impl Fn(&fs::File, SystemTime) -> io::Result<()>,
 ) -> io::Result<fs::Metadata> {
     let file = open_same(target, meta)?;
-    #[cfg(unix)]
-    let private = std::os::unix::fs::PermissionsExt::from_mode(0o600);
-    #[cfg(not(unix))]
-    let private = meta.permissions();
-    // Never replaces a file: the backup of another save, going on or
-    // failed, may hold the only good copy.
-    let names = backup_names(target);
-    let backup = write_new(folder_of(target), old, Some(private), names)?;
+    let backup = back_up(target, old, meta, backups)?;
     match write(&file, bytes).and_then(|()| file.metadata()) {
         Ok(meta) => {
             let _ = fs::remove_file(&backup);
@@ -924,23 +998,36 @@ impl TempFile {
         bytes: &[u8],
         permissions: Option<fs::Permissions>,
     ) -> io::Result<fs::Metadata> {
+        let meta = self.fill(bytes, permissions)?;
+        self.persist(target)?;
+        sync_dir(folder_of(target));
+        Ok(meta)
+    }
+
+    /// Write `bytes` and sync them. Returns the metadata after that.
+    fn fill(&self, bytes: &[u8], permissions: Option<fs::Permissions>) -> io::Result<fs::Metadata> {
         (&self.file).write_all(bytes)?;
         // After the content: writing would clear a set-user-ID bit again.
         if let Some(perms) = permissions {
             self.file.set_permissions(perms)?;
         }
         self.file.sync_all()?;
-        let meta = self.file.metadata()?;
-        self.persist(target)?;
-        sync_dir(folder_of(target));
-        Ok(meta)
+        self.file.metadata()
     }
 
     /// Atomically replace `target`. `std::fs::rename` replaces existing
     /// files on Unix (rename(2)) and Windows (MoveFileExW with
     /// MOVEFILE_REPLACE_EXISTING).
     fn persist(mut self, target: &Path) -> io::Result<()> {
-        fs::rename(&self.path, target)?;
+        if let Err(e) = fs::rename(&self.path, target) {
+            // A folder that refuses this can refuse to remove the file too.
+            // Then at least no copy of the text stays in it. Only here: in
+            // `write_new` the file can have a second name that is kept.
+            if fs::remove_file(&self.path).is_err() {
+                let _ = self.file.set_len(0);
+            }
+            return Err(e);
+        }
         self.persisted = true;
         Ok(())
     }
@@ -1420,7 +1507,7 @@ mod tests {
         let path = d.path().join("theirs.txt");
         fs::write(&path, "a longer old text").unwrap();
         let meta = fs::metadata(&path).unwrap();
-        let written = write_over(&path, b"a longer old text", b"new", &meta, refuse).unwrap();
+        let written = write_over(&path, b"a longer old text", b"new", &meta, None, refuse).unwrap();
         assert_eq!(fs::read(&path).unwrap(), b"new");
         assert_eq!(fs::metadata(&path).unwrap().ino(), meta.ino());
         assert_eq!((written.ino(), written.len()), (meta.ino(), 3));
@@ -1442,7 +1529,7 @@ mod tests {
             return;
         }
         let meta = fs::metadata(&path).unwrap();
-        let e = write_over(&path, b"old", b"new", &meta, refuse).unwrap_err();
+        let e = write_over(&path, b"old", b"new", &meta, None, refuse).unwrap_err();
         assert_eq!(e.kind(), io::ErrorKind::PermissionDenied);
         assert_eq!(fs::read(&path).unwrap(), b"old");
         assert_eq!(fs::read_dir(d.path()).unwrap().count(), 1, "nothing left");
@@ -1461,7 +1548,7 @@ mod tests {
         let meta = fs::metadata(&path).unwrap();
         fs::rename(&path, d.path().join("moved")).unwrap();
         symlink(&mine, &path).unwrap();
-        assert!(write_over(&path, b"old", b"new", &meta, refuse).is_err());
+        assert!(write_over(&path, b"old", b"new", &meta, None, refuse).is_err());
         assert_eq!(fs::read(&mine).unwrap(), b"mine");
         assert_eq!(fs::read(d.path().join("moved")).unwrap(), b"old");
         assert_eq!(fs::read_dir(d.path()).unwrap().count(), 3, "nothing left");
@@ -1527,7 +1614,8 @@ mod tests {
             overwrite(file, data)
         };
         let not_mine = |_: &fs::File, _| Err(io::ErrorKind::PermissionDenied.into());
-        let e = write_in_place_with(&path, b"old", b"new", &meta, full, not_mine).unwrap_err();
+        let e =
+            write_in_place_with(&path, b"old", b"new", &meta, None, full, not_mine).unwrap_err();
         assert_eq!(e.kind(), io::ErrorKind::StorageFull);
         assert_eq!(fs::read(&path).unwrap(), b"old");
         assert_eq!(fs::read_dir(d.path()).unwrap().count(), 1, "nothing left");
@@ -1552,7 +1640,8 @@ mod tests {
             file.set_len(0)?;
             Err(io::Error::other("broken disk"))
         };
-        let e = write_in_place_with(&path, b"old", b"new", &meta, broken, set_time).unwrap_err();
+        let e =
+            write_in_place_with(&path, b"old", b"new", &meta, None, broken, set_time).unwrap_err();
         let backup = backup_names(&path).nth(1).unwrap();
         assert!(e.to_string().contains(&*backup.to_string_lossy()), "{e}");
         assert_eq!(fs::read(&backup).unwrap(), b"old");
@@ -1608,5 +1697,222 @@ mod tests {
         fs::write(&b, "b").unwrap();
         let e = open_same(&a, &fs::metadata(&b).unwrap()).unwrap_err();
         assert!(e.get_ref().unwrap().is::<Replaced>());
+    }
+
+    /// #1236: a folder whose files may be written, though nothing can be
+    /// put into it. Opened again at the end, or it could not be removed.
+    #[cfg(unix)]
+    struct Closed(PathBuf);
+
+    #[cfg(unix)]
+    impl Closed {
+        /// With the file `mine.txt`, and its hard link `twin` if `linked`.
+        /// `None` when this user may do everything.
+        fn new(d: &Path, linked: bool) -> Option<(Self, PathBuf)> {
+            let dir = d.join("closed");
+            fs::create_dir(&dir).unwrap();
+            let path = dir.join("mine.txt");
+            fs::write(&path, "old").unwrap();
+            if linked {
+                fs::hard_link(&path, dir.join("twin")).unwrap();
+            }
+            let closed = Self(dir);
+            closed.mode(0o555);
+            if fs::write(closed.0.join("probe"), "").is_ok() {
+                eprintln!("skipped: root may write everywhere");
+                return None;
+            }
+            Some((closed, path))
+        }
+
+        fn mode(&self, mode: u32) {
+            use std::os::unix::fs::PermissionsExt;
+            fs::set_permissions(&self.0, fs::Permissions::from_mode(mode)).unwrap();
+        }
+    }
+
+    #[cfg(unix)]
+    impl Drop for Closed {
+        fn drop(&mut self) {
+            self.mode(0o755);
+        }
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn a_file_in_a_closed_folder_is_saved_with_the_backup_elsewhere() {
+        use std::os::unix::fs::{MetadataExt, PermissionsExt};
+        let d = tempfile::tempdir().unwrap();
+        let Some((_closed, path)) = Closed::new(d.path(), false) else {
+            return;
+        };
+        let before = fs::metadata(&path).unwrap();
+        let backups = d.path().join("data").join("backups");
+        let save_it = |backups: Option<&Path>| {
+            save_replacing(
+                &path,
+                "new",
+                TextEncoding::Utf8,
+                SaveMode::Overwrite,
+                backups,
+            )
+        };
+        // Without a place for the backup nothing is written.
+        let Err(SaveError::Io { source, .. }) = save_it(None) else {
+            panic!("not refused");
+        };
+        assert_eq!(source.kind(), io::ErrorKind::PermissionDenied);
+        assert_eq!(fs::read(&path).unwrap(), b"old");
+
+        let written = save_it(Some(&backups)).unwrap();
+        assert_eq!(written.before.as_deref(), Some(&b"old"[..]));
+        assert_eq!(fs::read(&path).unwrap(), b"new");
+        assert_eq!(fs::metadata(&path).unwrap().ino(), before.ino());
+        assert_eq!(fs::read_dir(&backups).unwrap().count(), 0, "nothing left");
+        let mode = fs::metadata(&backups).unwrap().permissions().mode();
+        assert_eq!(mode & 0o777, 0o700);
+    }
+
+    /// The backup cannot be made: the file is not touched, and the error is
+    /// the folder's, as before.
+    #[cfg(unix)]
+    #[test]
+    fn no_backup_no_write() {
+        let d = tempfile::tempdir().unwrap();
+        let Some((_closed, path)) = Closed::new(d.path(), false) else {
+            return;
+        };
+        let blocked = d.path().join("a file");
+        fs::write(&blocked, "").unwrap();
+        let mode = SaveMode::Overwrite;
+        let e = save_replacing(&path, "new", TextEncoding::Utf8, mode, Some(&blocked));
+        let Err(SaveError::Io { source, .. }) = e else {
+            panic!("not refused");
+        };
+        assert_eq!(source.kind(), io::ErrorKind::PermissionDenied);
+        assert_eq!(fs::read(&path).unwrap(), b"old");
+    }
+
+    /// A failed write names the backup where it is.
+    #[cfg(unix)]
+    #[test]
+    fn a_backup_elsewhere_stays_when_the_old_text_cannot_be_written_back() {
+        let d = tempfile::tempdir().unwrap();
+        let Some((_closed, path)) = Closed::new(d.path(), false) else {
+            return;
+        };
+        let meta = fs::metadata(&path).unwrap();
+        let backups = d.path().join("backups");
+        let broken = |_: &fs::File, _: &[u8]| Err(io::Error::other("broken disk"));
+        let to = Some(backups.as_path());
+        let e = write_in_place_with(&path, b"old", b"new", &meta, to, broken, set_time);
+        let e = e.unwrap_err().to_string();
+        let backup = fs::read_dir(&backups).unwrap().next().unwrap().unwrap();
+        assert!(e.contains(&*backup.path().to_string_lossy()), "{e}");
+        assert_eq!(fs::read(backup.path()).unwrap(), b"old");
+        use std::os::unix::fs::PermissionsExt;
+        let mode = backup.metadata().unwrap().permissions().mode();
+        assert_eq!(mode & 0o777, 0o600);
+    }
+
+    /// A new file still needs the right to make one there.
+    #[cfg(unix)]
+    #[test]
+    fn a_new_file_in_a_closed_folder_is_refused() {
+        let d = tempfile::tempdir().unwrap();
+        let Some((_closed, path)) = Closed::new(d.path(), false) else {
+            return;
+        };
+        let new = path.with_file_name("new.txt");
+        let mode = SaveMode::CreateNew;
+        let e = save_replacing(&new, "x", TextEncoding::Utf8, mode, Some(d.path()));
+        assert!(matches!(e, Err(SaveError::Io { source, .. })
+            if source.kind() == io::ErrorKind::PermissionDenied));
+        assert!(!new.exists());
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn a_file_with_hard_links_in_a_closed_folder_is_saved() {
+        let d = tempfile::tempdir().unwrap();
+        let Some((closed, path)) = Closed::new(d.path(), true) else {
+            return;
+        };
+        let (to, mode) = (d.path().join("backups"), SaveMode::Overwrite);
+        save_replacing(&path, "new", TextEncoding::Utf8, mode, Some(&to)).unwrap();
+        assert_eq!(fs::read(closed.0.join("twin")).unwrap(), b"new");
+        assert_eq!(fs::read_dir(&to).unwrap().count(), 0, "nothing left");
+    }
+
+    /// Only the folder's refusal is a reason to write in place, and only
+    /// with a place for the backup.
+    #[test]
+    fn what_a_closed_folder_is() {
+        let (dir, refused) = (Path::new("x"), io::ErrorKind::PermissionDenied.into());
+        assert_eq!(closed(&refused, Some(dir)), cfg!(unix));
+        assert!(!closed(&refused, None));
+        let full = io::ErrorKind::StorageFull.into();
+        assert!(!closed(&full, Some(dir)));
+    }
+
+    /// A folder where files can be made but not replaced: macOS has access
+    /// control lists for it, like a shared folder with other people's files.
+    #[cfg(target_os = "macos")]
+    #[test]
+    fn a_file_that_may_not_be_replaced_is_written_in_place() {
+        use std::os::unix::fs::MetadataExt;
+        let d = tempfile::tempdir().unwrap();
+        let dir = d.path().join("shared");
+        fs::create_dir(&dir).unwrap();
+        let path = dir.join("theirs.txt");
+        fs::write(&path, "old").unwrap();
+        let acl = |how: &[&str], on: &Path| {
+            let mut chmod = std::process::Command::new("/bin/chmod");
+            assert!(chmod.args(how).arg(on).status().unwrap().success());
+        };
+        acl(&["+a", "everyone deny delete"], &path);
+        acl(&["+a", "everyone deny delete_child"], &dir);
+        assert!(
+            fs::rename(&path, dir.join("moved")).is_err(),
+            "it can be moved"
+        );
+        let ino = fs::metadata(&path).unwrap().ino();
+        let (to, mode) = (d.path().join("backups"), SaveMode::Overwrite);
+        let result = save_replacing(&path, "new", TextEncoding::Utf8, mode, Some(&to));
+        acl(&["-N"], &path);
+        acl(&["-N"], &dir);
+        result.unwrap();
+        assert_eq!(fs::read(&path).unwrap(), b"new");
+        assert_eq!(fs::metadata(&path).unwrap().ino(), ino);
+        assert_eq!(fs::read_dir(&to).unwrap().count(), 0, "nothing left");
+        // The temporary file could not be removed, but holds no text.
+        for entry in fs::read_dir(&dir).unwrap().map(Result::unwrap) {
+            let len = entry.metadata().unwrap().len();
+            assert!(entry.path() == path || len == 0, "{:?}", entry.path());
+        }
+    }
+
+    /// The recovery folder cannot take the backup: it goes next to the file.
+    #[cfg(unix)]
+    #[test]
+    fn the_backup_is_next_to_the_file_when_it_cannot_be_elsewhere() {
+        let d = tempfile::tempdir().unwrap();
+        let dir = d.path().join("dir");
+        fs::create_dir(&dir).unwrap();
+        let (path, blocked) = (dir.join("a.txt"), d.path().join("a file"));
+        fs::write(&path, "old").unwrap();
+        fs::write(&blocked, "").unwrap();
+        let meta = fs::metadata(&path).unwrap();
+        let seen = std::cell::Cell::new(false);
+        let write = |file: &fs::File, data: &[u8]| {
+            let backup = backup_names(&path).next().unwrap();
+            seen.set(fs::read(backup).unwrap() == b"old");
+            overwrite(file, data)
+        };
+        let to = Some(blocked.as_path());
+        write_in_place_with(&path, b"old", b"new", &meta, to, write, set_time).unwrap();
+        assert!(seen.get(), "the backup was there during the write");
+        assert_eq!(fs::read(&path).unwrap(), b"new");
+        assert_eq!(fs::read_dir(&dir).unwrap().count(), 1, "nothing left");
     }
 }
