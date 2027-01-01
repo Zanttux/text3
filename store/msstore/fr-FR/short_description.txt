@@ -1,1 +1,1 @@
-Un éditeur natif et open source pour le texte, le code, Markdown et les données. Fonctionne hors ligne, sans compte et ne collecte aucune donnée. Cette version Microsoft Store offre les mêmes fonctionnalités que le téléchargement gratuit.
+Un éditeur natif et open source pour le texte, le code, Markdown et les données. Fonctionne hors ligne, sans compte et ne collecte aucune donnée. Gratuit, avec toutes les fonctionnalités.

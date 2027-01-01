@@ -1,6 +1,8 @@
 Text³ je nativní textový editor pro běžný text, kód, konfigurační soubory, Markdown a data. Je napsaný v Rustu, rychle se otevírá a funguje zcela offline.
 
-Tato verze z App Storu má stejné funkce jako bezplatná verze ke stažení. Text³ je open source pod licencí Mozilla Public License 2.0; nákupem zde podpoříte jeho vývoj a aktualizace dostanete přes App Store.
+Tato verze z App Storu má stejné funkce jako bezplatná verze ke stažení. Text³ je open source pod licencí Mozilla Public License 2.0; aktualizace dostanete přes App Store.
+
+Text³ je zdarma a obsahuje všechny funkce. Pokud chcete, můžete jeho vývoj podpořit dobrovolným nákupem v nabídce Nápověda (Nápověda › Podpořit Text³…). Nic neodemyká.
 
 ÚPRAVY
 • Karty (změna pořadí, připnutí, zavření ostatních) a rozdělený editor
@@ -41,6 +43,6 @@ POHODLÍ
 • Rozhraní je dostupné ve 26 jazycích
 
 SOUKROMÍ
-Text³ funguje offline. Nemá účet, reklamy ani telemetrii a tato verze nenavazuje vůbec žádná síťová připojení. Vaše soubory nikdy neopustí váš Mac.
+Text³ funguje offline. Nemá účet, reklamy ani telemetrii. Na ceny se App Storu ptá, jen když otevřete okno „Podpořte Text³“, a na nákup jen tehdy, když nakupujete. Od spuštění také naslouchá hlášením App Storu o vašich podpůrných nákupech, takže se macOS v tu chvíli může spojit se společností Apple. Vaše soubory nikdy neopustí váš Mac.
 
 Text³ se vyvíjí veřejně. Kód píše Claude, model umělé inteligence od společnosti Anthropic, pod vedením zakladatele projektu.

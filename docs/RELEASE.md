@@ -203,8 +203,8 @@ What the package is:
 What only the owner can supply (Partner Center account, annual fee):
 1. Reserve the app name in Partner Center (Apps and games › New product ›
    MSIX or PWA app) and set the price: free (D69, which replaces the
-   4.99 € of D40; the live listing keeps 4.99 € until the owner changes it
-   in Partner Center).
+   4.99 € of D40; the change to 0 € was submitted to certification on
+   2027-01-01 and is not confirmed live).
 2. From Product management › Product identity, copy **Package/Identity/Name**,
    **Package/Identity/Publisher** (`CN=…`) and
    **Package/Properties/PublisherDisplayName**, and store them as repository
@@ -261,7 +261,8 @@ until the app reports it fulfilled (quantity 1), so:
   runs as administrator (Microsoft's limit).
 
 **To create in Partner Center** (owner; the add-ons do not exist yet):
-1. Apps and games › Text³ › Pricing and availability: base price **Free**.
+1. Apps and games › Text³ › Pricing and availability: base price **Free**
+   (submitted to certification on 2027-01-01; check that it is live).
 2. Apps and games › Text³ › Add-ons › **Create a new add-on**. Product type
    **Developer-managed consumable**, product ID `text3.support.small`. The
    type and the product ID cannot be changed afterwards. Do **not** choose
@@ -329,7 +330,8 @@ replaces the whole submission, price included. While the price was set to
 when sent back, and leaving it out would silently have made the app free. So
 the script stops before it creates a draft (exit code 3) when it cannot send
 the price back, and the tag's job shows a warning instead of failing. The
-owner now sets the price to **Free** by hand in Partner Center (D69). If the
+price change to **Free** (D69) was made by hand in Partner Center and
+submitted to certification on 2027-01-01; it is not confirmed live. If the
 API then returns `Free`, which the script accepts, the tag's upload works by
 itself again (not tried yet). If it still returns `Base`, updates stay
 manual: in Partner Center, Text³ › Start update › Packages, remove the old

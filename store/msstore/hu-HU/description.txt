@@ -2,6 +2,8 @@ A Text³ natív szövegszerkesztő hétköznapi szövegekhez, kódhoz, konfigur�
 
 Ez a Microsoft Store-verzió ugyanazokat a funkciókat tudja, mint az ingyenes letöltés. A Text³ nyílt forráskódú a Mozilla Public License 2.0 alatt; a frissítések a Microsoft Store-on keresztül érkeznek.
 
+A Text³ ingyenes, és minden funkció benne van. Ha szeretné, a Súgó menüben egy nem kötelező vásárlással támogathatja a fejlesztését (Súgó › A Text³ támogatása…). Ez semmit sem old fel.
+
 SZERKESZTÉS
 • Lapok (átrendezés, rögzítés, a többi bezárása) és felosztott szerkesztő
 • Több kurzor, oszlopkijelölés, Következő előfordulás kijelölése
@@ -41,6 +43,6 @@ KÉNYELEM
 • A felület 26 nyelven érhető el
 
 ADATVÉDELEM
-A Text³ offline működik. Nincs fiók, nincsenek hirdetések és nincs telemetria, és ez a verzió egyáltalán nem létesít hálózati kapcsolatot. A fájljai soha nem hagyják el a számítógépét.
+A Text³ offline működik. Nincs fiók, nincsenek hirdetések és nincs telemetria. A Microsoft Store-ral csak akkor lép kapcsolatba, amikor megnyitja a „Támogasd a Text³-at” ablakot, vagy támogatói vásárlást indít. A fájljai soha nem hagyják el a számítógépét.
 
 A Text³ nyilvánosan fejlődik. A kódot Claude, az Anthropic MI-modellje írja a projekt alapítójának irányításával.

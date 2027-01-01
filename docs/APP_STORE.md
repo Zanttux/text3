@@ -1,9 +1,12 @@
-# Mac App Store support build (#79)
+# Mac App Store build (#79, #1262)
 
-Owner request (2026-11-28): a paid "support build" of Text³ in the Mac App
-Store, prepared completely. The source stays MPL-2.0 and the free download
-keeps every feature (#79); buying from the store is a convenient way to
-support the project and get automatic updates.
+Text³ in the Mac App Store is free, with an optional support purchase
+inside the app that unlocks nothing (D69). The source stays MPL-2.0 and
+the store build has every feature of the free download; the store brings
+automatic updates. History: the owner first asked (2026-11-28, #79) for a
+paid "support build", which D69 replaced on 2027-01-01. On that day
+version 0.2.6 is set to manual release and is not live, and the two
+support products are not on sale yet.
 
 ## What differs from the free download
 | | Free download (Developer ID) | Mac App Store |
@@ -42,8 +45,8 @@ The store app and the download are separate apps with separate settings.
 - Saving (#1246): the sandbox gives access to the file the user chose, not
   to its folder, so no temporary file can be made there. Up to and
   including 0.2.7, Save and Save As are expected to fail for such files:
-  **no store version before this fix is to be released** (0.2.6 is in
-  review since 2026-12-22). Now a
+  **no store version before this fix is to be released** (0.2.6 is set
+  to manual release and is not live). Now a
   file is written in place behind a backup, and a new one directly under
   its own name; the same goes for exported settings. Writing in place is
   not atomic: after a crash meanwhile the old text is only in the backup,

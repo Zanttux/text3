@@ -1,6 +1,8 @@
 O Text³ é um editor de texto nativo para textos do dia a dia, código, ficheiros de configuração, Markdown e dados. Está escrito em Rust, abre rapidamente e funciona totalmente offline.
 
-Esta versão da App Store tem as mesmas funcionalidades da transferência gratuita. O Text³ é de código aberto ao abrigo da Mozilla Public License 2.0, e comprá-lo aqui apoia o seu desenvolvimento e traz atualizações através da App Store.
+Esta versão da App Store tem as mesmas funcionalidades da transferência gratuita. O Text³ é de código aberto ao abrigo da Mozilla Public License 2.0, e as atualizações chegam através da App Store.
+
+O Text³ é gratuito e inclui todas as funcionalidades. Se quiser, pode apoiar o desenvolvimento com uma compra opcional no menu Ajuda (Ajuda › Apoiar o Text³…). Não desbloqueia nada.
 
 EDIÇÃO
 • Separadores (reordenar, afixar, fechar os outros) e editor dividido
@@ -41,6 +43,6 @@ CONFORTO
 • A interface está disponível em 26 idiomas
 
 PRIVACIDADE
-O Text³ funciona offline. Não tem conta, anúncios nem telemetria, e esta versão não estabelece qualquer ligação de rede. Os seus ficheiros nunca saem do seu Mac.
+O Text³ funciona offline. Não tem conta, anúncios nem telemetria. Só pede os preços à App Store quando abre a janela “Apoie o Text³”, e uma compra só quando a faz. Desde o arranque, também aguarda avisos da App Store sobre as suas compras de apoio, pelo que o macOS pode contactar a Apple nessa altura. Os seus ficheiros nunca saem do seu Mac.
 
 O Text³ é desenvolvido publicamente. O Claude, um modelo de IA da Anthropic, escreve o código sob a orientação do fundador do projeto.
