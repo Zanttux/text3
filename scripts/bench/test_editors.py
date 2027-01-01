@@ -72,6 +72,27 @@ class RequireText3(unittest.TestCase):
             self.assertEqual(editors.require_text3(binary, False), str(binary))
 
 
+class StopLinux(unittest.TestCase):
+    def test_a_helper_that_runs_as_root_does_not_end_the_run(self):
+        # GNOME Text Editor starts fusermount3, which is the system's (#1215).
+        be = editors.X11.__new__(editors.X11)
+        run = {"proc": mock.Mock(pid=10), "sessions": {10}}
+        killed = []
+
+        def kill(pid, _signal):
+            killed.append(pid)
+            if pid == 11:
+                raise PermissionError
+            if pid == 12:
+                raise ProcessLookupError
+
+        with mock.patch.object(be, "pids", return_value=[11, 12, 13]), \
+                mock.patch.object(editors.os, "killpg", create=True), \
+                mock.patch.object(editors.os, "kill", kill):
+            be.stop(run)
+        self.assertEqual(killed, [11, 12, 13])
+
+
 class MacLatencies(unittest.TestCase):
     def test_title_bar_rows_passed_and_comparison_recorded(self):
         mac = editors.Mac.__new__(editors.Mac)  # no helper process
