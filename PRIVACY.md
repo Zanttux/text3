@@ -17,7 +17,15 @@ after you confirm.
 ## Network use
 
 The Microsoft Store and Mac App Store versions make no network
-connections at all; the store delivers their updates.
+connections of their own; the store delivers their updates.
+
+The Mac App Store version can offer an optional support purchase (Help ›
+Support Text³…), which goes through Apple's App Store service on your
+Mac. That service contacts Apple when the window asks for the prices and
+when you buy, and it may do so by itself for a purchase that is still
+unfinished, which Text³ listens for from its start. Apple handles the
+payment; its privacy policy applies. Text³ sees the price text and how
+the purchase ended, and keeps nothing about it.
 
 The free downloads contact the network only for update checks: when you
 choose "Check for Updates", or when you choose Stable releases or Nightly

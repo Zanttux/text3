@@ -42,11 +42,15 @@ jobs:
           cargo test --locked
       # The store builds (#689): the Mac App Store app and the Microsoft
       # Store MSIX are built with `--features store`, which hides and
-      # gates code (#687). Only text3-app has the feature, so this rebuilds
-      # text3-app alone; Linux has no store build.
+      # gates code (#687); Linux has no store build. On macOS it also turns
+      # on the StoreKit code of text3-platform (#1262), whose tests use
+      # made-up objects and never ask the store.
       - name: text3-app tests, store build
         if: runner.os != 'Linux'
         run: cargo test -p text3-app --locked --features store
+      - name: text3-platform tests, store build
+        if: runner.os == 'macOS'
+        run: cargo test -p text3-platform --locked --features store
       # The X11 test of hide_window (#616) needs an X server; without one
       # it skips, so here TEXT3_REQUIRE_X11 makes a skip fail.
       - name: X11 window test (Xvfb)

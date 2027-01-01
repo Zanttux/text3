@@ -1614,11 +1614,11 @@ fn edit_items_for(store: bool) -> Vec<Item> {
 /// Whether the support purchase (#1262) is offered: a store build with a
 /// store to buy from. Without one nothing of it shows.
 pub fn purchases() -> bool {
+    // Never the real store in a test, also in a store build's.
     #[cfg(test)]
-    if let Some(on) = TEST_PURCHASES.get() {
-        return on;
-    }
-    text3_app::STORE && text3_platform::store::present()
+    return TEST_PURCHASES.get().unwrap_or(false);
+    #[cfg(not(test))]
+    return text3_app::STORE && text3_platform::store::present();
 }
 
 #[cfg(test)]

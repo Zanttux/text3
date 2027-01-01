@@ -1,8 +1,8 @@
 //! The store's side of the optional support purchase (#1262): what the
-//! Mac App Store (StoreKit) and the Microsoft Store
-//! (Windows.Services.Store) implementations have to do. There is none yet:
-//! [`present`] is false and [`connect`] gives nothing, so no build shows
-//! the purchase.
+//! Mac App Store (StoreKit, `store/macos.rs`) and the Microsoft Store
+//! (Windows.Services.Store) implementations have to do. There is none for
+//! Windows yet: elsewhere than in a Mac App Store build [`present`] is
+//! false, [`connect`] gives nothing and no build shows the purchase.
 //!
 //! The rules for an implementation:
 //!
@@ -31,6 +31,12 @@
 use std::sync::Arc;
 
 use crate::NativeWindow;
+
+#[cfg(any(test, all(target_os = "macos", feature = "store")))]
+mod transaction;
+
+#[cfg(all(target_os = "macos", feature = "store"))]
+mod macos;
 
 /// The two support purchases. Neither unlocks anything.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
@@ -77,7 +83,7 @@ pub trait Store {
 /// Whether this build can reach a store. Only a store build asks.
 #[must_use]
 pub const fn present() -> bool {
-    false
+    cfg!(all(target_os = "macos", feature = "store"))
 }
 
 /// Connect to the store, which sends what it reports to `events`; `window`
@@ -85,6 +91,11 @@ pub const fn present() -> bool {
 #[must_use]
 pub fn connect(window: NativeWindow, events: Events) -> Option<Box<dyn Store>> {
     let _ = window;
-    drop(events);
-    None
+    #[cfg(all(target_os = "macos", feature = "store"))]
+    return macos::connect(events);
+    #[cfg(not(all(target_os = "macos", feature = "store")))]
+    {
+        drop(events);
+        None
+    }
 }
