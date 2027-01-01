@@ -2787,7 +2787,10 @@ impl EditorView {
                 let lines = row_lines(&rows, first..last);
                 Guides::new(rope, lines, tab, step, rope.char_to_line(primary_head))
             });
-            self.long_parts.clear();
+            // The next pass checks the spelling of what was drawn last.
+            if !drawn_again {
+                self.long_parts.clear();
+            }
             // The rows' lines, read top to bottom (#311).
             let mut lines = LineWalker::new(rope);
             let mut marks = opts
@@ -5317,6 +5320,9 @@ mod tests {
         time: f64,
         matches: Vec<std::ops::Range<usize>>,
         syntax: Vec<CharSpan>,
+        /// How many parts of long lines each pass of the last frame found
+        /// drawn before it: what the shell checks the spelling of.
+        parts: Vec<usize>,
     }
 
     impl Probe {
@@ -5372,6 +5378,7 @@ mod tests {
                 time: 0.0,
                 matches: Vec::new(),
                 syntax: Vec::new(),
+                parts: Vec::new(),
             };
             p.frame(Vec::new());
             p
@@ -5398,7 +5405,10 @@ mod tests {
             let (view, editor, opts) = (&mut self.view, &mut self.editor, &self.opts);
             let matches = &self.matches;
             let syntax = &self.syntax;
+            let parts = &mut self.parts;
+            parts.clear();
             let mut out = self.ctx.run_ui(input, |ui| {
+                parts.push(view.long_parts.len());
                 if enabled {
                     view.show(ui, editor, "Editor", matches, syntax, opts);
                 } else {
@@ -5523,6 +5533,10 @@ mod tests {
             p.frame(vec![key_event(key, NONE)]);
             assert_eq!(p.view.rows_drawn - before, page, "{key:?}");
         }
+        // Long lines' parts are still known when the new page is drawn.
+        let mut long = Probe::new(&"word ".repeat(LONG_LINE), true, SCREEN);
+        long.frame(vec![key_event(Key::PageDown, NONE)]);
+        assert_eq!(long.parts, [1, 1]);
         // A caret out of view is shown, and so is the text around it.
         p.view.page_offset = Some(0.0);
         p.frame(vec![]);

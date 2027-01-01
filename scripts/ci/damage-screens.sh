@@ -73,6 +73,7 @@ if [ -z "$w" ]; then
 fi
 p=$(xdotool getwindowpid "$w")
 grep -o 'lib\(EGL\|GLX\)_mesa[a-z_]*\.so' "/proc/$p/maps" | sort -u > "$dir/gl.txt" || true
+grep -c 'memfd:text3-window' "/proc/$p/maps" > "$dir/shared.txt" || true
 xdotool windowsize "$w" 1000 700
 xdotool windowmove "$w" 100 100
 # Input goes to the focused window, so a session that never got focus draws
@@ -137,6 +138,8 @@ rc=0
 for run in cpu cpu-sent; do
   [ ! -s "$OUT/$run/gl.txt" ] || { echo "$run run: OpenGL was loaded ($(cat "$OUT/$run/gl.txt"))"; rc=1; }
 done
+[ "$(cat "$OUT/cpu/shared.txt")" != 0 ] || { echo "cpu run: no memory shared with the X server"; rc=1; }
+[ "$(cat "$OUT/cpu-sent/shared.txt")" = 0 ] || { echo "cpu-sent run: memory shared with the X server"; rc=1; }
 grep -q libEGL_mesa "$OUT/damage/gl.txt" || { echo "damage run: not drawn through EGL ($(cat "$OUT/damage/gl.txt"))"; rc=1; }
 grep -q libGLX_mesa "$OUT/whole/gl.txt" || { echo "whole run: not drawn through GLX ($(cat "$OUT/whole/gl.txt"))"; rc=1; }
 n=0
