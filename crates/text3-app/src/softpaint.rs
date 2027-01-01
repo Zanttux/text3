@@ -13,10 +13,12 @@ use eframe::{
     soft,
 };
 use raw_window_handle::RawWindowHandle;
+use text3_platform::shared_pixels::SharedPixels;
 use x11rb::{
     connection::{Connection as _, RequestConnection as _},
     protocol::{
         Event,
+        shm::{self, ConnectionExt as _},
         xproto::{
             ChangeWindowAttributesAux, ConnectionExt as _, CreateGCAux, EventMask, ImageFormat,
             ImageOrder,
@@ -35,13 +37,43 @@ fn whole([w, h]: [u32; 2]) -> PxRect {
     [0, 0, w, h]
 }
 
-#[derive(Debug, Default)]
+/// Where a window's pixels are kept.
+#[derive(Debug)]
+enum Pixels {
+    /// Memory the X server reads too.
+    Shared(SharedPixels, shm::Seg),
+    /// The server is on another computer or does not share memory: every
+    /// part is sent to it.
+    Own(Vec<u32>),
+}
+
+impl Pixels {
+    fn get(&mut self) -> &mut [u32] {
+        match self {
+            Self::Shared(p, _) => p.pixels(),
+            Self::Own(p) => p,
+        }
+    }
+}
+
+#[derive(Debug)]
 struct View {
     size: [u32; 2],
-    pixels: Vec<u32>,
+    pixels: Pixels,
     /// Drawn and not yet sent.
     unsent: Vec<PxRect>,
     window: Option<Shown>,
+}
+
+impl Default for View {
+    fn default() -> Self {
+        Self {
+            size: [0; 2],
+            pixels: Pixels::Own(Vec::new()),
+            unsent: Vec::new(),
+            window: None,
+        }
+    }
 }
 
 /// The X window a viewport is shown in.
@@ -56,6 +88,8 @@ struct Shown {
 #[derive(Debug)]
 pub struct SoftPaint {
     conn: RustConnection,
+    /// Whether the server makes memory to share (MIT-SHM 1.2).
+    shares: bool,
     raster: Raster,
     damage: Damage,
     views: HashMap<ViewportId, View>,
@@ -80,12 +114,53 @@ impl SoftPaint {
                 .pixmap_formats
                 .iter()
                 .any(|f| f.depth == 24 && f.bits_per_pixel == 32);
-        fits.then(|| Self {
+        if !fits {
+            return None;
+        }
+        let shares = conn
+            .shm_query_version()
+            .ok()
+            .and_then(|c| c.reply().ok())
+            .is_some_and(|v| (v.major_version, v.minor_version) >= (1, 2));
+        Some(Self {
             conn,
+            shares,
             raster: Raster::default(),
             damage: Damage::default(),
             views: HashMap::new(),
         })
+    }
+
+    /// Room for `len` pixels, shared with the server if it can be.
+    fn room(&self, len: usize) -> Pixels {
+        let shared = || {
+            let seg = self.conn.generate_id().ok()?;
+            let bytes = u32::try_from(len.checked_mul(4)?).ok()?;
+            let reply = self
+                .conn
+                .shm_create_segment(seg, bytes, false)
+                .ok()?
+                .reply()
+                .ok()?;
+            match SharedPixels::map(reply.shm_fd, len) {
+                Ok(p) => Some(Pixels::Shared(p, seg)),
+                Err(_) => {
+                    let _ = self.conn.shm_detach(seg);
+                    None
+                }
+            }
+        };
+        (self.shares && len > 0)
+            .then(shared)
+            .flatten()
+            .unwrap_or_else(|| Pixels::Own(vec![0; len]))
+    }
+
+    /// Give back what `pixels` holds in the server.
+    fn free(&self, pixels: &Pixels) {
+        if let Pixels::Shared(_, seg) = pixels {
+            let _ = self.conn.shm_detach(*seg);
+        }
     }
 
     /// Send what is drawn and not yet sent.
@@ -99,6 +174,31 @@ impl SoftPaint {
         let max = self.conn.maximum_request_bytes().saturating_sub(64);
         for r in to_send(&std::mem::take(&mut view.unsent), view.size) {
             let w = r[2] - r[0];
+            let pixels = match &view.pixels {
+                Pixels::Own(p) => p,
+                Pixels::Shared(_, seg) => {
+                    self.conn
+                        .shm_put_image(
+                            shown.id,
+                            shown.gc,
+                            view.size[0] as u16,
+                            view.size[1] as u16,
+                            r[0] as u16,
+                            r[1] as u16,
+                            w as u16,
+                            (r[3] - r[1]) as u16,
+                            r[0] as i16,
+                            r[1] as i16,
+                            shown.depth,
+                            ImageFormat::Z_PIXMAP.into(),
+                            false,
+                            *seg,
+                            0,
+                        )
+                        .map_err(text)?;
+                    continue;
+                }
+            };
             let rows = ((max / (w as usize * 4)).max(1) as u32).min(r[3] - r[1]);
             let mut y = r[1];
             while y < r[3] {
@@ -114,7 +214,7 @@ impl SoftPaint {
                         y as i16,
                         0,
                         shown.depth,
-                        &bytes(&view.pixels, view.size[0], part),
+                        &bytes(pixels, view.size[0], part),
                     )
                     .map_err(text)?;
                 y = part[3];
@@ -191,12 +291,19 @@ impl soft::Painter for SoftPaint {
             .flat_map(|(id, deltas)| deltas.iter().map(|d| (*id, d.pos, d.image.size())))
             .collect();
         self.raster.set_textures(f.textures);
-        let view = self.views.entry(f.viewport_id).or_default();
-        if view.size != f.size_px {
+        if self
+            .views
+            .get(&f.viewport_id)
+            .is_none_or(|v| v.size != f.size_px)
+        {
+            let room = self.room(f.size_px[0] as usize * f.size_px[1] as usize);
+            let view = self.views.entry(f.viewport_id).or_default();
+            let old = std::mem::replace(&mut view.pixels, room);
             view.size = f.size_px;
-            view.pixels = vec![0; f.size_px[0] as usize * f.size_px[1] as usize];
             view.unsent.clear();
+            self.free(&old);
         }
+        let view = self.views.entry(f.viewport_id).or_default();
         let rects = self
             .damage
             .frame(&damage::Frame {
@@ -217,7 +324,7 @@ impl soft::Painter for SoftPaint {
         self.raster.draw(
             &mut Target {
                 size: view.size,
-                pixels: &mut view.pixels,
+                pixels: view.pixels.get(),
             },
             f.primitives,
             f.pixels_per_point,
@@ -272,21 +379,22 @@ impl soft::Painter for SoftPaint {
     }
 
     fn retain(&mut self, open: &dyn Fn(ViewportId) -> bool) {
-        self.views.retain(|id, v| {
-            let keep = open(*id);
-            if !keep && let Some(w) = &v.window {
+        let gone: Vec<ViewportId> = self.views.keys().copied().filter(|id| !open(*id)).collect();
+        for view in gone.iter().filter_map(|id| self.views.remove(id)) {
+            self.free(&view.pixels);
+            if let Some(w) = view.window {
                 let _ = self.conn.free_gc(w.gc);
             }
-            keep
-        });
+        }
     }
 
     fn screenshot(&mut self, viewport: ViewportId) -> ColorImage {
-        let Some(v) = self.views.get(&viewport) else {
+        let Some(v) = self.views.get_mut(&viewport) else {
             return ColorImage::default();
         };
         let pixels = v
             .pixels
+            .get()
             .iter()
             .map(|p| Color32::from_rgb((p >> 16) as u8, (p >> 8) as u8, *p as u8))
             .collect();

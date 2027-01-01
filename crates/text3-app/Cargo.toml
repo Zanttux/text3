@@ -116,7 +116,7 @@ libc = "0.2"
 # Asks the X server whether it shares the GPU (#874); already in the tree
 # through winit and arboard.
 [target.'cfg(all(unix, not(target_vendor = "apple")))'.dependencies]
-x11rb = { version = "0.13.2", default-features = false }
+x11rb = { version = "0.13.2", default-features = false, features = ["shm"] }
 # The X window to draw in (#292); already in the tree through winit.
 raw-window-handle = "0.6"
 
