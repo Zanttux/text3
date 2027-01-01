@@ -196,7 +196,9 @@ fn every_kind_of_input_before_a_shortcut_stays_in_its_tab() {
         ctrl(Key::N),
         typed("z"),
     ]));
-    assert_eq!(w.tab_text(0), "a\ncéd");
+    // A new file has the platform's line endings.
+    let newline = if cfg!(windows) { "\r\n" } else { "\n" };
+    assert_eq!(w.tab_text(0), format!("a{newline}céd"));
     assert_eq!(w.tab_text(1), "z");
 
     let mut w = Win::new("", 0, Settings::default());
