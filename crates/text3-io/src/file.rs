@@ -1417,12 +1417,14 @@ impl TempFile {
     /// that is refused, no copy of the text stays in it. Not once
     /// `write_new` has linked it: then it has a second name that is kept.
     fn discard(&self) {
-        if fs::remove_file(&self.path).is_ok() {
-            return;
+        // Emptied only while the path still names this file: a network file
+        // system can report a rename as failed that did happen, and then this
+        // is the user's file. Windows can only tell that the path is gone.
+        match fs::remove_file(&self.path) {
+            Ok(()) => return,
+            Err(e) if e.kind() == io::ErrorKind::NotFound => return,
+            Err(_) => {}
         }
-        // Only while the path still names this file: a network file system
-        // can report a rename as failed that did happen, and then this is
-        // the user's file.
         if same_file(&self.path, &self.file).is_err() {
             return;
         }
