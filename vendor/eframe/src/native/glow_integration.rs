@@ -272,14 +272,13 @@ impl<'app> GlowWinitApp<'app> {
         .with_visible(false); // Start hidden until we render the first frame to fix white flash on startup (https://github.com/emilk/egui/pull/3631)
 
         // Text³ patch (#742): GLX first, as upstream. When the application
-        // asked for it (`crate::glow_damage::set_egl_for_software`) and the
-        // X11 system has no DRM render node or its X server does not share
-        // it, so that Mesa can only draw in software, EGL first: Mesa's software GLX reports no back buffer
-        // age, its EGL does, and damage-limited frames need it. (Making the
-        // window again through EGL after GLX found a software renderer was
-        // tried: EGL then failed to start in the same process and glutin
-        // fell back to GLX.) If EGL fails to make the window (egui #2541),
-        // GLX is tried.
+        // says that Mesa can only draw in software on this X11 system
+        // (`crate::glow_damage::set_egl_for_software`), EGL first: Mesa's
+        // software GLX reports no back buffer age, its EGL does, and
+        // damage-limited frames need it. (Making the window again through
+        // EGL after GLX found a software renderer was tried: EGL then
+        // failed to start in the same process and glutin fell back to
+        // GLX.) If EGL fails to make the window (egui #2541), GLX is tried.
         let attempt = |api| -> Result<(GlutinWindowContext, egui_glow::Painter)> {
             let mut context = unsafe {
                 GlutinWindowContext::new(
