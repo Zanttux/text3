@@ -584,8 +584,8 @@ support-link-hint = 在瀏覽器中開啟 github.com
 # the project, not technical help; do not write "donate". $price is the
 # store's own price text, such as "4.99 €".
 app-support = 支持 Text³…
-support-once = 贊助購買為一次性付款。完全自由選擇，不會解鎖任何功能。
-support-buy = 贊助 { $price }
+support-once = 支持性購買為一次性付款。完全自由選擇，不會解鎖任何功能。
+support-buy = 以 { $price } 支持
 support-loading = 正在向商店取得價格。
 support-unreachable = 無法連線到商店。請檢查網路連線。
 support-retry = 再試一次

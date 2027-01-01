@@ -6,13 +6,15 @@
 //!   at most once per new version, never on a first install, and only
 //!   until "Don't show this again" is ticked. It reads and sends nothing.
 //! - With a store to buy from (#1262), the same window holds the optional
-//!   support purchase, opened from Help or About. The store is asked only
-//!   when it opens. The states are `text3_app::purchase`.
+//!   support purchase, opened from Help or About. The store is connected
+//!   after the first frame and asked for prices only when the window
+//!   opens. The states are `text3_app::purchase`.
 
 use std::sync::Arc;
 use std::sync::mpsc::{Receiver, channel};
 
 use text3_app::purchase::{Purchase, Status};
+use text3_platform::NativeWindow;
 use text3_platform::store::{self, Event, Events, Product, Store};
 
 use super::{Dialog, Floating, Shell, egui};
@@ -22,10 +24,16 @@ use crate::dialogbuttons::{contrast, on_accent};
 const REPO: &str = "https://github.com/Zanttux/text3";
 const SPONSORS: &str = "https://github.com/sponsors/Zanttux";
 
-/// The window's purchases. Nothing is made before the window first opens.
+/// How a store is connected; a test puts its stand-in here.
+pub(super) type Connector = Box<dyn FnMut(NativeWindow, Events) -> Option<Box<dyn Store>>>;
+
+/// The window's purchases. Without a store nothing is ever made.
 #[derive(Default)]
 pub(super) struct Shop {
     state: Purchase,
+    connector: Option<Connector>,
+    /// The connection at start has been made.
+    started: bool,
     store: Option<Box<dyn Store>>,
     events: Option<Receiver<Event>>,
     /// The status line for screen readers.
@@ -35,6 +43,9 @@ pub(super) struct Shop {
     /// The button that holds the keyboard until the amounts are there:
     /// the first one takes it only if the person has not moved.
     parked: Option<egui::Id>,
+    /// The button with the keyboard that may go away (an amount or Try
+    /// again): Done takes over from it.
+    held: Option<egui::Id>,
 }
 
 impl Shell {
@@ -88,39 +99,68 @@ impl Shell {
         if self.support_open {
             return;
         }
-        self.connect_store(ctx, store::connect);
         self.support_open = true;
         self.support_off = false;
         self.shop.state.open();
         self.shop.line = Announcer::default();
-        self.ask_prices();
+        self.ask_prices(ctx);
+    }
+
+    /// Connect once the first frame is on screen, so that a purchase
+    /// approved since the last run is reported and finished. Nothing
+    /// happens in a build without a store.
+    pub(super) fn connect_store_after_first_frame(&mut self, ctx: &egui::Context) {
+        if self.shop.started || !crate::menu::purchases() {
+            return;
+        }
+        if ctx.cumulative_frame_nr() == 0 {
+            // An idle window might never draw a second frame.
+            ctx.request_repaint();
+            return;
+        }
+        self.shop.started = true;
+        self.connect_store(ctx);
     }
 
     /// Connect to the store once. What it reports, at any time and from any
     /// thread, waits in a queue and wakes the window.
-    pub(super) fn connect_store(
-        &mut self,
-        ctx: &egui::Context,
-        make: impl FnOnce(Events) -> Option<Box<dyn Store>>,
-    ) {
+    fn connect_store(&mut self, ctx: &egui::Context) {
         if self.shop.store.is_some() {
             return;
         }
         let (send, receive) = channel();
         let ctx = ctx.clone();
-        self.shop.store = make(Arc::new(move |event| {
+        let events: Events = Arc::new(move |event| {
             if send.send(event).is_ok() {
                 ctx.request_repaint();
             }
-        }));
+        });
+        let window = self.native_window.unwrap_or_default();
+        self.shop.store = match &mut self.shop.connector {
+            Some(connect) => connect(window, events),
+            None => store::connect(window, events),
+        };
         self.shop.events = Some(receive);
     }
 
-    fn ask_prices(&mut self) {
+    /// Also connects again when the last try gave no store.
+    fn ask_prices(&mut self, ctx: &egui::Context) {
+        self.connect_store(ctx);
         match &mut self.shop.store {
             Some(store) => store.ask_prices(),
             None => self.shop.state.event(Event::Unreachable),
         }
+    }
+
+    #[cfg(test)]
+    pub(super) fn set_connector(&mut self, connector: Connector) {
+        self.shop.connector = Some(connector);
+    }
+
+    #[cfg(test)]
+    pub(super) fn disconnect_store(&mut self) {
+        self.shop.store = None;
+        self.shop.events = None;
     }
 
     #[cfg(test)]
@@ -164,7 +204,7 @@ impl Shell {
         let line = status.map_or_else(String::new, |s| self.t(s.message_id(), &[]));
         let once = self.t("support-once", &[]);
         let retry_l = self.t("support-retry", &[]);
-        let amounts: Vec<(Product, String)> = self
+        let amounts: Vec<(Product, String, bool)> = self
             .shop
             .state
             .prices()
@@ -173,15 +213,15 @@ impl Shell {
                 [(Product::Small, small), (Product::Large, large)]
                     .map(|(p, price)| {
                         let label = self.t("support-buy", &[("price", price.into())]);
-                        (p, label)
+                        (p, label, self.shop.state.can_buy(p))
                     })
                     .into()
             })
             .unwrap_or_default();
-        let can_buy = self.shop.state.can_buy();
         let mut chosen = None;
         let mut retry = false;
         let mut first = None;
+        let mut removable = Vec::new();
         let mut off = self.support_off;
         let mut open = true;
         let mut done = false;
@@ -206,24 +246,28 @@ impl Shell {
                         );
                         ui.add_space(10.0);
                         let id = egui::Id::unique("text3-support-status");
+                        if line.is_empty() {
+                            self.shop.line.clear();
+                        }
                         self.shop.line.show(ui, id, &line);
                         if !line.is_empty() {
                             ui.add(egui::Label::new(line.as_str()).wrap());
                             ui.add_space(6.0);
                         }
                         if status == Some(Status::Unreachable) {
-                            retry = fixed(ui, "retry", |ui| {
-                                plain_button(ui, retry_l.as_str().into()).clicked()
-                            });
+                            let r =
+                                fixed(ui, "retry", |ui| plain_button(ui, retry_l.as_str().into()));
+                            removable.push(r.id);
+                            retry = r.clicked();
                             ui.add_space(6.0);
                         }
                         // Equal in every way, none preselected.
-                        for (product, label) in &amounts {
+                        for &(product, ref label, can_buy) in &amounts {
                             let mut text = egui::RichText::new(label.as_str());
                             if !can_buy {
                                 text = text.color(p.muted);
                             }
-                            let r = fixed(ui, *product, |ui| plain_button(ui, text.into()));
+                            let r = fixed(ui, product, |ui| plain_button(ui, text.into()));
                             let d = once.clone();
                             ui.ctx().accesskit_node_builder(r.id, |n| {
                                 n.set_description(d);
@@ -234,8 +278,9 @@ impl Shell {
                                 }
                             });
                             first.get_or_insert(r.id);
+                            removable.push(r.id);
                             if r.clicked() {
-                                chosen = Some(*product);
+                                chosen = Some(product);
                             }
                             ui.add_space(6.0);
                         }
@@ -300,9 +345,14 @@ impl Shell {
                             // asked for then is lost.
                             if buy && !ui.is_sizing_pass() {
                                 let at = ui.memory(|m| m.focused());
+                                let gone = self.shop.held.is_some_and(|held| {
+                                    !removable.contains(&held) && at.is_none_or(|f| f == held)
+                                });
                                 if std::mem::take(&mut self.shop.land) {
                                     r.request_focus();
                                     self.shop.parked = Some(r.id);
+                                } else if gone {
+                                    r.request_focus();
                                 } else if let Some(parked) = self.shop.parked {
                                     if at.is_some_and(|f| f != parked) {
                                         self.shop.parked = None;
@@ -311,6 +361,8 @@ impl Shell {
                                         self.shop.parked = None;
                                     }
                                 }
+                                let at = ui.memory(|m| m.focused());
+                                self.shop.held = at.filter(|f| removable.contains(f));
                             }
                         },
                     );
@@ -319,7 +371,7 @@ impl Shell {
         );
         self.support_off = off;
         if let Some(product) = chosen
-            && self.shop.state.buy()
+            && self.shop.state.buy(product)
             && let Some(store) = &mut self.shop.store
         {
             store.buy(product);
@@ -327,7 +379,7 @@ impl Shell {
         }
         if retry && self.shop.state.retry() {
             self.shop.land = true;
-            self.ask_prices();
+            self.ask_prices(ctx);
             ctx.request_repaint();
         }
         self.note_floating(Floating::Support, shown);
@@ -346,6 +398,7 @@ impl Shell {
         self.shop.state.close();
         self.shop.land = false;
         self.shop.parked = None;
+        self.shop.held = None;
         // The note only opens while the setting is on, so the box can only
         // have been ticked: never overwrite a change made in Settings.
         if self.support_off && !self.settings.support_note_off {

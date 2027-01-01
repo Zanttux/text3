@@ -589,6 +589,14 @@ impl Announcer {
         self.immediate = Some(f64::NAN);
     }
 
+    /// Nothing is said now: screen readers no longer find the old text,
+    /// and the same text later is news again.
+    pub fn clear(&mut self) {
+        self.latest.clear();
+        self.spoken.clear();
+        self.immediate = None;
+    }
+
     /// What screen readers were last given.
     #[cfg(test)]
     pub fn spoken(&self) -> &str {

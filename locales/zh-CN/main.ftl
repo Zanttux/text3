@@ -585,7 +585,7 @@ support-link-hint = 在浏览器中打开 github.com
 # store's own price text, such as "4.99 €".
 app-support = 支持 Text³…
 support-once = 支持性购买是一次性付款。完全自愿，不会解锁任何功能。
-support-buy = 支持 { $price }
+support-buy = 以 { $price } 支持
 support-loading = 正在从商店获取价格。
 support-unreachable = 无法连接到商店。请检查网络连接。
 support-retry = 重试

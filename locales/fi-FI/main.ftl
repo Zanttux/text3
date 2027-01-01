@@ -603,7 +603,7 @@ support-link-hint = Avaa github.comin selaimessa
 # store's own price text, such as "4.99 €".
 app-support = Tue Text³:a…
 support-once = Tukiosto on kertamaksu. Se on vapaaehtoinen eikä avaa mitään lisää.
-support-buy = Tue { $price }
+support-buy = Tue summalla { $price }
 support-loading = Haetaan hintoja kaupasta.
 support-unreachable = Kauppaan ei saatu yhteyttä. Tarkista yhteytesi.
 support-retry = Yritä uudelleen

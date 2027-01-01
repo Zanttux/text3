@@ -2425,6 +2425,7 @@ impl eframe::App for Shell {
             release_free_memory_later();
         }
         self.track_window(&ctx);
+        self.connect_store_after_first_frame(&ctx);
         self.poll_fonts(&ctx);
         self.poll_bracket_jump(&ctx);
         self.poll_user_languages();

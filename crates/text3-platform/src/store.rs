@@ -6,18 +6,31 @@
 //!
 //! The rules for an implementation:
 //!
+//! - [`connect`] is called once the first frame is on screen, at every
+//!   start of a build with a store, not when the window first opens: a
+//!   purchase approved since the last run must be reported and finished.
+//!   It is called again only if it gave nothing, when the person opens the
+//!   window or tries again.
 //! - [`connect`] and the [`Store`] methods are called on the UI thread and
 //!   return at once; the work happens in the store's own callbacks or on a
 //!   thread of the implementation.
 //! - Results go to the [`Events`] sink, from any thread and at any time,
 //!   also long after the window closed (a purchase approved later).
 //!   Repeating an event does no harm.
+//! - Every purchase event names the product it is about.
 //! - The two products are consumable: finish every transaction with the
 //!   store, or it cannot be bought again.
 //! - Prices are the store's own localized price text.
-//! - No network use before the first call.
+//! - No network use before [`Store::ask_prices`] or [`Store::buy`], apart
+//!   from what the system's store service does by itself for an app that
+//!   listens to its transactions.
+//! - The [`NativeWindow`] given to [`connect`] owns the purchase dialog:
+//!   on Windows it holds the HWND that `IInitializeWithWindow` needs (this
+//!   module can read it). It may be unknown; then there is no owner.
 
 use std::sync::Arc;
+
+use crate::NativeWindow;
 
 /// The two support purchases. Neither unlocks anything.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
@@ -37,16 +50,14 @@ pub enum Event {
     Unreachable,
     /// Purchases are turned off on this device.
     Disabled,
-    /// A purchase that waited for approval is being handled.
-    Working,
     /// The purchase waits for approval (Ask to Buy).
-    Pending,
+    Pending(Product),
     /// The person cancelled the purchase.
-    Cancelled,
+    Cancelled(Product),
     /// The purchase did not go through.
-    Failed,
+    Failed(Product),
     /// Bought, and the transaction is finished.
-    Bought,
+    Bought(Product),
 }
 
 /// Where an implementation sends its events. Calling it wakes the window.
@@ -69,9 +80,11 @@ pub const fn present() -> bool {
     false
 }
 
-/// Connect to the store, which sends what it reports to `events`.
+/// Connect to the store, which sends what it reports to `events`; `window`
+/// is to own its dialogs.
 #[must_use]
-pub fn connect(events: Events) -> Option<Box<dyn Store>> {
+pub fn connect(window: NativeWindow, events: Events) -> Option<Box<dyn Store>> {
+    let _ = window;
     drop(events);
     None
 }

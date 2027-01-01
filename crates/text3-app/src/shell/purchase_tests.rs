@@ -1,7 +1,7 @@
 //! The support window's purchases (#1262) with a stand-in store, through
 //! the whole app's frame.
 
-use std::cell::RefCell;
+use std::cell::{Cell, RefCell};
 use std::rc::Rc;
 
 use super::*;
@@ -49,6 +49,10 @@ struct Harness {
     repaint: std::time::Duration,
     calls: Rc<RefCell<Vec<Call>>>,
     sink: Rc<RefCell<Option<Events>>>,
+    /// How often a connection was asked for.
+    connects: Rc<Cell<u32>>,
+    /// This many of the next connections give nothing.
+    refuse: Rc<Cell<u32>>,
     _on: TestPurchases,
 }
 
@@ -57,8 +61,16 @@ impl Harness {
         Self::with("en-US", egui::vec2(1000.0, 700.0))
     }
 
+    fn without_a_store() -> Self {
+        Self::build(false, "en-US", egui::vec2(1000.0, 700.0))
+    }
+
     fn with(locale: &str, size: egui::Vec2) -> Self {
-        let on = TestPurchases::set(true);
+        Self::build(true, locale, size)
+    }
+
+    fn build(store: bool, locale: &str, size: egui::Vec2) -> Self {
+        let on = TestPurchases::set(store);
         let ctx = egui::Context::default();
         ctx.enable_accesskit();
         let mut shell = Shell::new(
@@ -72,11 +84,19 @@ impl Harness {
         );
         let calls = Rc::new(RefCell::new(Vec::new()));
         let sink = Rc::new(RefCell::new(None));
+        let connects = Rc::new(Cell::new(0));
+        let refuse = Rc::new(Cell::new(0));
         let (c, s) = (calls.clone(), sink.clone());
-        shell.connect_store(&ctx, move |events| {
+        let (n, r) = (connects.clone(), refuse.clone());
+        shell.set_connector(Box::new(move |_window, events| {
+            n.set(n.get() + 1);
+            if r.get() > 0 {
+                r.set(r.get() - 1);
+                return None;
+            }
             *s.borrow_mut() = Some(events);
-            Some(Box::new(Fake(c)))
-        });
+            Some(Box::new(Fake(c.clone())))
+        }));
         let mut h = Self {
             shell,
             ctx,
@@ -87,10 +107,22 @@ impl Harness {
             repaint: std::time::Duration::ZERO,
             calls,
             sink,
+            connects,
+            refuse,
             _on: on,
         };
         h.step();
         h
+    }
+
+    /// The live region's text, whatever it is.
+    fn status_labels(&self) -> Vec<&str> {
+        self.nodes()
+            .iter()
+            .filter(|(_, n)| n.role() == Role::Status && n.live() == Some(Live::Polite))
+            .filter_map(|(_, n)| n.label())
+            .filter(|l| l.contains("store") || l.contains("purchase") || l.contains("approval"))
+            .collect()
     }
 
     fn frame(&mut self, events: Vec<Input>) {
@@ -242,9 +274,12 @@ fn opening_asks_for_prices_once_and_shows_them() {
 #[test]
 fn each_state_has_its_line() {
     for (event, line) in [
-        (Event::Failed, "The purchase did not go through."),
-        (Event::Pending, "Waiting for approval."),
-        (Event::Bought, "Thank you for your support."),
+        (
+            Event::Failed(Product::Small),
+            "The purchase did not go through.",
+        ),
+        (Event::Pending(Product::Small), "Waiting for approval."),
+        (Event::Bought(Product::Small), "Thank you for your support."),
     ] {
         let mut h = Harness::new();
         h.open();
@@ -261,7 +296,7 @@ fn each_state_has_its_line() {
     h.open();
     h.say(prices());
     h.click(Role::Button, LARGE);
-    h.say(Event::Cancelled);
+    h.say(Event::Cancelled(Product::Large));
     assert!(!h.shows("Waiting for the store."));
     assert!(!h.shows("The purchase did not go through."));
     h.say(Event::Disabled);
@@ -308,7 +343,13 @@ fn closing_during_a_purchase_keeps_it() {
     assert!(!h.shell.support_open);
     assert!(h.editor_focused());
     // Late, repeated and out of order, with no window.
-    for event in [Event::Pending, Event::Bought, Event::Bought, Event::Failed] {
+    let small = Product::Small;
+    for event in [
+        Event::Pending(small),
+        Event::Bought(small),
+        Event::Bought(small),
+        Event::Failed(small),
+    ] {
         h.say(event);
     }
     h.say(Event::Unreachable);
@@ -380,24 +421,115 @@ fn focus_stays_when_the_window_changes() {
     h.press(Key::Tab, Modifiers::NONE);
     assert_eq!(h.focused(), LARGE);
     for event in [
-        Event::Pending,
-        Event::Working,
-        Event::Failed,
-        Event::Disabled,
+        Event::Pending(Product::Small),
+        Event::Failed(Product::Small),
+        Event::Unreachable,
     ] {
-        let off = event == Event::Disabled;
         h.say(event);
-        if !off {
-            assert_eq!(h.focused(), LARGE);
-        }
+        assert_eq!(h.focused(), LARGE);
     }
-    // Pressing it does not move the keyboard either.
-    h.say(prices());
     h.click(Role::Button, LARGE);
-    h.press(Key::Tab, Modifiers::NONE);
     let after = h.focused();
-    h.say(Event::Cancelled);
+    h.say(Event::Cancelled(Product::Large));
     assert_eq!(h.focused(), after);
+}
+
+#[test]
+fn removed_amounts_give_the_keyboard_to_done() {
+    for tabs in [0, 1] {
+        let mut h = Harness::new();
+        h.open();
+        h.say(prices());
+        for _ in 0..tabs {
+            h.press(Key::Tab, Modifiers::NONE);
+        }
+        h.say(Event::Disabled);
+        assert_eq!(h.focused(), "Done", "{tabs}");
+        h.say(prices());
+        assert_eq!(h.focused(), "Done", "and stays there");
+    }
+    // Try again, gone when the prices come late.
+    let mut h = Harness::new();
+    h.open();
+    h.say(Event::Unreachable);
+    h.press(Key::Tab, Modifiers::SHIFT);
+    h.press(Key::Tab, Modifiers::SHIFT);
+    assert_eq!(h.focused(), "Try again");
+    h.say(prices());
+    assert_eq!(h.focused(), "Done");
+}
+
+#[test]
+fn a_waiting_amount_is_unavailable_and_the_other_is_not() {
+    let mut h = Harness::new();
+    h.open();
+    h.say(prices());
+    h.click(Role::Button, SMALL);
+    h.say(Event::Pending(Product::Small));
+    assert!(h.find(Role::Button, SMALL).unwrap().1.is_disabled());
+    assert!(!h.find(Role::Button, LARGE).unwrap().1.is_disabled());
+    h.click(Role::Button, SMALL);
+    h.click(Role::Button, LARGE);
+    h.say(Event::Bought(Product::Small));
+    assert!(h.shows("Waiting for the store."), "the second goes on");
+    assert!(h.find(Role::Button, LARGE).unwrap().1.is_disabled());
+    assert_eq!(
+        h.calls(),
+        [
+            Call::Prices,
+            Call::Buy(Product::Small),
+            Call::Buy(Product::Large)
+        ]
+    );
+}
+
+/// A line that is gone is gone for screen readers too.
+#[test]
+fn an_empty_status_line_says_nothing() {
+    let mut h = Harness::new();
+    h.open();
+    assert_eq!(h.announced(), "Getting prices from the store.");
+    h.say(prices());
+    h.time += 1.0;
+    h.step();
+    assert_eq!(h.status_labels(), [""; 0]);
+    h.click(Role::Button, SMALL);
+    assert_eq!(h.announced(), "Waiting for the store.");
+    h.say(Event::Cancelled(Product::Small));
+    h.time += 1.0;
+    h.step();
+    assert_eq!(h.status_labels(), [""; 0]);
+}
+
+/// A store build connects once the first frame is drawn, not before and
+/// not only when the window opens: an approval from before is finished.
+#[test]
+fn connects_after_the_first_frame() {
+    let mut h = Harness::new();
+    assert_eq!(h.connects.get(), 1);
+    assert!(!h.shell.support_open);
+    assert_eq!(h.calls(), [], "no prices asked");
+    h.say(Event::Bought(Product::Large));
+    h.open();
+    assert!(h.shows("Thank you for your support."));
+    assert_eq!(h.connects.get(), 1);
+}
+
+#[test]
+fn try_again_connects_again() {
+    let mut h = Harness::new();
+    // The one at start was before this; drop it and refuse the next ones.
+    h.shell.disconnect_store();
+    h.refuse.set(1);
+    h.open();
+    assert!(h.shows("Could not reach the store. Check your connection."));
+    assert_eq!(h.calls(), []);
+    let before = h.connects.get();
+    h.click(Role::Button, "Try again");
+    assert_eq!(h.connects.get(), before + 1);
+    assert_eq!(h.calls(), [Call::Prices]);
+    h.say(prices());
+    assert!(h.button(SMALL));
 }
 
 #[test]
@@ -428,8 +560,8 @@ fn a_build_without_a_store_shows_nothing() {
     assert!(!crate::menu::purchases());
     assert!(!text3_platform::store::present());
     assert!(!MenuAction::Support.available());
-    let mut h = Harness::new();
-    h._on = TestPurchases::set(false);
+    let mut h = Harness::without_a_store();
+    assert_eq!(h.connects.get(), 0, "not even after the first frame");
     h.open();
     assert!(!h.shell.support_open);
     assert_eq!(h.calls(), []);
@@ -464,7 +596,7 @@ fn fits_narrow_scaled_and_high_contrast() {
         crate::theme::set_override(&h.ctx, Some(palette));
         h.ctx.set_pixels_per_point(2.0);
         h.open();
-        for event in [Event::Unreachable, prices(), Event::Pending] {
+        for event in [Event::Unreachable, prices(), Event::Pending(Product::Small)] {
             h.say(event);
             let screen = f64::from(h.size.x);
             let mut seen = 0;

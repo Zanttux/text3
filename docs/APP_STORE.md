@@ -91,8 +91,9 @@ Engineering (Claude):
    5.1.1(i) asks for one inside the app, not only in the listing.
 
 Owner decisions:
-- ~~**Price**~~ decided: 4.99 € (D31), one paid tier, no in-app
-  purchases, every feature identical to the free download.
+- ~~**Price**~~ decided: free, with an optional support purchase that
+  unlocks nothing (D69, replaces the 4.99 € of D31); every feature
+  identical to the free download. The price is 0 € since 2027-01-01.
 - Submitting for review, once the build and listing are ready.
 
 ## Store listing (#225)
@@ -165,7 +166,8 @@ so take them again on another machine or after a visible UI change.
 
 ### App Store Connect answers
 - **Category:** primary Developer Tools, secondary Productivity.
-- **Price:** 4.99 € (D31), no in-app purchases.
+- **Price:** 0 € (D69). No in-app purchases until the support purchase
+  is built (#1262).
 - **App Privacy:** "Data Not Collected". The store build makes no network
   connections (no network entitlement, no update check), has no account,
   analytics, advertising or crash reporting service; settings, recovery

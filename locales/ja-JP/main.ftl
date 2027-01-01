@@ -583,9 +583,9 @@ support-link-hint = github.com をブラウザで開きます
 # The optional support purchase of the store builds. "Support" means backing
 # the project, not technical help; do not write "donate". $price is the
 # store's own price text, such as "4.99 €".
-app-support = Text³ を支援…
-support-once = 支援の購入は一回限りのお支払いです。任意で、機能が追加されることはありません。
-support-buy = { $price } で支援
+app-support = Text³ を応援…
+support-once = 応援の購入は一回限りのお支払いです。任意で、機能が追加されることはありません。
+support-buy = { $price } で応援
 support-loading = ストアから価格を取得しています。
 support-unreachable = ストアに接続できませんでした。接続を確認してください。
 support-retry = 再試行
@@ -593,7 +593,7 @@ support-disabled = このデバイスでは購入がオフになっています�
 support-working = ストアの応答を待っています。
 support-pending = 承認を待っています。
 support-failed = 購入は完了しませんでした。
-support-bought = ご支援ありがとうございます。
+support-bought = 応援ありがとうございます。
 tools-xml-validate = XML を検証
 tools-yaml-validate = YAML を検証
 tools-markup-valid = { $format } は有効です
