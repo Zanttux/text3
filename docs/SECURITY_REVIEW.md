@@ -136,7 +136,10 @@ Done: `cargo-deny` runs in the package workflow and publishing needs it (#1023).
   applies to a different group. A file that cannot be given to its owner again is written in
   place behind a private backup, as files with several hard links are and, since #1236, files in
   a folder that lets no file be made or replaced. The backup (`.NAME.text3-backup`) is in
-  `save-backups` in the recovery folder, or next to the file when it cannot be there. A
+  `save-backups` in the recovery folder, or next to the file when it cannot be there. So in
+  portable mode it is on the portable drive for a moment, and it is only as durable as the disk
+  that folder is on. A folder that never lets a file be removed keeps an empty temporary file
+  of each save. A
   crash or power loss during that write can leave the file cut off; the old text is then in the
   backup, which only the user who saved can read, and Text³ does not point to it (#1245). A file in a
   group its owner does not belong to is replaced, and changes group, only when the group may do

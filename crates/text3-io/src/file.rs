@@ -505,10 +505,10 @@ pub struct Written {
 /// holds anyway, so keeping them costs no extra I/O. Local history uses
 /// them to keep the version that was replaced and the saved one.
 ///
-/// `backups` is a folder of this user's own, made when needed. A file that
-/// may be written in a folder that may not (#1236) is overwritten in place,
-/// without `backups` such a save fails. Every in-place write keeps its backup
-/// there, or next to the file when it cannot.
+/// `backups` is a folder of this user's own, made when needed. Every
+/// in-place write keeps the old contents there meanwhile, or next to the
+/// file when it cannot. With it a file that may be written in a folder that
+/// may not (#1236) is written in place; without it such a save fails.
 ///
 /// # Errors
 ///
@@ -735,7 +735,7 @@ fn folder_of(target: &Path) -> &Path {
         .unwrap_or(Path::new("."))
 }
 
-/// Names for a backup of `target` next to it, a long one cut so that it
+/// Names for a backup of `target` in the same folder, a long one cut so that it
 /// stays within the usual 255 bytes.
 fn backup_names(target: &Path) -> impl Iterator<Item = PathBuf> {
     let name = target.file_name().unwrap_or_default().to_string_lossy();
@@ -1019,7 +1019,15 @@ impl TempFile {
     /// files on Unix (rename(2)) and Windows (MoveFileExW with
     /// MOVEFILE_REPLACE_EXISTING).
     fn persist(mut self, target: &Path) -> io::Result<()> {
-        fs::rename(&self.path, target)?;
+        if let Err(e) = fs::rename(&self.path, target) {
+            // A folder that refuses this can refuse to remove the file too.
+            // Then at least no copy of the text stays in it. Only here: in
+            // `write_new` the file can have a second name that is kept.
+            if fs::remove_file(&self.path).is_err() {
+                let _ = self.file.set_len(0);
+            }
+            return Err(e);
+        }
         self.persisted = true;
         Ok(())
     }
@@ -1877,5 +1885,34 @@ mod tests {
         assert_eq!(fs::read(&path).unwrap(), b"new");
         assert_eq!(fs::metadata(&path).unwrap().ino(), ino);
         assert_eq!(fs::read_dir(&to).unwrap().count(), 0, "nothing left");
+        // The temporary file could not be removed, but holds no text.
+        for entry in fs::read_dir(&dir).unwrap().map(Result::unwrap) {
+            let len = entry.metadata().unwrap().len();
+            assert!(entry.path() == path || len == 0, "{:?}", entry.path());
+        }
+    }
+
+    /// The recovery folder cannot take the backup: it goes next to the file.
+    #[cfg(unix)]
+    #[test]
+    fn the_backup_is_next_to_the_file_when_it_cannot_be_elsewhere() {
+        let d = tempfile::tempdir().unwrap();
+        let dir = d.path().join("dir");
+        fs::create_dir(&dir).unwrap();
+        let (path, blocked) = (dir.join("a.txt"), d.path().join("a file"));
+        fs::write(&path, "old").unwrap();
+        fs::write(&blocked, "").unwrap();
+        let meta = fs::metadata(&path).unwrap();
+        let seen = std::cell::Cell::new(false);
+        let write = |file: &fs::File, data: &[u8]| {
+            let backup = backup_names(&path).next().unwrap();
+            seen.set(fs::read(backup).unwrap() == b"old");
+            overwrite(file, data)
+        };
+        let to = Some(blocked.as_path());
+        write_in_place_with(&path, b"old", b"new", &meta, to, write, set_time).unwrap();
+        assert!(seen.get(), "the backup was there during the write");
+        assert_eq!(fs::read(&path).unwrap(), b"new");
+        assert_eq!(fs::read_dir(&dir).unwrap().count(), 1, "nothing left");
     }
 }
