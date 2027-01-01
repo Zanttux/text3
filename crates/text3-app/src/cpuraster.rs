@@ -38,6 +38,19 @@ pub struct Target<'a> {
     pub pixels: &'a mut [u32],
 }
 
+/// Whole rows of the window, for one thread.
+struct Band<'a> {
+    width: u32,
+    first_row: u32,
+    pixels: &'a mut [u32],
+}
+
+/// Pixels to draw from which on more threads are worth starting.
+const SPLIT: u64 = 150_000;
+
+/// More threads than this gain little: memory is the limit.
+const MAX_THREADS: usize = 4;
+
 impl Raster {
     /// Textures created or changed before a frame.
     pub fn set_textures(&mut self, delta: &TexturesDelta) {
@@ -91,16 +104,71 @@ impl Raster {
         rects: &[PxRect],
     ) {
         let [w, h] = target.size;
-        if target.pixels.len() != w as usize * h as usize {
+        if w == 0 || target.pixels.len() != w as usize * h as usize {
             return;
         }
+        let rects: Vec<PxRect> = rects
+            .iter()
+            .map(|r| [r[0].min(w), r[1].min(h), r[2].min(w), r[3].min(h)])
+            .filter(|r| r[0] < r[2] && r[1] < r[3])
+            .collect();
+        let area: u64 = rects
+            .iter()
+            .map(|r| u64::from(r[2] - r[0]) * u64::from(r[3] - r[1]))
+            .sum();
+        let (Some(top), Some(low)) = (
+            rects.iter().map(|r| r[1]).min(),
+            rects.iter().map(|r| r[3]).max(),
+        ) else {
+            return;
+        };
+        let threads = if area < SPLIT {
+            1
+        } else {
+            std::thread::available_parallelism().map_or(1, |n| n.get().min(MAX_THREADS))
+        };
+        let rows = (low - top).div_ceil(threads as u32);
+        let row = w as usize;
+        let bands = target.pixels[top as usize * row..low as usize * row]
+            .chunks_mut(rows as usize * row)
+            .enumerate()
+            .map(|(i, pixels)| Band {
+                width: w,
+                first_row: top + i as u32 * rows,
+                pixels,
+            });
+        let draw = |band: Band<'_>| self.draw_band(band, target.size, prims, ppp, clear, &rects);
+        if threads == 1 {
+            bands.for_each(draw);
+            return;
+        }
+        std::thread::scope(|s| {
+            let mut bands = bands;
+            let own = bands.next();
+            for band in bands {
+                s.spawn(|| draw(band));
+            }
+            own.map(draw);
+        });
+    }
+
+    fn draw_band(
+        &self,
+        mut band: Band<'_>,
+        size: [u32; 2],
+        prims: &[ClippedPrimitive],
+        ppp: f32,
+        clear: Color32,
+        rects: &[PxRect],
+    ) {
+        let end = band.first_row + (band.pixels.len() / band.width as usize) as u32;
         for r in rects {
-            let r = [r[0].min(w), r[1].min(h), r[2].min(w), r[3].min(h)];
+            let r = [r[0], r[1].max(band.first_row), r[2], r[3].min(end)];
             for y in r[1]..r[3].max(r[1]) {
-                target.span(y, r[0], r[2]).fill(opaque(clear));
+                band.span(y, r[0], r[2]).fill(opaque(clear));
             }
             for p in prims {
-                let c = clip_px(p.clip_rect, ppp, target.size);
+                let c = clip_px(p.clip_rect, ppp, size);
                 let c = [
                     c[0].max(r[0]),
                     c[1].max(r[1]),
@@ -113,17 +181,17 @@ impl Raster {
                 if let Primitive::Mesh(m) = &p.primitive
                     && let Some(t) = self.textures.get(&m.texture_id)
                 {
-                    mesh(target, m, t, ppp, c);
+                    mesh(&mut band, m, t, ppp, c);
                 }
             }
         }
     }
 }
 
-impl Target<'_> {
-    /// Pixels `x0..x1` of row `y`; the caller keeps them in the window.
+impl Band<'_> {
+    /// Pixels `x0..x1` of row `y`; the caller keeps them in the band.
     fn span(&mut self, y: u32, x0: u32, x1: u32) -> &mut [u32] {
-        let row = y as usize * self.size[0] as usize;
+        let row = (y - self.first_row) as usize * self.width as usize;
         &mut self.pixels[row + x0 as usize..row + x1.max(x0) as usize]
     }
 }
@@ -203,7 +271,7 @@ impl Texture {
     }
 }
 
-fn mesh(target: &mut Target<'_>, m: &Mesh, t: &Texture, ppp: f32, clip: PxRect) {
+fn mesh(target: &mut Band<'_>, m: &Mesh, t: &Texture, ppp: f32, clip: PxRect) {
     if t.texels.is_empty() {
         return;
     }
@@ -221,6 +289,17 @@ fn mesh(target: &mut Target<'_>, m: &Mesh, t: &Texture, ppp: f32, clip: PxRect) 
         let [Some(a), Some(b), Some(c)] = first.map(at) else {
             return; // not a valid mesh
         };
+        // Nothing of it in the clip rectangle: most of a frame, when only a
+        // part is drawn.
+        let out = |f: fn(&Vertex) -> f32, lo: f32, hi: f32| {
+            let v = [f(&a), f(&b), f(&c)];
+            v.iter().all(|v| *v <= lo) || v.iter().all(|v| *v >= hi)
+        };
+        if out(|v| v.pos.y, clip[1] as f32, clip[3] as f32)
+            || out(|v| v.pos.x, clip[0] as f32, clip[2] as f32)
+        {
+            continue;
+        }
         if let Some((second, rest)) = tris.split_first()
             && let [Some(d), Some(e), Some(f)] = second.map(at)
             && let Some((min, max)) = upright([a, b, c, d, e, f])
@@ -286,7 +365,7 @@ fn pixels(from: f32, to: f32, lo: u32, hi: u32) -> (u32, u32) {
     (a, b.max(a))
 }
 
-fn rectangle(target: &mut Target<'_>, t: &Texture, min: Vertex, max: Vertex, clip: PxRect) {
+fn rectangle(target: &mut Band<'_>, t: &Texture, min: Vertex, max: Vertex, clip: PxRect) {
     let (x0, x1) = pixels(min.pos.x, max.pos.x, clip[0], clip[2]);
     let (y0, y1) = pixels(min.pos.y, max.pos.y, clip[1], clip[3]);
     if x0 == x1 || y0 == y1 {
@@ -346,7 +425,7 @@ fn attributes(v: &Vertex) -> [f32; 6] {
     [v.uv.x, v.uv.y, c[0], c[1], c[2], c[3]]
 }
 
-fn triangle(target: &mut Target<'_>, t: &Texture, mut v: [Vertex; 3], clip: PxRect) {
+fn triangle(target: &mut Band<'_>, t: &Texture, mut v: [Vertex; 3], clip: PxRect) {
     // From the top down; a shared edge is walked from the same end in both
     // of its triangles, so they meet without a gap or an overlap.
     v.sort_by(|a, b| {
@@ -559,6 +638,48 @@ mod tests {
         let white = pixels.iter().filter(|p| **p == 0xFF_FF_FF).count();
         assert_eq!(white, 4 + 4 * 8);
         assert_eq!(pixels[0], 7);
+    }
+
+    /// Several threads draw what one draws, whatever the parts.
+    #[test]
+    fn a_large_window_is_the_same_in_parts() {
+        let size = [700u32, 500];
+        let mut m = polygon(
+            &[pos2(10.2, 3.3), pos2(690.0, 120.7), pos2(333.3, 490.1)],
+            Color32::from_rgba_premultiplied(90, 60, 30, 120),
+        );
+        m.add_colored_rect(
+            Rect::from_min_max(pos2(50.5, 60.5), pos2(600.0, 444.0)),
+            Color32::from_rgba_premultiplied(20, 0, 0, 40),
+        );
+        let prims = [ClippedPrimitive {
+            clip_rect: Rect::from_min_size(Pos2::ZERO, vec2(700.0, 500.0)),
+            primitive: Primitive::Mesh(m),
+        }];
+        let draw = |rects: &[PxRect]| {
+            let mut pixels = vec![7; 700 * 500];
+            white().draw(
+                &mut Target {
+                    size,
+                    pixels: &mut pixels,
+                },
+                &prims,
+                1.0,
+                Color32::BLACK,
+                rects,
+            );
+            pixels
+        };
+        let whole = draw(&[[0, 0, 700, 500]]);
+        let parts: Vec<PxRect> = (0..50).map(|i| [0, i * 10, 700, i * 10 + 10]).collect();
+        assert!(whole == draw(&parts));
+        let mut small = vec![0; 700 * 500];
+        for r in &parts {
+            let one = draw(&[*r]);
+            let rows = r[1] as usize * 700..r[3] as usize * 700;
+            small[rows.clone()].copy_from_slice(&one[rows]);
+        }
+        assert!(whole == small);
     }
 
     #[test]

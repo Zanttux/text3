@@ -380,7 +380,10 @@ impl soft::Painter for SoftPaint {
 
     fn retain(&mut self, open: &dyn Fn(ViewportId) -> bool) {
         let gone: Vec<ViewportId> = self.views.keys().copied().filter(|id| !open(*id)).collect();
-        for view in gone.iter().filter_map(|id| self.views.remove(id)) {
+        for id in gone {
+            let Some(view) = self.views.remove(&id) else {
+                continue;
+            };
             self.free(&view.pixels);
             if let Some(w) = view.window {
                 let _ = self.conn.free_gc(w.gc);
