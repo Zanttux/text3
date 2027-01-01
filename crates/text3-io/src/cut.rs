@@ -24,7 +24,7 @@
 //! `<token>.text3-failed` once the old text could not be written back. A
 //! flush can then succeed though data was lost, so such a record is never
 //! removed by itself, whatever the file seems to hold. A later Overwrite of
-//! the file by the same process removes it, and not the backup; so it does a
+//! the file, or making it anew, by the same process removes it, and not the backup; so it does a
 //! record that [`cut_saves`] reported to that process. Should the
 //! renaming fail, the process still remembers the save; a restart within the
 //! same boot, which may read the file from memory, is not covered, nor is an
@@ -1016,6 +1016,21 @@ mod tests {
         save(crate::SaveMode::Expect(&damaged));
         assert!(found.is_current());
         save(crate::SaveMode::Overwrite);
+        assert!(!found.is_current());
+        drop(found);
+        assert!(cut_saves(&place.backups).is_empty());
+        assert_eq!(fs::read(backup).unwrap(), OLD);
+    }
+
+    /// The file was gone and is made anew from the text the user has.
+    #[test]
+    fn a_missing_file_saved_again_is_not_reported_again() {
+        let place = Place::new();
+        place.crash(truncated);
+        fs::remove_file(&place.file).unwrap();
+        let found = place.only();
+        let (backup, mode) = (found.backup().to_owned(), crate::SaveMode::CreateNew);
+        crate::save_replacing(&place.file, "again", TextEncoding::Utf8, mode, None).unwrap();
         assert!(!found.is_current());
         drop(found);
         assert!(cut_saves(&place.backups).is_empty());

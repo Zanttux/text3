@@ -578,7 +578,7 @@ pub fn save_replacing(
     // The user's whole text is on the disk: an earlier save that could not be
     // undone matters no more. Not so for `Expect`, whose text may have been
     // read from the damaged file.
-    if matches!(mode, SaveMode::Overwrite) {
+    if !matches!(mode, SaveMode::Expect(_)) {
         cut::saved(&target);
     }
     Ok(Written {
