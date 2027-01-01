@@ -621,7 +621,10 @@ impl Shell {
                 }
             }
         }
-        let delete_ready = matches!(dialog, Dialog::CutSave) && self.cut_delete_ready(ctx);
+        if matches!(dialog, Dialog::CutSave) {
+            self.cut_shown();
+        }
+        let guard_over = self.cut_guard_over(ctx, &dialog);
         let extension = match dialog {
             Dialog::CutSave => cut,
             Dialog::ConfirmExtension => self.extension_confirmation(),
@@ -790,7 +793,10 @@ impl Shell {
                 Dialog::Conflict => (
                     vec![
                         b(self.t("button-save-as", &[]), Role::Primary),
-                        b(self.t("button-overwrite", &[]), Role::Destructive),
+                        Button {
+                            disabled: !guard_over,
+                            ..b(self.t("button-overwrite", &[]), Role::Destructive)
+                        },
                         cancel(),
                     ],
                     vec![
@@ -843,7 +849,7 @@ impl Shell {
                 ),
                 Dialog::CutSave => {
                     let delete = Button {
-                        disabled: !delete_ready,
+                        disabled: !guard_over,
                         ..b(self.t("save-cut-delete", &[]), Role::Destructive)
                     };
                     let mut row = vec![
@@ -998,6 +1004,7 @@ impl Shell {
         });
         if close {
             self.dialog = None;
+            self.cut_closed();
             // One that follows at once starts afresh too: its default button
             // focused, its text at the top.
             ctx.data_mut(|d| d.remove::<bool>(focus_key));

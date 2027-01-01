@@ -7,7 +7,7 @@ use std::sync::mpsc::{Receiver, TryRecvError, channel};
 use std::time::{Duration, SystemTime, UNIX_EPOCH};
 
 use text3_app::cutsave;
-use text3_io::{CutSave, CutState, Fingerprint, cut_saves};
+use text3_io::{CutReport, CutSave, CutState, Fingerprint, cut_saves};
 
 use super::extension_install::Confirmation;
 use super::*;
@@ -16,9 +16,10 @@ use super::*;
 /// text.
 const MAX_OLD: usize = text3_io::recovery::MAX_TEXT;
 
-/// How long the dialog must be left alone, in seconds, before Delete Old Text
-/// works: a double click or typing aimed elsewhere does not reach it.
-const DELETE_AFTER: f64 = 0.7;
+/// How long a dialog that came up by itself must be left alone, in seconds,
+/// before its button that loses something works: a double click or typing
+/// aimed elsewhere does not reach it.
+const GUARD_FOR: f64 = 0.7;
 
 /// How long the notice about a restored tab's changed file waits for the
 /// look, in seconds.
@@ -60,7 +61,25 @@ struct Cut {
     found: Stamp,
 }
 
-/// Since when the dialog has been left alone, until Delete Old Text works.
+/// A reported save and a tab holding the newer text for its file, whose save
+/// ends the report.
+struct Heir {
+    tab: TabId,
+    path: PathBuf,
+    report: CutReport,
+    /// The dialog about it has been shown.
+    shown: bool,
+}
+
+/// Whether both name the same file.
+fn same_file(a: &Path, b: &Path) -> bool {
+    match (a.canonicalize(), b.canonicalize()) {
+        (Ok(a), Ok(b)) => a == b,
+        _ => a == b,
+    }
+}
+
+/// Since when the dialog has been left alone, until its button works.
 struct Wait {
     since: f64,
     over: bool,
@@ -89,6 +108,9 @@ pub(super) struct CutSaves {
     cut: Vec<Cut>,
     /// For the dialog shown now.
     wait: Option<Wait>,
+    /// The conflict dialog came up by itself, not from a save.
+    late: bool,
+    heirs: Vec<Heir>,
     #[cfg(test)]
     pub(super) look: Option<Look>,
 }
@@ -111,6 +133,17 @@ impl Shell {
     /// leaves earlier runs alone.
     fn cut_folder(&self) -> Option<PathBuf> {
         self.ws.save_backups().filter(|_| !self.terminal.waited_for)
+    }
+
+    /// The dialog is over.
+    pub(super) fn cut_closed(&mut self) {
+        self.cut.late = false;
+    }
+
+    /// The user's own save raised the conflict dialog.
+    pub(super) fn cut_own_conflict(&mut self) {
+        self.cut.late = false;
+        self.cut_wording_check();
     }
 
     /// Whether a restored tab's notice waits for the look.
@@ -180,6 +213,7 @@ impl Shell {
                 Ok(found) => {
                     self.cut.queue = found.into();
                     self.cut.scan = None;
+                    self.find_heirs();
                     self.tell_held();
                 }
                 Err(TryRecvError::Disconnected) => {
@@ -197,14 +231,9 @@ impl Shell {
         if busy {
             return;
         }
-        // Saved over meanwhile: nothing to ask.
-        self.cut.queue.retain(|a| a.save.is_current());
         if !self.cut.queue.is_empty() {
             self.dialog = Some(Dialog::CutSave);
-            // Each one starts afresh: its default button focused, Delete
-            // waiting.
-            self.cut.wait = None;
-            ctx.data_mut(|d| d.remove::<bool>(super::dialogs::focus_key()));
+            self.start_afresh(ctx);
             ctx.request_repaint();
         } else if let Some(differs) = self.cut.conflict.take()
             && self.still_as_restored(&differs)
@@ -213,7 +242,63 @@ impl Shell {
             self.ws.activate(i);
             self.cut_wording_check();
             self.dialog = Some(Dialog::Conflict);
+            self.cut.late = true;
+            self.start_afresh(ctx);
             ctx.request_repaint();
+        }
+    }
+
+    /// A dialog that came up by itself: its default button focused, the
+    /// guarded one waiting.
+    fn start_afresh(&mut self, ctx: &egui::Context) {
+        self.cut.wait = None;
+        ctx.data_mut(|d| d.remove::<bool>(super::dialogs::focus_key()));
+    }
+
+    /// For each reported save, the tabs brought back with newer text for its
+    /// file.
+    fn find_heirs(&mut self) {
+        for asked in &self.cut.queue {
+            let path = &asked.save.path;
+            let tabs = self.ws.tabs().iter().filter(|t| {
+                t.editor.holds_recovered_text()
+                    && t.editor.file().is_some_and(|f| same_file(&f.path, path))
+            });
+            self.cut.heirs.extend(tabs.map(|t| Heir {
+                tab: t.id,
+                path: path.clone(),
+                report: asked.save.report(),
+                shown: false,
+            }));
+        }
+    }
+
+    /// Tab `i` was saved: if it holds the newer text for a file whose save cut
+    /// short has been asked about, and that file is where it went, the report
+    /// is over. The copy stays.
+    pub(super) fn cut_saved(&mut self, i: usize) {
+        let tab = &self.ws.tabs()[i];
+        let Some(file) = tab.editor.file() else {
+            return;
+        };
+        if !tab.editor.holds_recovered_text() {
+            return;
+        }
+        let over: Vec<CutReport> = self
+            .cut
+            .heirs
+            .iter()
+            .filter(|h| h.tab == tab.id && h.shown && same_file(&h.path, &file.path))
+            .map(|h| h.report.clone())
+            .collect();
+        for report in over {
+            // Not asked again, and its lock let go.
+            self.cut.queue.retain(|a| a.save.report() != report);
+            self.cut.heirs.retain(|h| h.report != report);
+            if let Err(e) = report.end() {
+                // Another instance asks about it: it is told of again.
+                eprintln!("text3: a save cut short is still recorded: {e}");
+            }
         }
     }
 
@@ -317,10 +402,26 @@ impl Shell {
         }
     }
 
-    /// Call every frame the dialog is shown: whether Delete Old Text works
-    /// yet. A key or a click before then starts the wait again.
-    pub(super) fn cut_delete_ready(&mut self, ctx: &egui::Context) -> bool {
+    /// Call every frame the dialog about a cut save is shown.
+    pub(super) fn cut_shown(&mut self) {
+        let Some(report) = self.cut.queue.front().map(|a| a.save.report()) else {
+            return;
+        };
+        for heir in &mut self.cut.heirs {
+            heir.shown |= heir.report == report;
+        }
+    }
+
+    /// Whether the guarded button of the dialog shown works: at once in one
+    /// the user's own save raised. Call every frame it is shown. A key or a
+    /// click before then starts the wait again.
+    pub(super) fn cut_guard_over(&mut self, ctx: &egui::Context, dialog: &Dialog) -> bool {
         use egui::Event;
+        match dialog {
+            Dialog::CutSave => {}
+            Dialog::Conflict if self.cut.late => {}
+            _ => return true,
+        }
         // As they came in: shortcuts and buttons consume the others.
         let (now, pressed) = ctx.input(|i| {
             let press = |e: &Event| {
@@ -344,7 +445,7 @@ impl Shell {
             if pressed {
                 wait.since = now;
             }
-            let left = DELETE_AFTER - (now - wait.since);
+            let left = GUARD_FOR - (now - wait.since);
             if left > 0.0 {
                 ctx.request_repaint_after(Duration::from_secs_f64(left));
             } else {

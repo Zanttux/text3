@@ -398,6 +398,10 @@ pub struct Editor {
     backups: Option<PathBuf>,
     /// What a buffer without a file is called, when not "Untitled".
     untitled_name: Option<String>,
+    /// The undo depth at which text brought back from an earlier run was put
+    /// over a file that is not what it was based on; `None` once the buffer
+    /// is given something else.
+    recovered: Option<usize>,
 }
 
 /// One view's Vim layer (#959): the key machine, and in Visual mode what it
@@ -494,6 +498,7 @@ impl Editor {
             saved_bytes: None,
             backups: None,
             untitled_name: None,
+            recovered: None,
             closers: Default::default(),
         }
     }
@@ -554,12 +559,22 @@ impl Editor {
             ed.execute(Command::SelectAll);
             ed.execute(Command::Insert(snapshot.text.clone()));
             ed.newline = preferred_newline(&snapshot.text);
+            if snapshot.path.is_some() && state != Restored::Applied {
+                ed.recovered = Some(ed.doc.undo_mark());
+            }
         }
         ed.execute(Command::PlaceCaret {
             at: 0,
             extend: false,
         });
         (ed, state)
+    }
+
+    /// The text is still, if edited on, the one brought back from an earlier
+    /// run for a file that had since changed or gone: after a save cut short,
+    /// the user's newer text (#1245).
+    pub fn holds_recovered_text(&self) -> bool {
+        self.recovered.is_some()
     }
 
     /// The file was not found on disk when this buffer was restored (and
@@ -646,6 +661,7 @@ impl Editor {
         let base = self.recovery_base()?;
         self.missing = false;
         self.only_copy = false;
+        self.recovered = None;
         if reload.change.is_none() && reload.encoding == encoding {
             self.doc.mark_saved();
             self.held = None;
@@ -843,6 +859,7 @@ impl Editor {
             saved_bytes: None,
             backups: None,
             untitled_name: None,
+            recovered: None,
             closers: Default::default(),
             doc: Document::from_saved_rope(rope),
             sels: Selections::single(Selection::cursor(0)),
@@ -1315,6 +1332,9 @@ impl Editor {
                     self.doc.redo_carets()
                 };
                 self.follow_reloads();
+                // Undone past the recovered text: the file's is back.
+                let depth = self.doc.undo_mark();
+                self.recovered = self.recovered.filter(|at| depth >= *at);
                 // No carets: a reload of the encoding alone, text as it was.
                 if let Some(c) = carets.filter(|c| !c.is_empty()) {
                     let len = self.doc.len_chars();

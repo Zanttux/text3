@@ -139,7 +139,12 @@ against these before it is built.
    Delete Old Text (the only thing that removes the copy; it
    works once the dialog has been left alone for 0.7 s, so a double click
    or typing aimed elsewhere does not reach it). A restored tab's "changed
-   on disk" notice waits for that look, at most 5 s.
+   on disk" notice waits for that look, at most 5 s; coming up by itself
+   then, its Overwrite waits the same 0.7 s (not in the dialog the user's
+   own Save raises). An ordinary save does not end the report: Delete Old
+   Text does, and so does saving, after the dialog was shown, the restored
+   tab that holds the newer unsaved text to that same file (not once that
+   tab has taken the file's text again).
 8. **States.** Every list or panel has a localized empty state saying what
    fills it; progress for anything over about 300 ms; errors give the
    cause, what was kept and the next step.

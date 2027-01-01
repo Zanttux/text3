@@ -548,11 +548,16 @@ fn one_dialog_at_a_time_newest_first_after_other_dialogs() {
 /// A workspace that restored unsaved text for `file`, whose disk state is
 /// not the one the text was based on.
 fn restored(place: &Place, file: &Path) -> H {
+    restored_on(place, file, Fingerprint::from_parts(1, None, 2))
+}
+
+/// As [`restored`], the text being based on `base`.
+fn restored_on(place: &Place, file: &Path, base: Fingerprint) -> H {
     let snapshot = Snapshot {
         path: Some(file.to_owned()),
         encoding: TextEncoding::Utf8,
         text: "my newer text\n".into(),
-        base: Some(Fingerprint::from_parts(1, None, 2)),
+        base: Some(base),
     };
     place.store.write("earlier", &snapshot).unwrap();
     let snapshots = place
@@ -751,35 +756,167 @@ fn a_file_rewritten_since_the_look_is_told_of_as_before() {
     assert!(status.contains("changed on disk"), "{status}");
 }
 
+/// The two dialogs of a restored tab answered with Later: the report was
+/// shown, and the tab holds the newer text.
+fn shown_and_put_off(h: &mut H) {
+    h.settle();
+    assert!(h.cut_open());
+    h.press(Key::Escape, Modifiers::NONE);
+    h.press(Key::Escape, Modifiers::NONE);
+    assert!(h.shell.dialog.is_none());
+}
+
+/// Save the active tab over whatever its file holds.
+fn overwrite(h: &mut H) {
+    let outcome = h.shell.editor_mut().save_overwrite();
+    assert!(h.shell.handle_save(outcome));
+}
+
 #[test]
-fn an_overwritten_file_is_not_reported_at_the_next_start() {
+fn the_restored_tabs_overwrite_ends_the_report() {
     let place = Place::new();
     let left = place.cut("a.txt", 1, Some(HALF));
     let mut h = restored(&place, &left.file);
     h.settle();
     h.press(Key::Escape, Modifiers::NONE);
-    h.press(Key::Escape, Modifiers::NONE);
-    assert!(matches!(
-        h.shell.editor_mut().save_overwrite(),
-        SaveOutcome::Saved
-    ));
+    assert!(matches!(h.shell.dialog, Some(Dialog::Conflict)));
+    assert!(left.record.exists());
+    h.wait(1.0);
+    h.click("Overwrite");
+    assert_eq!(std::fs::read(&left.file).unwrap(), b"my newer text\n");
     assert!(!left.record.exists());
     assert_eq!(std::fs::read(&left.backup).unwrap(), OLD);
 }
 
-/// A dialog whose save was overwritten while it waited is not shown.
 #[test]
-fn a_report_overwritten_while_waiting_is_dropped() {
+fn the_restored_tab_making_a_missing_file_anew_ends_the_report() {
+    let place = Place::new();
+    let left = place.cut("a.txt", 1, None);
+    let mut h = restored(&place, &left.file);
+    h.settle();
+    h.press(Key::Escape, Modifiers::NONE);
+    assert!(h.shell.dialog.is_none());
+    assert!(h.shell.save());
+    assert!(!left.record.exists());
+    assert_eq!(std::fs::read(&left.backup).unwrap(), OLD);
+}
+
+#[test]
+fn a_save_before_the_dialog_was_shown_keeps_the_report() {
+    let place = Place::new();
+    let left = place.cut("a.txt", 1, Some(HALF));
+    let mut h = restored(&place, &left.file);
+    h.shell.dialog = Some(Dialog::Error("something".into()));
+    h.settle();
+    overwrite(&mut h);
+    assert!(left.record.exists());
+    h.shell.dialog = None;
+    h.step(Vec::new());
+    h.step(Vec::new());
+    assert!(h.cut_open(), "still asked about");
+}
+
+#[test]
+fn another_tab_saved_under_the_name_keeps_the_report() {
+    let place = Place::new();
+    let left = place.cut("a.txt", 1, Some(HALF));
+    let mut h = restored(&place, &left.file);
+    shown_and_put_off(&mut h);
+    h.shell.ws.new_tab();
+    h.shell
+        .editor_mut()
+        .execute(Command::Insert("unrelated".into()));
+    assert!(h.shell.save_as_path(&left.file));
+    assert!(left.record.exists());
+}
+
+#[test]
+fn a_tab_opened_from_the_damaged_file_keeps_the_report() {
     let place = Place::new();
     let left = place.cut("a.txt", 1, Some(HALF));
     let mut h = place.shell();
-    h.shell.dialog = Some(Dialog::Error("something".into()));
     h.settle();
-    assert!(left.locked());
-    let mut other = text3_app::Editor::open(&left.file).unwrap();
-    assert!(matches!(other.save_overwrite(), SaveOutcome::Saved));
     h.press(Key::Escape, Modifiers::NONE);
-    assert!(h.shell.dialog.is_none());
+    h.shell.open(&left.file);
+    h.shell.editor_mut().execute(Command::Insert("x".into()));
+    assert!(h.shell.save());
+    assert!(left.record.exists());
+    overwrite(&mut h);
+    assert!(left.record.exists());
+}
+
+/// The same tab after a quit and a new start: its text is based on the
+/// damaged file, not on the one before the crash.
+#[test]
+fn unsaved_edits_of_the_damaged_file_brought_back_keep_the_report() {
+    let place = Place::new();
+    let left = place.cut("a.txt", 1, Some(HALF));
+    let base = text3_app::Editor::open(&left.file).unwrap().recovery_base();
+    let mut h = restored_on(&place, &left.file, base.unwrap());
+    h.settle();
+    h.press(Key::Escape, Modifiers::NONE);
+    assert!(h.shell.save());
+    assert!(left.record.exists());
+}
+
+/// Revert, or undoing the restored text away, leaves the tab with the damaged
+/// file's text.
+#[test]
+fn a_restored_tab_given_the_files_text_keeps_the_report() {
+    for undo in [false, true] {
+        let place = Place::new();
+        let left = place.cut("a.txt", 1, Some(HALF));
+        let mut h = restored(&place, &left.file);
+        shown_and_put_off(&mut h);
+        if undo {
+            h.shell.editor_mut().execute(Command::Undo);
+        } else {
+            h.shell.revert();
+        }
+        assert_eq!(h.shell.editor().document().text().as_bytes(), HALF);
+        h.shell.editor_mut().execute(Command::Insert("x".into()));
+        overwrite(&mut h);
+        assert!(left.record.exists(), "undo {undo}");
+    }
+}
+
+/// The conflict dialog that comes up by itself may meet typing meant for the
+/// document: Overwrite waits as Delete does.
+#[test]
+fn typing_does_not_overwrite_in_a_conflict_dialog_that_came_by_itself() {
+    let space = (Key::Space, Modifiers::NONE);
+    for cut in [true, false] {
+        let place = Place::new();
+        let file = if cut {
+            place.cut("a.txt", 1, Some(HALF)).file
+        } else {
+            let file = place.root.join("a.txt");
+            std::fs::write(&file, HALF).unwrap();
+            file
+        };
+        let mut h = restored(&place, &file);
+        h.settle();
+        if cut {
+            h.press(Key::Escape, Modifiers::NONE);
+        }
+        assert!(matches!(h.shell.dialog, Some(Dialog::Conflict)));
+        h.press(Key::Tab, Modifiers::SHIFT);
+        h.press(space.0, space.1);
+        assert_eq!(std::fs::read(&file).unwrap(), HALF, "cut {cut}");
+    }
+}
+
+#[test]
+fn overwrite_works_at_once_in_the_dialog_of_the_users_own_save() {
+    let place = Place::new();
+    let left = place.cut("a.txt", 1, Some(HALF));
+    let mut h = restored(&place, &left.file);
+    shown_and_put_off(&mut h);
+    h.shell.save();
+    h.step(Vec::new());
+    h.step(Vec::new());
+    h.click("Overwrite");
+    assert_eq!(std::fs::read(&left.file).unwrap(), b"my newer text\n");
 }
 
 /// A look that never ends, or dies, does not swallow the notice about a
@@ -808,7 +945,13 @@ fn a_look_that_does_not_answer_leaves_the_usual_notice() {
             assert!(h.next_frame_in() <= Duration::from_secs(5), "woken");
             h.wait(wait - 3.0);
         } else {
-            std::thread::sleep(Duration::from_millis(200));
+            // Until the dead thread's channel is found closed.
+            let end = Instant::now() + Duration::from_secs(60);
+            while h.shell.cut.scanning() && Instant::now() < end {
+                std::thread::sleep(Duration::from_millis(2));
+                h.step(Vec::new());
+            }
+            assert!(!h.shell.cut.scanning());
             h.wait(wait);
         }
         h.step(Vec::new());

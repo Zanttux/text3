@@ -50,6 +50,7 @@ impl Shell {
         match outcome {
             SaveOutcome::Saved => {
                 self.record_history(self.ws.active_index(), false);
+                self.cut_saved(self.ws.active_index());
                 // A commit may have happened since: read HEAD again.
                 self.changes.refresh();
                 let path = self.editor().file().map(|f| f.path.clone());
@@ -66,7 +67,7 @@ impl Shell {
             }
             SaveOutcome::NeedsPath => return self.save_as(),
             SaveOutcome::Conflict => {
-                self.cut_wording_check();
+                self.cut_own_conflict();
                 self.dialog = Some(Dialog::Conflict);
             }
             SaveOutcome::ReadOnly => self.dialog = Some(Dialog::ReadOnly),

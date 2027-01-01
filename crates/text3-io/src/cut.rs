@@ -24,8 +24,10 @@
 //! `<token>.text3-failed` once the old text could not be written back. A
 //! flush can then succeed though data was lost, so such a record is never
 //! removed by itself, whatever the file seems to hold. A later Overwrite of
-//! the file, or making it anew, by the same process removes it, and not the backup; so it does a
-//! record that [`cut_saves`] reported to that process. Should the
+//! the file by the same process removes it, and not the backup. No save ends
+//! a record that [`cut_saves`] reported: its caller does, with
+//! [`CutReport::end`], when it knows that the newer text the user had is
+//! saved over the file. Should the
 //! renaming fail, the process still remembers the save; a restart within the
 //! same boot, which may read the file from memory, is not covered, nor is an
 //! app killed while the old text is being written back after a sync error.
@@ -84,34 +86,21 @@ fn flush(path: &Path, _: &fs::File) -> io::Result<()> {
     fs::OpenOptions::new().write(true).open(path)?.sync_all()
 }
 
-/// A record that a later whole save of its file removes.
-struct Stale {
-    file: PathBuf,
-    record: PathBuf,
-    /// A save of this process that could not be undone, not only one that
-    /// [`cut_saves`] reported.
-    failed: bool,
-}
+/// The saves of this process that could not be undone: the file and the
+/// record of each.
+static UNRESTORED: Mutex<Vec<(PathBuf, PathBuf)>> = Mutex::new(Vec::new());
 
-/// The saves of this process that could not be undone, and those reported
-/// to it.
-static STALE: Mutex<Vec<Stale>> = Mutex::new(Vec::new());
-
-fn stale() -> std::sync::MutexGuard<'static, Vec<Stale>> {
-    STALE.lock().unwrap_or_else(PoisonError::into_inner)
-}
-
-/// `target` was saved whole, over whatever it held: the records of its earlier
-/// failed and reported saves go. Their backups stay.
+/// `target` was saved whole, over whatever it held: the records of its earlier failed saves go.
+/// Their backups stay.
 pub(crate) fn saved(target: &Path) {
-    let mut records = stale();
-    if records.is_empty() {
+    let mut failed = UNRESTORED.lock().unwrap_or_else(PoisonError::into_inner);
+    if failed.is_empty() {
         return;
     }
     let Ok(target) = std::path::absolute(target) else {
         return;
     };
-    records.retain(|s| s.file != target || remove_record(&s.record).is_err());
+    failed.retain(|(file, record)| *file != target || remove_record(record).is_err());
 }
 
 /// Remove a record. One that is not there is removed.
@@ -125,9 +114,10 @@ fn remove_record(record: &Path) -> io::Result<()> {
 /// Whether the save of `record` is one this process could not undo. The
 /// names are compared, as each has a token of its own.
 fn unrestored(record: &Path) -> bool {
-    stale()
+    let failed = UNRESTORED.lock().unwrap_or_else(PoisonError::into_inner);
+    failed
         .iter()
-        .any(|s| s.failed && s.record.file_stem() == record.file_stem())
+        .any(|(_, r)| r.file_stem() == record.file_stem())
 }
 
 /// What is wrong with the file of a save that did not finish.
@@ -184,10 +174,10 @@ impl CutSave {
         }
     }
 
-    /// The record is still there: no later save or deletion has made this
-    /// report outdated.
-    pub fn is_current(&self) -> bool {
-        self.record.exists()
+    pub fn report(&self) -> CutReport {
+        CutReport {
+            record: self.record.clone(),
+        }
     }
 
     /// Where the copy of the old text is.
@@ -204,6 +194,39 @@ impl CutSave {
     /// the save is told of again unless its record was already removed.
     pub fn delete(self) -> io::Result<()> {
         discard(&self.record, &self.backup, self.old)
+    }
+}
+
+/// A reported save, to end also after its [`CutSave`] is dropped.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct CutReport {
+    record: PathBuf,
+}
+
+impl CutReport {
+    /// The newer text the user had is saved over the file: remove the record,
+    /// so that the save is not told of again. The backup stays. A record that
+    /// is not there is removed.
+    ///
+    /// # Errors
+    ///
+    /// When it cannot be removed, and with [`io::ErrorKind::WouldBlock`] while
+    /// it is held: by a [`CutSave`], here or in another instance.
+    pub fn end(&self) -> io::Result<()> {
+        let open = open_plain(&self.record, true).and_then(|(file, _)| {
+            file.try_lock()?;
+            same_file(&self.record, &file)?;
+            Ok(file)
+        });
+        // Held until the record is gone.
+        let _lock = match open {
+            Ok(file) => file,
+            Err(e) if e.kind() == io::ErrorKind::NotFound => return Ok(()),
+            Err(e) => return Err(e),
+        };
+        remove_record(&self.record)?;
+        sync_dir(folder_of(&self.record));
+        Ok(())
     }
 }
 
@@ -494,11 +517,10 @@ impl Record {
             Err(_) => self.path,
         };
         sync_dir(folder_of(&path));
-        stale().push(Stale {
-            file: self.target,
-            record: path,
-            failed: true,
-        });
+        UNRESTORED
+            .lock()
+            .unwrap_or_else(PoisonError::into_inner)
+            .push((self.target, path));
     }
 }
 
@@ -607,11 +629,6 @@ fn cut_saves_with(backups: &Path, flush: Flush) -> Vec<CutSave> {
         .filter_map(|record| examine(&backups, record, flush))
         .collect();
     found.sort_by(|a, b| b.saved.cmp(&a.saved).then_with(|| a.path.cmp(&b.path)));
-    stale().extend(found.iter().map(|save| Stale {
-        file: save.path.clone(),
-        record: save.record.clone(),
-        failed: false,
-    }));
     found
 }
 
@@ -998,41 +1015,29 @@ mod tests {
         assert_eq!(place.only().read_old().unwrap(), OLD);
     }
 
-    /// A reported save whose file the user then overwrites whole is not
-    /// reported again; the old text stays. A save that expected the damaged
-    /// file may hold text read from it, so the record stays then.
+    /// A reported save is ended by the caller alone, also once the report
+    /// itself is dropped; no save does it. The old text stays.
     #[test]
-    fn an_overwrite_after_the_report_removes_the_record_only() {
+    fn a_report_ends_only_when_the_caller_says_so() {
         let place = Place::new();
         place.crash(truncated);
         let found = place.only();
-        assert!(found.is_current());
-        let backup = found.backup().to_owned();
+        let (report, backup) = (found.report(), found.backup().to_owned());
+        assert_eq!(report.end().unwrap_err().kind(), io::ErrorKind::WouldBlock);
+        drop(found);
         let save = |mode| {
             crate::save_replacing(&place.file, "whole again", TextEncoding::Utf8, mode, None)
                 .unwrap()
         };
-        let damaged = crate::load(&place.file).unwrap().fingerprint;
-        save(crate::SaveMode::Expect(&damaged));
-        assert!(found.is_current());
         save(crate::SaveMode::Overwrite);
-        assert!(!found.is_current());
-        drop(found);
-        assert!(cut_saves(&place.backups).is_empty());
-        assert_eq!(fs::read(backup).unwrap(), OLD);
-    }
-
-    /// The file was gone and is made anew from the text the user has.
-    #[test]
-    fn a_missing_file_saved_again_is_not_reported_again() {
-        let place = Place::new();
-        place.crash(truncated);
         fs::remove_file(&place.file).unwrap();
-        let found = place.only();
-        let (backup, mode) = (found.backup().to_owned(), crate::SaveMode::CreateNew);
-        crate::save_replacing(&place.file, "again", TextEncoding::Utf8, mode, None).unwrap();
-        assert!(!found.is_current());
-        drop(found);
+        save(crate::SaveMode::CreateNew);
+        // Someone else asks about it meanwhile.
+        let held = place.only();
+        assert!(report.end().is_err());
+        drop(held);
+        report.end().unwrap();
+        report.end().unwrap();
         assert!(cut_saves(&place.backups).is_empty());
         assert_eq!(fs::read(backup).unwrap(), OLD);
     }
