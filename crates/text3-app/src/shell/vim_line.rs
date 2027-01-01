@@ -127,16 +127,19 @@ impl Shell {
             .show(ui, |ui| {
                 ui.horizontal(|ui| {
                     ui.label(egui::RichText::new(glyph).monospace());
+                    let id = ui.make_persistent_id("text3-vim-prompt");
+                    // Before the field reads this frame's events: they may
+                    // already hold what was typed after `/` (#1267).
+                    if std::mem::take(&mut prompt.focus) {
+                        ui.memory_mut(|m| m.request_focus(id));
+                    }
                     let field = egui::TextEdit::singleline(&mut prompt.text)
-                        .id_salt("text3-vim-prompt")
+                        .id(id)
                         .font(egui::TextStyle::Monospace)
                         .frame(egui::Frame::NONE)
                         .desired_width(crate::barwidgets::field_width(ui));
                     let r = ui.add(field);
                     crate::barwidgets::name_field(ui, &r, &name);
-                    if std::mem::take(&mut prompt.focus) {
-                        r.request_focus();
-                    }
                     edited = r.changed();
                     let (enter, esc) = ui.input(|i| {
                         (

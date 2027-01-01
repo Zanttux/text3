@@ -610,7 +610,8 @@ def linux_deb(ver, arch, dist, notices):
             f"Depends: {depends}\n"
             # Print… and Export as PDF… load GTK 3 when used (#538);
             # rfd uses zenity when the portal file chooser fails (#1237).
-            "Recommends: libgtk-3-0t64 | libgtk-3-0, xdg-desktop-portal-gtk, zenity\n"
+            # Links, Show in Folder and default apps run xdg-utils (#1215).
+            "Recommends: libgtk-3-0t64 | libgtk-3-0, xdg-desktop-portal-gtk, zenity, xdg-utils\n"
             "Section: editors\n"
             # Installing text3 replaces the earlier versions' package.
             "Conflicts: sanain\n"
