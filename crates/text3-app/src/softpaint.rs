@@ -223,8 +223,9 @@ impl SoftPaint {
         self.conn.flush().map_err(text)
     }
 
-    /// The parts of `window` the server has uncovered since last asked.
-    fn uncovered(&self, window: u32) -> Result<Vec<PxRect>, String> {
+    /// Wait until the server has read what was sent, and note the parts of
+    /// the windows it has uncovered since last asked.
+    fn settle(&mut self) -> Result<(), String> {
         // What winit has been told of has reached this connection too once
         // the server answers; it also bounds what is on its way.
         self.conn
@@ -232,16 +233,23 @@ impl SoftPaint {
             .map_err(text)?
             .reply()
             .map_err(text)?;
-        let mut out = Vec::new();
         while let Some(event) = self.conn.poll_for_event().map_err(text)? {
-            if let Event::Expose(e) = event
-                && e.window == window
-            {
+            if let Event::Expose(e) = event {
                 let (x, y) = (u32::from(e.x), u32::from(e.y));
-                out.push([x, y, x + u32::from(e.width), y + u32::from(e.height)]);
+                let part = [x, y, x + u32::from(e.width), y + u32::from(e.height)];
+                uncovered(&mut self.views, e.window, part);
             }
         }
-        Ok(out)
+        Ok(())
+    }
+}
+
+/// Part of a window lost its picture: send it again with the window's next
+/// frame, which winit asks for too.
+fn uncovered(views: &mut HashMap<ViewportId, View>, window: u32, part: PxRect) {
+    let shown_there = |v: &&mut View| v.window.as_ref().is_some_and(|w| w.id == window);
+    if let Some(view) = views.values_mut().find(shown_there) {
+        view.unsent.push(part);
     }
 }
 
@@ -367,15 +375,18 @@ impl soft::Painter for SoftPaint {
         }
         self.send(viewport)?;
         // After the frame is on its way, not before: asking waits for the
-        // server.
-        let uncovered = self.uncovered(id)?;
-        if uncovered.is_empty() {
-            return Ok(());
+        // server. What it uncovered is sent again, and read too before the
+        // next frame is drawn over it.
+        self.settle()?;
+        while self
+            .views
+            .get(&viewport)
+            .is_some_and(|v| !v.unsent.is_empty())
+        {
+            self.send(viewport)?;
+            self.settle()?;
         }
-        if let Some(view) = self.views.get_mut(&viewport) {
-            view.unsent = uncovered;
-        }
-        self.send(viewport)
+        Ok(())
     }
 
     fn retain(&mut self, open: &dyn Fn(ViewportId) -> bool) {
@@ -416,6 +427,27 @@ mod tests {
         let blue: Vec<u8> = sent.iter().step_by(4).copied().collect();
         assert_eq!(blue, [5, 6, 9, 10]);
         assert_eq!(sent[..4], [5, 0x0B, 0x0A, 0]);
+    }
+
+    #[test]
+    fn an_uncovered_part_waits_for_its_own_window() {
+        let other = ViewportId::from_hash_of("other");
+        let mut views = HashMap::new();
+        for (viewport, id) in [(ViewportId::ROOT, 7), (other, 8)] {
+            let view = View {
+                window: Some(Shown {
+                    id,
+                    depth: 24,
+                    gc: 0,
+                }),
+                ..View::default()
+            };
+            views.insert(viewport, view);
+        }
+        uncovered(&mut views, 8, [1, 2, 3, 4]);
+        uncovered(&mut views, 9, [5, 5, 6, 6]);
+        assert_eq!(views[&other].unsent, [[1, 2, 3, 4]]);
+        assert!(views[&ViewportId::ROOT].unsent.is_empty());
     }
 
     #[test]
