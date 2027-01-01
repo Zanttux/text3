@@ -155,7 +155,8 @@ against these before it is built.
    row, as in Sublime Text, so its targets are exactly the 24 px minimum.
 10. **Platform and verification.** macOS: native menu bar, Settings… on
     Cmd+,. Windows and Linux: in-window menus. Follow the system's
-    light, dark and high-contrast settings. Jumps (Find, Go to line,
+    light, dark and high-contrast settings; on Linux as the settings
+    portal reports them (#1239, see THEMES.md). Jumps (Find, Go to line,
     Ctrl/Cmd+End, a tab or list row brought into view) land at once
     (#520); only wheel and trackpad scrolling move smoothly, and
     progress spinners turn. Ctrl/Cmd with the wheel, and a pinch,
