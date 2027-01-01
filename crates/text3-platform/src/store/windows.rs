@@ -196,11 +196,19 @@ impl Shelf for Context {
         follow(call, purchased, done);
     }
 
-    fn fulfil(&self, store_id: &str, done: Done<Fulfilled>) {
+    fn fulfil(&self, store_id: &str, tracking: u128, done: Done<Fulfilled>) {
         let call = self.get().and_then(|c| {
-            c.ReportConsumableFulfillmentAsync(&HSTRING::from(store_id), 1, GUID::new()?)
+            c.ReportConsumableFulfillmentAsync(
+                &HSTRING::from(store_id),
+                1,
+                GUID::from_u128(tracking),
+            )
         });
         follow(call, fulfilled, done);
+    }
+
+    fn tracking_id(&self) -> Option<u128> {
+        GUID::new().ok().map(|id| id.to_u128())
     }
 }
 
@@ -211,4 +219,30 @@ pub(super) fn connect(window: NativeWindow, events: Events) -> Option<Box<dyn St
         context: OnceLock::new(),
     };
     Some(Box::new(Addons::new(context, events)))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::store::Event;
+
+    /// A test run has no package identity, so the store is not asked; and
+    /// without a window there is nothing a dialog could belong to.
+    #[test]
+    fn outside_a_package_the_store_is_unreachable() {
+        assert_eq!(crate::package_family_name(), None);
+        let events: Arc<Mutex<Vec<Event>>> = Arc::default();
+        let sink = Arc::clone(&events);
+        let Some(mut store) = connect(
+            NativeWindow::default(),
+            Arc::new(move |e| sink.lock().unwrap_or_else(PoisonError::into_inner).push(e)),
+        ) else {
+            panic!("a store build connects");
+        };
+        store.ask_prices();
+        assert_eq!(
+            *events.lock().unwrap_or_else(PoisonError::into_inner),
+            [Event::Unreachable]
+        );
+    }
 }

@@ -11,7 +11,7 @@ enum Call {
     Products,
     Held,
     Request(String),
-    Fulfil(String),
+    Fulfil(String, u128),
 }
 
 #[derive(Default)]
@@ -22,6 +22,11 @@ struct Script {
     purchase: Option<Purchased>,
     /// Fulfilment reports do not get through.
     offline: bool,
+    /// Fulfilment reports are answered by [`Rig::answer_reports`].
+    slow: bool,
+    pending: Vec<Done<Fulfilled>>,
+    /// Tracking ids handed out.
+    ids: u128,
 }
 
 /// Answers each call at once, as an already completed operation does.
@@ -62,16 +67,25 @@ impl Shelf for Fake {
             done(answer);
         }
     }
-    fn fulfil(&self, store_id: &str, done: Done<Fulfilled>) {
+    fn fulfil(&self, store_id: &str, tracking: u128, done: Done<Fulfilled>) {
         let answer = {
             let mut s = self.script();
-            s.calls.push(Call::Fulfil(store_id.into()));
+            s.calls.push(Call::Fulfil(store_id.into(), tracking));
+            if s.slow {
+                s.pending.push(done);
+                return;
+            }
             Fulfilled {
                 succeeded: !s.offline,
                 error: 0,
             }
         };
         done(answer);
+    }
+    fn tracking_id(&self) -> Option<u128> {
+        let mut s = self.script();
+        s.ids += 1;
+        Some(s.ids)
     }
 }
 
@@ -139,6 +153,17 @@ impl Rig {
         (calls, events)
     }
 
+    fn answer_reports(&mut self, succeeded: bool) -> (Vec<Call>, Vec<Event>) {
+        let pending = std::mem::take(&mut self.shelf.script().pending);
+        for done in pending {
+            done(Fulfilled {
+                succeeded,
+                error: 0,
+            });
+        }
+        self.take()
+    }
+
     fn buy(&mut self, status: PurchaseStatus, error: i32) -> (Vec<Call>, Vec<Event>) {
         self.shelf.script().purchase = Some(Purchased { status, error });
         self.store.buy(Product::Small);
@@ -150,8 +175,16 @@ fn asked() -> Call {
     Call::Request(SMALL.into())
 }
 
-fn fulfil() -> Call {
-    Call::Fulfil(SMALL.into())
+/// A report of the small one with the `n`th tracking id of the run.
+fn fulfil(n: u128) -> Call {
+    Call::Fulfil(SMALL.into(), n)
+}
+
+fn held_small() -> Listing {
+    Listing {
+        items: vec![item("text3.support.small", SMALL, "")],
+        error: 0,
+    }
 }
 
 #[test]
@@ -186,15 +219,19 @@ fn one_product_or_an_error_is_unreachable() {
         items: vec![],
         error: 0x803F_6107_u32 as i32,
     };
-    for listing in [one, no_price, failed, Listing::default()] {
+    for (listing, ours) in [
+        (one, true),
+        (no_price, true),
+        (failed, false),
+        (Listing::default(), false),
+    ] {
         let mut rig = Rig::new();
         rig.shelf.script().products = listing.clone();
         rig.store.ask_prices();
-        assert_eq!(
-            rig.take(),
-            (vec![Call::Products], vec![Event::Unreachable]),
-            "{listing:?}"
-        );
+        // Unfinished ones are looked for when the store knows an add-on.
+        let mut calls = vec![Call::Products];
+        calls.extend(ours.then_some(Call::Held));
+        assert_eq!(rig.take(), (calls, vec![Event::Unreachable]), "{listing:?}");
         // Nothing to buy by, so no dialog.
         rig.store.buy(Product::Small);
         assert_eq!(
@@ -210,7 +247,10 @@ fn bought_is_thanked_and_reported_fulfilled() {
     let mut rig = Rig::ready();
     assert_eq!(
         rig.buy(PurchaseStatus::Succeeded, 0),
-        (vec![asked(), fulfil()], vec![Event::Bought(Product::Small)])
+        (
+            vec![asked(), fulfil(1)],
+            vec![Event::Bought(Product::Small)]
+        )
     );
 }
 
@@ -220,7 +260,10 @@ fn bought_is_thanked_also_when_the_report_does_not_get_through() {
     rig.shelf.script().offline = true;
     assert_eq!(
         rig.buy(PurchaseStatus::Succeeded, 0),
-        (vec![asked(), fulfil()], vec![Event::Bought(Product::Small)])
+        (
+            vec![asked(), fulfil(1)],
+            vec![Event::Bought(Product::Small)]
+        )
     );
 }
 
@@ -275,7 +318,7 @@ fn an_unfinished_purchase_is_finished_with_the_prices() {
     rig.store.ask_prices();
     assert_eq!(
         rig.take(),
-        (vec![Call::Products, Call::Held, fulfil()], vec![prices()])
+        (vec![Call::Products, Call::Held, fulfil(1)], vec![prices()])
     );
 }
 
@@ -284,7 +327,10 @@ fn already_bought_is_finished_and_thanked_without_a_second_charge() {
     let mut rig = Rig::ready();
     assert_eq!(
         rig.buy(PurchaseStatus::AlreadyPurchased, 0),
-        (vec![asked(), fulfil()], vec![Event::Bought(Product::Small)])
+        (
+            vec![asked(), fulfil(1)],
+            vec![Event::Bought(Product::Small)]
+        )
     );
 }
 
@@ -294,7 +340,10 @@ fn already_bought_that_cannot_be_finished_failed() {
     rig.shelf.script().offline = true;
     assert_eq!(
         rig.buy(PurchaseStatus::AlreadyPurchased, 0),
-        (vec![asked(), fulfil()], vec![Event::Failed(Product::Small)])
+        (
+            vec![asked(), fulfil(1)],
+            vec![Event::Failed(Product::Small)]
+        )
     );
 }
 
@@ -307,6 +356,85 @@ fn a_later_unreachable_keeps_what_was_found() {
     rig.take();
     assert_eq!(
         rig.buy(PurchaseStatus::Succeeded, 0),
-        (vec![asked(), fulfil()], vec![Event::Bought(Product::Small)])
+        (
+            vec![asked(), fulfil(1)],
+            vec![Event::Bought(Product::Small)]
+        )
     );
+}
+
+#[test]
+fn an_unfinished_purchase_is_finished_also_with_one_price() {
+    let mut rig = Rig::new();
+    rig.shelf.script().products.items = vec![item("text3.support.small", SMALL, "4,99 €")];
+    rig.shelf.script().held = held_small();
+    rig.store.ask_prices();
+    assert_eq!(
+        rig.take(),
+        (
+            vec![Call::Products, Call::Held, fulfil(1)],
+            vec![Event::Unreachable]
+        )
+    );
+}
+
+/// A press while the unfinished one is being reported: one report, and its
+/// end answers the press.
+#[test]
+fn a_press_during_the_report_shares_it() {
+    for (succeeded, event) in [
+        (true, Event::Bought(Product::Small)),
+        (false, Event::Failed(Product::Small)),
+    ] {
+        let mut rig = Rig::new();
+        rig.shelf.script().held = held_small();
+        rig.shelf.script().slow = true;
+        rig.store.ask_prices();
+        rig.take();
+        assert_eq!(
+            rig.buy(PurchaseStatus::AlreadyPurchased, 0),
+            (vec![asked()], vec![])
+        );
+        assert_eq!(rig.answer_reports(succeeded), (vec![], vec![event]));
+    }
+}
+
+/// A repeat, after a failure or after a success the press did not see, is
+/// the same report to the store.
+#[test]
+fn a_repeated_report_has_the_same_tracking_id() {
+    for offline in [true, false] {
+        let mut rig = Rig::new();
+        rig.shelf.script().held = held_small();
+        rig.shelf.script().offline = offline;
+        rig.store.ask_prices();
+        rig.take();
+        rig.shelf.script().offline = false;
+        assert_eq!(
+            rig.buy(PurchaseStatus::AlreadyPurchased, 0),
+            (
+                vec![asked(), fulfil(1)],
+                vec![Event::Bought(Product::Small)]
+            ),
+            "{offline}"
+        );
+    }
+}
+
+#[test]
+fn each_purchase_has_its_own_tracking_id() {
+    let mut rig = Rig::ready();
+    rig.shelf.script().slow = true;
+    for n in [1, 2] {
+        // The second is bought while the first report is unanswered: it is
+        // not taken for the first.
+        assert_eq!(
+            rig.buy(PurchaseStatus::Succeeded, 0),
+            (
+                vec![asked(), fulfil(n)],
+                vec![Event::Bought(Product::Small)]
+            )
+        );
+    }
+    assert_eq!(rig.answer_reports(true), (vec![], vec![]));
 }

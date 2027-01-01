@@ -8,7 +8,8 @@
 //! would not need that, but the Store submission API, which the release
 //! workflow uses, refuses an app that has them (docs/RELEASE.md).
 
-use std::sync::{Arc, Mutex, PoisonError};
+use std::collections::HashMap;
+use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
 
 use super::{Event, Events, Product, Store};
 
@@ -83,8 +84,11 @@ pub(crate) trait Shelf: Send + Sync + 'static {
     fn held(&self, done: Done<Listing>);
     /// Shows the purchase dialog: on the UI thread only.
     fn request(&self, store_id: &str, done: Done<Purchased>);
-    /// Report one unit fulfilled.
-    fn fulfil(&self, store_id: &str, done: Done<Fulfilled>);
+    /// Report one unit fulfilled. The store takes reports with one
+    /// `tracking` id for one and the same.
+    fn fulfil(&self, store_id: &str, tracking: u128, done: Done<Fulfilled>);
+    /// A new tracking id.
+    fn tracking_id(&self) -> Option<u128>;
 }
 
 /// What follows a purchase request's answer.
@@ -138,12 +142,67 @@ fn offer(listing: &Listing) -> (Vec<(Product, String)>, Event) {
 
 type Ids = Arc<Mutex<Vec<(Product, String)>>>;
 
+/// Who waits for a report's end; `None` while none is on its way.
+type Waiting = Arc<Mutex<Option<Vec<Done<bool>>>>>;
+
+/// The report of one purchase of an add-on.
+struct Report {
+    /// The same for every try.
+    tracking: u128,
+    waiting: Waiting,
+}
+
+/// By Store ID, for this run.
+type Reports = Arc<Mutex<HashMap<String, Report>>>;
+
+fn lock<T>(mutex: &Mutex<T>) -> MutexGuard<'_, T> {
+    mutex.lock().unwrap_or_else(PoisonError::into_inner)
+}
+
+/// Report `store_id` fulfilled and tell `then` whether it got through. While
+/// a report of the purchase is on its way no second one is made: `then`
+/// hears how that one ends.
+fn report<S: Shelf>(shelf: &Arc<S>, reports: &Reports, store_id: &str, then: Done<bool>) {
+    let (tracking, waiting) = {
+        let mut reports = lock(reports);
+        if !reports.contains_key(store_id) {
+            let Some(tracking) = shelf.tracking_id() else {
+                drop(reports);
+                return then(false);
+            };
+            let waiting = Waiting::default();
+            reports.insert(store_id.to_owned(), Report { tracking, waiting });
+        }
+        let report = &reports[store_id];
+        (report.tracking, Arc::clone(&report.waiting))
+    };
+    {
+        let mut waiting = lock(&waiting);
+        if let Some(others) = waiting.as_mut() {
+            return others.push(then);
+        }
+        *waiting = Some(vec![then]);
+    }
+    // No lock is held: the answer may come at once.
+    shelf.fulfil(
+        store_id,
+        tracking,
+        Box::new(move |answer| {
+            let waiting = lock(&waiting).take();
+            for then in waiting.into_iter().flatten() {
+                then(answer.succeeded);
+            }
+        }),
+    );
+}
+
 /// The store over a [`Shelf`]. Makes no call before it is asked to.
 pub(crate) struct Addons<S> {
     shelf: Arc<S>,
     events: Events,
     /// The Store IDs of the last answer with both products.
     ids: Ids,
+    reports: Reports,
 }
 
 impl<S> std::fmt::Debug for Addons<S> {
@@ -158,6 +217,7 @@ impl<S: Shelf> Addons<S> {
             shelf: Arc::new(shelf),
             events,
             ids: Ids::default(),
+            reports: Reports::default(),
         }
     }
 }
@@ -165,13 +225,13 @@ impl<S: Shelf> Addons<S> {
 /// Finish what an interrupted run or a lost connection left unfulfilled, so
 /// that it can be bought again. Silent: the purchase was made earlier, and
 /// its thanks was said then unless the app ended in between.
-fn finish_held<S: Shelf>(shelf: &Arc<S>) {
-    let next = Arc::clone(shelf);
+fn finish_held<S: Shelf>(shelf: &Arc<S>, reports: &Reports) {
+    let (next, reports) = (Arc::clone(shelf), Arc::clone(reports));
     shelf.held(Box::new(move |listing| {
         for item in listing.items {
             if product(&item.token).is_some() {
                 // One that fails is tried again the next time.
-                next.fulfil(&item.store_id, Box::new(|_| {}));
+                report(&next, &reports, &item.store_id, Box::new(|_| {}));
             }
         }
     }));
@@ -179,37 +239,40 @@ fn finish_held<S: Shelf>(shelf: &Arc<S>) {
 
 impl<S: Shelf> Store for Addons<S> {
     fn ask_prices(&mut self) {
-        let (shelf, events, ids) = (
+        let (shelf, events, ids, reports) = (
             Arc::clone(&self.shelf),
             Arc::clone(&self.events),
             Arc::clone(&self.ids),
+            Arc::clone(&self.reports),
         );
         self.shelf.products(Box::new(move |listing| {
             let (found, event) = offer(&listing);
-            let reached = !found.is_empty();
-            if reached {
-                *ids.lock().unwrap_or_else(PoisonError::into_inner) = found;
+            if !found.is_empty() {
+                *lock(&ids) = found;
             }
             events(event);
-            if reached {
-                finish_held(&shelf);
+            // Also when only one of the two is on sale.
+            if listing.items.iter().any(|l| product(&l.token).is_some()) {
+                finish_held(&shelf, &reports);
             }
         }));
     }
 
     fn buy(&mut self, product: Product) {
-        let id = {
-            let ids = self.ids.lock().unwrap_or_else(PoisonError::into_inner);
-            ids.iter()
-                .find(|(p, _)| *p == product)
-                .map(|(_, id)| id.clone())
-        };
+        let id = lock(&self.ids)
+            .iter()
+            .find(|(p, _)| *p == product)
+            .map(|(_, id)| id.clone());
         // The amounts are offered only after the prices, so this is there.
         let Some(id) = id else {
             (self.events)(Event::Failed(product));
             return;
         };
-        let (shelf, events) = (Arc::clone(&self.shelf), Arc::clone(&self.events));
+        let (shelf, events, reports) = (
+            Arc::clone(&self.shelf),
+            Arc::clone(&self.events),
+            Arc::clone(&self.reports),
+        );
         let bought = id.clone();
         self.shelf.request(
             &id,
@@ -219,12 +282,16 @@ impl<S: Shelf> Store for Addons<S> {
                     // The money has moved: thanks whether or not the report
                     // below gets through.
                     events(Event::Bought(product));
-                    shelf.fulfil(&bought, Box::new(|_| {}));
+                    // A new purchase, so a report of its own.
+                    lock(&reports).remove(&bought);
+                    report(&shelf, &reports, &bought, Box::new(|_| {}));
                 }
-                Next::Earlier(product) => shelf.fulfil(
+                Next::Earlier(product) => report(
+                    &shelf,
+                    &reports,
                     &bought,
-                    Box::new(move |answer| {
-                        events(if answer.succeeded {
+                    Box::new(move |succeeded| {
+                        events(if succeeded {
                             Event::Bought(product)
                         } else {
                             Event::Failed(product)
