@@ -124,8 +124,7 @@ impl Shell {
         }
     }
 
-    /// An operator's prompt is over once its operator could act somewhere
-    /// else than where it was typed: the caret or the text was changed by
+    /// An operator is given up once it could act somewhere else than where it was typed: the caret or the text was changed by
     /// other means, another pane has the focus, or the view gave the
     /// operator up. A plain prompt never is.
     fn vim_operator_lost(&mut self, prompt: &VimPrompt) -> bool {
@@ -139,21 +138,29 @@ impl Shell {
             || self.vim_search_count().is_none()
     }
 
-    /// Give that operator up. The caret goes back if only the prompt had
-    /// moved it; Find stays, as the user may have typed in it.
-    fn vim_drop_operator(&mut self, prompt: &VimPrompt, ctx: &egui::Context) {
+    /// Give that operator up. While the keyboard is in the prompt it stays
+    /// open as a plain search: what is still typed is a pattern, and in the
+    /// editor it would run as commands. Otherwise the prompt is over, and
+    /// the caret goes back if only the prompt had moved it; Find stays, as
+    /// the user may have typed in it. Returns whether the prompt stays.
+    fn vim_drop_operator(&mut self, prompt: &mut VimPrompt, ctx: &egui::Context) -> bool {
         self.vim_cancel_search(prompt.tab);
+        prompt.operator = None;
         let caret = self.editor().selections().primary();
-        if (caret.anchor, caret.head) == (prompt.at, prompt.at) {
-            let origin = prompt
-                .origin
-                .min(self.editor().document().rope().len_chars());
-            self.editor_mut().set_selection(origin, origin);
+        if (caret.anchor, caret.head) != (prompt.at, prompt.at) {
+            prompt.origin = caret.head;
         }
-        if ctx.memory(|m| m.focused()) == prompt.field {
-            self.focus_active();
-        }
+        let len = self.editor().document().rope().len_chars();
+        prompt.origin = prompt.origin.min(len);
         ctx.request_repaint();
+        if prompt.field.is_none() || ctx.memory(|m| m.focused()) == prompt.field {
+            return true;
+        }
+        if (caret.anchor, caret.head) == (prompt.at, prompt.at) {
+            self.editor_mut()
+                .set_selection(prompt.origin, prompt.origin);
+        }
+        false
     }
 
     /// The pending operator up to the `count`th match from `from` (#1269).
@@ -220,8 +227,7 @@ impl Shell {
             return;
         }
         let ctx = ui.ctx().clone();
-        if self.vim_operator_lost(&prompt) {
-            self.vim_drop_operator(&prompt, &ctx);
+        if self.vim_operator_lost(&prompt) && !self.vim_drop_operator(&mut prompt, &ctx) {
             return;
         }
         let search = matches!(prompt.kind, Prompt::Search { .. });

@@ -760,19 +760,21 @@ fn an_operator_searches_for_what_its_own_prompt_says() {
 }
 
 #[test]
-fn a_text_changed_under_the_prompt_drops_the_operator_and_goes_back() {
+fn a_text_changed_under_the_prompt_drops_the_operator_and_keeps_the_prompt() {
     let mut w = Win::with_text("one two three");
-    w.open_delete("two");
+    w.open_delete("t");
     let at = w.caret();
     // As a reload that keeps the caret would.
     w.shell.editor_mut().replace_range(13..13, "!");
     w.shell.editor_mut().set_selection(at, at);
     w.frame(Vec::new());
-    w.frame(Vec::new());
+    assert_eq!(w.pending(), "");
+    // The rest of the pattern is still a pattern: `o` opens no line.
+    w.keys("wo");
     w.enter();
     assert_eq!(w.content(), "one two three!");
-    assert_eq!(w.caret(), 0);
-    assert_eq!(w.pending(), "");
+    assert_eq!(w.caret(), 4, "a plain search now");
+    assert!(w.shell.vim_prompt.is_none());
 }
 
 impl Win {
