@@ -44,6 +44,8 @@
 //!   while the main thread starts (#554); [`warm_keyboard_layout`] has
 //!   the window library build its keyboard-layout table while the main
 //!   thread waits for that driver, not on the first frame.
+//! - Linux: [`appearance`] follows the desktop's light or dark and
+//!   contrast preference over the settings portal (#1239).
 //! - All systems: [`note_recent_documents`] adds files the user opened or saved
 //!   to the system's recent documents: the Dock menu (macOS), the Jump
 //!   List (Windows), `recently-used.xbel` (Linux) (#722);
@@ -52,6 +54,10 @@
 use std::path::PathBuf;
 use std::sync::Mutex;
 
+pub mod appearance;
+// The zbus side of `appearance`; built for tests everywhere.
+#[cfg(any(target_os = "linux", test))]
+mod appearance_bus;
 #[cfg(target_os = "macos")]
 mod drawables;
 mod free_memory;

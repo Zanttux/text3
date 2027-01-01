@@ -25,13 +25,23 @@ impl Shell {
 
     /// Which high-contrast palette "Match system" shows, if any (#246):
     /// Windows high contrast by its scheme's window colour; macOS
-    /// "Increase contrast" and GTK by the light or dark appearance.
+    /// "Increase contrast" and GTK by the light or dark appearance, which
+    /// on Linux is the portal's where it says (#1239).
     pub(super) fn system_high_contrast(&self, ctx: &egui::Context) -> Option<egui::Theme> {
-        if self.settings.theme != ThemeChoice::System || !self.os_high_contrast {
+        let seen = self.appearance.seen();
+        if self.settings.theme != ThemeChoice::System
+            || !(self.os_high_contrast || seen.high_contrast)
+        {
             return None;
         }
-        let light = text3_platform::high_contrast_is_light()
-            .unwrap_or(ctx.system_theme() != Some(egui::Theme::Dark));
+        let light = text3_platform::high_contrast_is_light().unwrap_or_else(|| {
+            match seen.dark {
+                Some(dark) => !dark,
+                // Asked for by the portal alone, without a scheme: dark,
+                // as without the portal's contrast.
+                None => self.os_high_contrast && ctx.system_theme() != Some(egui::Theme::Dark),
+            }
+        });
         Some(if light {
             egui::Theme::Light
         } else {
@@ -39,11 +49,34 @@ impl Shell {
         })
     }
 
+    /// What "Match system" draws instead of leaving it to egui, which is
+    /// told no system theme on Linux.
+    fn system_look(&self, ctx: &egui::Context) -> Option<SystemLook> {
+        if self.settings.theme != ThemeChoice::System {
+            return None;
+        }
+        if let Some(theme) = self.system_high_contrast(ctx) {
+            return Some(SystemLook {
+                theme,
+                high_contrast: true,
+            });
+        }
+        self.appearance.seen().dark.map(|dark| SystemLook {
+            theme: if dark {
+                egui::Theme::Dark
+            } else {
+                egui::Theme::Light
+            },
+            high_contrast: false,
+        })
+    }
+
     pub(crate) fn apply_theme(&mut self, ctx: &egui::Context) {
+        self.start_system_appearance(ctx);
         let Some(key) = self.theme_to_apply(ctx) else {
             return;
         };
-        let os_hc = key.2;
+        let system = key.2;
         if let Some(p) = self.chosen_palette() {
             theme::set_override(ctx, Some(p));
         } else {
@@ -53,9 +86,10 @@ impl Shell {
                 matches!(
                     self.settings.theme,
                     ThemeChoice::HighContrast | ThemeChoice::HighContrastLight
-                ) || os_hc.is_some(),
+                ) || system.is_some_and(|s| s.high_contrast),
             );
-            ctx.set_theme(match (self.settings.theme, os_hc) {
+            // The preference is also what the window's title bar gets.
+            ctx.set_theme(match (self.settings.theme, system.map(|s| s.theme)) {
                 (ThemeChoice::System, Some(egui::Theme::Dark)) => egui::ThemePreference::Dark,
                 (ThemeChoice::System, Some(egui::Theme::Light)) => egui::ThemePreference::Light,
                 (ThemeChoice::System, None) => egui::ThemePreference::System,
@@ -78,11 +112,10 @@ impl Shell {
     /// the first frame this reads the chosen user theme's file, not the
     /// themes folder (#501).
     pub(super) fn theme_to_apply(&mut self, ctx: &egui::Context) -> Option<ThemeKey> {
-        let os_hc = self.system_high_contrast(ctx);
         let key = (
             self.settings.theme,
             self.settings.color_theme.clone(),
-            os_hc,
+            self.system_look(ctx),
         );
         if self.applied_theme.as_ref() == Some(&key) {
             return None;

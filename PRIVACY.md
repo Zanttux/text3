@@ -47,6 +47,9 @@ USB and already-added printers working.
   or its changes are discarded.
 - **Session**: the list of open files and the window size and place
   (`session`), to reopen them on the next start.
+- **Desktop appearance** (Linux, with the Match system theme): the light
+  or dark and high contrast preference your desktop last reported
+  (`appearance`), so the next start is drawn right from the first frame.
 - **Local history**: when you save, a copy of the saved file; up to 50
   versions per file for 30 days, files over 10 MB skipped. Turn it off in
   Settings; File › Clear Local History deletes all copies.

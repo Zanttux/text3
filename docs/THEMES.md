@@ -21,6 +21,19 @@ contrast with the background (WCAG 2.2 AA) and syntax colours, comments
 and line numbers at least 3:1, and control edges at least 3:1; a test
 checks every bundled theme.
 
+## Match system on Linux
+
+Light or dark and high contrast come from the desktop's settings portal
+(`org.freedesktop.appearance`, `color-scheme` and `contrast`), followed
+while Text³ runs (#1239). `color-scheme` 1 is dark; 2, 0 and unknown
+values are light, as GNOME's Light style reports 0. `contrast` 1 is high
+contrast; `GTK_THEME` with `HighContrast` counts too. The first frame
+uses the values of the last session, kept in the `appearance` file beside
+the session. Without a session bus, a portal or the key, Text³ is dark.
+A slow or restarting portal changes nothing. There is no fallback through
+gsettings or desktop variables. Choosing another theme ignores both
+values.
+
 ## Your own themes
 
 Put `.theme` files in the `themes` folder inside Text³'s settings folder
