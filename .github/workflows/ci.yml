@@ -72,7 +72,9 @@ jobs:
         if: runner.os == 'Linux'
         run: |
           sudo apt-get install -y --no-install-recommends xdotool libxkbcommon-x11-0 libgl1 libegl1 libgl1-mesa-dri
-          TEXT3_REQUIRE_X11=1 xvfb-run -a cargo test -p text3-app --test terminate --locked -- --nocapture
+          # -noreset: by default Xvfb starts over when its last client leaves,
+          # and the test's second start then sometimes finds no display (#1215).
+          TEXT3_REQUIRE_X11=1 xvfb-run -a -s "-screen 0 1280x1024x24 -nolisten tcp -noreset" cargo test -p text3-app --test terminate --locked -- --nocapture
       # Each library crate also builds on its own, without Cargo features
       # unified in from other workspace members (#483), and is linted that
       # way with -D warnings (#658): code used only under a feature another
