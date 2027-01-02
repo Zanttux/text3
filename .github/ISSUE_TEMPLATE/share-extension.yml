@@ -5,7 +5,7 @@ labels: [enhancement, needs-triage]
 body:
   - type: markdown
     attributes:
-      value: Extensions are public. A maintainer checks each one before it is added, and removes it if you ask.
+      value: Extensions are public. A comment tells you within minutes if something must be corrected. A maintainer then looks at each one before it is added, and removes it if you ask.
   - type: input
     id: name
     attributes:

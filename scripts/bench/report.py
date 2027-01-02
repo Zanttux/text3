@@ -884,6 +884,17 @@ def readme_alt(e, plat):
     return f"{EDITOR_TITLES[plat]}. " + ". ".join(parts) + "."
 
 
+def all_values(e, plat, row):
+    """[(editor, median)] of one row, every editor that was measured."""
+    if not e:
+        return []
+    mem = "ws_mib" if plat == "windows" else "rss_mib"
+    _, wl, key, _ = next(r for r in SCORE_ROWS if r[0] == row)
+    vals = ((a, d.get("summary", {}).get(f"{key or mem}_median"))
+            for a, d in e["workloads"].get(wl, {}).items() if not is_variant(a))
+    return [(a, v) for a, v in vals if v is not None]
+
+
 def scoreboard_json(editors, mac, path):
     """The scoreboard as data (#739): the website renders it as a table,
     so the README image and the website always show the same results."""
@@ -908,10 +919,15 @@ def scoreboard_json(editors, mac, path):
                 cells[label] = {"rank": rank, "of": total, "value": fmt(v, unit),
                                 "other_word": "next" if rank == 1 else "best",
                                 "other": oname, "other_value": fmt(ov, unit),
-                                "reason": marks.get((n, label))}
+                                "reason": marks.get((n, label)),
+                                # For the website's comparison pages (#1309).
+                                "all": {a: readme_fmt(v, unit)
+                                        for a, v in all_values(e, plats[n], label)}}
         systems.append({"name": n, "editors": int(cols[n][1].split()[0]),
                         "machine": cols[n][1].split(" · ", 1)[1], "date": date,
-                        "version": version, "commit": commit, "cells": cells})
+                        "version": version, "commit": commit, "cells": cells,
+                        "versions": {x["app"]: x["version"] for x in e["editors"]
+                                     if not is_variant(x["app"])} if e else {}})
     data = {"rows": [r[0] for r in SCORE_ROWS], "systems": systems,
             "reasons": [{"system": n, "row": label, "text": why} for n, label, why in reasons],
             "page": "docs/PERFORMANCE.md"}

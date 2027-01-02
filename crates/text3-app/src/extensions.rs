@@ -1371,6 +1371,133 @@ mod tests {
         }
     }
 
+    /// The pictures of text3.app/extensions.html (#1325) show what the
+    /// packages really do: website/samples.json is made here from the files
+    /// of website/samples/<package>/ with the app's own colours and recipes.
+    /// After a change: `TEXT3_WRITE_SAMPLES=1 cargo test -p text3-app
+    /// --bin text3 the_website_samples`.
+    #[test]
+    fn the_website_samples_are_what_the_app_does() {
+        use text3_language::{Highlighter, Language, Style as S};
+        let root = Path::new(env!("CARGO_MANIFEST_DIR")).join("../..");
+        let read = |path: &Path| fs::read_to_string(path).unwrap().replace("\r\n", "\n");
+        // The samples are ASCII, so these are all that JSON escapes.
+        let json = |text: &str| {
+            assert!(text.is_ascii() && !text.contains(['\t', '\r']), "{text}");
+            let text = text.replace('\\', "\\\\").replace('"', "\\\"");
+            format!("\"{}\"", text.replace('\n', "\\n"))
+        };
+        let l = load(&root.join("examples/extensions"));
+        let langs: Vec<_> = l.languages.iter().map(|p| p.language.clone()).collect();
+        let mut out = Vec::new();
+        for p in l.packages.iter().filter(|p| p.counts[1] == 0) {
+            let id = &p.id;
+            let files: Vec<_> = fs::read_dir(root.join("website/samples").join(id))
+                .unwrap_or_else(|_| panic!("{id}: no sample"))
+                .map(|f| f.unwrap().path())
+                .filter(|f| !f.file_name().unwrap().to_str().unwrap().starts_with('.'))
+                .collect();
+            let [file] = &files[..] else {
+                panic!("{id}: one sample, not {files:?}")
+            };
+            let text = read(file);
+            assert!(text.lines().all(|l| l.len() <= 34), "{id}: a long line");
+            let name = file.file_name().unwrap().to_str().unwrap();
+            if p.counts[0] == 0 {
+                let stem = file.file_stem().unwrap().to_str().unwrap();
+                let recipe = root.join(format!(
+                    "examples/extensions/{id}/recipes/{stem}.t3recipe.json"
+                ));
+                let recipe = text3_tools::recipe::parse(&read(&recipe)).unwrap();
+                let before = [text.clone()];
+                let after =
+                    text3_tools::recipe::run(&recipe, &before, &|_| "\n", &|| false).unwrap();
+                assert_ne!(after, before, "{id}");
+                out.push(format!(
+                    "{}: {{\"recipe\": {}, \"before\": {}, \"after\": {}}}",
+                    json(id),
+                    json(&recipe.name),
+                    json(&text),
+                    json(&after[0])
+                ));
+                continue;
+            }
+            let lang = user::detect(&langs, Path::new(name)).expect(name).clone();
+            let own = |p: &&PackageLanguage| p.language.name() == lang.name();
+            assert_eq!(&l.languages.iter().find(own).unwrap().package, id);
+            let syntax = Highlighter::new()
+                .analyze(Language::User(lang.clone()), text.clone(), None, None)
+                .unwrap();
+            // Every byte's colour key, then the runs of one key in a line.
+            let mut keys = vec![""; text.len()];
+            for s in syntax.spans() {
+                let key = match s.style {
+                    S::Keyword => "keyword",
+                    S::String => "string",
+                    S::Escape => "escape",
+                    S::Comment => "comment",
+                    S::Number | S::Constant => "number",
+                    S::Function => "function",
+                    S::Type => "type",
+                    _ => "",
+                };
+                keys[s.range.clone()].fill(key);
+            }
+            let mut at = 0;
+            let mut lines = Vec::new();
+            for line in text.lines() {
+                let here = &keys[at..at + line.len()];
+                let mut runs = Vec::new();
+                let mut from = 0;
+                for run in here.chunk_by(|a, b| a == b) {
+                    let part = &line[from..from + run.len()];
+                    runs.push(format!("[{}, {}]", json(run[0]), json(part)));
+                    from += run.len();
+                }
+                lines.push(format!("  [{}]", runs.join(", ")));
+                at += line.len() + 1;
+            }
+            assert!(keys.iter().any(|k| !k.is_empty()), "{id}: no colours");
+            out.push(format!(
+                "{}: {{\"file\": {}, \"language\": {}, \"lines\": [\n{}\n]}}",
+                json(id),
+                json(name),
+                json(lang.name()),
+                lines.join(",\n")
+            ));
+        }
+        let made = format!("{{\n{}\n}}\n", out.join(",\n"));
+        let path = root.join("website/samples.json");
+        if std::env::var_os("TEXT3_WRITE_SAMPLES").is_some() {
+            fs::write(&path, &made).unwrap();
+        }
+        assert!(read(&path) == made, "stale: see how to write it above");
+
+        // The page draws them in the app's own light and dark colours.
+        let css = read(&root.join("website/style.css"));
+        for p in [&crate::theme::LIGHT, &crate::theme::DARK] {
+            let s = &p.syntax;
+            for (key, c) in [
+                ("canvas", p.canvas),
+                ("surface", p.surface),
+                ("text", p.text),
+                ("muted", p.muted),
+                ("border", p.border),
+                ("tab-accent", p.accent),
+                ("keyword", s.keyword),
+                ("string", s.string),
+                ("escape", s.escape),
+                ("comment", s.comment),
+                ("number", s.number),
+                ("function", s.function),
+                ("type", s.type_),
+            ] {
+                let rule = format!("--p-{key}: #{:02x}{:02x}{:02x};", c.r(), c.g(), c.b());
+                assert!(css.contains(&rule), "style.css: {rule}");
+            }
+        }
+    }
+
     /// The wiki's minimal package (#945) installs as written.
     #[test]
     fn the_wiki_example_is_a_valid_package() {

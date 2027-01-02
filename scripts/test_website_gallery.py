@@ -121,8 +121,8 @@ class Page(unittest.TestCase):
         # One script, ours; the page is whole without it (#1154).
         self.assertEqual(page.lower().count("<script"), 1)
         self.assertIn('<script src="gallery.js" defer></script>', page)
-        for other in (build.page(build.T["en"], "v1.2.3"), build.extensions_page(build.T["en"], [], {}, "v1.2.3")):
-            self.assertNotIn("<script", other.lower())
+        # The extensions page has its own (test_website_extensions.py).
+        self.assertNotIn("<script", build.page(build.T["en"], "v1.2.3").lower())
         self.assertNotRegex(page, r'(?:src|action)="(?:https?:)?//')
         self.assertNotIn("url(", page)
         self.assertIn('href="./#speed"', page)

@@ -1,0 +1,13 @@
+// Cards on the front page
+@use "shared/colours";
+
+$ink: #25302b;
+
+.card {
+  padding: 1.5rem;
+  border: 1px solid $ink;
+
+  &:hover {
+    color: lighten($ink, 20%);
+  }
+}

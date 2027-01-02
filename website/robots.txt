@@ -1,0 +1,4 @@
+User-agent: *
+Allow: /
+
+Sitemap: https://text3.app/sitemap.xml

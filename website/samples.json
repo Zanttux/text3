@@ -1,0 +1,57 @@
+{
+"api-and-cloud": {"file": "backup.tf", "language": "Terraform", "lines": [
+  [["comment", "# Where the backups go"]],
+  [["keyword", "variable"], ["", " "], ["string", "\"days\""], ["", " {"]],
+  [["", "  type    = "], ["type", "number"]],
+  [["", "  default = "], ["number", "30"]],
+  [["", "}"]],
+  [],
+  [["keyword", "resource"], ["", " "], ["string", "\"bucket\""], ["", " "], ["string", "\"backup\""], ["", " {"]],
+  [["", "  name = "], ["function", "lower"], ["", "("], ["string", "\"Backup-North\""], ["", ")"]],
+  [["", "  keep = var.days"]],
+  [["", "  logs = "], ["number", "true"]],
+  [["", "}"]]
+]},
+"list-tools": {"recipe": "Clean list", "before": "milk\nbread   \n\nmilk\ntea\n\nbread\napples\n", "after": "milk\nbread\ntea\napples\n"},
+"log-files": {"file": "report.log", "language": "Log", "lines": [
+  [["number", "08"], ["", ":"], ["number", "14"], ["", ":"], ["number", "02"], ["", " "], ["function", "INFO"], ["", "  ready on port "], ["number", "8080"]],
+  [["number", "08"], ["", ":"], ["number", "14"], ["", ":"], ["number", "03"], ["", " "], ["number", "DEBUG"], ["", " cache is "], ["number", "128"], ["", " MB"]],
+  [["number", "08"], ["", ":"], ["number", "15"], ["", ":"], ["number", "40"], ["", " "], ["type", "WARN"], ["", "  slow "], ["string", "\"sales.csv\""]],
+  [["number", "08"], ["", ":"], ["number", "15"], ["", ":"], ["number", "41"], ["", " "], ["keyword", "ERROR"], ["", " no room on "], ["string", "\"/data\""]],
+  [["number", "08"], ["", ":"], ["number", "15"], ["", ":"], ["number", "41"], ["", " "], ["function", "INFO"], ["", "  trying again in "], ["number", "5"], ["", " s"]],
+  [["number", "08"], ["", ":"], ["number", "15"], ["", ":"], ["number", "46"], ["", " "], ["function", "INFO"], ["", "  saved "], ["string", "\"sales.csv\""]],
+  [["number", "08"], ["", ":"], ["number", "20"], ["", ":"], ["number", "10"], ["", " "], ["number", "DEBUG"], ["", " cache is "], ["number", "131"], ["", " MB"]],
+  [["number", "08"], ["", ":"], ["number", "21"], ["", ":"], ["number", "55"], ["", " "], ["type", "WARN"], ["", "  "], ["number", "97"], ["", " % of "], ["string", "\"/data\""]],
+  [["number", "08"], ["", ":"], ["number", "22"], ["", ":"], ["number", "08"], ["", " "], ["keyword", "FATAL"], ["", " lost "], ["string", "\"/data\""]]
+]},
+"server-config": {"file": "nginx.conf", "language": "Nginx", "lines": [
+  [["comment", "# A small shop and its API"]],
+  [["keyword", "server"], ["", " {"]],
+  [["", "  "], ["function", "listen"], ["", " "], ["number", "443"], ["", " ssl;"]],
+  [["", "  "], ["function", "server_name"], ["", " shop.example;"]],
+  [["", "  "], ["function", "root"], ["", " /srv/shop;"]],
+  [["", "  "], ["function", "gzip"], ["", " "], ["number", "on"], ["", ";"]],
+  [["", "  "], ["function", "error_page"], ["", " "], ["number", "404"], ["", " /missing.html;"]],
+  [],
+  [["", "  "], ["keyword", "location"], ["", " /api/ {"]],
+  [["", "    "], ["function", "proxy_pass"], ["", " "], ["keyword", "http"], ["", "://app:"], ["number", "8080"], ["", ";"]],
+  [["", "    "], ["function", "add_header"], ["", " X-Shop "], ["string", "\"north\""], ["", ";"]],
+  [["", "  }"]],
+  [["", "}"]]
+]},
+"style-sheets": {"file": "card.scss", "language": "Sass", "lines": [
+  [["comment", "// Cards on the front page"]],
+  [["", "@"], ["keyword", "use"], ["", " "], ["string", "\"shared/colours\""], ["", ";"]],
+  [],
+  [["", "$ink: #"], ["number", "25302b"], ["", ";"]],
+  [],
+  [["", ".card {"]],
+  [["", "  "], ["type", "padding"], ["", ": "], ["number", "1.5rem"], ["", ";"]],
+  [["", "  "], ["type", "border"], ["", ": "], ["number", "1px"], ["", " solid $ink;"]],
+  [],
+  [["", "  &:hover {"]],
+  [["", "    "], ["type", "color"], ["", ": "], ["function", "lighten"], ["", "($ink, "], ["number", "20"], ["", "%);"]],
+  [["", "  }"]],
+  [["", "}"]]
+]}
+}
