@@ -58,6 +58,6 @@ pub use file::system_swap_would_widen;
 pub use file::{
     Fingerprint, LoadError, LoadInfo, Loaded, SaveError, SaveMode, Written, export, load, load_as,
     load_into, load_with_bytes, new_partial, open_loadable, read_file, read_settled,
-    replace_with_flushed, replacement_permissions, resolve_target, save, save_replacing,
-    write_atomic, write_linked, write_new,
+    remove_old_temporaries, replace_with_flushed, replacement_permissions, resolve_target, save,
+    save_replacing, write_atomic, write_linked, write_new,
 };

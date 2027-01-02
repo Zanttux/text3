@@ -349,6 +349,13 @@ impl Shell {
                     .collect();
                 wake.1 |= !found.is_empty();
                 let _ = tx.send(found);
+                drop(tx);
+                drop(wake);
+                // Nobody waits for this: what a crash left half written, of
+                // backups and, in the folder above, of snapshots (#1311).
+                for folder in folder.ancestors().take(2) {
+                    text3_io::remove_old_temporaries(folder);
+                }
             });
         match spawned {
             Ok(_) => {
