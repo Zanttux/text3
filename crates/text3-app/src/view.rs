@@ -6794,10 +6794,14 @@ mod tests {
         use text3_core::vim::Notice;
         let mut p = vim_probe("a");
         // Twice the text each time.
-        type_str(&mut p, "qaggyGPq99999@a");
+        type_str(&mut p, "qaggyGPq");
+        // A text of one line gets the line ending of the system.
+        let before = p.editor.document().text();
+        assert_eq!(before.lines().collect::<Vec<_>>(), ["a", "a"]);
+        type_str(&mut p, "99999@a");
         assert_eq!(p.view.vim_notice.take(), Some(Notice::Ended));
         type_str(&mut p, "u");
-        assert_eq!(p.editor.document().text(), "a\na");
+        assert_eq!(p.editor.document().text(), before);
     }
 
     #[test]
