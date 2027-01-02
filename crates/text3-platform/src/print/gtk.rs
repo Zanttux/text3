@@ -481,9 +481,17 @@ fn start() -> Option<&'static Api> {
     ok.then_some(api)
 }
 
-/// The Xlib error handler the window library installed, to put back
-/// after GTK installs its own. `None` when Xlib is not loaded (Wayland).
+/// The Xlib error handlers the window library and Text³ installed, to put
+/// back after GTK installs its own: the protocol errors' and the I/O
+/// errors', which keeps unsaved text when the X server ends (#1305). `None`
+/// when Xlib is not loaded (Wayland).
 struct XErrorHandler {
+    error: Handler,
+    io: Handler,
+}
+
+/// One of Xlib's process-wide handlers, as it was.
+struct Handler {
     set: unsafe extern "C" fn(Ptr) -> Ptr,
     previous: Ptr,
 }
@@ -494,37 +502,64 @@ extern "C" fn ignore_x_error(_display: Ptr, _event: Ptr) -> c_int {
     0
 }
 
+/// The same for I/O errors, after which Xlib ends the process anyway.
+extern "C" fn ignore_x_io_error(_display: Ptr) -> c_int {
+    0
+}
+
 impl XErrorHandler {
     fn current() -> Option<Self> {
         // SAFETY: RTLD_NOLOAD only returns a handle to a library that is
-        // already loaded; XSetErrorHandler takes and returns a handler
-        // function pointer. Reading the current one means installing
-        // another for a moment: a no-op handler, never the default one,
-        // so an X error on another thread meanwhile is ignored rather
-        // than ending the process.
+        // already loaded.
+        #[allow(unsafe_code)]
+        let lib =
+            unsafe { libc::dlopen(c"libX11.so.6".as_ptr(), libc::RTLD_NOW | libc::RTLD_NOLOAD) };
+        if lib.is_null() {
+            return None;
+        }
+        let quiet = ignore_x_error as extern "C" fn(Ptr, Ptr) -> c_int as Ptr;
+        let quiet_io = ignore_x_io_error as extern "C" fn(Ptr) -> c_int as Ptr;
+        // SAFETY: both are Xlib's setters of a handler, and each stand-in
+        // has the signature its handler has.
         #[allow(unsafe_code)]
         unsafe {
-            let lib = libc::dlopen(c"libX11.so.6".as_ptr(), libc::RTLD_NOW | libc::RTLD_NOLOAD);
-            if lib.is_null() {
-                return None;
-            }
-            let p = libc::dlsym(lib, c"XSetErrorHandler".as_ptr());
-            if p.is_null() {
-                return None;
-            }
-            let set = std::mem::transmute::<Ptr, unsafe extern "C" fn(Ptr) -> Ptr>(p);
-            let quiet = ignore_x_error as extern "C" fn(Ptr, Ptr) -> c_int as Ptr;
-            let previous = set(quiet);
-            set(previous);
-            Some(Self { set, previous })
+            Some(Self {
+                error: Handler::read(lib, c"XSetErrorHandler", quiet)?,
+                io: Handler::read(lib, c"XSetIOErrorHandler", quiet_io)?,
+            })
         }
     }
 
     fn restore(&self) {
-        // SAFETY: puts back the handler read in `current`.
+        // SAFETY: puts back the handlers read in `current`.
         #[allow(unsafe_code)]
         unsafe {
-            (self.set)(self.previous);
+            (self.error.set)(self.error.previous);
+            (self.io.set)(self.io.previous);
+        }
+    }
+}
+
+impl Handler {
+    /// Reading the current handler means installing another for a moment:
+    /// a no-op one, never the default, so an X error on another thread
+    /// meanwhile does not end the process on its account.
+    ///
+    /// # Safety
+    /// `lib` is libX11, `name` a function there that installs a handler and
+    /// returns the one before, and `stand_in` such a handler.
+    #[allow(unsafe_code)]
+    unsafe fn read(lib: Ptr, name: &CStr, stand_in: Ptr) -> Option<Self> {
+        // SAFETY: per the function contract.
+        unsafe {
+            let p = libc::dlsym(lib, name.as_ptr());
+            if p.is_null() {
+                return None;
+            }
+            let set = std::mem::transmute::<Ptr, unsafe extern "C" fn(Ptr) -> Ptr>(p);
+            let previous = set(stand_in);
+            set(previous);
+            Some(Self { set, previous })
         }
     }
 }
@@ -1737,5 +1772,52 @@ mod tests {
         let me = std::env::current_exe().unwrap();
         assert!(super::same_arch(&me));
         let _ = std::fs::remove_file(&p);
+    }
+}
+
+#[cfg(test)]
+mod x_handler_tests {
+    use super::*;
+
+    extern "C" fn ours(_display: Ptr) -> c_int {
+        0
+    }
+
+    extern "C" fn theirs(_display: Ptr) -> c_int {
+        0
+    }
+
+    /// GTK installs its own Xlib handlers; the window library's I/O error
+    /// handler must be the one in place afterwards (#1305).
+    #[test]
+    fn the_io_error_handler_is_put_back() {
+        // SAFETY: libX11, loaded and never closed; XSetIOErrorHandler takes
+        // and returns a handler function pointer. No display is opened.
+        #[allow(unsafe_code)]
+        let set = unsafe {
+            let lib = libc::dlopen(c"libX11.so.6".as_ptr(), libc::RTLD_NOW);
+            if lib.is_null() {
+                return; // no Xlib here: nothing to keep
+            }
+            let p = libc::dlsym(lib, c"XSetIOErrorHandler".as_ptr());
+            assert!(!p.is_null());
+            std::mem::transmute::<Ptr, unsafe extern "C" fn(Ptr) -> Ptr>(p)
+        };
+        let ours = ours as extern "C" fn(Ptr) -> c_int as Ptr;
+        let theirs = theirs as extern "C" fn(Ptr) -> c_int as Ptr;
+        // SAFETY: as above.
+        #[allow(unsafe_code)]
+        let first = unsafe { set(ours) };
+        let saved = XErrorHandler::current().expect("Xlib is loaded");
+        // SAFETY: as above.
+        #[allow(unsafe_code)]
+        unsafe {
+            set(theirs); // as GTK's start does
+        }
+        saved.restore();
+        // SAFETY: as above.
+        #[allow(unsafe_code)]
+        let now = unsafe { set(first) };
+        assert_eq!(now, ours, "GTK's handler stayed");
     }
 }

@@ -23,6 +23,7 @@
 use std::fs;
 use std::io;
 use std::path::{Path, PathBuf};
+use std::sync::{Arc, Mutex, PoisonError};
 use std::time::{SystemTime, UNIX_EPOCH};
 
 use crate::encoding::TextEncoding;
@@ -112,6 +113,9 @@ pub struct RecoveryStore {
     dir: PathBuf,
     /// Recorded in every snapshot this store writes.
     owner: Option<String>,
+    /// Set by [`Self::release_owner`]; shared with the heartbeat, which
+    /// writes the owner file only while it holds this and it is unset.
+    released: Arc<Mutex<bool>>,
 }
 
 impl RecoveryStore {
@@ -128,7 +132,11 @@ impl RecoveryStore {
             use std::os::unix::fs::PermissionsExt;
             fs::set_permissions(&dir, fs::Permissions::from_mode(0o700))?;
         }
-        Ok(Self { dir, owner: None })
+        Ok(Self {
+            dir,
+            owner: None,
+            released: Arc::default(),
+        })
     }
 
     /// Claim a new instance id: write its owner file and keep it fresh on
@@ -153,16 +161,22 @@ impl RecoveryStore {
         beat(&file)?;
         let (stop, rx) = std::sync::mpsc::channel::<()>();
         let f = file.clone();
+        let released = Arc::new(Mutex::new(false));
+        let stopped = Arc::clone(&released);
         let thread = std::thread::Builder::new()
             .name("text3-owner".into())
             .spawn(move || {
                 while let Err(std::sync::mpsc::RecvTimeoutError::Timeout) = rx.recv_timeout(every) {
-                    let _ = beat(&f);
+                    let released = stopped.lock().unwrap_or_else(PoisonError::into_inner);
+                    if !*released {
+                        let _ = beat(&f);
+                    }
                 }
             })?;
         let store = Self {
             dir: self.dir.clone(),
             owner: Some(id.clone()),
+            released,
         };
         let lock = OwnerLock {
             id,
@@ -301,6 +315,9 @@ impl RecoveryStore {
     /// running, just before it ends without unwinding (no [`OwnerLock`] is
     /// dropped then): others restore its snapshots at once.
     pub fn release_owner(&self) {
+        // Held while removing, so no heartbeat writes the file afterwards.
+        let mut released = self.released.lock().unwrap_or_else(PoisonError::into_inner);
+        *released = true;
         if let Some(id) = &self.owner {
             let _ = fs::remove_file(self.dir.join(format!("{id}.{OWNER_EXTENSION}")));
         }
@@ -557,6 +574,19 @@ mod tests {
                 0xdead_beef_0123_4567,
             )),
         }
+    }
+
+    /// The heartbeat does not bring a released owner file back (#1305).
+    #[test]
+    fn a_released_owner_file_stays_gone() {
+        let dir = tempfile::tempdir().unwrap();
+        let store = RecoveryStore::open(dir.path()).unwrap();
+        let (_lock, owned) = store
+            .claim_owner_every(std::time::Duration::from_millis(1))
+            .unwrap();
+        owned.release_owner();
+        std::thread::sleep(std::time::Duration::from_millis(50));
+        assert!(store.live_owners().is_empty());
     }
 
     #[test]

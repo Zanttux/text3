@@ -35,6 +35,10 @@ enum Job {
     WriteNow(String, PendingSnapshot, Sender<std::io::Result<()>>),
     Remove(String),
     Flush(Sender<()>),
+    /// The process ends: write the held text, if any, and otherwise try
+    /// again what the last write could not; report whether nothing is left
+    /// unwritten.
+    Keep(Option<(String, PendingSnapshot)>, Sender<bool>),
     /// The process ends: remove the owner file, so the next start restores
     /// the snapshots at once.
     Release(Sender<()>),
@@ -89,19 +93,19 @@ impl Live {
 /// Every [`Recovery`] of this process.
 static LIVE: Mutex<Vec<Weak<Live>>> = Mutex::new(Vec::new());
 
-/// Write every unsaved text not yet on its way to disk, wait (at most
-/// `limit`) for all writes and give up the owner file: for an end without
-/// the app's exit work, as when the X server is gone (#1305). The texts are
-/// those of the last frame. Returns how many tabs could not be written.
-/// Callable from any thread.
-pub fn keep_all(limit: Duration) -> usize {
+/// Write every unsaved text that is not on disk, wait (at most `limit`)
+/// for all writes and give up the owner file: for an end without the app's
+/// exit work, as when the X server is gone (#1305). The texts are those of
+/// the last frame. Returns how many tabs could not be written, or `None`
+/// when recovery is off and nothing is kept. Callable from any thread.
+pub fn keep_all(limit: Duration) -> Option<usize> {
     let live: Vec<_> = LIVE
         .lock()
         .unwrap_or_else(PoisonError::into_inner)
         .iter()
         .filter_map(Weak::upgrade)
         .collect();
-    keep(&live, limit)
+    (!live.is_empty()).then(|| keep(&live, limit))
 }
 
 fn keep(live: &[Arc<Live>], limit: Duration) -> usize {
@@ -109,31 +113,22 @@ fn keep(live: &[Arc<Live>], limit: Duration) -> usize {
     let left = || deadline.saturating_duration_since(Instant::now());
     let mut failed = 0;
     let mut writes = Vec::new();
-    let mut flushes = Vec::new();
     for l in live {
-        match l.held().take() {
-            Some((id, snapshot)) => {
-                let (tx, rx) = channel();
-                match l.jobs.send(Job::WriteNow(id, snapshot, tx)) {
-                    Ok(()) => writes.push(rx),
-                    Err(_) => failed += 1,
-                }
-            }
-            None => {
-                let (tx, rx) = channel();
-                if l.jobs.send(Job::Flush(tx)).is_ok() {
-                    flushes.push(rx);
-                }
-            }
+        let (tx, rx) = channel();
+        // The guard lives across the send on purpose: a second caller that
+        // finds nothing held must send after this one, so that it waits
+        // for this write too.
+        let mut held = l.held();
+        match l.jobs.send(Job::Keep(held.take(), tx)) {
+            Ok(()) => writes.push(rx),
+            Err(_) => failed += 1,
         }
+        drop(held);
     }
     for done in writes {
-        if !matches!(done.recv_timeout(left()), Ok(Ok(()))) {
+        if done.recv_timeout(left()) != Ok(true) {
             failed += 1;
         }
-    }
-    for done in flushes {
-        let _ = done.recv_timeout(left());
     }
     let releases: Vec<_> = live
         .iter()
@@ -146,6 +141,17 @@ fn keep(live: &[Arc<Live>], limit: Duration) -> usize {
         let _ = done.recv_timeout(left());
     }
     failed
+}
+
+/// Write `pending`; it stays in `unwritten` while it has not reached disk.
+fn write(
+    store: &RecoveryStore,
+    pending: (String, PendingSnapshot),
+    unwritten: &mut Option<(String, PendingSnapshot)>,
+) -> std::io::Result<()> {
+    let result = store.write(&pending.0, &pending.1.snapshot());
+    *unwritten = result.is_err().then_some(pending);
+    result
 }
 
 /// Why [`Recovery::write_now`] could not keep a buffer.
@@ -180,6 +186,9 @@ pub struct Recovery {
     /// Revision [`Self::write_now`] last confirmed on disk.
     confirmed: Option<Revision>,
     due: Option<Instant>,
+    /// A write was sent since the last removal: there may be a snapshot, or
+    /// the writer may hold one it could not write.
+    sent: bool,
     live: Arc<Live>,
     errors: Receiver<String>,
 }
@@ -191,6 +200,7 @@ impl std::fmt::Debug for Job {
             Job::WriteNow(id, ..) => write!(f, "WriteNow({id})"),
             Job::Remove(id) => write!(f, "Remove({id})"),
             Job::Flush(_) => write!(f, "Flush"),
+            Job::Keep(..) => write!(f, "Keep"),
             Job::Release(_) => write!(f, "Release"),
             #[cfg(any(test, debug_assertions))]
             Job::Stall(_) => write!(f, "Stall"),
@@ -207,14 +217,29 @@ impl Recovery {
         thread::Builder::new()
             .name("text3-recovery".into())
             .spawn(move || {
+                // The last write, while it has not reached disk.
+                let mut unwritten = None;
                 for job in rx {
-                    let result = match &job {
-                        Job::Write(id, p) => store.write(id, &p.snapshot()),
+                    let result = match job {
+                        Job::Write(id, p) => write(&store, (id, p), &mut unwritten),
                         Job::WriteNow(id, p, done) => {
-                            let _ = done.send(store.write(id, &p.snapshot()));
+                            let _ = done.send(write(&store, (id, p), &mut unwritten));
                             Ok(())
                         }
-                        Job::Remove(id) => store.remove(id),
+                        Job::Remove(id) => {
+                            unwritten.take_if(|(u, _)| *u == id);
+                            store.remove(&id)
+                        }
+                        Job::Keep(held, done) => {
+                            let kept = held.or_else(|| unwritten.take()).is_none_or(|p| {
+                                // Too large would only build the string to
+                                // refuse it.
+                                p.1.rope.len_bytes() <= text3_io::recovery::MAX_TEXT
+                                    && write(&store, p, &mut unwritten).is_ok()
+                            });
+                            let _ = done.send(kept);
+                            Ok(())
+                        }
                         Job::Flush(done) => {
                             let _ = done.send(());
                             Ok(())
@@ -250,6 +275,7 @@ impl Recovery {
             written: None,
             confirmed: None,
             due: None,
+            sent: false,
             live,
             errors,
         }
@@ -263,7 +289,8 @@ impl Recovery {
             self.due = None;
             self.confirmed = None;
             *self.live.held() = None;
-            if self.written.take().is_some() {
+            self.written = None;
+            if std::mem::take(&mut self.sent) {
                 let _ = self.live.jobs.send(Job::Remove(self.id.clone()));
             }
             return None;
@@ -310,6 +337,7 @@ impl Recovery {
         *self.live.held() = None;
         let _ = self.live.jobs.send(Job::Write(self.id.clone(), snapshot));
         self.written = Some(editor.document().revision());
+        self.sent = true;
         self.due = None;
     }
 
@@ -322,6 +350,7 @@ impl Recovery {
         self.written = None;
         self.confirmed = None;
         self.due = None;
+        self.sent = false;
     }
 
     /// Wait until queued writes and removals reach disk, at most `limit`.
@@ -370,6 +399,7 @@ impl Recovery {
         let job = Job::WriteNow(self.id.clone(), PendingSnapshot::of(editor), tx);
         // Older than this write; it must not replace it.
         *self.live.held() = None;
+        self.sent = true;
         if self.live.jobs.send(job).is_err() {
             return Err(KeepError::Failed("recovery is not running".into()));
         }
@@ -802,6 +832,61 @@ mod tests {
         let failed = keep_recoveries(&[&rec], LIMIT);
         std::fs::set_permissions(&rdir, std::fs::Permissions::from_mode(0o700)).unwrap();
         assert!(!enforced || failed == 1, "{failed}");
+    }
+
+    /// A checkpoint the disk refused is not called kept, and is written
+    /// once it can be.
+    #[cfg(unix)]
+    #[test]
+    fn keep_all_counts_a_checkpoint_that_failed_and_tries_it_again() {
+        use std::os::unix::fs::PermissionsExt;
+        let dir = tempfile::tempdir().unwrap();
+        let rdir = dir.path().join("r");
+        let store = RecoveryStore::open(&rdir).unwrap();
+        let mode = |m| std::fs::set_permissions(&rdir, std::fs::Permissions::from_mode(m)).unwrap();
+        mode(0o500);
+        if std::fs::write(rdir.join("probe"), b"x").is_ok() {
+            return; // running as root: permissions are not enforced
+        }
+        let mut rec = Recovery::start(store.clone(), None);
+        let mut ed = Editor::new();
+        ed.execute(Command::Insert("refused".into()));
+        let t0 = Instant::now();
+        rec.tick(&ed, t0);
+        rec.tick(&ed, t0 + INTERVAL);
+        rec.flush(LIMIT);
+        let failed = keep_recoveries(&[&rec], LIMIT);
+        mode(0o700);
+        assert_eq!(failed, 1, "the failed checkpoint is not kept");
+        assert_eq!(keep_recoveries(&[&rec], LIMIT), 0);
+        assert_eq!(texts(&store), ["refused"]);
+    }
+
+    /// A write that failed does not bring back a text saved since.
+    #[cfg(unix)]
+    #[test]
+    fn keep_all_forgets_a_failed_write_of_a_saved_text() {
+        use std::os::unix::fs::PermissionsExt;
+        let dir = tempfile::tempdir().unwrap();
+        let rdir = dir.path().join("r");
+        let store = RecoveryStore::open(&rdir).unwrap();
+        let mode = |m| std::fs::set_permissions(&rdir, std::fs::Permissions::from_mode(m)).unwrap();
+        let mut rec = Recovery::start(store.clone(), None);
+        let mut ed = Editor::new();
+        ed.execute(Command::Insert("saved since".into()));
+        mode(0o500);
+        if std::fs::write(rdir.join("probe"), b"x").is_ok() {
+            return; // running as root: permissions are not enforced
+        }
+        let _ = rec.write_now(&ed, usize::MAX, LIMIT);
+        mode(0o700);
+        assert!(matches!(
+            ed.save_as(&dir.path().join("f.txt")),
+            crate::SaveOutcome::Saved
+        ));
+        rec.tick(&ed, Instant::now());
+        assert_eq!(keep_recoveries(&[&rec], LIMIT), 0);
+        assert_eq!(texts(&store), Vec::<String>::new());
     }
 
     const LIMIT: Duration = Duration::from_secs(10);

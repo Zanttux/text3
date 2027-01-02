@@ -47,10 +47,11 @@ fn end() {
     });
 }
 
-fn message(failed: usize) -> String {
+fn message(failed: Option<usize>) -> String {
     let lost = "text3: the connection to the X server was lost";
     match failed {
-        0 => format!("{lost}; unsaved changes are kept for the next start"),
-        n => format!("{lost}; unsaved changes in {n} tabs could not be kept"),
+        None => format!("{lost}; recovery is off, so unsaved changes are not kept"),
+        Some(0) => format!("{lost}; unsaved changes are kept for the next start"),
+        Some(n) => format!("{lost}; unsaved changes in {n} tabs could not be kept"),
     }
 }
