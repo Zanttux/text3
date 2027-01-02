@@ -1288,8 +1288,8 @@ fn write_in_place(
 
 /// Remove a record whose backup did not get its name. One that stays is of a
 /// backup that is not there, which does no harm.
-fn forget(record: Option<(PathBuf, Record)>) {
-    if let Some((_, record)) = record {
+fn forget(record: Option<Record>) {
+    if let Some(record) = record {
         let _ = record.remove();
     }
 }
@@ -1310,7 +1310,7 @@ pub(crate) fn write_in_place_with(
     let file = open_same(target, meta)?;
     let recorded = document.zip(backups);
     let token = recorded.map(|_| new_token());
-    let mut record: Option<(PathBuf, Record)> = None;
+    let mut record: Option<Record> = None;
     let backup = std::thread::scope(|scope| {
         // The record's hashes are made while the backup is written, which
         // takes longer than they do, so a large file saves hardly slower.
@@ -1322,21 +1322,21 @@ pub(crate) fn write_in_place_with(
         });
         let mut sums = [None; 2];
         // The record comes once the backup is whole and before it has its
-        // name: a crash in between leaves a record of a backup that is not
-        // there, which [`crate::cut_saves`] removes, and never a backup that
-        // nothing tells of (#1314). The file is not touched until both are
-        // there.
+        // name: an app that dies in between leaves a record of a backup that
+        // is not there, which [`crate::cut_saves`] removes, and no backup
+        // that nothing tells of (#1314). The file is not touched until both
+        // names are on the disk.
         let naming = |name: &Path| {
             if let Some(threads) = threads.take() {
                 sums = threads.map(|sum| sum.ok().and_then(|sum| sum.join().ok()));
             }
+            // That of a name the backup did not get.
             forget(record.take());
             if let (Some((encoding, dir)), Some(token), [Some(before), Some(after)]) =
                 (recorded, &token, sums)
             {
                 // None is made for a numbered name, which is not the token's.
-                let made = Record::make(dir, target, token, name, before, after, encoding);
-                record = made.ok().map(|made| (name.to_owned(), made));
+                record = Record::make(dir, target, token, name, before, after, encoding).ok();
             }
         };
         back_up(target, old, meta, backups, token.as_deref(), naming)
@@ -1346,14 +1346,6 @@ pub(crate) fn write_in_place_with(
         Err(e) => {
             forget(record);
             return Err(e);
-        }
-    };
-    // Only the record of the name the backup got.
-    let record = match record {
-        Some((name, record)) if name == backup => Some(record),
-        other => {
-            forget(other);
-            None
         }
     };
     if unsynced {

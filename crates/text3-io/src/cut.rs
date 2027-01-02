@@ -690,7 +690,13 @@ fn examine(backups: &Path, record: PathBuf, flush: Flush) -> Option<CutSave> {
     let holds_old = match holds(&backup, told.old) {
         Ok(holds_old) => holds_old,
         Err(_) if failed => false,
-        Err(e) if e.kind() == io::ErrorKind::NotFound => {
+        // A name the file system refuses never was a backup's either.
+        Err(e)
+            if matches!(
+                e.kind(),
+                io::ErrorKind::NotFound | io::ErrorKind::InvalidFilename
+            ) =>
+        {
             // Not there for good only if its folder is there: a drive or a
             // share may be away.
             if folder_of(&backup).is_dir() {
