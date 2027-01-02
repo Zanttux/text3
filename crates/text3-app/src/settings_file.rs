@@ -342,18 +342,20 @@ impl Plan {
             if let Some(parent) = path.parent() {
                 std::fs::create_dir_all(parent)?;
             }
-            // A link stays one: the file it leads to is changed.
-            let path = std::fs::canonicalize(&path).unwrap_or(path);
             let old = std::fs::metadata(&path).ok().map(|m| m.permissions());
             let permissions = old.map(|p| text3_io::replacement_permissions(&path, p));
-            text3_io::write_atomic(&path, bytes, permissions).map(drop)
+            // A link stays one: the file it leads to is changed.
+            text3_io::write_linked(&path, bytes, permissions).map(drop)
         };
         let old_macros = std::fs::read(dir.join(MACROS)).ok();
         let mut all = || -> io::Result<()> {
             for (path, bytes) in &self.files {
                 // Not told, so not replaced: it came since, or two of the
                 // names are one file here.
-                if !now.files.contains_key(path) && dir.join(path).symlink_metadata().is_ok() {
+                // A link to nothing holds nothing: it is written through.
+                if !now.files.contains_key(path)
+                    && !matches!(dir.join(path).try_exists(), Ok(false))
+                {
                     let e = io::ErrorKind::AlreadyExists;
                     return Err(io::Error::new(e, format!("{path}: {e}")));
                 }
@@ -377,7 +379,8 @@ impl Plan {
                 write(path, old_macros.as_deref().unwrap_or_default())
             }
             Some(old) => write(path, old),
-            None => std::fs::remove_file(dir.join(path)),
+            // The file made, not a link that led to it.
+            None => text3_io::resolve_target(&dir.join(path)).and_then(std::fs::remove_file),
         };
         done.retain(|path| back(path).is_err());
         let left = done.into_iter().map(str::to_owned).collect();
@@ -786,6 +789,83 @@ mod tests {
         plan.apply(d, &now, &own).unwrap();
         assert_eq!(read(d, "elsewhere"), "new");
         assert!(d.join("themes/x.theme").is_symlink());
+    }
+
+    /// #1296: the app's own files, linked to where the user keeps them,
+    /// are saved there, also while nothing is there yet; the links stay.
+    #[cfg(unix)]
+    #[test]
+    fn linked_app_files_stay_links() {
+        use std::os::unix::fs::symlink;
+        let dir = tempfile::tempdir().unwrap();
+        let d = dir.path();
+        std::fs::create_dir(d.join("kept")).unwrap();
+        let apps = d.join("apps");
+        std::fs::create_dir(&apps).unwrap();
+        let desktop = format!("apps/{}", crate::shellreg::DESKTOP_FILE);
+        let links = [
+            "settings",
+            "macros",
+            "bookmarks",
+            "recent",
+            "session",
+            "appearance",
+            &desktop,
+        ];
+        for name in links {
+            let to = d.join("kept").join(name.rsplit('/').next().unwrap());
+            symlink(to, d.join(name)).unwrap();
+        }
+        Settings::default().save(d).unwrap();
+        MacroStore::default().save(d).unwrap();
+        crate::bookmarks::Bookmarks::default().save(d).unwrap();
+        crate::recent::Recent::default().save(d).unwrap();
+        let session = crate::session::Session::default();
+        session.save(&d.join("session")).unwrap();
+        crate::appearance::save(&d.join("appearance"), Default::default()).unwrap();
+        crate::shellreg::register_freedesktop(Path::new("/bin/text3"), Some(apps)).unwrap();
+        for name in links {
+            assert!(d.join(name).is_symlink(), "{name}");
+            assert!(d.join(name).is_file(), "{name}");
+        }
+    }
+
+    /// #1296: an import writes through a link to nothing yet, too.
+    #[cfg(unix)]
+    #[test]
+    fn an_import_makes_what_a_dangling_link_names() {
+        let dir = tempfile::tempdir().unwrap();
+        let d = dir.path();
+        std::fs::create_dir(d.join("themes")).unwrap();
+        std::os::unix::fs::symlink("../elsewhere", d.join("themes/x.theme")).unwrap();
+        let own = Settings::default();
+        let now = Bundle::collect(d, &own).unwrap();
+        let plan = Plan::new(&bundle(&[("themes/x.theme", "new")]), &now, &own, d).unwrap();
+        plan.apply(d, &now, &own).unwrap();
+        assert!(d.join("themes/x.theme").is_symlink());
+        assert_eq!(read(d, "elsewhere"), "new");
+    }
+
+    /// #1296: an import that fails takes back the file it made through a
+    /// link, and leaves the link.
+    #[cfg(unix)]
+    #[test]
+    fn a_failed_import_keeps_the_link_and_removes_what_it_made() {
+        let dir = tempfile::tempdir().unwrap();
+        let d = dir.path();
+        std::fs::create_dir(d.join("themes")).unwrap();
+        std::os::unix::fs::symlink("../elsewhere", d.join("themes/x.theme")).unwrap();
+        // Written after x, and cannot be: its folder is not there.
+        std::os::unix::fs::symlink("../none/y", d.join("themes/y.theme")).unwrap();
+        let own = Settings::default();
+        let now = Bundle::collect(d, &own).unwrap();
+        let new = bundle(&[("themes/x.theme", "new"), ("themes/y.theme", "new")]);
+        let plan = Plan::new(&new, &now, &own, d).unwrap();
+        let error = plan.apply(d, &now, &own).unwrap_err();
+        assert_eq!(error.reason.kind(), io::ErrorKind::NotFound);
+        assert!(error.left.is_empty(), "{:?}", error.left);
+        assert!(d.join("themes/x.theme").is_symlink());
+        assert!(!d.join("elsewhere").exists());
     }
 
     /// What cannot be read whole is not left out in silence.

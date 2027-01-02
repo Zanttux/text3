@@ -340,7 +340,7 @@ impl Session {
         if let Some(dir) = file.parent() {
             fs::create_dir_all(dir)?;
         }
-        text3_io::write_atomic(file, self.encode().as_bytes(), None).map(|_| ())
+        text3_io::write_linked(file, self.encode().as_bytes(), None).map(|_| ())
     }
 }
 

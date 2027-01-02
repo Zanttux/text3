@@ -615,13 +615,17 @@ pub fn save_replacing(
 /// attributes are not copied, nor its access control list, but for the macOS
 /// one that its folder hands on anyway. Where only the
 /// file itself may be written, as in the Mac App Store's sandbox (#1246), it
-/// is written as [`save_replacing`] would, also for `backups`.
+/// is written as [`save_replacing`] would, also for `backups`. Through a
+/// link, as [`write_linked`] does (#1296); what is not a regular file is
+/// refused.
 ///
 /// # Errors
 ///
 /// As [`write_atomic`]. What was there is then unchanged, as far as
 /// [`save_replacing`] promises it.
 pub fn export(path: &Path, bytes: &[u8], backups: Option<&Path>) -> io::Result<()> {
+    // Followed once: a link put there later is replaced, not followed.
+    let path = &linked_target(path)?;
     // A private file stays private. Not on Windows, where this is only the
     // read-only flag.
     // Asked once: on macOS it can take a file made in the folder.
@@ -635,19 +639,17 @@ pub fn export(path: &Path, bytes: &[u8], backups: Option<&Path>) -> io::Result<(
         Err(e) if cfg!(unix) && folder_refused(&e) => e,
         result => return result,
     };
-    let target = resolve_symlink(path)?;
-    let existing = match read_same(&target) {
+    let existing = match read_same(path) {
         Ok((_, meta)) if meta.permissions().readonly() => return Err(refused),
-        Ok(read) => Some(read),
+        Ok(read) => read,
         // Nothing to lose, and the temporary file was refused: not a second
         // one, which may stay behind (#1258).
-        Err(e) if e.kind() == io::ErrorKind::NotFound && target == path => {
-            return write_first(&target, bytes, overwrite).map(drop);
+        Err(e) if e.kind() == io::ErrorKind::NotFound => {
+            return write_first(path, bytes, overwrite).map(drop);
         }
-        Err(e) if e.kind() == io::ErrorKind::NotFound => None,
         Err(_) => return Err(refused),
     };
-    put(&target, existing.as_ref(), bytes, backups, None, keeps).map(drop)
+    put(path, Some(&existing), bytes, backups, None, keeps).map(drop)
 }
 
 /// [`write_atomic`] for an export, which gets what `keeps` says from the file
@@ -1394,6 +1396,45 @@ pub fn write_atomic(
     )
 }
 
+/// [`write_atomic`] for a path the user may have made a link: the file it
+/// leads to is written, and made where there is none, and the link stays, as
+/// with a save (#1296). The target is replaced as [`write_atomic`] replaces a
+/// file, so unlike a save its other hard links keep the old contents, and its
+/// extended attributes and access control list are not kept.
+///
+/// # Errors
+///
+/// As [`write_atomic`]. Also when the link loops, leads to a read-only
+/// file ([`io::ErrorKind::PermissionDenied`]), or when what is there is not
+/// a regular file. Nothing is changed then.
+pub fn write_linked(
+    path: &Path,
+    bytes: &[u8],
+    permissions: Option<fs::Permissions>,
+) -> io::Result<fs::Metadata> {
+    write_atomic(&linked_target(path)?, bytes, permissions)
+}
+
+/// The file to write for `path`: itself, or what the link there leads to.
+/// As a save refuses them: nothing but a regular file is replaced (#1080),
+/// and a link must not lead to a read-only one.
+fn linked_target(path: &Path) -> io::Result<PathBuf> {
+    let target = resolve_symlink(path)?;
+    let Ok(meta) = fs::metadata(&target) else {
+        return Ok(target);
+    };
+    // Bare kinds: the text is shown inside a localized message.
+    if meta.is_dir() {
+        Err(io::ErrorKind::IsADirectory.into())
+    } else if !meta.is_file() {
+        Err(io::ErrorKind::InvalidInput.into())
+    } else if target != path && meta.permissions().readonly() {
+        Err(io::ErrorKind::PermissionDenied.into())
+    } else {
+        Ok(target)
+    }
+}
+
 /// What `new`, which takes the place of `old`, is done with before it gets
 /// its mode: a list its folder handed on goes, as it does in a save, and the
 /// returned mode is `wanted` narrowed by [`narrowed_for`]. Its owner's alone
@@ -2019,6 +2060,197 @@ mod tests {
         assert_eq!(fs::read(&real).unwrap(), b"%PDF new");
         let mode = fs::metadata(&real).unwrap().permissions().mode() & 0o777;
         assert_eq!(mode, 0o640);
+    }
+
+    /// #1296: a link at `name` in `dir`, leading to `to`.
+    #[cfg(unix)]
+    fn link(dir: &Path, name: &str, to: &str) -> PathBuf {
+        let link = dir.join(name);
+        std::os::unix::fs::symlink(to, &link).unwrap();
+        link
+    }
+
+    #[cfg(unix)]
+    fn leads_to(link: &Path) -> String {
+        fs::read_link(link).unwrap().to_str().unwrap().to_owned()
+    }
+
+    #[cfg(unix)]
+    fn names(dir: &Path) -> Vec<String> {
+        let mut names: Vec<String> = fs::read_dir(dir)
+            .unwrap()
+            .map(|e| e.unwrap().file_name().into_string().unwrap())
+            .collect();
+        names.sort();
+        names
+    }
+
+    #[cfg(unix)]
+    fn set_mode(path: &Path, mode: u32) {
+        use std::os::unix::fs::PermissionsExt;
+        fs::set_permissions(path, fs::Permissions::from_mode(mode)).unwrap();
+    }
+
+    /// Both writes outside a save that take a path the user may have made a
+    /// link (#1296).
+    #[cfg(unix)]
+    type LinkedWrite = fn(&Path, &[u8]) -> io::Result<()>;
+
+    #[cfg(unix)]
+    const LINKED: [(&str, LinkedWrite); 2] = [
+        ("export", |p, b| export(p, b, None)),
+        ("write_linked", |p, b| write_linked(p, b, None).map(drop)),
+    ];
+
+    /// #1296: as a save, they write the file a link leads to, also in
+    /// another folder, and keep the link and the file's mode.
+    #[cfg(unix)]
+    #[test]
+    fn writes_through_a_link_as_a_save_does() {
+        use std::os::unix::fs::PermissionsExt;
+        for (what, write) in LINKED {
+            let d = tempfile::tempdir().unwrap();
+            let other = d.path().join("other");
+            fs::create_dir(&other).unwrap();
+            let real = other.join("real.zip");
+            fs::write(&real, b"old").unwrap();
+            set_mode(&real, 0o640);
+            let first = link(d.path(), "first.zip", "second.zip");
+            link(d.path(), "second.zip", "other/real.zip");
+            write(&first, b"new").unwrap();
+            assert_eq!(leads_to(&first), "second.zip", "{what}");
+            assert_eq!(fs::read(&real).unwrap(), b"new", "{what}");
+            let mode = fs::metadata(&real).unwrap().permissions().mode() & 0o777;
+            assert_eq!(mode, 0o640, "{what}");
+            assert_eq!(names(&other), ["real.zip"], "{what}");
+        }
+    }
+
+    /// #1296: through a dangling link the target is made.
+    #[cfg(unix)]
+    #[test]
+    fn writes_the_target_of_a_dangling_link() {
+        for (what, write) in LINKED {
+            let d = tempfile::tempdir().unwrap();
+            let other = d.path().join("other");
+            fs::create_dir(&other).unwrap();
+            let chosen = link(d.path(), "link.zip", "other/made.zip");
+            write(&chosen, b"new").unwrap();
+            assert_eq!(leads_to(&chosen), "other/made.zip", "{what}");
+            assert_eq!(fs::read(other.join("made.zip")).unwrap(), b"new", "{what}");
+            assert_eq!(names(&other), ["made.zip"], "{what}");
+        }
+    }
+
+    /// #1296: where what a link leads to cannot be written, nothing changes:
+    /// not the link, and not the file.
+    #[cfg(unix)]
+    #[test]
+    fn a_refused_write_through_a_link_changes_nothing() {
+        for (what, write) in LINKED {
+            let d = tempfile::tempdir().unwrap();
+            let other = d.path().join("other");
+            fs::create_dir(&other).unwrap();
+            let read_only = other.join("read-only.zip");
+            fs::write(&read_only, b"old").unwrap();
+            set_mode(&read_only, 0o400);
+            let closed = d.path().join("closed");
+            fs::create_dir(&closed).unwrap();
+            fs::write(closed.join("real.zip"), b"old").unwrap();
+            set_mode(&closed, 0o500);
+            let folder = d.path().join("folder");
+            fs::create_dir(&folder).unwrap();
+            fs::write(folder.join("kept"), b"old").unwrap();
+            for (name, to) in [
+                ("to-read-only", "other/read-only.zip"),
+                ("into-closed", "closed/real.zip"),
+                ("dangling-into-closed", "closed/none.zip"),
+                ("dangling-into-nowhere", "nowhere/none.zip"),
+                ("to-folder", "folder"),
+                ("loop", "loop"),
+            ] {
+                let chosen = link(d.path(), name, to);
+                assert!(write(&chosen, b"new").is_err(), "{what} {name}");
+                assert_eq!(leads_to(&chosen), to, "{what} {name}");
+            }
+            set_mode(&closed, 0o700);
+            assert_eq!(fs::read(&read_only).unwrap(), b"old", "{what}");
+            assert_eq!(fs::read(closed.join("real.zip")).unwrap(), b"old", "{what}");
+            assert_eq!(names(&closed), ["real.zip"], "{what}");
+            assert_eq!(names(&folder), ["kept"], "{what}");
+            assert_eq!(names(&other), ["read-only.zip"], "{what}");
+            assert_eq!(
+                names(d.path()),
+                [
+                    "closed",
+                    "dangling-into-closed",
+                    "dangling-into-nowhere",
+                    "folder",
+                    "into-closed",
+                    "loop",
+                    "other",
+                    "to-folder",
+                    "to-read-only",
+                ],
+                "{what}"
+            );
+        }
+    }
+
+    /// #1296: what is not a regular file is refused, as a save refuses it
+    /// (#1080), through a link or not.
+    #[cfg(unix)]
+    #[test]
+    fn a_pipe_is_never_replaced() {
+        use std::os::unix::fs::FileTypeExt;
+        for (what, write) in LINKED {
+            let d = tempfile::tempdir().unwrap();
+            let pipe = d.path().join("pipe");
+            let made = std::process::Command::new("mkfifo").arg(&pipe).status();
+            assert!(made.is_ok_and(|s| s.success()), "mkfifo");
+            let chosen = link(d.path(), "link.zip", "pipe");
+            for path in [&chosen, &pipe] {
+                let e = write(path, b"new").expect_err(what);
+                assert!(e.get_ref().is_none(), "{what}: the system's words: {e}");
+                let kind = fs::symlink_metadata(&pipe).unwrap().file_type();
+                assert!(kind.is_fifo(), "{what}");
+            }
+            assert_eq!(leads_to(&chosen), "pipe", "{what}");
+            assert_eq!(names(d.path()), ["link.zip", "pipe"], "{what}");
+        }
+    }
+
+    /// #1296: the refusal of a read-only file carries no words of ours: it
+    /// is shown inside a localized message.
+    #[cfg(unix)]
+    #[test]
+    fn a_read_only_target_is_refused_in_the_systems_words() {
+        let d = tempfile::tempdir().unwrap();
+        fs::write(d.path().join("real.zip"), b"old").unwrap();
+        set_mode(&d.path().join("real.zip"), 0o400);
+        let chosen = link(d.path(), "link.zip", "real.zip");
+        let e = export(&chosen, b"new", None).unwrap_err();
+        assert_eq!(e.kind(), io::ErrorKind::PermissionDenied);
+        assert!(e.get_ref().is_none(), "{e}");
+    }
+
+    /// #1296: with a backup folder, an export through a link into a folder
+    /// that takes no new file writes the target itself, as a save does.
+    #[cfg(unix)]
+    #[test]
+    fn export_through_a_link_into_a_closed_folder_writes_the_file() {
+        let d = tempfile::tempdir().unwrap();
+        let backups = tempfile::tempdir().unwrap();
+        let closed = d.path().join("closed");
+        fs::create_dir(&closed).unwrap();
+        fs::write(closed.join("real.zip"), b"old").unwrap();
+        set_mode(&closed, 0o500);
+        let chosen = link(d.path(), "link.zip", "closed/real.zip");
+        let done = export(&chosen, b"new", Some(backups.path()));
+        set_mode(&closed, 0o700);
+        done.unwrap();
+        assert_eq!(leads_to(&chosen), "closed/real.zip");
+        assert_eq!(fs::read(closed.join("real.zip")).unwrap(), b"new");
     }
 
     /// The pre-#220 whole-file path: read everything, then decode.
