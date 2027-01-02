@@ -135,7 +135,15 @@ impl Shell {
         {
             self.file_dialog_probe = None;
         }
-        let chosen = show(rfd::FileDialog::new());
+        #[allow(unused_mut)]
+        let mut dialog = rfd::FileDialog::new();
+        // Above the window and modal to it (#1238): a dialog of its own
+        // could end up behind it.
+        #[cfg(target_os = "linux")]
+        if let Some(window) = self.file_dialog_parent.as_ref().and_then(|w| w.upgrade()) {
+            dialog = dialog.set_parent(&*window);
+        }
+        let chosen = show(dialog);
         #[cfg(target_os = "linux")]
         if chosen.is_none() {
             self.probe_file_dialog_backend();
