@@ -102,7 +102,7 @@ impl Harness {
             super::change_tests::repo_with(dir.path(), name, c.as_bytes());
         }
         std::fs::write(&path, contents).unwrap();
-        let shell = Shell::new(
+        let mut shell = Shell::new(
             Workspace::new(None),
             Localizer::new(&["en-US"]).unwrap(),
             Vec::new(),
@@ -111,6 +111,9 @@ impl Harness {
             settings,
             None,
         );
+        // A frame without input waits for the display on macOS and Windows,
+        // which would count as its work (#1286).
+        shell.unpaced = true;
         let ctx = egui::Context::default();
         if std::env::var_os("TEXT3_FRAME_ACCESSKIT").is_some() {
             ctx.enable_accesskit();
@@ -265,6 +268,17 @@ fn frames_after_page_down_read_only_new_lines() {
     h.pointer_move(0);
     h.pointer_move(1);
     assert_eq!(h.shell.spell_lines_read(), before, "nothing new in view");
+}
+
+/// The harness times work, not the wait for the display (#1286): ten frames
+/// without input would wait 83 ms at 120 Hz.
+#[test]
+fn the_harness_does_not_wait_for_the_display() {
+    let mut h = Harness::new(1 << 10);
+    h.settle();
+    let waited = h.shell.last_frame;
+    h.frame(Vec::new());
+    assert_eq!(h.shell.last_frame, waited, "a paced frame notes its time");
 }
 
 /// Knows every word and counts the words asked.
