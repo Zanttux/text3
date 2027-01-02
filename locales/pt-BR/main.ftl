@@ -1132,6 +1132,10 @@ vim-not-found = Padrão não encontrado: { $pattern }
 vim-no-search = Nenhuma pesquisa anterior
 vim-not-a-command = Não é um comando do Text³: { $text }
 vim-press-esc = Nada foi alterado. Pressione Esc para continuar.
+vim-macro-not-kept = A macro { $name } não foi gravada: o mouse, os menus e as buscas não podem ser reproduzidos.
+vim-macro-none-yet = Não há macro para repetir.
+vim-macro-missing = Não existe a macro { $name }.
+vim-macro-ended = A macro foi interrompida: demorou demais ou gerou texto demais. Desfazer reverte tudo.
 
 # Extension packages, data only (#942). A package is a folder in the
 # extensions folder; “package” and “extension” mean that, not a software

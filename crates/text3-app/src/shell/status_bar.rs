@@ -83,6 +83,17 @@ impl Shell {
         };
         let name = self.t(&format!("vim-mode-{key}"), &[]);
         let said = self.t(&format!("vim-announce-{key}"), &[]);
+        // A macro being recorded (#1290), as the keys that began it.
+        let (name, said) = match view.and_then(|v| v.vim_recording()) {
+            Some(c) => {
+                let recording = self.t("macro-recording", &[]);
+                (
+                    format!("{name} q{c}\u{2026}"),
+                    format!("{said}, {recording} {c}"),
+                )
+            }
+            None => (name, said),
+        };
         Some(if pending.is_empty() {
             (name, said)
         } else {

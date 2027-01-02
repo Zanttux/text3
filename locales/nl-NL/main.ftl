@@ -1107,6 +1107,10 @@ vim-not-found = Patroon niet gevonden: { $pattern }
 vim-no-search = Geen eerdere zoekopdracht
 vim-not-a-command = Geen Text³-opdracht: { $text }
 vim-press-esc = Er is niets gewijzigd. Druk op Esc om door te gaan.
+vim-macro-not-kept = Macro { $name } is niet opgenomen: de muis, menu’s en zoekopdrachten kunnen niet worden afgespeeld.
+vim-macro-none-yet = Er is geen macro om te herhalen.
+vim-macro-missing = Er is geen macro { $name }.
+vim-macro-ended = De macro is gestopt: hij duurde te lang of maakte te veel tekst. Ongedaan maken draait alles terug.
 
 # Extension packages, data only (#942). A package is a folder in the
 # extensions folder; “package” and “extension” mean that, not a software

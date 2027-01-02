@@ -1205,3 +1205,37 @@ fn the_insert_key_is_i_in_normal_mode() {
     w.keys("d");
     assert_eq!(w.content(), "ne i");
 }
+
+#[test]
+fn a_macro_shows_in_the_status_bar_and_says_when_there_is_none() {
+    let mut w = Win::new(true);
+    for c in "qa".chars() {
+        w.type_char(c);
+    }
+    let id = w.shell.ws.active().id;
+    let (shown, said) = w.shell.vim_status(id).unwrap();
+    assert_eq!(shown, "NORMAL qa\u{2026}");
+    assert_eq!(said, "Normal mode, Recording macro a");
+    w.type_char('q');
+    assert_eq!(w.shell.vim_status(id).unwrap().0, "NORMAL");
+    for (keys, said) in [
+        ("@a", "There is no macro a."),
+        ("@@", "There is no macro to repeat."),
+    ] {
+        for c in keys.chars() {
+            w.type_char(c);
+        }
+        assert_eq!(w.shell.status.as_ref().unwrap().0, said);
+    }
+    // A search cannot be played back.
+    for c in "qb/".chars() {
+        w.type_char(c);
+    }
+    w.frame(vec![key(egui::Key::Escape)]);
+    w.frame(Vec::new());
+    w.type_char('q');
+    assert_eq!(
+        w.shell.status.as_ref().unwrap().0,
+        "Macro b was not recorded: the mouse, menus and searches cannot be played back."
+    );
+}

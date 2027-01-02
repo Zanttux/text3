@@ -1078,6 +1078,10 @@ vim-not-found = 패턴을 찾을 수 없습니다: { $pattern }
 vim-no-search = 이전 검색이 없습니다
 vim-not-a-command = Text³ 명령이 아닙니다: { $text }
 vim-press-esc = 아무것도 변경되지 않았습니다. 계속하려면 Esc를 누르세요.
+vim-macro-not-kept = 매크로 { $name }을(를) 기록하지 않았습니다. 마우스, 메뉴, 검색은 재생할 수 없습니다.
+vim-macro-none-yet = 반복할 매크로가 없습니다.
+vim-macro-missing = 매크로 { $name }이(가) 없습니다.
+vim-macro-ended = 매크로를 중지했습니다. 너무 오래 실행되었거나 텍스트를 너무 많이 만들었습니다. 실행 취소하면 모두 되돌립니다.
 
 # Extension packages, data only (#942). A package is a folder in the
 # extensions folder; “package” and “extension” mean that, not a software

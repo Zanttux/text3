@@ -78,6 +78,20 @@ The choice is saved. The editor then starts every tab in Normal mode.
   line 42. `:q!` and `:w path` are deliberately not commands, so
   nothing is discarded or written by a slip. Anything else shows "Not a
   Text³ command" in the status bar.
+- **Macros**: `q` and a letter or digit records the keys that follow,
+  which work as usual meanwhile; `q` ends it. `@` and the name plays it,
+  with a count (`5@a`), and `@@` plays the last one again. A capital
+  (`qA`) adds to the macro, and a macro may call others or itself. It
+  ends at the first command that cannot be carried out, so `99@a` stops
+  at the end of the text, and it is one undo step. The status bar shows
+  `qa…` while recording. Brackets are not closed for you then, so that the
+  macro types what you typed. Searches and `:` cannot be played back, nor
+  can what the mouse, arrow keys and menus did to the text or the caret:
+  a macro with one is not recorded, and the status bar says so when you
+  end it. Macros belong
+  to the pane they were recorded in and are forgotten with its tab; they
+  are not the macros of the Tools menu. One that runs for more than two
+  seconds, or adds more than 64 MiB, is stopped.
 - **Counts that would make too much text** (a huge `p` count) are
   refused with a notice in the status bar; nothing changes.
 
@@ -106,7 +120,7 @@ The choice is saved. The editor then starts every tab in Normal mode.
 
 A command that is not listed on this page changes nothing, and the keys
 that belong to it are taken with it: the letter after `i`, `'`, `r`,
-`m` or `@`, and the motion or object after `>`, `gU`, `!` and the like.
+or `m`, and the motion or object after `>`, `gU`, `!` and the like.
 
 Some commands are followed by typed text or more commands. After these
 Text³ ignores every key, says "Nothing was changed. Press Esc to
@@ -116,7 +130,7 @@ continue." and shows the command with `…` in the status bar until `Esc`:
   match, or no earlier search), and a `!` that cannot;
 - `R`, `gi`, `gI`, `gR`, `gh`, `gH`, `Q`, `gQ`, and `I` and `A` in
   Visual mode;
-- `q` and a register's name (macro recording), `q:`, `q/` and `q?`;
+- `q:`, `q/`, `q?` and `q"`;
 - `v` or `V` between an operator and its motion, and `Ctrl+V` in Normal
   mode on macOS (elsewhere it is Paste);
 - a command after `"` and a register's name, other than `p`, `P`, `x`,
@@ -127,7 +141,7 @@ continue." and shows the command with `…` in the status bar until `Esc`:
 whose command does not run; Enter says so.
 
 - Not yet: `*` and `#`, `D`, `J`, and `:` commands on a Visual selection.
-- Not planned: macros (`q`, `@`), named registers (only Vim's one
+- Not planned: named registers (only Vim's one
   unnamed register, separate from the system clipboard), marks, other
   text objects (`ip`, `it`, `iW`), `;` and `,`, block Visual mode, `:s`, `:set`, ex ranges, key mappings,
   plugins, splits and Vimscript.
