@@ -71,6 +71,27 @@ impl H {
         self.step(Vec::new())
     }
 
+    /// Whether the window stops asking for frames: three in a row without
+    /// a request. A background thread may still end and ask for one at any
+    /// moment (#1330), so a single frame says nothing.
+    fn comes_to_rest(&mut self) -> bool {
+        let mut quiet = 0;
+        for _ in 0..60 {
+            let out = self.step(Vec::new());
+            let wait = out.viewport_output[&egui::ViewportId::ROOT].repaint_delay;
+            quiet = if wait.as_secs_f64() > 0.3 {
+                quiet + 1
+            } else {
+                0
+            };
+            if quiet == 3 {
+                return true;
+            }
+            std::thread::sleep(std::time::Duration::from_millis(5));
+        }
+        false
+    }
+
     fn path(&self, name: &str) -> std::path::PathBuf {
         self.dir.path().join(name)
     }
@@ -209,9 +230,8 @@ fn untitled_tabs_stay_as_they_are() {
     assert!(h.dirty() && h.shell.dialog.is_none());
     assert!(h.said("Not saved automatically").is_empty());
     // Nothing is left to wake the window for.
-    let out = h.pass(5.0);
-    let wait = out.viewport_output[&egui::ViewportId::ROOT].repaint_delay;
-    assert!(wait.as_secs_f64() > 0.3, "{wait:?}");
+    h.pass(5.0);
+    assert!(h.comes_to_rest(), "the window keeps waking");
 }
 
 /// Left while an input method composes, or under a dialog: saved after it,

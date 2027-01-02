@@ -60,7 +60,8 @@ time, not only when somebody notices.
   of its own. Its cause is fixed: no automatic retry, no longer time limit,
   no skipped test. Tests count steps; they do not depend on how fast the
   computer is.
-- **One PR at a time** is brought up to date with main and merged. The
+- **One PR at a time** is brought up to date with main and merged, by
+  `text3-queue.sh` of the private text3-ops repository on the owner's Mac. The
   others wait: each update of each PR costs a full run and, when the next
   merge comes, ends cancelled.
 - **Goals:** no failure on main, under 5 % of runs failed for a reason
