@@ -1117,6 +1117,7 @@ vim-label-command = Komentorivi
 vim-not-found = Hakua ei löytynyt: { $pattern }
 vim-no-search = Ei edellistä hakua
 vim-not-a-command = Ei ole Text³-komento: { $text }
+vim-press-esc = Mitään ei muutettu. Jatka painamalla Esc.
 
 # Extension packages, data only (#942). A package is a folder in the
 # extensions folder; “package” and “extension” mean that, not a software

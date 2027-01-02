@@ -1160,6 +1160,7 @@ vim-label-command = Wiersz poleceń
 vim-not-found = Nie znaleziono wzorca: { $pattern }
 vim-no-search = Brak poprzedniego wyszukiwania
 vim-not-a-command = To nie jest polecenie Text³: { $text }
+vim-press-esc = Nic nie zmieniono. Naciśnij Esc, aby kontynuować.
 
 # Extension packages, data only (#942). A package is a folder in the
 # extensions folder; “package” and “extension” mean that, not a software

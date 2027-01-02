@@ -1132,6 +1132,7 @@ vim-label-command = Linie de comandă
 vim-not-found = Modelul nu a fost găsit: { $pattern }
 vim-no-search = Nicio căutare anterioară
 vim-not-a-command = Nu este o comandă Text³: { $text }
+vim-press-esc = Nu s-a schimbat nimic. Apăsați Esc pentru a continua.
 
 # Extension packages, data only (#942). A package is a folder in the
 # extensions folder; “package” and “extension” mean that, not a software

@@ -1106,6 +1106,7 @@ vim-label-command = Γραμμή εντολών
 vim-not-found = Το μοτίβο δεν βρέθηκε: { $pattern }
 vim-no-search = Καμία προηγούμενη αναζήτηση
 vim-not-a-command = Δεν είναι εντολή του Text³: { $text }
+vim-press-esc = Δεν άλλαξε τίποτα. Πατήστε Esc για να συνεχίσετε.
 
 # Extension packages, data only (#942). A package is a folder in the
 # extensions folder; “package” and “extension” mean that, not a software
