@@ -1133,6 +1133,10 @@ vim-not-found = Modelul nu a fost găsit: { $pattern }
 vim-no-search = Nicio căutare anterioară
 vim-not-a-command = Nu este o comandă Text³: { $text }
 vim-press-esc = Nu s-a schimbat nimic. Apăsați Esc pentru a continua.
+vim-macro-not-kept = Macrocomanda { $name } nu a fost înregistrată: mausul, meniurile și căutările nu pot fi redate.
+vim-macro-none-yet = Nu există nicio macrocomandă de repetat.
+vim-macro-missing = Nu există macrocomanda { $name }.
+vim-macro-ended = Macrocomanda a fost oprită: a durat prea mult sau a produs prea mult text. Anulează revine asupra întregului.
 
 # Extension packages, data only (#942). A package is a folder in the
 # extensions folder; “package” and “extension” mean that, not a software

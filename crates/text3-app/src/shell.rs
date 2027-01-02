@@ -2302,6 +2302,7 @@ impl Shell {
         }
         let spell_action = view.spell_action.take();
         let vim_too_large = std::mem::take(&mut view.vim_too_large);
+        let vim_notice = view.vim_notice.take();
         let change_action = view.change_action.take();
         let link = view.link_request.take();
         // The words about ignored keys stay while they are ignored.
@@ -2316,6 +2317,9 @@ impl Shell {
         }
         if vim_too_large {
             self.status = Some((self.t("vim-too-large", &[]), true));
+        }
+        if let Some(notice) = vim_notice {
+            self.vim_notice(notice);
         }
         self.after_words(id, pane);
         if let Some(a) = spell_action {

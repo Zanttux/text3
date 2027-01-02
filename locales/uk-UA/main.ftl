@@ -1169,6 +1169,10 @@ vim-not-found = Шаблон не знайдено: { $pattern }
 vim-no-search = Немає попереднього пошуку
 vim-not-a-command = Це не команда Text³: { $text }
 vim-press-esc = Нічого не змінено. Натисніть Esc, щоб продовжити.
+vim-macro-not-kept = Макрос { $name } не записано: мишу, меню й пошук не можна відтворити.
+vim-macro-none-yet = Немає макросу для повтору.
+vim-macro-missing = Макросу { $name } немає.
+vim-macro-ended = Макрос зупинено: він виконувався надто довго або створив забагато тексту. Скасування поверне все назад.
 
 # Extension packages, data only (#942). A package is a folder in the
 # extensions folder; “package” and “extension” mean that, not a software
