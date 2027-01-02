@@ -48,6 +48,26 @@ D30). No bloatware:
    `--admin`), check main's Package run, update STATUS. A short owner
    summary: what now works, what is next, what needs the owner.
 
+## CI health (the PM's continuous job)
+Owner rule (2027-01-02, #1330): the PM keeps CI fast and reliable all the
+time, not only when somebody notices.
+
+- **Every session starts and ends with** `python3 scripts/ci/health.py`.
+  A failure on main comes before all other work.
+- **A red check is read the same hour**, and the owner hears the cause. A
+  waiting script that stops must say so.
+- **A test that fails without a fault in the change is a bug** with an issue
+  of its own. Its cause is fixed: no automatic retry, no longer time limit,
+  no skipped test. Tests count steps; they do not depend on how fast the
+  computer is.
+- **One PR at a time** is brought up to date with main and merged, by
+  `text3-queue.sh` of the private text3-ops repository on the owner's Mac. The
+  others wait: each update of each PR costs a full run and, when the next
+  merge comes, ends cancelled.
+- **Goals:** no failure on main, under 5 % of runs failed for a reason
+  outside the change, a PR's checks done in 30 minutes. A job that grows
+  past its goal gets an issue.
+
 ## Token budget
 The owner's weekly model budget must last the whole week (owner
 2026-12-07: 60 % of a week's budget went in one day). Measured cause: almost

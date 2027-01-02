@@ -458,11 +458,18 @@ fn heading_line(text: &str, k: usize) -> usize {
     text.lines().position(|l| l == want).unwrap()
 }
 
+/// Measure a fixed number of blocks a frame on this test's thread, so that
+/// what is left to measure does not depend on the computer's speed (#1330).
+fn measure_a_few_per_frame() {
+    preview::tests::MEASURE_PER_FRAME.with(|m| m.set(Some(8)));
+}
+
 /// A new width (window resize, divider drag) keeps the heading at the
 /// top of the view in place while the blocks above it are measured
 /// again a few at a time (#387).
 #[test]
 fn new_width_keeps_the_top_heading_in_place() {
+    measure_a_few_per_frame();
     let text = uneven_markdown();
     let mut shell = shell_with(&text);
     shell.editor_mut().go_to(heading_line(&text, 150), 0);
@@ -1689,6 +1696,7 @@ fn assert_text_in_document_order(update: &egui::accesskit::TreeUpdate, shown: us
 /// kept in place while the edited block is measured (#387).
 #[test]
 fn edit_above_the_view_keeps_the_view_in_place() {
+    measure_a_few_per_frame();
     let text = uneven_markdown();
     for measured in [true, false] {
         let mut shell = shell_with(&text);
@@ -1930,6 +1938,7 @@ fn large_document_first_preview_is_parsed_in_the_background() {
 /// keeps it exactly there while the blocks above are measured (#387).
 #[test]
 fn far_jump_before_measuring_stays_in_place() {
+    measure_a_few_per_frame();
     let text = uneven_markdown();
     let mut shell = shell_with(&text);
     let ctx = egui::Context::default();
@@ -2093,6 +2102,7 @@ fn preview_goes_idle_after_jumps_and_width_changes() {
 /// does not undo the key (#387).
 #[test]
 fn page_down_while_measuring_moves_a_page() {
+    measure_a_few_per_frame();
     let mut shell = shell_with(&uneven_markdown());
     let ctx = egui::Context::default();
     ctx.enable_accesskit();
