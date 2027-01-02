@@ -1042,6 +1042,9 @@ pub struct Shell {
     /// When the last frame with input from the user ([`pacing::user_input`])
     /// started.
     last_user_input: Option<std::time::Instant>,
+    /// No waiting for the display's rate: frame times are then work alone.
+    #[cfg(test)]
+    unpaced: bool,
     /// macOS: the wait after an input frame for the display the window is
     /// on, when and for which window place it was asked (shell/pacing.rs,
     /// D44).
@@ -1568,6 +1571,8 @@ impl Shell {
             last_frame: None,
             last_input: false,
             last_user_input: None,
+            #[cfg(test)]
+            unpaced: false,
             display_hold: None,
         };
         // Files that are not UTF-8/UTF-16 go to the encoding picker; other
