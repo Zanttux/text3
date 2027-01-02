@@ -10,10 +10,6 @@ on:
 
 permissions: {}
 
-concurrency:
-  group: check-shared-${{ github.event.issue.number }}
-  cancel-in-progress: true
-
 jobs:
   check:
     if: >-
@@ -21,6 +17,10 @@ jobs:
       (github.event.action == 'opened' || github.event.changes.body) &&
       (contains(github.event.issue.body, '### Extension name') ||
        contains(github.event.issue.body, '### Theme name'))
+    # Here and not above, so that an edit this job skips cancels nothing.
+    concurrency:
+      group: check-shared-${{ github.event.issue.number }}
+      cancel-in-progress: true
     runs-on: ubuntu-latest
     timeout-minutes: 5
     permissions:

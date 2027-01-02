@@ -6,6 +6,7 @@ What was sent is from a stranger. It is only parsed, in memory and within
 limits, with the rules the website uses; nothing of it is written to disk or
 run, and its words are only shown inside a code block. Nothing is published
 by this: a maintainer looks at every one."""
+import http.client
 import io
 import json
 import os
@@ -57,6 +58,10 @@ def read_zip(data, name):
                     raise Bad(f"{path!r} is in the .zip twice")
                 if i.flag_bits & 1:
                     raise Bad("the .zip has a password")
+                # As the app. Python also reads other kinds, but not within a
+                # limit: a small .zip of those can fill the memory.
+                if i.compress_type not in (zipfile.ZIP_STORED, zipfile.ZIP_DEFLATED):
+                    raise Bad("the .zip is packed in a way Text³ does not read: use the usual one, Deflate")
                 if (i.external_attr >> 16) & 0o170000 not in (0, 0o100000):
                     raise Bad(f"{path}: not a plain file")
                 # The size in the .zip can be untrue, so no more is read.
@@ -113,6 +118,9 @@ def package_answer(answer, fetch):
         return "More than one .zip file is attached. Edit the issue so that it has one package."
     try:
         data = fetch(links[0])
+    except (OSError, http.client.HTTPException):
+        return "The .zip file could not be fetched from GitHub. Edit the issue and attach it again."
+    try:
         if len(data) > MAX_ZIP:
             raise Bad(f"the .zip is larger than {MAX_ZIP // 1024 // 1024} MB")
         p = extensions.check(*read_zip(data, links[0].rsplit("/", 1)[1]))
@@ -130,17 +138,36 @@ def package_answer(answer, fetch):
         *(f"Recipe: {name}" for name in p.recipes), f"SHA-256: {extensions.sha256(p.files)}"])
 
 
-def theme_answer(answer):
-    found = re.fullmatch(r"```ini\n(.*?)\n?```", answer, re.S)
-    text = found[1] if found else answer
+def theme_text(body):
+    """The pasted file. Its comments may look like the form's headings, so it
+    ends where the form's code block does."""
+    found = re.search(r"^### Theme file[ \t]*\n\s*```ini\n(.*?)^```[ \t]*$", body.replace("\r\n", "\n"), re.M | re.S)
+    return found[1] if found else section(body, "Theme file")
+
+
+def taken_names():
+    """The names in the app's theme list (gallery_themes_load in themes.rs
+    compares them too), the gallery and the packages, in lower case."""
+    with open(os.path.join(ROOT, "crates", "text3-app", "src", "themes.rs"), encoding="utf-8") as f:
+        source = f.read()
+    bundled = source[source.index("BUNDLED: ["):]
+    names = re.findall(r'\(\s*"[a-z0-9-]+",\s*"([^"]+)"', bundled[:bundled.index("\n];")])
+    themes = gallery.load()[0] + [t for p in extensions.load()[0] for t in p.themes]
+    return {n.casefold() for n in ["system", "light", "dark", "high contrast", *names, *(t.name for t in themes)]}
+
+
+def theme_answer(text):
     name = re.search(r"^[ \t]*name[ \t]*=(.*)$", text, re.M)
     # As the files of themes/ are named; a name without a-z or 0-9 gets its
     # file name from the maintainer.
     stem = re.sub(r"[^a-z0-9]+", "-", name[1].lower()).strip("-")[:40].strip("-") if name else ""
+    file = (stem or "theme") + ".theme"
+    if gallery.DEVICE_RE.fullmatch(file):
+        file = "theme.theme"
     try:
-        t = gallery.parse((stem or "theme") + ".theme", text.encode("utf-8", "replace"))
-        if t.name.casefold() in {o.name.casefold() for o in gallery.load()[0]}:
-            raise Bad(f"the name {t.name} is already used in the gallery")
+        t = gallery.parse(file, text.encode("utf-8", "replace"))
+        if t.name.casefold() in taken_names():
+            raise Bad(f"the name {t.name} is already used in Text³ or on its website")
     except Bad as err:
         return refused("The theme", str(err))
     return accepted("The theme", [f"{t.name} ({'dark' if t.dark else 'light'}) by {t.author}, {t.licence}",
@@ -159,7 +186,7 @@ def answer(body, fetch=download):
     if files is not None and section(body, "Extension name") is not None:
         return package_answer(files, fetch)
     if theme is not None and section(body, "Theme name") is not None:
-        return theme_answer(theme)
+        return theme_answer(theme_text(body))
     return None
 
 

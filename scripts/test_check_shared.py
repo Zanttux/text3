@@ -3,6 +3,8 @@ import io
 import os
 import re
 import unittest
+import unittest.mock
+import urllib.error
 import warnings
 import zipfile
 
@@ -88,6 +90,20 @@ class Packages(unittest.TestCase):
             with self.subTest(why=why):
                 self.refused(data, why)
 
+    def test_only_the_packing_the_app_reads(self):
+        # Python does not limit how much these unpack to.
+        for kind in (zipfile.ZIP_BZIP2, zipfile.ZIP_LZMA):
+            out = io.BytesIO()
+            with zipfile.ZipFile(out, "w", kind) as z:
+                z.writestr("my-logs/package.toml", "#" * 1_000_000)
+            with unittest.mock.patch("zipfile.ZipFile.open", side_effect=AssertionError("unpacked")):
+                self.refused(out.getvalue(), "does not read")
+
+    def test_a_file_that_is_gone(self):
+        def gone(url):
+            raise urllib.error.HTTPError(url, 404, "Not Found", None, None)
+        self.assertIn("attach it again", shared.answer(issue(), gone))
+
     def test_only_what_github_stores_is_fetched(self):
         for link in ("https://a.example/x.zip", LINK.replace("github.com", "github.com.a.example"), LINK + "/../../x",
                      LINK.replace("https", "http"), LINK.replace("/files/123/", "/files/../"), "none"):
@@ -118,6 +134,14 @@ class Themes(unittest.TestCase):
         self.assertIn("My Ünique Theme (", shared.answer(self.body(own)))
         self.assertIn("can be read", shared.answer(self.body(own).replace("\n", "\r\n")))
         self.assertIn("can be read", shared.answer(self.body(re.sub(r"(?m)^name = .*$", "name = 夜", text))))
+        # A comment in the file is no heading of the form, a file name that
+        # Windows keeps is not the sender's fault.
+        self.assertIn("can be read", shared.answer(self.body("### Colours\n" + own)))
+        self.assertIn("can be read", shared.answer(self.body(re.sub(r"(?m)^name = .*$", "name = Aux", text))))
+        names = shared.taken_names()
+        self.assertGreater(len(names), 4 + len(gallery.load()[0]) + 2)
+        for name in ("Dark", "High Contrast", "Ledger Light"):
+            self.assertIn("already used in Text³", shared.answer(self.body(re.sub(r"(?m)^name = .*$", "name = " + name, text))))
         self.assertIn("cannot be added yet", shared.answer(self.body("canvas = red")))
         self.assertIn("cannot be added yet", shared.answer(self.body("")))
 
