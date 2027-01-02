@@ -1194,16 +1194,18 @@ fn own_or_numbered(
 /// With `token`, for a save that is recorded, the name is this save's own,
 /// so that no record can later meet another save's backup (see
 /// [`own_or_numbered`]; a numbered name gets no record). In `backups` the
-/// folder is then not synced yet, as writing the record there does it; the
-/// flag says so.
+/// folder is then not synced yet, as the record is there too and one sync
+/// does for both; the flag says so. `naming` is told each name just before
+/// the backup gets it.
 fn back_up(
     target: &Path,
     old: &[u8],
     meta: &fs::Metadata,
     backups: Option<&Path>,
     token: Option<&str>,
+    mut naming: impl FnMut(&Path),
 ) -> io::Result<(PathBuf, bool)> {
-    let write = |dir: &Path, sync_later: bool| {
+    let mut write = |dir: &Path, sync_later: bool| {
         #[cfg(unix)]
         let private: fs::Permissions = std::os::unix::fs::PermissionsExt::from_mode(0o600);
         #[cfg(not(unix))]
@@ -1212,7 +1214,7 @@ fn back_up(
         let _ = meta;
         let at = dir.join(target.file_name().unwrap_or_default());
         let (backup, own) = own_or_numbered(&at, token, |names| {
-            write_new_unsynced(dir, old, Some(private.clone()), names)
+            write_new_unsynced(dir, old, Some(private.clone()), names, &mut naming)
         })?;
         let unsynced = sync_later && own;
         if !unsynced {
@@ -1284,6 +1286,14 @@ fn write_in_place(
     )
 }
 
+/// Remove a record whose backup did not get its name. One that stays is of a
+/// backup that is not there, which does no harm.
+fn forget(record: Option<Record>) {
+    if let Some(record) = record {
+        let _ = record.remove();
+    }
+}
+
 /// [`write_in_place`], with what writes the file and sets its time, which
 /// tests let fail.
 #[allow(clippy::too_many_arguments)]
@@ -1300,30 +1310,45 @@ pub(crate) fn write_in_place_with(
     let file = open_same(target, meta)?;
     let recorded = document.zip(backups);
     let token = recorded.map(|_| new_token());
-    let (backup, sums) = std::thread::scope(|scope| {
+    let mut record: Option<Record> = None;
+    let backup = std::thread::scope(|scope| {
         // The record's hashes are made while the backup is written, which
         // takes longer than they do, so a large file saves hardly slower.
-        let sums = recorded.map(|_| {
+        let mut threads = recorded.map(|_| {
             [old, bytes].map(|data| {
                 let thread = std::thread::Builder::new();
                 thread.spawn_scoped(scope, move || Sum::of(data))
             })
         });
-        let backup = back_up(target, old, meta, backups, token.as_deref());
-        let sums = sums.map(|sums| sums.map(|sum| sum.ok().and_then(|sum| sum.join().ok())));
-        (backup, sums)
+        let mut sums = [None; 2];
+        // The record comes once the backup is whole and before it has its
+        // name: an app that dies in between leaves a record of a backup that
+        // is not there, which [`crate::cut_saves`] removes, and no backup
+        // that nothing tells of (#1314). The file is not touched until both
+        // names are on the disk.
+        let naming = |name: &Path| {
+            if let Some(threads) = threads.take() {
+                sums = threads.map(|sum| sum.ok().and_then(|sum| sum.join().ok()));
+            }
+            // That of a name the backup did not get.
+            forget(record.take());
+            if let (Some((encoding, dir)), Some(token), [Some(before), Some(after)]) =
+                (recorded, &token, sums)
+            {
+                // None is made for a numbered name, which is not the token's.
+                record = Record::make(dir, target, token, name, before, after, encoding).ok();
+            }
+        };
+        back_up(target, old, meta, backups, token.as_deref(), naming)
     });
-    let (backup, unsynced) = backup?;
-    // Only now: a record never names a backup that is not written. It is not
-    // made for a numbered name either, which is not the token's.
-    let record = match (recorded, &token, sums) {
-        (Some((encoding, dir)), Some(token), Some([Some(before), Some(after)])) => {
-            Record::make(dir, target, token, &backup, before, after, encoding).ok()
+    let (backup, unsynced) = match backup {
+        Ok(backup) => backup,
+        Err(e) => {
+            forget(record);
+            return Err(e);
         }
-        _ => None,
     };
-    // Without a record nothing has synced the backup's folder yet.
-    if record.is_none() && unsynced {
+    if unsynced {
         sync_dir(folder_of(&backup));
     }
     // The backup stays if the record cannot be removed. Neither removal is
@@ -1476,17 +1501,20 @@ pub fn write_new(
     permissions: Option<fs::Permissions>,
     names: impl IntoIterator<Item = PathBuf>,
 ) -> io::Result<PathBuf> {
-    let written = write_new_unsynced(dir, bytes, permissions, names)?;
+    let written = write_new_unsynced(dir, bytes, permissions, names, |_| {})?;
     sync_dir(dir);
     Ok(written)
 }
 
 /// [`write_new`] without syncing `dir`, for a caller that syncs it later.
+/// `naming` is told each name just before the file, by then whole and on the
+/// disk, is given it.
 fn write_new_unsynced(
     dir: &Path,
     bytes: &[u8],
     permissions: Option<fs::Permissions>,
     names: impl IntoIterator<Item = PathBuf>,
+    mut naming: impl FnMut(&Path),
 ) -> io::Result<PathBuf> {
     let tmp = TempFile::create_in(dir, permissions.is_some(), None)?;
     let mut file = &tmp.file;
@@ -1498,8 +1526,19 @@ fn write_new_unsynced(
     }
     tmp.file.sync_all()?;
     for target in names {
+        naming(&target);
+        #[cfg(test)]
+        {
+            die_when(Naming::Before);
+            if DIE.get() == Some(Naming::Refused) {
+                DIE.set(None);
+                return Err(io::ErrorKind::InvalidFilename.into());
+            }
+        }
         match fs::hard_link(&tmp.path, &target) {
             Ok(()) => {
+                #[cfg(test)]
+                die_when(Naming::After);
                 drop(tmp);
                 return Ok(target);
             }
@@ -1515,6 +1554,29 @@ fn write_new_unsynced(
         io::ErrorKind::AlreadyExists,
         "every name was taken",
     ))
+}
+
+/// A moment of [`write_new_unsynced`].
+#[cfg(test)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(crate) enum Naming {
+    Before,
+    After,
+    /// Not death: the file system takes no such name.
+    Refused,
+}
+
+// Tests: the process dies then, on this thread, once.
+#[cfg(test)]
+thread_local!(pub(crate) static DIE: std::cell::Cell<Option<Naming>> = const { std::cell::Cell::new(None) });
+
+#[cfg(test)]
+fn die_when(now: Naming) {
+    if DIE.get() == Some(now) {
+        DIE.set(None);
+        // Not `panic!`: the panic hook would print.
+        std::panic::resume_unwind(Box::new(()));
+    }
 }
 
 #[cfg(target_os = "macos")]
