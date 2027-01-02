@@ -93,19 +93,33 @@ impl Live {
 /// Every [`Recovery`] of this process.
 static LIVE: Mutex<Vec<Weak<Live>>> = Mutex::new(Vec::new());
 
+/// What [`keep_all`] did.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Kept {
+    /// This many tabs could not be written; 0 when every one was.
+    But(usize),
+    /// Recovery was never started, so nothing is kept.
+    Off,
+    /// Every tab has ended: the app's exit work has kept what it could.
+    Ended,
+}
+
 /// Write every unsaved text that is not on disk, wait (at most `limit`)
 /// for all writes and give up the owner file: for an end without the app's
 /// exit work, as when the X server is gone (#1305). The texts are those of
-/// the last frame. Returns how many tabs could not be written, or `None`
-/// when recovery is off and nothing is kept. Callable from any thread.
-pub fn keep_all(limit: Duration) -> Option<usize> {
-    let live: Vec<_> = LIVE
-        .lock()
-        .unwrap_or_else(PoisonError::into_inner)
-        .iter()
-        .filter_map(Weak::upgrade)
-        .collect();
-    (!live.is_empty()).then(|| keep(&live, limit))
+/// the last frame. Callable from any thread.
+pub fn keep_all(limit: Duration) -> Kept {
+    let all = LIVE.lock().unwrap_or_else(PoisonError::into_inner);
+    // One that has ended stays in the list, at least until the next starts.
+    if all.is_empty() {
+        return Kept::Off;
+    }
+    let live: Vec<_> = all.iter().filter_map(Weak::upgrade).collect();
+    drop(all);
+    if live.is_empty() {
+        return Kept::Ended;
+    }
+    Kept::But(keep(&live, limit))
 }
 
 fn keep(live: &[Arc<Live>], limit: Duration) -> usize {

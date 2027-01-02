@@ -12,6 +12,8 @@ use std::time::Duration;
 
 use eframe::soft::{connection_lost, set_connection_lost_hook};
 
+use crate::recovery::{Kept, keep_all};
+
 /// The longest wait for the writes.
 const LIMIT: Duration = Duration::from_secs(5);
 
@@ -39,19 +41,20 @@ pub fn end_if_lost() {
 fn end() {
     static ENDING: Once = Once::new();
     ENDING.call_once(|| {
-        let failed = crate::recovery::keep_all(LIMIT);
+        let kept = keep_all(LIMIT);
         // Not `eprintln!`, which panics when stderr is gone too.
         use std::io::Write as _;
-        let _ = writeln!(std::io::stderr(), "{}", message(failed));
+        let _ = writeln!(std::io::stderr(), "{}", message(kept));
         text3_platform::exit_now(1);
     });
 }
 
-fn message(failed: Option<usize>) -> String {
+fn message(kept: Kept) -> String {
     let lost = "text3: the connection to the X server was lost";
-    match failed {
-        None => format!("{lost}; recovery is off, so unsaved changes are not kept"),
-        Some(0) => format!("{lost}; unsaved changes are kept for the next start"),
-        Some(n) => format!("{lost}; unsaved changes in {n} tabs could not be kept"),
+    match kept {
+        Kept::Ended => lost.to_owned(),
+        Kept::Off => format!("{lost}; recovery is off, so unsaved changes are not kept"),
+        Kept::But(0) => format!("{lost}; unsaved changes are kept for the next start"),
+        Kept::But(n) => format!("{lost}; unsaved changes in {n} tabs could not be kept"),
     }
 }
