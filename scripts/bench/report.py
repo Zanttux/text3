@@ -734,7 +734,9 @@ def score_cells(editors, mac):
 
 
 def rank_of(vals, unit):
-    order = sorted(vals, key=vals.get)
+    # A tie goes to the other editor: it is listed after Text³, which is no
+    # reason to rank it lower.
+    order = sorted(vals, key=lambda a: (vals[a], a == "Text³"))
     rank = order.index("Text³") + 1
     other = order[1] if rank == 1 else order[0]
     return rank, len(order), vals["Text³"], unit, (other, vals[other])

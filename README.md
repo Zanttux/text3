@@ -46,7 +46,8 @@ works offline, with no account, ads or telemetry, and every feature is free.
 
 Measured, not claimed: four of our eight tests, the same on every system,
 with every editor that was measured, also where Text³ is not first. Its
-lowest place is last of 6, on Linux without a GPU. All eight tests, ranks,
+lowest place in all eight is third. The Linux figures are of a build newer
+than the 0.2.7 release (the nightly build has the same changes). Ranks,
 machines and methods: [docs/PERFORMANCE.md](docs/PERFORMANCE.md#all-ranks).
 
 <picture>
@@ -61,16 +62,16 @@ machines and methods: [docs/PERFORMANCE.md](docs/PERFORMANCE.md#all-ranks).
 
 <picture>
   <source media="(max-width: 600px)" srcset="docs/performance/readme-linux-phone.svg">
-  <img src="docs/performance/readme-linux.svg" alt="Linux. Start-up: Text³ 391 ms, 1st of 6. Open a 100 MB file: Text³ 1.2 s, 1st of 5. Memory, small file: Text³ 205 MiB, 5th of 6. Typing latency: Text³ 45.9 ms, 6th of 6." width="880">
+  <img src="docs/performance/readme-linux.svg" alt="Linux. Start-up: Text³ 131 ms, 1st of 6. Open a 100 MB file: Text³ 655 ms, 1st of 5. Memory, small file: Text³ 103 MiB, 2nd of 6. Typing latency: Text³ 27.2 ms, 1st of 6." width="880">
 </picture>
 
 ### Why another editor, and where others win
 
 - Why: most editors that open large files and start quickly are bare, and the full-featured ones are heavy, so Text³ aims to be both light and complete, with no account or telemetry.
-- Where it wins: on the Apple M5 it is first in start-up, opening 10 MB and 100 MB files, typing and Page Down, and on Linux it is first to start and to open a 100 MB file.
-- Where it loses: on Linux without a GPU (a virtual display) it is last of 6 in typing (45.9 ms against Mousepad's 25.7 ms) and Page Down, because every frame is drawn in software; being worked on (#874, #292).
+- Where it wins: on the Apple M5 it is first in start-up, opening 10 MB and 100 MB files, typing and Page Down, and on Linux it is first in start-up, opening 10 MB and 100 MB files and Page Down.
+- Where it loses: on Linux, on a virtual display that does not use the graphics chip, it is third in typing in a 10 MB file (27.9 ms against Mousepad's 27.6 ms and Geany's 27.8 ms) and second in typing in a small file, level with Mousepad at 27.2 ms.
 - On Windows: it is first in opening 10 MB and 100 MB files, second in start-up behind Sublime Text, and third in typing, Page Down and memory with a small file.
-- Where it loses: it is second in memory on the Mac (behind TextEdit) and 5th of 6 with a small file on that Linux machine (205 MiB against Kate's 68.7 MiB).
+- Where it loses: it is second in memory on the Mac (behind TextEdit) and with a small file on that Linux machine (103 MiB against Kate's 68.7 MiB).
 - Missing: no extensions that run code, only data packages with languages, themes and recipes (VS Code, Sublime Text and Notepad++ have full ones), and Linux and some Windows and Mac builds are untried by a person; every number, machine and method is in [docs/PERFORMANCE.md](docs/PERFORMANCE.md).
 
 ## Features

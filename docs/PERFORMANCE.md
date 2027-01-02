@@ -115,9 +115,9 @@ Load of the host running the VM (1-minute average, sampled every 30 s) during ea
 
 Raw data: `bench/results/2026-12-31-editors-macos.json`.
 
-## Compared with other editors: Linux (2027-01-01)
+## Compared with other editors: Linux (2027-01-02)
 
-Ubuntu 26.04 x86-64 on a small server (AMD Opteron X3418, 4 cores, 7 GB, hard disk); Xvfb 1280x900 with openbox, Mesa software rendering (the virtual display does not share the computer's graphics chip); Text³ drew with OpenGL (glow) on Mesa llvmpipe. Text³ commit `4cb9c1b`. Method: `scripts/bench/editors.py`: every editor, Text³ included, is started and driven from outside in the same way, with a fresh scratch profile per launch, one warm-up, and the order of the editors alternating between rounds. *Ready* is from starting the editor with the file until it has finished loading and drawing it (its processes stop using the CPU). *Typing* and *Page Down* are from the synthetic key press until the editor's window changes on screen (read back from the screen, as Typometer does), at the start of the file in a 1000 × 700 window; median / p95 over every key. Files: a 2000-line text file and generated ASCII log files. Memory: resident memory one second after the editor has finished loading the file. Text³ alone is also started with `TEXT3_MEASURE_STARTUP`, which writes its own start-up marks to a file and asks for one more frame after the first to learn when that was shown; every time here is measured from outside, as for the other editors. A key that never changed the window within 2 s is counted as not seen and left out of the latency. Key latency compares the content area only (docs/BENCHMARKS.md, #750): the window without its title bar and without the bytes that changed while it was idle; a key counts at the first frame that changed more than the largest idle change of the content area allows.
+Ubuntu 26.04 x86-64 on a small server (AMD Opteron X3418, 4 cores, 7 GB, hard disk); Xvfb 1280x900 with openbox (the virtual display does not share the computer's graphics chip); Text³ drew its window on the processor, without OpenGL. Text³ commit `5684dd63`. Method: `scripts/bench/editors.py`: every editor, Text³ included, is started and driven from outside in the same way, with a fresh scratch profile per launch, one warm-up, and the order of the editors alternating between rounds. *Ready* is from starting the editor with the file until it has finished loading and drawing it (its processes stop using the CPU). *Typing* and *Page Down* are from the synthetic key press until the editor's window changes on screen (read back from the screen, as Typometer does), at the start of the file in a 1000 × 700 window; median / p95 over every key. Files: a 2000-line text file and generated ASCII log files. Memory: resident memory one second after the editor has finished loading the file. Text³ alone is also started with `TEXT3_MEASURE_STARTUP`, which writes its own start-up marks to a file and asks for one more frame after the first to learn when that was shown; every time here is measured from outside, as for the other editors. A key that never changed the window within 2 s is counted as not seen and left out of the latency. Key latency compares the content area only (docs/BENCHMARKS.md, #750): the window without its title bar and without the bytes that changed while it was idle; a key counts at the first frame that changed more than the largest idle change of the content area allows.
 
 ![Open a 100 MB file: ready (median)](performance/editors-linux-open-100mb-ready_ms.svg)
 
@@ -127,12 +127,12 @@ Ubuntu 26.04 x86-64 on a small server (AMD Opteron X3418, 4 cores, 7 GB, hard di
 
 | Editor | Start: window | Open 10 MB: ready | Open 100 MB: ready | Memory, 100 MB | Typing | Typing, 10 MB | Page Down, 10 MB |
 |---|---|---|---|---|---|---|---|
-| **Text³** | 391 ms | 922 ms | 1,169 ms | 344 MiB | 46 ms / 51 ms | 46 ms / 63 ms | 61 ms / 69 ms |
-| Geany | 557 ms | 784 ms | 1,905 ms | 325 MiB | 28 ms / 30 ms | 28 ms / 36 ms | 31 ms / 44 ms |
-| Kate | 894 ms | 1,156 ms | 1,976 ms | 395 MiB | 27 ms / 29 ms | 29 ms / 41 ms | 39 ms / 44 ms |
-| Mousepad | 550 ms | 6,219 ms | 60.3 s | 514 MiB | 26 ms / 28 ms | 26 ms / 30 ms | 34 ms / 43 ms |
-| gedit | 760 ms | 12.5 s | 115.1 s | 429 MiB | 28 ms / 40 ms | 31 ms / 46 ms | 46 ms / 57 ms |
-| GNOME Text Editor | 825 ms | 36.1 s | failed | failed | 32 ms / 95 ms (5 keys never settled) | 35 ms / 48 ms | 56 ms / 71 ms (3 keys never settled) |
+| **Text³** | 131 ms | 319 ms | 655 ms | 240 MiB | 27 ms / 29 ms | 28 ms / 34 ms | 29 ms / 42 ms |
+| Geany | 564 ms | 816 ms | 1,908 ms | 323 MiB | 28 ms / 31 ms | 28 ms / 35 ms | 32 ms / 44 ms |
+| Kate | 886 ms | 1,416 ms | 1,997 ms | 395 MiB | 28 ms / 34 ms | 34 ms / 42 ms | 40 ms / 42 ms |
+| Mousepad | 556 ms | 6,521 ms | 59.4 s | 514 MiB | 27 ms / 33 ms | 28 ms / 33 ms | 36 ms / 49 ms |
+| gedit | 766 ms | 12.7 s | 116.9 s | 429 MiB | 29 ms / 42 ms | 32 ms / 47 ms | 49 ms / 61 ms |
+| GNOME Text Editor | 825 ms | 37.0 s | failed | failed | 35 ms / 47 ms (13 keys never settled) | 35 ms / 47 ms | 55 ms / 71 ms (3 keys never settled) |
 
 ### Long lines, find and idle
 
@@ -140,54 +140,54 @@ Ubuntu 26.04 x86-64 on a small server (AMD Opteron X3418, 4 cores, 7 GB, hard di
 
 | Workload | Editor | Median / p95 |
 |---|---|---|
-| Open 5 MiB single-line JSON: CPU ready | Text³ | 962.100 ms / 1110.709 ms |
+| Open 5 MiB single-line JSON: CPU ready | Text³ | 341.000 ms / 425.386 ms |
 | Open 5 MiB single-line JSON: CPU ready | gedit | failed: not idle (5 of 5 failed) |
 | Open 5 MiB single-line JSON: CPU ready | GNOME Text Editor | failed: not idle (5 of 5 failed) |
-| Open 5 MiB single-line JSON: CPU ready | Mousepad | 20158.200 ms / 20306.593 ms |
-| Open 5 MiB single-line JSON: CPU ready | Geany | 7221.600 ms / 7570.498 ms |
-| Open 5 MiB single-line JSON: CPU ready | Kate | 12503.400 ms / 56465.520 ms |
-| Type at end of 5 MiB single-line JSON | Text³ | 71.300 ms / 88.160 ms |
+| Open 5 MiB single-line JSON: CPU ready | Mousepad | 20289.700 ms / 20488.150 ms |
+| Open 5 MiB single-line JSON: CPU ready | Geany | 7705.300 ms / 8182.736 ms |
+| Open 5 MiB single-line JSON: CPU ready | Kate | 3766.700 ms / 9650.740 ms |
+| Type at end of 5 MiB single-line JSON | Text³ | 34.800 ms / 46.210 ms |
 | Type at end of 5 MiB single-line JSON | gedit | failed: not idle (3 of 3 failed) |
 | Type at end of 5 MiB single-line JSON | GNOME Text Editor | failed: not idle (3 of 3 failed) |
 | Type at end of 5 MiB single-line JSON | Mousepad | failed: most keys not seen on screen (3 of 3 failed) |
 | Type at end of 5 MiB single-line JSON | Geany | failed: most keys not seen on screen (3 of 3 failed) |
-| Type at end of 5 MiB single-line JSON | Kate | failed: most keys not seen on screen; not idle (3 of 3 failed) |
-| Page Up from end of 5 MiB single-line JSON | Text³ | 61.500 ms / 71.750 ms |
+| Type at end of 5 MiB single-line JSON | Kate | failed: most keys not seen on screen (3 of 3 failed) |
+| Page Up from end of 5 MiB single-line JSON | Text³ | 38.800 ms / 45.010 ms |
 | Page Up from end of 5 MiB single-line JSON | gedit | failed: not idle (3 of 3 failed) |
 | Page Up from end of 5 MiB single-line JSON | GNOME Text Editor | failed: not idle (3 of 3 failed) |
-| Page Up from end of 5 MiB single-line JSON | Mousepad | 1493.700 ms / 1540.820 ms (3 keys not seen) (3 keys never settled) |
-| Page Up from end of 5 MiB single-line JSON | Geany | 124.600 ms / 134.070 ms |
-| Page Up from end of 5 MiB single-line JSON | Kate | 53.700 ms / 74.410 ms (90 keys never settled) |
-| Find 100 MB: first match | Text³ | unavailable: no semantic match observer (3 of 3 failed) |
+| Page Up from end of 5 MiB single-line JSON | Mousepad | 1493.000 ms / 1523.420 ms (3 keys not seen) (3 keys never settled) |
+| Page Up from end of 5 MiB single-line JSON | Geany | 125.900 ms / 131.880 ms |
+| Page Up from end of 5 MiB single-line JSON | Kate | 53.400 ms / 75.250 ms (90 keys never settled) |
+| Find 100 MB: first match | Text³ | unavailable: no semantic match observer |
 | Find 100 MB: first match | gedit | unavailable: no semantic match observer (3 of 3 failed) |
 | Find 100 MB: first match | GNOME Text Editor | failed: not idle (3 of 3 failed) |
 | Find 100 MB: first match | Mousepad | unavailable: no semantic match observer (3 of 3 failed) |
 | Find 100 MB: first match | Geany | failed: another window took the keyboard (3 of 3 failed) |
 | Find 100 MB: first match | Kate | unavailable: no semantic match observer |
-| Find 100 MB: count complete | Text³ | unavailable: no semantic count-completion observer (3 of 3 failed) |
+| Find 100 MB: count complete | Text³ | unavailable: no semantic count-completion observer |
 | Find 100 MB: count complete | gedit | unavailable: no semantic count-completion observer (3 of 3 failed) |
 | Find 100 MB: count complete | GNOME Text Editor | failed: not idle (3 of 3 failed) |
 | Find 100 MB: count complete | Mousepad | unavailable: no semantic count-completion observer (3 of 3 failed) |
 | Find 100 MB: count complete | Geany | failed: another window took the keyboard (3 of 3 failed) |
 | Find 100 MB: count complete | Kate | unavailable: no semantic count-completion observer |
-| Find 100 MB: CPU quiet proxy (includes quiet observation) | Text³ | failed: find CPU quiet timeout (3 of 3 failed) |
-| Find 100 MB: CPU quiet proxy (includes quiet observation) | gedit | failed: find CPU observation failed: [Errno 2] No such file or directory: '/proc/70866/stat'; find CPU observation failed: editor process set changed or CPU counter decreased (3 of 3 failed) |
+| Find 100 MB: CPU quiet proxy (includes quiet observation) | Text³ | 1463.063 ms / 1640.725 ms |
+| Find 100 MB: CPU quiet proxy (includes quiet observation) | gedit | failed: find CPU observation failed: editor process set changed or CPU counter decreased (3 of 3 failed) |
 | Find 100 MB: CPU quiet proxy (includes quiet observation) | GNOME Text Editor | failed: not idle (3 of 3 failed) |
 | Find 100 MB: CPU quiet proxy (includes quiet observation) | Mousepad | failed: find CPU observation failed: editor process set changed or CPU counter decreased (3 of 3 failed) |
 | Find 100 MB: CPU quiet proxy (includes quiet observation) | Geany | failed: another window took the keyboard (3 of 3 failed) |
-| Find 100 MB: CPU quiet proxy (includes quiet observation) | Kate | 1365.215 ms / 1370.891 ms |
-| Idle after open: CPU seconds | Text³ | 0.020 s / 0.020 s |
+| Find 100 MB: CPU quiet proxy (includes quiet observation) | Kate | 1412.999 ms / 1419.615 ms |
+| Idle after open: CPU seconds | Text³ | 0.000 s / 0.030 s |
 | Idle after open: CPU seconds | gedit | unavailable: editor process set changed or empty |
-| Idle after open: CPU seconds | GNOME Text Editor | 15.570 s / 15.650 s |
+| Idle after open: CPU seconds | GNOME Text Editor | 15.530 s / 15.710 s |
 | Idle after open: CPU seconds | Mousepad | unavailable: editor process set changed or empty |
 | Idle after open: CPU seconds | Geany | unavailable: editor process set changed or empty |
 | Idle after open: CPU seconds | Kate | 0.290 s / 0.290 s |
-| Idle after open: actual elapsed | Text³ | 60.058 s / 60.058 s |
+| Idle after open: actual elapsed | Text³ | 60.058 s / 60.065 s |
 | Idle after open: actual elapsed | gedit | 60.058 s / 60.059 s |
-| Idle after open: actual elapsed | GNOME Text Editor | 60.057 s / 60.059 s |
+| Idle after open: actual elapsed | GNOME Text Editor | 60.057 s / 60.058 s |
 | Idle after open: actual elapsed | Mousepad | 60.058 s / 60.058 s |
-| Idle after open: actual elapsed | Geany | 60.057 s / 60.059 s |
-| Idle after open: actual elapsed | Kate | 60.057 s / 60.057 s |
+| Idle after open: actual elapsed | Geany | 60.058 s / 60.058 s |
+| Idle after open: actual elapsed | Kate | 60.056 s / 60.056 s |
 | Idle after open: interrupt wakeups | Text³ | unavailable: no comparable wakeup counter in these backends |
 | Idle after open: interrupt wakeups | gedit | unavailable: no comparable wakeup counter in these backends |
 | Idle after open: interrupt wakeups | GNOME Text Editor | unavailable: no comparable wakeup counter in these backends |
@@ -198,7 +198,7 @@ Ubuntu 26.04 x86-64 on a small server (AMD Opteron X3418, 4 cores, 7 GB, hard di
 
 | Editor | Version | Size on disk |
 |---|---|---|
-| Text³ | 0.2.7 | 31.7 MiB (binary) |
+| Text³ | 0.2.7 | 32.2 MiB (binary) |
 | gedit | 48.1-9build1 | 1.3 MiB (package, without shared system libraries) |
 | GNOME Text Editor | 50.1-0ubuntu0.1 | 1.7 MiB (package, without shared system libraries) |
 | Mousepad | 0.7.0-1 | 2.0 MiB (package, without shared system libraries) |
@@ -207,18 +207,15 @@ Ubuntu 26.04 x86-64 on a small server (AMD Opteron X3418, 4 cores, 7 GB, hard di
 
 Not installed here: Sublime Text, Visual Studio Code.
 
-Measured 2027-01-01 on the owner's Linux server, which replaces the virtual machine of the earlier Linux tables; other hardware, another Ubuntu and no Sublime Text or Visual Studio Code, so the tables cannot be compared run for run. All workloads in one editors.py run of a release build of 4cb9c1b built on the machine; nothing else was measured or built meanwhile, 1-minute load at most 3.2 (sampled every 10 s). Text³ is first to start, to open the 100 MB file and to open 5 MiB on a single line, and second to open 10 MB. It is fifth in memory with a small file and last in typing and Page Down: every frame is drawn in software, and this build drew the whole window for each key (#874). gedit failed to open the single line, and GNOME Text Editor that and the 100 MB file. The find workload gave no comparable result for most editors, Text³ included. Kate's memory was checked apart from the run (104 MiB with the 10 MB file, 101 in the table).
+Measured 2027-01-02 on the owner's Linux server, the same computer, editors and method as 2027-01-01. All workloads in one editors.py run of CI's package build of 5684dd63 (a commit of pull request #1287; its drawing, text and paging code is that of main's f2b29781, which has other changes only in the file dialogs; newer than the 0.2.7 release, whose version number it still shows); nothing else was measured or built meanwhile, 1-minute load at most 2.7 (sampled every 10 s). Text³ now draws its window on the processor when the display shares no graphics chip (#292) and lays out the next page ahead of Page Down (#1284). Against the day before: start-up 391 to 131 ms, memory with a small file 205 to 103 MiB, typing 45.9 to 27.2 ms, Page Down 61.0 to 29.0 ms; the other editors stayed within a few milliseconds in typing and Page Down. Text³ is first in start-up, opening 10 MB, 100 MB and 5 MiB on a single line, and Page Down, second in memory with a small file (Kate uses less) and in typing, where it is level with Mousepad to a tenth of a millisecond. In typing in the 10 MB file it is third, 0.3 ms behind Mousepad and 0.1 ms behind Geany; a shorter run of the same build type the same night had it first by 0.1 ms, so the order of these three is not settled by such differences. The first Page Down of a run takes 42 to 47 ms, as nothing is laid out ahead for it yet; the later ones about 29 ms. gedit failed to open the single line, and GNOME Text Editor that and the 100 MB file. Find in 100 MB gave a figure only for Kate (1.41 s) and Text³ (1.46 s), and it is the time until the processor is quiet, not until the match is shown.
 
 Rows where Text³ is third or lower (goal: first or second, #734):
 
-- Memory, small file: 5th of 6, 205 MiB against Kate's 68.7 MiB. A large part of Text³'s resident memory here is Mesa's software OpenGL (its LLVM compiler alone is 60 MiB), which the GTK and Qt editors do not load and a desktop with a graphics driver does not need. #740.
-- Typing latency: 6th of 6, 45.9 ms against Mousepad's 25.7 ms. The virtual display does not share the computer's graphics chip, so every frame is drawn in software, and this build drew the whole window for each key. A fix that draws only what changed took typing from 49 to 40 ms in a comparison on the same computer (docs/BENCHMARKS.md, #874); the other editors stay ahead. A CPU renderer is #292.
-- Typing, 10 MB file: 6th of 6, 46.4 ms against Mousepad's 26.4 ms. The same software drawing as typing in the small file; with the fix 45 ms instead of 54 (#874).
-- Page Down, 10 MB file: 6th of 6, 61.0 ms against Geany's 30.6 ms. Every editor redraws the whole text area here, and Text³'s frame drawn in software costs more than the others' drawing. #874; CPU renderer: #292.
+- Typing, 10 MB file: 3rd of 6, 27.9 ms against Mousepad's 27.6 ms. Text³, Mousepad and Geany are within 0.3 ms of each other at the median, on a screen sampled at the same rate for all. In a shorter run the same night Text³ was first by 0.1 ms, so the order is not settled by such differences. #1284.
 
-Machine load (1-minute average) before → after each workload: start 0.8 → 0.4, open-10mb 0.4 → 1.3, open-100mb 1.3 → 1.7, type 1.7 → 0.9, type-10mb 0.9 → 1.1, pagedown-10mb 1.1 → 1.2, open-long-line 1.2 → 1.4, type-long-line-end 1.4 → 1.5, scroll-long-line-end 1.5 → 1.2, find-100mb 1.2 → 1.8, idle-60s 1.8 → 0.1.
+Machine load (1-minute average) before → after each workload: start 0.1 → 0.3, open-10mb 0.3 → 1.1, open-100mb 1.1 → 1.3, type 1.3 → 1.0, type-10mb 1.0 → 1.2, pagedown-10mb 1.2 → 1.5, open-long-line 1.5 → 1.4, type-long-line-end 1.4 → 1.3, scroll-long-line-end 1.3 → 1.4, find-100mb 1.4 → 1.2, idle-60s 1.2 → 0.1.
 
-Raw data: `bench/results/2027-01-01-editors-linux-server.json`.
+Raw data: `bench/results/2027-01-02-editors-linux-server.json`.
 
 ## Compared with other editors: Windows (2026-12-28)
 
