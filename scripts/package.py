@@ -49,6 +49,9 @@ DLOPEN_DEPENDS = [
     "libwayland-client0",
     "libwayland-cursor0",
     "libwayland-egl1",
+    # Mesa's drivers, software drawing included: Ubuntu 22.04's libegl1 only
+    # recommends them, and without one no window opens (#1282).
+    "libgl1-mesa-dri",
 ]
 
 def run(*cmd):
