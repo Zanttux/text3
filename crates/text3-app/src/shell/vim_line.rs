@@ -5,7 +5,7 @@
 //! only exists after a Normal-mode key opened it.
 
 use super::*;
-use text3_core::vim::{Mode, NO_MATCH, Prompt, Request};
+use text3_core::vim::{Mode, NO_MATCH, Notice, Prompt, Request};
 use text3_core::vim_line::{Ex, match_from, operator_match, parse_ex};
 
 /// The open prompt: a real text field above the status bar.
@@ -126,6 +126,18 @@ impl Shell {
         } else if !said && (!was_deaf || self.status.is_none()) {
             self.status = Some((press, true));
         }
+    }
+
+    /// Say what became of a macro (#1290).
+    pub(super) fn vim_notice(&mut self, notice: Notice) {
+        let (id, name) = match notice {
+            Notice::NotKept(c) => ("vim-macro-not-kept", c),
+            Notice::Missing('@') => ("vim-macro-none-yet", '@'),
+            Notice::Missing(c) => ("vim-macro-missing", c),
+            Notice::Ended => ("vim-macro-ended", ' '),
+        };
+        let said = self.t(id, &[("name", name.to_string().into())]);
+        self.status = Some((said, true));
     }
 
     fn vim_deaf(&mut self) -> bool {

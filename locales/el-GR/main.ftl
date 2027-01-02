@@ -1107,6 +1107,10 @@ vim-not-found = Το μοτίβο δεν βρέθηκε: { $pattern }
 vim-no-search = Καμία προηγούμενη αναζήτηση
 vim-not-a-command = Δεν είναι εντολή του Text³: { $text }
 vim-press-esc = Δεν άλλαξε τίποτα. Πατήστε Esc για να συνεχίσετε.
+vim-macro-not-kept = Η μακροεντολή { $name } δεν καταγράφηκε: το ποντίκι, τα μενού και οι αναζητήσεις δεν μπορούν να αναπαραχθούν.
+vim-macro-none-yet = Δεν υπάρχει μακροεντολή για επανάληψη.
+vim-macro-missing = Δεν υπάρχει μακροεντολή { $name }.
+vim-macro-ended = Η μακροεντολή σταμάτησε: διήρκεσε πολύ ή δημιούργησε πολύ κείμενο. Η Αναίρεση τα αναιρεί όλα.
 
 # Extension packages, data only (#942). A package is a folder in the
 # extensions folder; “package” and “extension” mean that, not a software

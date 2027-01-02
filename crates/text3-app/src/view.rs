@@ -908,6 +908,8 @@ pub struct EditorView {
     vim: Option<Box<text3_app::editor::VimLayer>>,
     /// A counted Vim command was refused as too large (the shell says so).
     pub vim_too_large: bool,
+    /// What to say about a Vim macro (the shell does).
+    pub vim_notice: Option<text3_core::vim::Notice>,
     /// The last `/`, `?`, `:` or `n` key of the frame (#960): the shell
     /// opens the prompt or steps through the matches.
     pub vim_request: Option<text3_core::vim::Request>,
@@ -1369,6 +1371,11 @@ impl EditorView {
     /// Whether the Vim layer ignores keys until Esc.
     pub fn vim_deaf(&self) -> bool {
         self.vim.as_ref().is_some_and(|l| l.vim.deaf())
+    }
+
+    /// The name of the Vim macro being recorded.
+    pub fn vim_recording(&self) -> Option<char> {
+        self.vim.as_ref().and_then(|l| l.vim.recording())
     }
 
     /// Drop an operator that waits for a search; nothing changes.
@@ -2324,6 +2331,7 @@ impl EditorView {
                             (Some(c), None) => {
                                 let r = editor.vim_key(layer, VKey::ch(c));
                                 self.vim_too_large |= r.too_large;
+                                self.vim_notice = r.notice.or(self.vim_notice);
                                 self.vim_request = r.request.or(self.vim_request);
                             }
                             // Not a target: the command is over.
@@ -2372,9 +2380,11 @@ impl EditorView {
                                 if matches!(event, Event::Key { key: Key::Home, .. }) {
                                     layer.vim.reset_pending();
                                 }
-                                // Brackets close in Insert mode (#1132).
+                                // Brackets close in Insert mode (#1132), but
+                                // not in a macro: it types only its keys.
                                 let mut close = None;
                                 if let Some(rules) = &opts.pairs
+                                    && layer.vim.recording().is_none()
                                     && layer.vim.mode() == text3_core::vim::Mode::Insert
                                 {
                                     use text3_core::vim::KeyCode;
@@ -2391,6 +2401,7 @@ impl EditorView {
                                     editor.vim_close(layer, &close);
                                 }
                                 self.vim_too_large |= r.too_large;
+                                self.vim_notice = r.notice.or(self.vim_notice);
                                 self.vim_request = r.request.or(self.vim_request);
                                 vim_done = r.handled;
                             }
@@ -6625,8 +6636,7 @@ mod tests {
         assert_eq!(mode(&p), Mode::Normal);
         type_str(&mut p, "w");
         assert_eq!(p.head(), 4);
-        // A command that is not supported (`q` would take the `i` below as
-        // a macro's register, #1276).
+        // A command that is not supported.
         type_str(&mut p, "K");
         assert_eq!(p.editor.document().text(), "one two\nthree");
         // Enter and Backspace mean nothing in Normal mode.
@@ -6738,6 +6748,84 @@ mod tests {
             "zab\nzab",
             "carets type together"
         );
+    }
+
+    fn esc(p: &mut Probe) {
+        p.frame(vec![key_event(Key::Escape, NONE)]);
+    }
+
+    #[test]
+    fn vim_macro_plays_until_it_cannot_and_undoes_as_one() {
+        use text3_core::vim::{Mode, Notice};
+        let mut p = vim_probe("one\ntwo\nthree\nfour");
+        // A comma at each line's end, and the next line.
+        type_str(&mut p, "qaA,");
+        esc(&mut p);
+        type_str(&mut p, "jq");
+        assert_eq!(p.editor.document().text(), "one,\ntwo\nthree\nfour");
+        type_str(&mut p, "99@a");
+        assert_eq!(p.editor.document().text(), "one,\ntwo,\nthree,\nfour,");
+        assert_eq!(p.view.vim_state().unwrap(), (Mode::Normal, String::new()));
+        type_str(&mut p, "u");
+        assert_eq!(p.editor.document().text(), "one,\ntwo\nthree\nfour");
+        type_str(&mut p, "@b");
+        assert_eq!(p.view.vim_notice.take(), Some(Notice::Missing('b')));
+        assert_eq!(p.editor.document().text(), "one,\ntwo\nthree\nfour");
+    }
+
+    #[test]
+    fn vim_macro_calls_others_and_itself() {
+        let mut p = vim_probe("ab\nab\nab\nab\nab");
+        type_str(&mut p, "qbxq");
+        type_str(&mut p, "jqa@bjq");
+        assert_eq!(p.editor.document().text(), "b\nb\nab\nab\nab");
+        // `c` calls `a`, then itself, to the end of the text.
+        type_str(&mut p, "kkqc@a@cq");
+        let before = p.editor.document().text();
+        assert_eq!(before, "\nb\nab\nab\nab");
+        type_str(&mut p, "@c");
+        assert_eq!(p.editor.document().text(), "\n\nb\nb\nb");
+        type_str(&mut p, "u");
+        assert_eq!(p.editor.document().text(), before);
+    }
+
+    #[test]
+    fn vim_macro_that_never_ends_is_ended() {
+        use text3_core::vim::Notice;
+        let mut p = vim_probe("a");
+        // Twice the text each time.
+        type_str(&mut p, "qaggyGPq99999@a");
+        assert_eq!(p.view.vim_notice.take(), Some(Notice::Ended));
+        type_str(&mut p, "u");
+        assert_eq!(p.editor.document().text(), "a\na");
+    }
+
+    #[test]
+    fn vim_macro_with_a_click_or_an_arrow_key_is_not_kept() {
+        use text3_core::vim::Notice;
+        let mut p = vim_probe("one two");
+        type_str(&mut p, "qax");
+        p.frame(vec![key_event(Key::ArrowRight, NONE)]);
+        type_str(&mut p, "xq");
+        assert_eq!(p.view.vim_notice.take(), Some(Notice::NotKept('a')));
+        let text = p.editor.document().text();
+        type_str(&mut p, "@a");
+        assert_eq!(p.editor.document().text(), text);
+        assert_eq!(p.view.vim_notice.take(), Some(Notice::Missing('a')));
+        // Undo is a key like the others.
+        type_str(&mut p, "qaxuxq@a");
+        assert_eq!(p.view.vim_notice.take(), None);
+    }
+
+    #[test]
+    fn vim_macro_types_the_brackets_it_was_typed_with() {
+        let mut p = pairing(vim_probe("\n\n"));
+        type_str(&mut p, "qai(x)");
+        esc(&mut p);
+        type_str(&mut p, "jq");
+        assert_eq!(p.editor.document().text(), "(x)\n\n");
+        type_str(&mut p, "0@a");
+        assert_eq!(p.editor.document().text(), "(x)\n(x)\n");
     }
 
     fn pairing(mut p: Probe) -> Probe {

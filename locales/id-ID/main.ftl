@@ -1078,6 +1078,10 @@ vim-not-found = Pola tidak ditemukan: { $pattern }
 vim-no-search = Tidak ada pencarian sebelumnya
 vim-not-a-command = Bukan perintah Text³: { $text }
 vim-press-esc = Tidak ada yang diubah. Tekan Esc untuk melanjutkan.
+vim-macro-not-kept = Makro { $name } tidak direkam: tetikus, menu, dan pencarian tidak dapat diputar ulang.
+vim-macro-none-yet = Tidak ada makro untuk diulang.
+vim-macro-missing = Tidak ada makro { $name }.
+vim-macro-ended = Makro dihentikan: berjalan terlalu lama atau menghasilkan terlalu banyak teks. Urungkan membatalkan semuanya.
 
 # Extension packages, data only (#942). A package is a folder in the
 # extensions folder; “package” and “extension” mean that, not a software

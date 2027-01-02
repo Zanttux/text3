@@ -1118,6 +1118,10 @@ vim-not-found = Hakua ei löytynyt: { $pattern }
 vim-no-search = Ei edellistä hakua
 vim-not-a-command = Ei ole Text³-komento: { $text }
 vim-press-esc = Mitään ei muutettu. Jatka painamalla Esc.
+vim-macro-not-kept = Makroa { $name } ei nauhoitettu: hiirtä, valikoita ja hakuja ei voi toistaa.
+vim-macro-none-yet = Toistettavaa makroa ei ole.
+vim-macro-missing = Makroa { $name } ei ole.
+vim-macro-ended = Makro pysäytettiin: se kesti liian kauan tai tuotti liikaa tekstiä. Kumoa peruu sen kokonaan.
 
 # Extension packages, data only (#942). A package is a folder in the
 # extensions folder; “package” and “extension” mean that, not a software
