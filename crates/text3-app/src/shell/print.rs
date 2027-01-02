@@ -227,6 +227,17 @@ fn swap_in(
     target: &std::path::Path,
     existed: bool,
 ) -> std::io::Result<()> {
+    // macOS's own call opens a file whose group it cannot keep a little
+    // wider, in the rare modes that allow that; the rename below does not.
+    #[cfg(target_os = "macos")]
+    if existed && text3_io::system_swap_would_widen(partial, target) {
+        text3_io::replace_with_flushed(partial, target)?;
+        // The system's folder for it, empty now; never the target's own.
+        if let Some(dir) = partial.parent().filter(|d| Some(*d) != target.parent()) {
+            let _ = std::fs::remove_dir(dir);
+        }
+        return Ok(());
+    }
     match text3_platform::print::replace_file(partial, target, existed) {
         Some(done) => done,
         None => text3_io::replace_with_flushed(partial, target),
@@ -1481,6 +1492,53 @@ mod tests {
         for id in ["pdf-export-in-use", "print-quit-waiting-export"] {
             assert_ne!(s.t(id, &args), id, "{id} is a message");
         }
+    }
+
+    /// #1260: the PDF swap opens the target to nobody new when its group
+    /// cannot be kept. Files under /private/tmp get the group `wheel`; the
+    /// folder's group is changed after, so the partial file gets another.
+    #[cfg(target_os = "macos")]
+    #[test]
+    fn a_swap_over_a_file_of_a_group_that_cannot_be_kept_widens_nothing() {
+        use std::io::Write;
+        use std::os::unix::fs::{MetadataExt, PermissionsExt, chown};
+        let out = std::process::Command::new("/usr/bin/id").arg("-G").output();
+        let groups = String::from_utf8(out.unwrap().stdout).unwrap();
+        let groups: Vec<u32> = groups
+            .split_whitespace()
+            .map(|g| g.parse().unwrap())
+            .collect();
+        for (mode, narrowed) in [(0o640, 0o600), (0o664, 0o644), (0o604, 0o600)] {
+            let d = tempfile::tempdir_in("/private/tmp").unwrap();
+            let target = d.path().join("theirs.pdf");
+            std::fs::write(&target, "old").unwrap();
+            std::fs::set_permissions(&target, std::fs::Permissions::from_mode(mode)).unwrap();
+            let meta = std::fs::metadata(&target).unwrap();
+            if groups.contains(&meta.gid()) {
+                let why = "SKIPPED: no group the user cannot give";
+                writeln!(std::io::stderr(), "{why}").unwrap();
+                return;
+            }
+            chown(d.path(), None, Some(groups[0])).unwrap();
+            let partial = text3_io::new_partial(&target, ".pdf").unwrap();
+            std::fs::write(&partial, "new").unwrap();
+            super::swap_in(&partial, &target, true).unwrap();
+            let after = std::fs::metadata(&target).unwrap();
+            assert_eq!(std::fs::read(&target).unwrap(), b"new");
+            assert_ne!(after.gid(), meta.gid());
+            assert_eq!(after.mode() & 0o7777, narrowed, "{mode:o}");
+        }
+        // The system's folder for the partial file goes with it.
+        let d = tempfile::tempdir_in("/private/tmp").unwrap();
+        let target = d.path().join("theirs.pdf");
+        std::fs::write(&target, "old").unwrap();
+        std::fs::set_permissions(&target, std::fs::Permissions::from_mode(0o604)).unwrap();
+        chown(d.path(), None, Some(groups[0])).unwrap();
+        let partial = super::new_partial(&target).unwrap();
+        assert_ne!(partial.parent(), target.parent());
+        std::fs::write(&partial, "new").unwrap();
+        super::swap_in(&partial, &target, true).unwrap();
+        assert!(!partial.parent().unwrap().exists());
     }
 
     /// #537 review: a complete PDF replaces the target and says so; an
