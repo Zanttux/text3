@@ -467,10 +467,37 @@ pub fn run_glow(
     app_creator: epi::AppCreator<'_>,
 ) -> Result {
     use super::glow_integration::GlowWinitApp;
+    // Text³ patch (#292): the application's own painter instead of OpenGL.
+    #[cfg(all(
+        feature = "glow",
+        feature = "x11",
+        unix,
+        not(target_vendor = "apple"),
+        not(target_os = "android")
+    ))]
+    use super::soft_integration::SoftWinitApp;
 
     #[cfg(not(target_os = "ios"))]
     if native_options.run_and_return {
         return with_event_loop(native_options, |event_loop, native_options| {
+            #[cfg(all(
+                feature = "glow",
+                feature = "x11",
+                unix,
+                not(target_vendor = "apple"),
+                not(target_os = "android")
+            ))]
+            if let Some(painter) = crate::soft::painter(event_loop) {
+                let app = SoftWinitApp::new(
+                    event_loop,
+                    app_name,
+                    native_options,
+                    egui_ctx,
+                    app_creator,
+                    painter,
+                );
+                return run_and_return(event_loop, app);
+            }
             let glow_eframe =
                 GlowWinitApp::new(event_loop, app_name, native_options, egui_ctx, app_creator);
             run_and_return(event_loop, glow_eframe)
@@ -478,6 +505,24 @@ pub fn run_glow(
     }
 
     let event_loop = create_event_loop(&mut native_options)?;
+    #[cfg(all(
+        feature = "glow",
+        feature = "x11",
+        unix,
+        not(target_vendor = "apple"),
+        not(target_os = "android")
+    ))]
+    if let Some(painter) = crate::soft::painter(&event_loop) {
+        let app = SoftWinitApp::new(
+            &event_loop,
+            app_name,
+            native_options,
+            egui_ctx,
+            app_creator,
+            painter,
+        );
+        return run_and_exit(event_loop, app);
+    }
     let glow_eframe =
         GlowWinitApp::new(&event_loop, app_name, native_options, egui_ctx, app_creator);
     run_and_exit(event_loop, glow_eframe)

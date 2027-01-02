@@ -63,6 +63,19 @@ pub struct SharedState {
     pub has_focus: bool,
     // Use `Option` to not apply hittest logic when it was never requested.
     pub cursor_hittest: Option<bool>,
+    /// Text³ patch (#1284): what the server answered last.
+    known: Known,
+}
+
+/// Text³ patch (#1284): answers of the X server about a window, kept until an
+/// event says that they may have changed. egui asks for them several times a
+/// frame, and each question waited for the server.
+#[derive(Debug, Default)]
+struct Known {
+    inner_size: Option<(u32, u32)>,
+    inner_position: Option<(i32, i32)>,
+    /// `_NET_WM_STATE`; `None` inside: it could not be read.
+    state: Option<Option<Vec<xproto::Atom>>>,
 }
 
 #[derive(Copy, Clone, Debug, Eq, PartialEq)]
@@ -101,6 +114,7 @@ impl SharedState {
             base_size: None,
             has_focus: false,
             cursor_hittest: None,
+            known: Known::default(),
         })
     }
 }
@@ -860,19 +874,37 @@ impl UnownedWindow {
         Some(self.xconn.primary_monitor().expect("Failed to get primary monitor"))
     }
 
+    /// Text³ patch (#1284): `_NET_WM_STATE`, as last answered.
+    fn wm_state(&self) -> Option<Vec<xproto::Atom>> {
+        if let Some(state) = &self.shared_state_lock().known.state {
+            return state.clone();
+        }
+        let state = self
+            .xconn
+            .get_property(
+                self.xwindow,
+                self.xconn.atoms()[_NET_WM_STATE],
+                xproto::Atom::from(xproto::AtomEnum::ATOM),
+            )
+            .ok();
+        self.shared_state_lock().known.state = Some(state.clone());
+        state
+    }
+
+    /// Text³ patch (#1284): ask the server again: an event says that the
+    /// window's place, size or state may have changed.
+    pub(crate) fn forget_known(&self) {
+        self.shared_state_lock().known = Known::default();
+    }
+
     #[inline]
     pub fn is_minimized(&self) -> Option<bool> {
         let atoms = self.xconn.atoms();
-        let state_atom = atoms[_NET_WM_STATE];
-        let state = self.xconn.get_property(
-            self.xwindow,
-            state_atom,
-            xproto::Atom::from(xproto::AtomEnum::ATOM),
-        );
+        let state = self.wm_state();
         let hidden_atom = atoms[_NET_WM_STATE_HIDDEN];
 
         Some(match state {
-            Ok(atoms) => {
+            Some(atoms) => {
                 atoms.iter().any(|atom: &xproto::Atom| *atom as xproto::Atom == hidden_atom)
             },
             _ => false,
@@ -965,16 +997,11 @@ impl UnownedWindow {
     #[inline]
     pub fn is_maximized(&self) -> bool {
         let atoms = self.xconn.atoms();
-        let state_atom = atoms[_NET_WM_STATE];
-        let state = self.xconn.get_property(
-            self.xwindow,
-            state_atom,
-            xproto::Atom::from(xproto::AtomEnum::ATOM),
-        );
+        let state = self.wm_state();
         let horz_atom = atoms[_NET_WM_STATE_MAXIMIZED_HORZ];
         let vert_atom = atoms[_NET_WM_STATE_MAXIMIZED_VERT];
         match state {
-            Ok(atoms) => {
+            Some(atoms) => {
                 let horz_maximized = atoms.contains(&horz_atom);
                 let vert_maximized = atoms.contains(&vert_atom);
                 horz_maximized && vert_maximized
@@ -1192,12 +1219,19 @@ impl UnownedWindow {
     }
 
     pub(crate) fn inner_position_physical(&self) -> (i32, i32) {
+        // Text³ patch (#1284).
+        if let Some(position) = self.shared_state_lock().known.inner_position {
+            return position;
+        }
         // This should be okay to unwrap since the only error XTranslateCoordinates can return
         // is BadWindow, and if the window handle is bad we have bigger problems.
-        self.xconn
+        let position = self
+            .xconn
             .translate_coords(self.xwindow, self.root)
             .map(|coords| (coords.dst_x.into(), coords.dst_y.into()))
-            .unwrap()
+            .unwrap();
+        self.shared_state_lock().known.inner_position = Some(position);
+        position
     }
 
     #[inline]
@@ -1230,6 +1264,7 @@ impl UnownedWindow {
     }
 
     pub(crate) fn set_position_physical(&self, x: i32, y: i32) {
+        self.forget_known(); // Text³ patch (#1284).
         self.set_position_inner(x, y).expect_then_ignore_error("Failed to call `XMoveWindow`");
     }
 
@@ -1240,12 +1275,19 @@ impl UnownedWindow {
     }
 
     pub(crate) fn inner_size_physical(&self) -> (u32, u32) {
+        // Text³ patch (#1284).
+        if let Some(size) = self.shared_state_lock().known.inner_size {
+            return size;
+        }
         // This should be okay to unwrap since the only error XGetGeometry can return
         // is BadWindow, and if the window handle is bad we have bigger problems.
-        self.xconn
+        let size = self
+            .xconn
             .get_geometry(self.xwindow)
             .map(|geo| (geo.width.into(), geo.height.into()))
-            .unwrap()
+            .unwrap();
+        self.shared_state_lock().known.inner_size = Some(size);
+        size
     }
 
     #[inline]
@@ -1266,6 +1308,7 @@ impl UnownedWindow {
     }
 
     pub(crate) fn request_inner_size_physical(&self, width: u32, height: u32) {
+        self.forget_known(); // Text³ patch (#1284).
         self.xconn
             .xcb_connection()
             .configure_window(

@@ -240,9 +240,10 @@ jobs:
       - name: workloads (Linux, Xvfb)
         if: runner.os == 'Linux'
         run: xvfb-run -a -s "-screen 0 1280x1024x24" python3 scripts/bench/workloads.py --quick --runs 3 --no-build --check bench/budgets.json --json target/workloads.json
-      # Damage-limited frames (#742) draw what whole frames draw: a
-      # scripted session with and without them, every capture compared.
-      - name: damage-limited frames (Linux, Xvfb, llvmpipe)
+      # Frames drawn on the processor (#292) and damage-limited OpenGL
+      # frames (#742) show what whole OpenGL frames show: a scripted session
+      # with each, every capture compared.
+      - name: three ways to draw (Linux, Xvfb)
         if: runner.os == 'Linux'
         run: |
           sudo apt-get install -y --no-install-recommends openbox xdotool x11-apps imagemagick

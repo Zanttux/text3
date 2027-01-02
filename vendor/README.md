@@ -58,6 +58,19 @@ or of a frame has finished. Text³ installs it only with
 `TEXT3_MEASURE_STARTUP`; otherwise each step is one check of an unset
 `OnceLock`. The order of work is unchanged.
 
+A third patch, marked `Text³ patch (#292)`, lets the application draw the
+windows itself under X11, without OpenGL:
+
+- `src/soft.rs` (new, public): the trait `Painter` and `set_painter`, a
+  function the application gives before `run_native` and eframe asks once
+  the event loop is known to be X11. When it answers with a painter no
+  OpenGL context is made; otherwise the OpenGL renderer runs as before.
+  Text³'s is `text3_app::softpaint` with `text3_app::cpuraster`.
+- `src/native/soft_integration.rs` (new): `glow_integration.rs` with its
+  OpenGL context taken out. Moving to a new eframe: make it again from the
+  new `glow_integration.rs`.
+- `src/native/run.rs`, `mod.rs`, `src/lib.rs`: the choice between the two.
+
 Moving to a new eframe: copy the new crates.io source over
 `vendor/eframe/` in one commit, then re-apply the marked changes (the
 diff above) in the next; `cargo test -p text3-app damage` and the
@@ -78,7 +91,7 @@ under the patched-dependency exception in docs/CLEAN_ROOM.md, as with D51's
 eframe fork. Its Apache-2.0 `LICENSE`, original authors in both manifests
 and upstream provenance remain unchanged.
 
-Only two upstream files differ, marked `Text³ patch (#849)`:
+Two macOS files differ, marked `Text³ patch (#849)`:
 
 - `src/platform_impl/macos/ffi.rs`: remove the declarations for
   `CGSMainConnectionID` and `CGSSetWindowBackgroundBlurRadius` and their
@@ -87,6 +100,14 @@ Only two upstream files differ, marked `Text³ patch (#849)`:
   for both values of its argument. Text³ does not use window background
   blur; keeping the function preserves callers without importing private
   macOS symbols. Other platforms are unchanged.
+
+Two X11 files differ, marked `Text³ patch (#1284)`:
+`src/platform_impl/linux/x11/window.rs` keeps the X server's last answers
+about a window's size, place and `_NET_WM_STATE`, and `event_processor.rs`
+forgets them on every `ConfigureNotify`, `ReparentNotify`, `MapNotify`,
+`UnmapNotify` and `PropertyNotify` of that window. egui asks for them several
+times a frame; each question waited for the server, about ten times for a
+typed key. Offer it upstream; drop it when winit or egui-winit keeps them.
 
 This retains the already-locked version and dependency graph; the vendored
 source occupies about 3 MiB on disk. It adds no dependency or runtime work.

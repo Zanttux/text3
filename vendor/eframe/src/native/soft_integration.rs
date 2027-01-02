@@ -1,0 +1,1325 @@
+//! Text³ patch (#292): windows drawn by the application on the processor
+//! ([`crate::soft`]), without OpenGL. This is [`super::glow_integration`]
+//! with its OpenGL context taken out; keep the two alike.
+
+#![expect(clippy::unwrap_used)]
+
+use core::cell::RefCell;
+use std::{rc::Rc, sync::Arc, time::Instant};
+
+use egui_winit::ActionRequested;
+use winit::{
+    event_loop::{ActiveEventLoop, EventLoop, EventLoopProxy},
+    window::{Window, WindowId},
+};
+
+use ahash::HashMap;
+use egui::{
+    DeferredViewportUiCallback, ImmediateViewport, OrderedViewportIdMap, ViewportBuilder,
+    ViewportClass, ViewportId, ViewportIdPair, ViewportInfo, ViewportOutput,
+};
+#[cfg(feature = "accesskit")]
+use egui_winit::accesskit_winit;
+use log::warn;
+
+use super::{
+    epi_integration, event_loop_context,
+    winit_integration::{EventResult, PassMode, UserEvent, WinitApp, create_egui_context},
+};
+use crate::epaint::textures::TexturesDelta;
+use crate::{
+    App, AppCreator, CreationContext, NativeOptions, Result, Storage,
+    soft, native::{epi_integration::EpiIntegration, winit_integration::sleep_if_invisible_or_minimized},
+};
+
+// ----------------------------------------------------------------------------
+// Types:
+
+pub struct SoftWinitApp<'app> {
+    repaint_proxy: Arc<egui::mutex::Mutex<EventLoopProxy<UserEvent>>>,
+    app_name: String,
+    native_options: NativeOptions,
+    running: Option<SoftWinitRunning<'app>>,
+
+    // Note that since this `AppCreator` is FnOnce we are currently unable to support
+    // re-initializing the `SoftWinitRunning` state on Android if the application
+    // suspends and resumes.
+    app_creator: Option<AppCreator<'app>>,
+
+    /// An optional pre-existing egui context. If `Some`, it is used instead of
+    /// creating a new one via [`create_egui_context`]. Taken during initialization.
+    egui_ctx: Option<egui::Context>,
+
+    /// Taken during initialization.
+    painter: Option<Box<dyn soft::Painter>>,
+}
+
+/// State that is initialized when the application is first starts running via
+/// a Resumed event. On Android this ensures that any graphics state is only
+/// initialized once the application has an associated `SurfaceView`.
+struct SoftWinitRunning<'app> {
+    integration: EpiIntegration,
+    app: Box<dyn 'app + App>,
+
+    // These needs to be shared with the immediate viewport renderer, hence the Rc/Arc/RefCells:
+    windows: Rc<RefCell<Windows>>,
+
+    // NOTE: one painter shared by all viewports.
+    painter: Rc<RefCell<Box<dyn soft::Painter>>>,
+
+    /// Any not yet applied deltas for this app.
+    pending_deltas: TexturesDelta,
+}
+
+impl Drop for SoftWinitRunning<'_> {
+    fn drop(&mut self) {
+        // Avoid debug panic when dropping unapplied deltas on teardown
+        self.pending_deltas.clear();
+    }
+}
+
+/// The windows.
+struct Windows {
+    egui_ctx: egui::Context,
+
+    max_texture_side: Option<usize>,
+
+    /// Passed on to each [`egui_winit::State`]. See [`NativeOptions::clipboard_shortcuts`].
+    clipboard_shortcuts: bool,
+
+    viewports: OrderedViewportIdMap<Viewport>,
+    viewport_from_window: HashMap<WindowId, ViewportId>,
+    window_from_viewport: OrderedViewportIdMap<WindowId>,
+
+    focused_viewport: Option<ViewportId>,
+}
+
+struct Viewport {
+    ids: ViewportIdPair,
+    class: ViewportClass,
+    builder: ViewportBuilder,
+    deferred_commands: Vec<egui::viewport::ViewportCommand>,
+    info: ViewportInfo,
+    actions_requested: Vec<egui_winit::ActionRequested>,
+
+    /// Any not yet applied deltas for this viewport.
+    pending_delta: TexturesDelta,
+
+    /// The user-callback that shows the ui.
+    /// None for immediate viewports.
+    viewport_ui_cb: Option<Arc<DeferredViewportUiCallback>>,
+
+    // These two live and die together.
+    window: Option<Arc<Window>>,
+    egui_winit: Option<egui_winit::State>,
+}
+
+impl Viewport {
+    /// Forward raw mouse motion to egui.
+    ///
+    /// Returns the window to repaint if the event was used.
+    fn on_mouse_motion(&mut self, delta: (f64, f64)) -> Option<winit::window::WindowId> {
+        let window = self.window.as_ref()?;
+        let egui_winit = self.egui_winit.as_mut()?;
+        egui_winit.on_mouse_motion(delta).then(|| window.id())
+    }
+
+    /// Apply the commands, or defer them until we have a window.
+    fn process_commands(
+        &mut self,
+        egui_ctx: &egui::Context,
+        mut commands: Vec<egui::ViewportCommand>,
+    ) {
+        self.deferred_commands.append(&mut commands);
+
+        if let Some(window) = &self.window {
+            egui_winit::process_viewport_commands(
+                egui_ctx,
+                &mut self.info,
+                core::mem::take(&mut self.deferred_commands),
+                window,
+                &mut self.actions_requested,
+            );
+        }
+    }
+}
+
+impl Drop for Viewport {
+    fn drop(&mut self) {
+        // Avoid debug panic when dropping unapplied deltas on teardown
+        self.pending_delta.clear();
+    }
+}
+
+// ----------------------------------------------------------------------------
+
+fn create_window_for_viewport(
+    egui_ctx: &egui::Context,
+    builder: &ViewportBuilder,
+    event_loop: &ActiveEventLoop,
+) -> Result<(Arc<Window>, ViewportInfo)> {
+    let window = egui_winit::create_window(egui_ctx, event_loop, builder)?;
+    let mut viewport_info = ViewportInfo::default();
+    egui_winit::update_viewport_info(&mut viewport_info, egui_ctx, &window, true);
+    Ok((Arc::new(window), viewport_info))
+}
+
+// ----------------------------------------------------------------------------
+
+impl<'app> SoftWinitApp<'app> {
+    pub fn new(
+        event_loop: &EventLoop<UserEvent>,
+        app_name: &str,
+        native_options: NativeOptions,
+        egui_ctx: Option<egui::Context>,
+        app_creator: AppCreator<'app>,
+        painter: Box<dyn soft::Painter>,
+    ) -> Self {
+        profiling::function_scope!();
+        Self {
+            repaint_proxy: Arc::new(egui::mutex::Mutex::new(event_loop.create_proxy())),
+            app_name: app_name.to_owned(),
+            native_options,
+            running: None,
+            app_creator: Some(app_creator),
+            egui_ctx,
+            painter: Some(painter),
+        }
+    }
+
+    fn create_windows(
+        egui_ctx: &egui::Context,
+        event_loop: &ActiveEventLoop,
+        storage: Option<&dyn Storage>,
+        native_options: &mut NativeOptions,
+        max_texture_side: usize,
+    ) -> Result<Windows> {
+        profiling::function_scope!();
+        let mut window_settings = epi_integration::load_window_settings(storage);
+
+        let builder = epi_integration::viewport_builder(
+            egui_ctx.zoom_factor(),
+            event_loop,
+            native_options,
+            &mut window_settings,
+        )
+        .with_visible(false); // Shown once the first frame is drawn, as with OpenGL.
+
+        let mut viewports = OrderedViewportIdMap::default();
+        viewports.insert(
+            ViewportId::ROOT,
+            Viewport {
+                ids: ViewportIdPair::ROOT,
+                class: ViewportClass::Root,
+                builder,
+                deferred_commands: vec![],
+                info: Default::default(),
+                actions_requested: Default::default(),
+                pending_delta: Default::default(),
+                viewport_ui_cb: None,
+                window: None,
+                egui_winit: None,
+            },
+        );
+        let mut windows = Windows {
+            egui_ctx: egui_ctx.clone(),
+            max_texture_side: Some(max_texture_side),
+            clipboard_shortcuts: native_options.clipboard_shortcuts,
+            viewports,
+            viewport_from_window: HashMap::default(),
+            window_from_viewport: OrderedViewportIdMap::default(),
+            focused_viewport: Some(ViewportId::ROOT),
+        };
+        windows.initialize_window(ViewportId::ROOT, event_loop)?;
+        {
+            // Tell egui right away about native_pixels_per_point etc,
+            // so that the app knows about it during app creation:
+            let pixels_per_point =
+                egui_winit::pixels_per_point(egui_ctx, &windows.window(ViewportId::ROOT));
+            let info = windows.viewports[&ViewportId::ROOT].info.clone();
+            egui_ctx.input_mut(|i| {
+                i.raw.viewports.insert(ViewportId::ROOT, info);
+                i.pixels_per_point = pixels_per_point;
+            });
+        }
+        epi_integration::apply_window_settings(&windows.window(ViewportId::ROOT), window_settings);
+        Ok(windows)
+    }
+
+    fn init_run_state(
+        &mut self,
+        event_loop: &ActiveEventLoop,
+    ) -> Result<&mut SoftWinitRunning<'app>> {
+        profiling::function_scope!();
+
+        let storage = if let Some(file) = &self.native_options.persistence_path {
+            epi_integration::create_storage_with_file(file)
+        } else {
+            epi_integration::create_storage(
+                self.native_options
+                    .viewport
+                    .app_id
+                    .as_ref()
+                    .unwrap_or(&self.app_name),
+            )
+        };
+
+        let egui_ctx = self
+            .egui_ctx
+            .take()
+            .unwrap_or_else(|| create_egui_context(storage.as_deref()));
+
+        let painter = self
+            .painter
+            .take()
+            .expect("the painter has unexpectedly already been taken");
+        let mut windows = Self::create_windows(
+            &egui_ctx,
+            event_loop,
+            storage.as_deref(),
+            &mut self.native_options,
+            painter.max_texture_side(),
+        )?;
+
+        let painter = Rc::new(RefCell::new(painter));
+
+        let integration = EpiIntegration::new(
+            egui_ctx,
+            &windows.window(ViewportId::ROOT),
+            &self.app_name,
+            &self.native_options,
+            storage,
+            None,
+            None,
+            #[cfg(feature = "wgpu_no_default_features")]
+            None,
+        );
+
+        {
+            let event_loop_proxy = Arc::clone(&self.repaint_proxy);
+            integration
+                .egui_ctx
+                .set_request_repaint_callback(move |info| {
+                    log::trace!("request_repaint_callback: {info:?}");
+                    let when = Instant::now() + info.delay;
+                    let cumulative_pass_nr = info.current_cumulative_pass_nr;
+                    event_loop_proxy
+                        .lock()
+                        .send_event(UserEvent::RequestRepaint {
+                            viewport_id: info.viewport_id,
+                            when,
+                            cumulative_pass_nr,
+                        })
+                        .ok();
+                });
+        }
+
+        #[cfg(feature = "accesskit")]
+        {
+            let event_loop_proxy = self.repaint_proxy.lock().clone();
+            let viewport = windows.viewports.get_mut(&ViewportId::ROOT).unwrap(); // we always have a root
+            if let Viewport {
+                window: Some(window),
+                egui_winit: Some(egui_winit),
+                ..
+            } = viewport
+            {
+                egui_winit.init_accesskit(event_loop, window, event_loop_proxy);
+                crate::start_steps::done("accesskit"); // Text³ patch (#554).
+            }
+        }
+
+        if self
+            .native_options
+            .viewport
+            .mouse_passthrough
+            .unwrap_or(false)
+            && let Err(err) = windows.window(ViewportId::ROOT).set_cursor_hittest(false)
+        {
+            log::warn!("set_cursor_hittest(false) failed: {err}");
+        }
+
+        let app_creator = core::mem::take(&mut self.app_creator)
+            .expect("Single-use AppCreator has unexpectedly already been taken");
+
+        crate::maybe_attach_inspection_plugin(&integration.egui_ctx, Some(self.app_name.clone()));
+
+        let app: Box<dyn 'app + App> = {
+            // Use latest raw_window_handle for eframe compatibility
+            use raw_window_handle::{HasDisplayHandle as _, HasWindowHandle as _};
+
+            let window = windows.window(ViewportId::ROOT);
+            let cc = CreationContext {
+                egui_ctx: integration.egui_ctx.clone(),
+                integration_info: integration.frame.info().clone(),
+                storage: integration.frame.storage(),
+                gl: None,
+                get_proc_address: None,
+                #[cfg(feature = "wgpu_no_default_features")]
+                wgpu_render_state: None,
+                window: Some(Arc::clone(&window)),
+                raw_display_handle: window.display_handle().map(|h| h.as_raw()),
+                raw_window_handle: window.window_handle().map(|h| h.as_raw()),
+            };
+            profiling::scope!("app_creator");
+            app_creator(&cc).map_err(crate::Error::AppCreation)?
+        };
+
+        let windows = Rc::new(RefCell::new(windows));
+
+        {
+            // Create weak pointers so that we don't keep
+            // state alive for too long.
+            let windows = Rc::downgrade(&windows);
+            let painter = Rc::downgrade(&painter);
+            let beginning = integration.beginning;
+
+            egui::Context::set_immediate_viewport_renderer(move |egui_ctx, immediate_viewport| {
+                if let (Some(windows), Some(painter)) = (windows.upgrade(), painter.upgrade()) {
+                    render_immediate_viewport(
+                        egui_ctx,
+                        &windows,
+                        &painter,
+                        beginning,
+                        immediate_viewport,
+                    );
+                } else {
+                    log::warn!("render_sync_callback called after window closed");
+                }
+            });
+        }
+
+        Ok(self.running.insert(SoftWinitRunning {
+            integration,
+            app,
+            windows,
+            painter,
+            pending_deltas: Default::default(),
+        }))
+    }
+}
+
+impl WinitApp for SoftWinitApp<'_> {
+    fn egui_ctx(&self) -> Option<&egui::Context> {
+        self.running.as_ref().map(|r| &r.integration.egui_ctx)
+    }
+
+    fn window(&self, window_id: WindowId) -> Option<Arc<Window>> {
+        let running = self.running.as_ref()?;
+        let windows = running.windows.borrow();
+        let viewport_id = *windows.viewport_from_window.get(&window_id)?;
+        if let Some(viewport) = windows.viewports.get(&viewport_id) {
+            viewport.window.clone()
+        } else {
+            None
+        }
+    }
+
+    fn window_id_from_viewport_id(&self, id: ViewportId) -> Option<WindowId> {
+        self.running
+            .as_ref()?
+            .windows
+            .borrow()
+            .window_from_viewport
+            .get(&id)
+            .copied()
+    }
+
+    fn save(&mut self) {
+        log::debug!("WinitApp::save called");
+        if let Some(running) = self.running.as_mut() {
+            profiling::function_scope!();
+
+            // This is used because of the "save on suspend" logic on Android. Once the application is suspended, there is no window associated to it, which was causing panics when `.window().expect()` was used.
+            let window_opt = running.windows.borrow().window_opt(ViewportId::ROOT);
+
+            running
+                .integration
+                .save(running.app.as_mut(), window_opt.as_deref());
+        }
+    }
+
+    fn save_and_destroy(&mut self) {
+        if let Some(mut running) = self.running.take() {
+            profiling::function_scope!();
+
+            running.integration.egui_ctx.on_exit();
+            running.integration.save(
+                running.app.as_mut(),
+                Some(&running.windows.borrow().window(ViewportId::ROOT)),
+            );
+            running.app.on_exit(None);
+        }
+    }
+
+    fn run_ui_and_paint(
+        &mut self,
+        event_loop: &ActiveEventLoop,
+        window_id: WindowId,
+        mode: PassMode,
+    ) -> Result<EventResult> {
+        if let Some(running) = &mut self.running {
+            running.run_ui_and_paint(event_loop, window_id, mode)
+        } else {
+            Ok(EventResult::Wait)
+        }
+    }
+
+    fn resumed(&mut self, event_loop: &ActiveEventLoop) -> crate::Result<EventResult> {
+        log::debug!("Event::Resumed");
+
+        let running = if let Some(running) = &mut self.running {
+            // Not the first resume event. Create all outstanding windows.
+            running
+                .windows
+                .borrow_mut()
+                .initialize_all_windows(event_loop);
+            running
+        } else {
+            // First resume event. Create our root window etc.
+            self.init_run_state(event_loop)?
+        };
+        let window_id = running.windows.borrow().window_from_viewport[&ViewportId::ROOT];
+        Ok(EventResult::RepaintNow(window_id))
+    }
+
+    fn suspended(&mut self, _: &ActiveEventLoop) -> crate::Result<EventResult> {
+        if let Some(running) = &mut self.running {
+            running.windows.borrow_mut().on_suspend();
+        }
+        Ok(EventResult::Save)
+    }
+
+    fn device_event(
+        &mut self,
+        _: &ActiveEventLoop,
+        _: winit::event::DeviceId,
+        event: winit::event::DeviceEvent,
+    ) -> crate::Result<EventResult> {
+        if let winit::event::DeviceEvent::MouseMotion { delta } = event
+            && let Some(running) = &mut self.running
+        {
+            // `MouseMotion` is not associated with any window, so we deliver it to
+            // the viewport that has the pointer (or an ongoing drag), preferring the focused one.
+            // We don't require that viewport to have focus, since another viewport may have stolen it
+            // (e.g. on Wayland, where focus-stealing prevention can refuse `ViewportCommand::Focus`).
+            let mut windows = running.windows.borrow_mut();
+            let focused_viewport = windows.focused_viewport;
+            let viewports = &mut windows.viewports;
+            if let Some(window_id) = focused_viewport
+                .and_then(|id| viewports.get_mut(&id))
+                .and_then(|viewport| viewport.on_mouse_motion(delta))
+                .or_else(|| {
+                    viewports
+                        .values_mut()
+                        .find_map(|viewport| viewport.on_mouse_motion(delta))
+                })
+            {
+                return Ok(EventResult::RepaintNext(window_id));
+            }
+        }
+
+        Ok(EventResult::Wait)
+    }
+
+    fn window_event(
+        &mut self,
+        _: &ActiveEventLoop,
+        window_id: WindowId,
+        event: winit::event::WindowEvent,
+    ) -> Result<EventResult> {
+        if let Some(running) = &mut self.running {
+            Ok(running.on_window_event(window_id, &event))
+        } else {
+            Ok(EventResult::Exit)
+        }
+    }
+
+    #[cfg(feature = "accesskit")]
+    fn on_accesskit_event(&mut self, event: accesskit_winit::Event) -> crate::Result<EventResult> {
+        use super::winit_integration;
+
+        if let Some(running) = &self.running {
+            let mut windows = running.windows.borrow_mut();
+            if let Some(viewport_id) = windows.viewport_from_window.get(&event.window_id).copied()
+                && let Some(viewport) = windows.viewports.get_mut(&viewport_id)
+                && let Some(egui_winit) = &mut viewport.egui_winit
+            {
+                return Ok(winit_integration::on_accesskit_window_event(
+                    egui_winit,
+                    event.window_id,
+                    &event.window_event,
+                ));
+            }
+        }
+
+        Ok(EventResult::Wait)
+    }
+}
+
+impl SoftWinitRunning<'_> {
+    fn run_ui_and_paint(
+        &mut self,
+        event_loop: &ActiveEventLoop,
+        window_id: WindowId,
+        mode: PassMode,
+    ) -> Result<EventResult> {
+        profiling::function_scope!();
+
+        let Some(viewport_id) = self
+            .windows
+            .borrow()
+            .viewport_from_window
+            .get(&window_id)
+            .copied()
+        else {
+            return Ok(EventResult::Wait);
+        };
+
+        profiling::finish_frame!();
+
+        let mut frame_timer = crate::stopwatch::Stopwatch::new();
+        frame_timer.start();
+
+        {
+            let windows = self.windows.borrow();
+            let viewport = &windows.viewports[&viewport_id];
+            let is_immediate = viewport.viewport_ui_cb.is_none();
+            if is_immediate && viewport_id != ViewportId::ROOT {
+                // This will only happen if this is an immediate viewport.
+                // That means that the viewport cannot be rendered by itself and needs his parent to be rendered.
+                if let Some(parent_viewport) = windows.viewports.get(&viewport.ids.parent)
+                    && let Some(window) = parent_viewport.window.as_ref()
+                {
+                    return Ok(EventResult::RepaintNext(window.id()));
+                }
+                return Ok(EventResult::Wait);
+            }
+        }
+
+        let (raw_input, viewport_ui_cb, is_visible, show_ui) = {
+            let mut windows = self.windows.borrow_mut();
+            let egui_ctx = windows.egui_ctx.clone();
+            let Some(viewport) = windows.viewports.get_mut(&viewport_id) else {
+                return Ok(EventResult::Wait);
+            };
+            let Some(window) = viewport.window.as_ref() else {
+                return Ok(EventResult::Wait);
+            };
+            egui_winit::update_viewport_info(&mut viewport.info, &egui_ctx, window, false);
+
+            // A hidden window is not painted, since nothing would be shown — unless someone
+            // wants the pixels anyway, e.g. to screenshot an app that is in the background:
+            let is_visible = viewport.info.visible().unwrap_or(true)
+                || viewport
+                    .actions_requested
+                    .iter()
+                    .any(egui_winit::ActionRequested::wants_paint);
+
+            let Some(egui_winit) = viewport.egui_winit.as_mut() else {
+                return Ok(EventResult::Wait);
+            };
+            let mut raw_input = egui_winit.take_egui_input(window);
+            let viewport_ui_cb = viewport.viewport_ui_cb.clone();
+
+            let show_ui = mode == PassMode::Full
+                && (is_visible
+                    || is_viewport_or_descendant_visible(&windows.viewports, viewport_id));
+
+            self.integration.pre_update();
+
+            raw_input.time = Some(self.integration.beginning.elapsed().as_secs_f64());
+            raw_input.viewports = windows
+                .viewports
+                .iter()
+                .map(|(id, viewport)| (*id, viewport.info.clone()))
+                .collect();
+
+            (raw_input, viewport_ui_cb, is_visible, show_ui)
+        };
+
+        if !show_ui {
+            // Nothing will be shown, so we run no egui pass at all.
+            // That way all ui state is left untouched, and is still there
+            // when this viewport becomes visible again.
+            let is_root_viewport = viewport_ui_cb.is_none();
+            if is_root_viewport {
+                // The app logic keeps ticking, so it can e.g. ask to be shown again:
+                let egui::LogicOutput {
+                    platform_output,
+                    viewport_commands,
+                } = self
+                    .integration
+                    .update_logic_only(self.app.as_mut(), raw_input);
+
+                let mut windows = self.windows.borrow_mut();
+                if let Some(viewport) = windows.viewports.get_mut(&viewport_id) {
+                    viewport.info.events.clear(); // they should have been processed
+                    if let Some(window) = viewport.window.clone()
+                        && let Some(egui_winit) = viewport.egui_winit.as_mut()
+                    {
+                        egui_winit.handle_platform_output_with_event_loop(
+                            &window,
+                            event_loop,
+                            platform_output,
+                        );
+                    }
+                }
+                for (id, commands) in viewport_commands {
+                    if let Some(viewport) = windows.viewports.get_mut(&id) {
+                        viewport.process_commands(&self.integration.egui_ctx, commands);
+                    }
+                }
+            }
+
+            sleep_if_invisible_or_minimized(
+                self.windows
+                    .borrow()
+                    .viewports
+                    .get(&viewport_id)
+                    .and_then(|viewport| viewport.window.as_deref()),
+            );
+
+            return Ok(if self.integration.should_close() {
+                EventResult::CloseRequested
+            } else {
+                EventResult::Wait
+            });
+        }
+
+        // HACK: In order to get the right clear_color, the system theme needs to be set, which
+        // usually only happens in the `update` call. So we call Options::begin_pass early
+        // to set the right theme. Without this there would be a black flash on the first frame.
+        self.integration
+            .egui_ctx
+            .options_mut(|opt| opt.begin_pass(&raw_input));
+        let clear_color = self
+            .app
+            .clear_color(&self.integration.egui_ctx.global_style().visuals);
+
+        // ------------------------------------------------------------
+        // The update function, which could call immediate viewports,
+        // so make sure we don't hold any locks here required by the immediate viewports rendeer.
+
+        let full_output =
+            self.integration
+                .update(self.app.as_mut(), viewport_ui_cb.as_deref(), raw_input);
+
+        // ------------------------------------------------------------
+
+        let Self {
+            integration,
+            app,
+            windows,
+            painter,
+            pending_deltas,
+            ..
+        } = self;
+
+        let mut windows = windows.borrow_mut();
+        let mut painter = painter.borrow_mut();
+
+        let egui::FullOutput {
+            platform_output,
+            textures_delta,
+            shapes,
+            pixels_per_point,
+            viewport_output,
+        } = full_output;
+        pending_deltas.append(textures_delta);
+
+        windows.remove_viewports_not_in(&viewport_output);
+        painter.retain(&|id| viewport_output.contains_key(&id));
+
+        let Some(viewport) = windows.viewports.get_mut(&viewport_id) else {
+            return Ok(EventResult::Wait);
+        };
+
+        viewport.info.events.clear(); // they should have been processed
+        let window = viewport.window.clone().unwrap();
+        let egui_winit = viewport.egui_winit.as_mut().unwrap();
+
+        egui_winit.handle_platform_output_with_event_loop(&window, event_loop, platform_output);
+
+        if is_visible {
+            let clipped_primitives = integration.egui_ctx.tessellate(shapes, pixels_per_point);
+
+            painter.paint(&soft::Frame {
+                viewport_id,
+                size_px: window.inner_size().into(),
+                pixels_per_point,
+                clear_color,
+                primitives: &clipped_primitives,
+                textures: pending_deltas,
+            });
+            pending_deltas.clear();
+
+            {
+                let mut screenshot_callbacks = Vec::new();
+                for action in viewport.actions_requested.drain(..) {
+                    match action {
+                        ActionRequested::Screenshot(callback) => {
+                            screenshot_callbacks.push(callback);
+                        }
+                        ActionRequested::PaintWhileHidden => {
+                            // Painting this frame is all it asked for.
+                        }
+                        ActionRequested::Cut => {
+                            egui_winit.egui_input_mut().events.push(egui::Event::Cut);
+                        }
+                        ActionRequested::Copy => {
+                            egui_winit.egui_input_mut().events.push(egui::Event::Copy);
+                        }
+                        ActionRequested::Paste => {
+                            if let Some(contents) = egui_winit.clipboard_text() {
+                                let contents = contents.replace("\r\n", "\n");
+                                if !contents.is_empty() {
+                                    egui_winit
+                                        .egui_input_mut()
+                                        .events
+                                        .push(egui::Event::Paste(contents));
+                                }
+                            } else if let Some(image) = egui_winit.clipboard_image() {
+                                egui_winit
+                                    .egui_input_mut()
+                                    .events
+                                    .push(egui::Event::PasteImage(std::sync::Arc::new(image)));
+                            }
+                        }
+                    }
+                }
+
+                if !screenshot_callbacks.is_empty() {
+                    let screenshot = Arc::new(painter.screenshot(viewport_id));
+                    for callback in screenshot_callbacks {
+                        callback.complete(Arc::clone(&screenshot));
+                    }
+                }
+
+                crate::start_steps::done("painted"); // Text³ patch (#554).
+                integration.post_rendering(&window);
+                crate::start_steps::done("shown"); // Text³ patch (#554).
+            }
+
+            present(&mut **painter, viewport_id, &window)
+                .map_err(|err| crate::Error::AppCreation(err.into()))?;
+            crate::start_steps::done("swapped"); // Text³ patch (#554).
+
+        }
+
+        windows.handle_viewport_output(event_loop, &integration.egui_ctx, &viewport_output);
+
+        integration.report_frame_time(frame_timer.total_time_sec()); // don't count auto-save time as part of regular frame time
+
+        integration.maybe_autosave(
+            app.as_mut(),
+            (viewport_id == ViewportId::ROOT).then_some(&window),
+        );
+
+        sleep_if_invisible_or_minimized(Some(&window));
+
+        if integration.should_close() {
+            Ok(EventResult::CloseRequested)
+        } else {
+            Ok(EventResult::Wait)
+        }
+    }
+
+    fn on_window_event(
+        &mut self,
+        window_id: WindowId,
+        event: &winit::event::WindowEvent,
+    ) -> EventResult {
+        let mut windows = self.windows.borrow_mut();
+        let viewport_id = windows.viewport_from_window.get(&window_id).copied();
+
+        // On Windows, if a window is resized by the user, it should repaint synchronously, inside the
+        // event handler.
+        //
+        // If this is not done, the compositor will assume that the window does not want to redraw,
+        // and continue ahead.
+        //
+        // In eframe's case, that causes the window to rapidly flicker, as it struggles to deliver
+        // new frames to the compositor in time.
+        //
+        // The flickering is technically windows or glow's fault, but we should be responding properly
+        // to resizes anyway, as doing so avoids dropping frames.
+        //
+        // See: https://github.com/emilk/egui/issues/903
+        let mut repaint_asap = false;
+
+        match event {
+            winit::event::WindowEvent::Focused(focused) => {
+                let focused = if cfg!(target_os = "macos")
+                    && let Some(viewport_id) = viewport_id
+                    && let Some(viewport) = windows.viewports.get(&viewport_id)
+                    && let Some(window) = &viewport.window
+                {
+                    // TODO(emilk): remove this work-around once we update winit
+                    // https://github.com/rust-windowing/winit/issues/4371
+                    // https://github.com/emilk/egui/issues/7588
+                    window.has_focus()
+                } else {
+                    *focused
+                };
+
+                windows.focused_viewport = focused.then_some(viewport_id).flatten();
+            }
+
+            // The reply to `Frame::request_activation_token`. Hold it for the app
+            // to take, and repaint: a token is short-lived and single-use, so an
+            // idle app must not have to wait for an unrelated event to notice it.
+            winit::event::WindowEvent::ActivationTokenDone { token, .. } => {
+                self.integration.frame.activation_token = Some(token.clone().into_raw());
+                if let Some(viewport_id) = viewport_id {
+                    self.integration.egui_ctx.request_repaint_of(viewport_id);
+                } else {
+                    self.integration.egui_ctx.request_repaint();
+                }
+            }
+
+            winit::event::WindowEvent::Resized(physical_size) => {
+                // The event can be stale: winit buffers events emitted while we create and set up
+                // the window (e.g. maximize it), so it can arrive after the window has changed size again.
+                let physical_size = &viewport_id
+                    .and_then(|id| windows.viewports.get(&id))
+                    .and_then(|viewport| viewport.window.as_ref())
+                    .map_or(*physical_size, |window| window.inner_size());
+
+                // Resize with 0 width and height is used by winit to signal a minimize event on Windows.
+                // See: https://github.com/rust-windowing/winit/issues/208
+                // This solves an issue where the app would panic when minimizing on Windows.
+                if 0 < physical_size.width
+                    && 0 < physical_size.height
+                {
+                    repaint_asap = true;
+                }
+            }
+
+            winit::event::WindowEvent::Occluded(is_occluded) => {
+                if let Some(viewport_id) = viewport_id
+                    && let Some(viewport) = windows.viewports.get_mut(&viewport_id)
+                {
+                    viewport.info.occluded = Some(*is_occluded);
+                }
+            }
+
+            winit::event::WindowEvent::CloseRequested => {
+                if viewport_id == Some(ViewportId::ROOT) && self.integration.should_close() {
+                    log::debug!(
+                        "Received WindowEvent::CloseRequested for main viewport - shutting down."
+                    );
+                    return EventResult::CloseRequested;
+                }
+
+                log::debug!("Received WindowEvent::CloseRequested for viewport {viewport_id:?}");
+
+                if let Some(viewport_id) = viewport_id
+                    && let Some(viewport) = windows.viewports.get_mut(&viewport_id)
+                {
+                    // Tell viewport it should close:
+                    viewport.info.events.push(egui::ViewportEvent::Close);
+
+                    // We may need to repaint both us and our parent to close the window,
+                    // and perhaps twice (once to notice the close-event, once again to enforce it).
+                    // `request_repaint_of` does a double-repaint though:
+                    self.integration.egui_ctx.request_repaint_of(viewport_id);
+                    self.integration
+                        .egui_ctx
+                        .request_repaint_of(viewport.ids.parent);
+                }
+            }
+            _ => {}
+        }
+
+        if self.integration.should_close() {
+            return EventResult::CloseRequested;
+        }
+
+        let mut event_response = egui_winit::EventResponse {
+            consumed: false,
+            repaint: false,
+        };
+        if let Some(viewport_id) = viewport_id {
+            if let Some(viewport) = windows.viewports.get_mut(&viewport_id) {
+                if let (Some(window), Some(egui_winit)) =
+                    (&viewport.window, &mut viewport.egui_winit)
+                {
+                    event_response = self.integration.on_window_event(window, egui_winit, event);
+                }
+            } else {
+                log::trace!("Ignoring event: no viewport for {viewport_id:?}");
+            }
+        } else {
+            log::trace!("Ignoring event: no viewport_id");
+        }
+
+        if event_response.repaint {
+            if repaint_asap {
+                EventResult::RepaintNow(window_id)
+            } else {
+                EventResult::RepaintNext(window_id)
+            }
+        } else {
+            EventResult::Wait
+        }
+    }
+}
+
+impl Windows {
+    /// Create a surface, window, and winit integration for all viewports lacking any of that.
+    ///
+    /// Errors will be logged.
+    fn initialize_all_windows(&mut self, event_loop: &ActiveEventLoop) {
+        profiling::function_scope!();
+
+        let viewports: Vec<ViewportId> = self.viewports.keys().copied().collect();
+
+        for viewport_id in viewports {
+            if let Err(err) = self.initialize_window(viewport_id, event_loop) {
+                log::error!("Failed to initialize a window for viewport {viewport_id:?}: {err}");
+            }
+        }
+    }
+
+    /// Create a surface, window, and winit integration for the viewport, if missing.
+    pub(crate) fn initialize_window(
+        &mut self,
+        viewport_id: ViewportId,
+        event_loop: &ActiveEventLoop,
+    ) -> Result {
+        profiling::function_scope!();
+
+        let viewport = self
+            .viewports
+            .get_mut(&viewport_id)
+            .expect("viewport doesn't exist");
+
+        let window = if let Some(window) = &mut viewport.window {
+            window
+        } else {
+            log::debug!("Creating a window for viewport {viewport_id:?}");
+            let (window, viewport_info) = create_window_for_viewport(
+                &self.egui_ctx,
+                &viewport.builder,
+                event_loop,
+            )?;
+            viewport.info = viewport_info;
+            viewport.window.insert(window)
+        };
+
+        viewport.egui_winit.get_or_insert_with(|| {
+            log::debug!("Initializing egui_winit for viewport {viewport_id:?}");
+            let mut egui_winit = egui_winit::State::new(
+                self.egui_ctx.clone(),
+                viewport_id,
+                event_loop,
+                Some(window.scale_factor() as f32),
+                event_loop.system_theme(),
+                self.max_texture_side,
+            );
+            egui_winit.set_clipboard_shortcuts(self.clipboard_shortcuts);
+            egui_winit
+        });
+
+        self.viewport_from_window.insert(window.id(), viewport_id);
+        self.window_from_viewport.insert(viewport_id, window.id());
+
+        Ok(())
+    }
+
+    fn on_suspend(&mut self) {
+        for viewport in self.viewports.values_mut() {
+            viewport.window = None;
+        }
+    }
+
+    fn viewport(&self, viewport_id: ViewportId) -> &Viewport {
+        self.viewports
+            .get(&viewport_id)
+            .expect("viewport doesn't exist")
+    }
+
+    fn window_opt(&self, viewport_id: ViewportId) -> Option<Arc<Window>> {
+        self.viewport(viewport_id).window.clone()
+    }
+
+    fn window(&self, viewport_id: ViewportId) -> Arc<Window> {
+        self.window_opt(viewport_id)
+            .expect("winit window doesn't exist")
+    }
+
+    pub(crate) fn remove_viewports_not_in(
+        &mut self,
+        viewport_output: &OrderedViewportIdMap<ViewportOutput>,
+    ) {
+        // GC old viewports
+        self.viewports
+            .retain(|id, _| viewport_output.contains_key(id));
+        self.viewport_from_window
+            .retain(|_, id| viewport_output.contains_key(id));
+        self.window_from_viewport
+            .retain(|id, _| viewport_output.contains_key(id));
+    }
+
+    fn handle_viewport_output(
+        &mut self,
+        event_loop: &ActiveEventLoop,
+        egui_ctx: &egui::Context,
+        viewport_output: &OrderedViewportIdMap<ViewportOutput>,
+    ) {
+        profiling::function_scope!();
+
+        for (
+            viewport_id,
+            ViewportOutput {
+                parent,
+                class,
+                builder,
+                viewport_ui_cb,
+                commands,
+                repaint_delay: _, // ignored - we listened to the repaint callback instead
+            },
+        ) in viewport_output.clone()
+        {
+            let ids = ViewportIdPair::from_self_and_parent(viewport_id, parent);
+
+            let viewport = initialize_or_update_viewport(
+                &mut self.viewports,
+                ids,
+                class,
+                builder,
+                viewport_ui_cb,
+            );
+
+            viewport.process_commands(egui_ctx, commands);
+
+        }
+
+        // Create windows for any new viewports:
+        self.initialize_all_windows(event_loop);
+
+        self.remove_viewports_not_in(viewport_output);
+    }
+}
+
+fn initialize_or_update_viewport<'a>(
+    viewports: &'a mut OrderedViewportIdMap<Viewport>,
+    ids: ViewportIdPair,
+    class: ViewportClass,
+    mut builder: ViewportBuilder,
+    viewport_ui_cb: Option<Arc<dyn Fn(&mut egui::Ui) + Send + Sync>>,
+) -> &'a mut Viewport {
+    profiling::function_scope!();
+
+    use std::collections::btree_map::Entry;
+
+    if builder.icon.is_none() {
+        // Inherit icon from parent
+        builder.icon = viewports
+            .get_mut(&ids.parent)
+            .and_then(|vp| vp.builder.icon.clone());
+    }
+
+    let root_transparent = viewports
+        .get(&ViewportId::ROOT)
+        .and_then(|viewport| viewport.builder.transparent);
+
+    match viewports.entry(ids.this) {
+        Entry::Vacant(entry) => {
+            // New viewport:
+            if ids.this != ViewportId::ROOT && builder.transparent.is_none() {
+                // Child viewports inherit the root setting unless they explicitly override it.
+                builder.transparent = root_transparent;
+            }
+            log::debug!("Creating new viewport {:?} ({:?})", ids.this, builder.title);
+            entry.insert(Viewport {
+                ids,
+                class,
+                builder,
+                deferred_commands: vec![],
+                info: Default::default(),
+                actions_requested: Default::default(),
+                pending_delta: Default::default(),
+                viewport_ui_cb,
+                window: None,
+                egui_winit: None,
+            })
+        }
+
+        Entry::Occupied(mut entry) => {
+            // Patch an existing viewport:
+            let viewport = entry.get_mut();
+
+            viewport.ids.parent = ids.parent;
+            viewport.class = class;
+            viewport.viewport_ui_cb = viewport_ui_cb;
+
+            let (mut delta_commands, recreate) = viewport.builder.patch(builder);
+
+            if recreate {
+                log::debug!(
+                    "Recreating window for viewport {:?} ({:?})",
+                    ids.this,
+                    viewport.builder.title
+                );
+                viewport.window = None;
+                viewport.egui_winit = None;
+            }
+
+            viewport.deferred_commands.append(&mut delta_commands);
+
+            entry.into_mut()
+        }
+    }
+}
+
+/// Is this viewport, or any of its (transitive) descendant viewports, visible?
+///
+/// Immediate viewports are rendered inline while their parent's UI runs, so even
+/// if this viewport's window is occluded or minimized we must still run its UI to
+/// give any visible descendant a chance to be painted.
+fn is_viewport_or_descendant_visible(
+    viewports: &OrderedViewportIdMap<Viewport>,
+    viewport_id: ViewportId,
+) -> bool {
+    let Some(viewport) = viewports.get(&viewport_id) else {
+        return false;
+    };
+    if viewport.info.visible().unwrap_or(true) {
+        return true;
+    }
+    viewports.values().any(|child| {
+        child.ids.parent == viewport_id
+            && child.ids.this != viewport_id // ROOT is its own parent; avoid self-recursion.
+            && is_viewport_or_descendant_visible(viewports, child.ids.this)
+    })
+}
+
+/// This is called (via a callback) by user code to render immediate viewports,
+/// i.e. viewport that are directly nested inside a parent viewport.
+fn render_immediate_viewport(
+    egui_ctx: &egui::Context,
+    windows: &RefCell<Windows>,
+    painter: &RefCell<Box<dyn soft::Painter>>,
+    beginning: Instant,
+    immediate_viewport: ImmediateViewport<'_>,
+) {
+    profiling::function_scope!();
+
+    let ImmediateViewport {
+        ids,
+        builder,
+        mut viewport_ui_cb,
+    } = immediate_viewport;
+
+    let viewport_id = ids.this;
+
+    {
+        let mut windows = windows.borrow_mut();
+        let windows = &mut *windows;
+
+        initialize_or_update_viewport(
+            &mut windows.viewports,
+            ids,
+            ViewportClass::Immediate,
+            builder,
+            None,
+        );
+
+        let ret = event_loop_context::with_current_event_loop(|event_loop| {
+            windows.initialize_window(viewport_id, event_loop)
+        });
+
+        if let Some(Err(err)) = ret {
+            log::error!(
+                "Failed to initialize a window for immediate viewport {viewport_id:?}: {err}"
+            );
+            return;
+        }
+    }
+
+    let input = {
+        let mut windows = windows.borrow_mut();
+
+        let Some(viewport) = windows.viewports.get_mut(&viewport_id) else {
+            return;
+        };
+        let (Some(egui_winit), Some(window)) = (&mut viewport.egui_winit, &viewport.window) else {
+            return;
+        };
+        egui_winit::update_viewport_info(&mut viewport.info, egui_ctx, window, false);
+
+        let mut raw_input = egui_winit.take_egui_input(window);
+        raw_input.viewports = windows
+            .viewports
+            .iter()
+            .map(|(id, viewport)| (*id, viewport.info.clone()))
+            .collect();
+        raw_input.time = Some(beginning.elapsed().as_secs_f64());
+        raw_input
+    };
+
+    // ---------------------------------------------------
+    // Call the user ui-code, which could re-entrantly call this function again!
+    // No locks may be hold while calling this function.
+
+    let egui::FullOutput {
+        platform_output,
+        textures_delta,
+        shapes,
+        pixels_per_point,
+        viewport_output,
+    } = egui_ctx.run_ui(input, |ui| {
+        viewport_ui_cb(ui);
+    });
+
+    // ---------------------------------------------------
+
+    let clipped_primitives = egui_ctx.tessellate(shapes, pixels_per_point);
+
+    let mut windows = windows.borrow_mut();
+
+    let Some(viewport) = windows.viewports.get_mut(&viewport_id) else {
+        warn!("Viewport disappeared unexpectedly!");
+        return;
+    };
+    viewport.pending_delta.append(textures_delta);
+
+    viewport.info.events.clear(); // they should have been processed
+
+    let (Some(egui_winit), Some(window)) = (&mut viewport.egui_winit, &viewport.window) else {
+        return;
+    };
+
+    let mut painter = painter.borrow_mut();
+    painter.paint(&soft::Frame {
+        viewport_id,
+        size_px: window.inner_size().into(),
+        pixels_per_point,
+        clear_color: [0.0; 4],
+        primitives: &clipped_primitives,
+        textures: &viewport.pending_delta,
+    });
+    viewport.pending_delta.clear();
+    if let Err(err) = present(&mut **painter, viewport_id, window) {
+        log::error!("drawing a window failed: {err}");
+    }
+
+    egui_winit.handle_platform_output(window, platform_output);
+
+    event_loop_context::with_current_event_loop(|event_loop| {
+        windows.handle_viewport_output(event_loop, egui_ctx, &viewport_output);
+    });
+}
+
+/// Show the viewport's last frame in its window.
+fn present(
+    painter: &mut dyn soft::Painter,
+    viewport_id: ViewportId,
+    window: &Window,
+) -> core::result::Result<(), String> {
+    use raw_window_handle::HasWindowHandle as _;
+    let handle = window.window_handle().map_err(|err| err.to_string())?;
+    painter.present(viewport_id, handle.as_raw())
+}
