@@ -152,7 +152,8 @@ class Page(Case):
             self.assertIn(extensions.sha256(p.files), page.replace(" ", ""))
         page.encode()
         self.assertEqual(page.count("<h1>"), 1)
-        self.assertEqual(re.findall(r"<script[^>]*>", page), ['<script src="extensions.js" defer>'])
+        self.assertEqual(page.lower().count("<script"), 1)
+        self.assertIn('<script src="extensions.js" defer></script>', page)
         for text in ("url(", "http-equiv"):
             self.assertNotIn(text, page)
         self.assertIn('<a href="extensions.html" aria-current="page">', page)
