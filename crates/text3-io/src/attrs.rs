@@ -89,9 +89,11 @@ impl Kept {
         }
     }
 
-    /// No attributes, and `mode` for the new file.
+    /// No attributes, and `mode` for the new file. On Linux it also loses
+    /// the list its folder gave it, as in a save (#1260).
     pub(crate) fn mode_only(mode: fs::Permissions) -> Self {
         Self {
+            rules: Some(HERE),
             mode: Some(mode),
             ..Self::default()
         }
@@ -183,8 +185,9 @@ impl Kept {
     /// mode, so the returned permissions, which the caller sets next, take
     /// their bits from it. `old` are those of the replaced file.
     fn apply(&self, new: &impl Store, old: fs::Permissions) -> io::Result<fs::Permissions> {
+        let old = self.mode.clone().unwrap_or(old);
         let Some(rules) = self.rules else {
-            return Ok(self.mode.clone().unwrap_or(old));
+            return Ok(old);
         };
         // While the mode still lets the owner write.
         for (name, value) in &self.values {
@@ -571,6 +574,26 @@ mod tests {
         copy(&old, &fake(&[]), Rules::Linux).unwrap();
     }
 
+    /// #1260, on every system: a file that gets only a mode loses the list
+    /// its folder gave it, and a list that stays is an error.
+    #[test]
+    fn a_mode_alone_leaves_no_list() {
+        let mode = || <fs::Permissions as std::os::unix::fs::PermissionsExt>::from_mode(0o640);
+        let only = Kept::mode_only(mode());
+        assert!(only.rules == Some(HERE), "rules");
+        let only = Kept {
+            rules: Some(Rules::Linux),
+            ..only
+        };
+        let own = <fs::Permissions as std::os::unix::fs::PermissionsExt>::from_mode(0o600);
+        let new = fake(&[(ACL, b"folder's")]);
+        assert_eq!(only.apply(&new, own.clone()).unwrap(), mode());
+        assert!(!new.has(ACL));
+        let mut stays = fake(&[(ACL, b"folder's")]);
+        stays.broken = vec![ACL];
+        assert!(only.apply(&stays, own).is_err());
+    }
+
     #[test]
     fn no_support_is_no_attributes() {
         for rules in [Rules::Linux, Rules::Mac] {
@@ -766,6 +789,25 @@ pub(crate) mod saved {
         let ino = fs::metadata(path).unwrap().ino();
         save(path, text, encoding, SaveMode::Overwrite).unwrap();
         assert_ne!(fs::metadata(path).unwrap().ino(), ino, "replaced");
+    }
+
+    /// #1260: a folder's default list, which a new file gets, does not
+    /// stay on a file that replaces one without a list.
+    #[cfg(target_os = "linux")]
+    #[test]
+    fn a_replaced_file_gets_no_list_from_its_folder() {
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("f");
+        fs::write(&path, "old").unwrap();
+        fs::set_permissions(&path, fs::Permissions::from_mode(0o640)).unwrap();
+        if !set(dir.path(), "system.posix_acl_default", &one_reader()) {
+            return;
+        }
+        export(&path, b"exported", None).unwrap();
+        assert_eq!(get(&path, "system.posix_acl_access"), None, "export");
+        crate::write_atomic(&path, b"recipe", None).unwrap();
+        assert_eq!(get(&path, "system.posix_acl_access"), None, "recipe");
+        assert_eq!(fs::metadata(&path).unwrap().mode() & 0o7777, 0o640);
     }
 
     #[test]
