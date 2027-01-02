@@ -1111,6 +1111,10 @@ vim-not-found = Mønsteret blev ikke fundet: { $pattern }
 vim-no-search = Ingen tidligere søgning
 vim-not-a-command = Ikke en Text³-kommando: { $text }
 vim-press-esc = Intet blev ændret. Tryk på Esc for at fortsætte.
+vim-macro-not-kept = Makroen { $name } blev ikke optaget: musen, menuer og søgninger kan ikke afspilles.
+vim-macro-none-yet = Der er ingen makro at gentage.
+vim-macro-missing = Der er ingen makro { $name }.
+vim-macro-ended = Makroen blev stoppet: den kørte for længe eller lavede for meget tekst. Fortryd fjerner det hele.
 
 # Extension packages, data only (#942). A package is a folder in the
 # extensions folder; “package” and “extension” mean that, not a software

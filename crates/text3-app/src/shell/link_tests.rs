@@ -284,6 +284,70 @@ fn a_double_click_asks_once_and_alt_click_adds_a_cursor() {
     assert_eq!(w.shell.editor().selections().len(), 2);
 }
 
+/// #1295: the key goes down, the click comes and the key goes up again in
+/// one slow frame.
+#[test]
+fn a_click_keeps_its_key_in_a_slow_frame() {
+    let whole = |w: &mut Win, at: Pos2, held: Modifiers| {
+        let press = |pressed| Event::PointerButton {
+            pos: at,
+            button: PointerButton::Primary,
+            pressed,
+            modifiers: held,
+        };
+        w.frame(vec![Event::PointerMoved(at)]);
+        w.frame(vec![
+            Event::ModifiersChanged(held),
+            press(true),
+            press(false),
+            Event::ModifiersChanged(NONE),
+        ]);
+    };
+    let selected = |w: &Win| {
+        let s = w.shell.editor().selections().primary().range();
+        (s.start, s.end)
+    };
+    let mut w = win();
+    let (on, plain) = (w.cell(0, 10), w.cell(1, 2));
+    w.click(0, 10, NONE);
+    let to = selected(&w).0;
+    w.idle();
+    w.click(0, 2, NONE);
+    let from = selected(&w).0;
+    assert!(from < to);
+    w.idle();
+    whole(&mut w, on, Modifiers::SHIFT);
+    assert_eq!(selected(&w), (from, to), "Shift selects");
+    w.idle();
+    whole(&mut w, on, NONE);
+    assert_eq!(selected(&w), (to, to), "plain stays plain");
+    assert_eq!(w.asked(), None);
+    w.idle();
+    whole(&mut w, plain, Modifiers::ALT);
+    assert_eq!(w.shell.editor().selections().len(), 2, "Alt adds a caret");
+    w.idle();
+    whole(&mut w, on, CMD);
+    assert_eq!(w.asked(), Some(URL));
+
+    // The other way round: a key that goes down after the click is not its.
+    let mut w = win();
+    let at = w.cell(1, 2);
+    w.frame(vec![Event::PointerMoved(at)]);
+    let press = |pressed| Event::PointerButton {
+        pos: at,
+        button: PointerButton::Primary,
+        pressed,
+        modifiers: NONE,
+    };
+    w.frame(vec![
+        press(true),
+        press(false),
+        Event::ModifiersChanged(Modifiers::SHIFT),
+    ]);
+    let s = w.shell.editor().selections().primary().range();
+    assert!(s.is_empty(), "{s:?}");
+}
+
 #[test]
 fn the_pointer_is_a_hand_only_with_the_key_held_on_an_address() {
     let mut w = win();

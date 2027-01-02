@@ -1078,6 +1078,10 @@ vim-not-found = Không tìm thấy mẫu: { $pattern }
 vim-no-search = Chưa có lần tìm kiếm trước
 vim-not-a-command = Không phải lệnh của Text³: { $text }
 vim-press-esc = Không có gì bị thay đổi. Nhấn Esc để tiếp tục.
+vim-macro-not-kept = Macro { $name } không được ghi: không thể phát lại chuột, menu và tìm kiếm.
+vim-macro-none-yet = Không có macro nào để lặp lại.
+vim-macro-missing = Không có macro { $name }.
+vim-macro-ended = Macro đã bị dừng: nó chạy quá lâu hoặc tạo ra quá nhiều văn bản. Hoàn tác sẽ hủy bỏ tất cả.
 
 # Extension packages, data only (#942). A package is a folder in the
 # extensions folder; “package” and “extension” mean that, not a software

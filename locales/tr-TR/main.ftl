@@ -1115,6 +1115,10 @@ vim-not-found = Desen bulunamadı: { $pattern }
 vim-no-search = Önceki arama yok
 vim-not-a-command = Text³ komutu değil: { $text }
 vim-press-esc = Hiçbir şey değiştirilmedi. Devam etmek için Esc tuşuna basın.
+vim-macro-not-kept = { $name } makrosu kaydedilmedi: fare, menüler ve aramalar yeniden oynatılamaz.
+vim-macro-none-yet = Yinelenecek makro yok.
+vim-macro-missing = { $name } makrosu yok.
+vim-macro-ended = Makro durduruldu: çok uzun sürdü veya çok fazla metin üretti. Geri Al hepsini geri alır.
 
 # Extension packages, data only (#942). A package is a folder in the
 # extensions folder; “package” and “extension” mean that, not a software

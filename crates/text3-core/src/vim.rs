@@ -32,13 +32,15 @@
 //! is one undo step.
 //!
 //! Not in this slice: registers beyond the unnamed one, other text
-//! objects, marks, macros, block visual, `V`-mode `p`, repeating
+//! objects, marks, block visual, `V`-mode `p`, repeating
 //! Visual-mode changes with `.`.
+//!
+//! Macros (`q`, `@`, #1290) are keys: see [`macros`].
 //!
 //! A command that is not supported changes nothing (#1276): it is taken
 //! with the keys that belong to it. One that Vim would follow with typed
-//! text or further commands (a `c` that cannot be carried out, `R`, `gi`, a
-//! macro, a named register) leaves the machine deaf: every key is ignored
+//! text or further commands (a `c` that cannot be carried out, `R`, `gi`,
+//! `q:`, a named register) leaves the machine deaf: every key is ignored
 //! up to Esc ([`Vim::deaf`]).
 
 use ropey::Rope;
@@ -46,7 +48,10 @@ use ropey::Rope;
 use crate::words::is_word_char;
 use crate::{Change, grapheme};
 
+mod macros;
 mod object;
+
+pub use macros::{Notice, Play};
 
 /// The modes the machine can be in.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -161,6 +166,13 @@ pub struct Feed {
     /// [`MAX_PRODUCED`] bytes of text; that part was refused (no edit).
     /// The host can show a notice.
     pub too_large: bool,
+    /// The command could not be carried out (a motion with nowhere to go, a
+    /// character not found): a macro being played ends here.
+    pub failed: bool,
+    /// `@`: play this macro.
+    pub play: Option<Play>,
+    /// Something to tell the user about a macro.
+    pub notice: Option<Notice>,
 }
 
 /// The most text one counted command (`p`, a counted insert) may produce.
@@ -247,6 +259,8 @@ pub struct Vim {
     search_back: bool,
     /// The operator waits for the host to answer a search (#1269).
     searching: bool,
+    /// Recorded keys and the recording going on (#1290).
+    macros: macros::Macros,
 }
 
 // `Debug`/`Default` helpers for the private fields.
@@ -272,6 +286,8 @@ struct Ctx<'a> {
     undone: bool,
     too_large: bool,
     request: Option<Request>,
+    play: Option<Play>,
+    notice: Option<Notice>,
 }
 
 // ---- text helpers -------------------------------------------------------
@@ -638,13 +654,23 @@ impl Vim {
     pub fn refuse_change(&mut self) -> bool {
         let change = self.op == Some(Op::Change);
         if change {
+            self.spoil_recording();
             self.refuse(self.op);
         }
         change
     }
 
     /// Drop pending count/operator/`g` (focus change, external caret move).
+    /// A macro being recorded has their keys, but not that they were
+    /// dropped: played, they would act on the keys after them.
     pub fn reset_pending(&mut self) {
+        if !self.idle() {
+            self.spoil_recording();
+        }
+        self.clear_pending();
+    }
+
+    fn clear_pending(&mut self) {
         self.count = None;
         self.op_count = None;
         self.op = None;
@@ -657,16 +683,17 @@ impl Vim {
     /// End a command that cannot be carried out. After `c` and `!` the user
     /// goes on to type text, which must not run as commands.
     fn refuse(&mut self, op: Option<Op>) {
+        self.macros.failed = true;
         match op {
             Some(Op::Change) => self.go_deaf("c"),
             Some(Op::Other('!')) => self.go_deaf("!"),
-            _ => self.reset_pending(),
+            _ => self.clear_pending(),
         }
     }
 
     /// Ignore every key up to Esc, after the command `key`.
     fn go_deaf(&mut self, key: &'static str) {
-        self.reset_pending();
+        self.clear_pending();
         // A repeated command has no text to come.
         if !self.replaying {
             self.deaf = Some(key);
@@ -698,7 +725,7 @@ impl Vim {
 
     /// Forget a command that will not be finished.
     fn abandon(&mut self) {
-        self.reset_pending();
+        self.clear_pending();
         self.rec.clear();
         self.dirty = false;
         self.no_repeat = false;
@@ -706,7 +733,7 @@ impl Vim {
 
     /// Back to Normal mode with nothing pending (not recorded as a change).
     pub fn reset(&mut self) {
-        self.reset_pending();
+        self.clear_pending();
         self.mode.0 = Mode::Normal;
         self.rec.clear();
         self.dirty = false;
@@ -795,13 +822,17 @@ impl Vim {
             undone: false,
             too_large: false,
             request: None,
+            play: None,
+            notice: None,
         };
+        self.macros.failed = false;
+        let recording = self.recording().is_some();
         if self.expect_caret != Some(ctx.caret) {
             self.want_col = None;
             // The caret moved without the machine: a pending operator was
             // meant for the old place and must not act on the new one.
             if self.mode.0 != Mode::Insert && !self.idle() && self.expect_caret.is_some() {
-                self.reset_pending();
+                self.clear_pending();
                 self.rec.clear();
             }
         }
@@ -822,11 +853,17 @@ impl Vim {
             }
         }
         self.expect_caret = Some(ctx.caret);
+        if recording {
+            self.macros.record(key, ctx.request.is_some());
+        }
         Feed {
             handled: true,
             actions: ctx.actions,
             too_large: ctx.too_large,
             request: ctx.request,
+            failed: self.macros.failed || ctx.too_large,
+            play: ctx.play,
+            notice: ctx.notice,
         }
     }
 
@@ -881,7 +918,7 @@ impl Vim {
             Mode::Insert => self.insert_key(ctx, key),
             _ => match key.code {
                 KeyCode::Esc => {
-                    self.reset_pending();
+                    self.clear_pending();
                     if self.mode.0 != Mode::Normal {
                         self.mode.0 = Mode::Normal;
                         ctx.caret = norm(&ctx.rope, ctx.caret);
@@ -893,7 +930,7 @@ impl Vim {
                     } else if key.ctrl {
                         // Only Ctrl+R in Normal mode gets here.
                         let n = self.count.take().unwrap_or(1).min(1000);
-                        self.reset_pending();
+                        self.clear_pending();
                         for _ in 0..n {
                             ctx.actions.push(Action::Redo);
                         }
@@ -1058,6 +1095,11 @@ impl Vim {
             }
             return;
         }
+        if c == 'q' && self.recording().is_some() {
+            self.clear_pending();
+            ctx.notice = self.macros.stop();
+            return;
+        }
         if visual {
             self.visual_key(ctx, c);
             return;
@@ -1088,6 +1130,7 @@ impl Vim {
                 let n = self.count.take().unwrap_or(1);
                 let l = bounds(&ctx.rope, ctx.caret);
                 let to = step(&ctx.rope, ctx.caret, n, l.end, true);
+                self.macros.failed |= to == ctx.caret;
                 self.want_col = None;
                 self.do_op(
                     ctx,
@@ -1103,6 +1146,7 @@ impl Vim {
                 let n = self.count.take().unwrap_or(1);
                 let l = bounds(&ctx.rope, ctx.caret);
                 let from = step(&ctx.rope, ctx.caret, n, l.start, false);
+                self.macros.failed |= from == ctx.caret;
                 self.want_col = None;
                 self.do_op(
                     ctx,
@@ -1127,7 +1171,7 @@ impl Vim {
             }
             '.' => self.dot(ctx),
             '/' | '?' | ':' => {
-                self.reset_pending();
+                self.clear_pending();
                 self.no_repeat = true;
                 let backward = c == '?';
                 if c != ':' {
@@ -1141,7 +1185,7 @@ impl Vim {
             }
             'n' | 'N' => {
                 let count = self.count.take().unwrap_or(1).min(1_000_000);
-                self.reset_pending();
+                self.clear_pending();
                 self.no_repeat = true;
                 ctx.request = Some(Request::Step {
                     backward: self.search_back != (c == 'N'),
@@ -1149,7 +1193,7 @@ impl Vim {
                 });
             }
             c if is_motion(c) => self.motion_key(ctx, c),
-            _ => self.reset_pending(),
+            _ => self.clear_pending(),
         }
     }
 
@@ -1164,8 +1208,8 @@ impl Vim {
         let visual = self.mode.0 != Mode::Normal;
         self.register = false;
         match c {
-            'p' | 'P' | 'x' | 'X' | 'D' | 'Y' => self.reset_pending(),
-            'd' | 'y' if visual => self.reset_pending(),
+            'p' | 'P' | 'x' | 'X' | 'D' | 'Y' => self.clear_pending(),
+            'd' | 'y' if visual => self.clear_pending(),
             // It takes its motion and does nothing.
             'd' | 'y' => self.start_op(Op::Other(c)),
             _ => self.leave_deaf(ctx, "\""),
@@ -1174,7 +1218,7 @@ impl Vim {
 
     /// A command line that runs nothing.
     fn ignored_line(&mut self, ctx: &mut Ctx<'_>) {
-        self.reset_pending();
+        self.clear_pending();
         self.no_repeat = true;
         ctx.request = Some(Request::Prompt(Prompt::Ignored));
     }
@@ -1192,11 +1236,27 @@ impl Vim {
                 }
             }
             'i' | 'a' => self.object_key(ctx, prefix == 'a', c),
-            // A macro would be recorded, or a command-line window opened.
-            'q' if self.op.is_none()
-                && (c.is_ascii_alphanumeric() || matches!(c, '"' | ':' | '/' | '?')) =>
-            {
+            'q' if self.op.is_none() && c.is_ascii_alphanumeric() => {
+                self.clear_pending();
+                self.macros.start(c);
+            }
+            // Vim's command-line window, and the unnamed register.
+            'q' if self.op.is_none() && matches!(c, '"' | ':' | '/' | '?') => {
                 self.leave_deaf(ctx, "q");
+            }
+            '@' if self.op.is_none()
+                && self.mode.0 == Mode::Normal
+                && (c.is_ascii_alphanumeric() || c == '@') =>
+            {
+                let count = self.count.take().unwrap_or(1);
+                self.clear_pending();
+                match self.macros.play(c, count) {
+                    Ok(play) => ctx.play = Some(play),
+                    Err(notice) => {
+                        self.macros.failed = true;
+                        ctx.notice = Some(notice);
+                    }
+                }
             }
             // `""` is the unnamed register, the one there is.
             '"' if self.op.is_none() => self.register = c != '"',
@@ -1284,7 +1344,7 @@ impl Vim {
             'i' | 'a' | 'q' => self.arg = Some(c),
             c if takes_key(c) => self.arg = Some(c),
             c if is_motion(c) => self.motion_key(ctx, c),
-            _ => self.reset_pending(),
+            _ => self.clear_pending(),
         }
     }
 
@@ -1385,7 +1445,11 @@ impl Vim {
             self.want_col = None;
         }
         match mv {
-            Some(mv) => self.apply_motion(ctx, op, mv),
+            Some(mv) => {
+                self.apply_motion(ctx, op, mv);
+                self.macros.failed |=
+                    op.is_none() && ctx.caret == caret && matches!(c, 'h' | 'l' | 'w' | 'b' | 'e');
+            }
             None => self.refuse(op),
         }
     }
@@ -1647,7 +1711,7 @@ impl Vim {
             self.refuse(op);
             return;
         }
-        self.reset_pending();
+        self.clear_pending();
         self.want_col = None;
         let Some(op) = op else {
             if self.mode.0 != Mode::Normal {
@@ -1797,6 +1861,7 @@ impl Vim {
         let n = self.count.take().unwrap_or(1);
         self.want_col = None;
         let Some(RegisterCell(reg)) = &self.reg else {
+            self.macros.failed = true;
             return;
         };
         if reg.text.len().saturating_mul(n) > MAX_PRODUCED {
@@ -1925,6 +1990,14 @@ mod tests {
                 };
                 self.press(key);
             }
+        }
+
+        /// The answer to the last of `keys`.
+        fn press_all(&mut self, keys: &str) -> Feed {
+            keys.chars()
+                .map(|c| self.press(Key::ch(c)))
+                .last()
+                .expect("keys")
         }
 
         fn press(&mut self, key: Key) -> Feed {
@@ -3103,8 +3176,6 @@ mod tests {
     fn a_command_with_text_of_its_own_is_deaf_until_esc() {
         for keys in [
             "Radd<Esc>",
-            "qaddq",
-            "qadd<Esc>q",
             "giadd<Esc>",
             "gIadd<Esc>",
             "gRadd<Esc>",
@@ -3140,7 +3211,6 @@ mod tests {
             "zfj",
             "!fxdd<Esc>",
             "!ipdd<Esc>",
-            "vqadd<Esc>",
             "vgIdd<Esc>",
         ] {
             assert_eq!(doc_after(keys), REVIEW, "{keys}");
@@ -3152,7 +3222,7 @@ mod tests {
             assert_eq!(doc_after(keys), "ne two\nthree four\n", "{keys}");
         }
         // Esc ends it; the next command is its own.
-        assert_eq!(doc_after("qadd<Esc>x"), "ne two\nthree four\n");
+        assert_eq!(doc_after("q:dd<Esc>x"), "ne two\nthree four\n");
         let mut h = H::new("one", "\n");
         h.keys("R");
         assert_eq!(h.vim.pending(), "R\u{2026}");
@@ -3228,7 +3298,7 @@ mod tests {
         ];
         // With the text typed for them.
         const TYPED: &[&str] = &[
-            "R", "gi", "gI", "gR", "gh", "gH", "gQ", "Q", "qa", "q:", "q/", "q?", "\"ac", "\"as",
+            "R", "gi", "gI", "gR", "gh", "gH", "gQ", "Q", "q\"", "q:", "q/", "q?", "\"ac", "\"as",
         ];
         // With a motion or an object.
         const OPERATORS: &[&str] = &[
@@ -3239,7 +3309,7 @@ mod tests {
             "K", "p", "P", "ra", "ma", "'a", "@a", "\"ay", "\"ad", "zf", "gq", "gw", "g?", "gu",
             "gU", "g~", "gJ", "gv",
         ];
-        const VISUAL_TYPED: &[&str] = &["I", "A", "qa", "gI", "\"ac"];
+        const VISUAL_TYPED: &[&str] = &["I", "A", "q:", "gI", "\"ac"];
 
         let mut bad = Vec::new();
         let mut check = |keys: String| {
@@ -3269,5 +3339,85 @@ mod tests {
             check(format!("V{k}{TEXT}<Esc>"));
         }
         assert!(bad.is_empty(), "changed the text: {bad:?}");
+    }
+
+    #[test]
+    fn a_recorded_macro_runs_while_it_is_typed_and_q_ends_it() {
+        let mut h = H::new("\u{2038}one two\nthree four\n", "\n");
+        h.keys("qa");
+        assert_eq!(h.vim.recording(), Some('a'));
+        h.keys("dwixq<Esc>");
+        assert_eq!(h.doc.text(), "xqtwo\nthree four\n");
+        assert_eq!(h.vim.recording(), Some('a'), "a typed q is text");
+        // #1290: this q waits for no name, so the next key is a command.
+        h.keys("q");
+        assert_eq!(h.vim.recording(), None);
+        h.keys("x");
+        assert_eq!(h.doc.text(), "xtwo\nthree four\n");
+        let f = h.press_all("3@a");
+        let play = f.play.expect("plays");
+        assert_eq!(play.count, 3);
+        assert_eq!(play.keys.len(), 6);
+        assert_eq!(h.press_all("@@").play.unwrap().count, 1);
+        // Ending it in Visual mode keeps the selection's mode.
+        h.keys("qbvlq");
+        assert_eq!(h.vim.mode(), Mode::Visual);
+        h.keys("<Esc>");
+        // The name of a target is no end of it.
+        h.keys("qbfqq");
+        assert_eq!(h.press_all("@b").play.unwrap().keys.len(), 2);
+        // A capital adds, and nothing recorded removes.
+        h.keys("qBlq");
+        assert_eq!(h.press_all("@b").play.unwrap().keys.len(), 3);
+        h.keys("qbq");
+        assert_eq!(h.press_all("@b").notice, Some(Notice::Missing('b')));
+    }
+
+    #[test]
+    fn a_macro_with_a_search_is_not_kept() {
+        for asks in ["/", ":", "n", "d/"] {
+            let mut h = H::new("one", "\n");
+            h.keys("qaxq");
+            h.keys("qa");
+            h.keys(asks);
+            h.vim.cancel_search();
+            assert_eq!(
+                h.press_all("q").notice,
+                Some(Notice::NotKept('a')),
+                "{asks}"
+            );
+            // The one before it is still there.
+            assert_eq!(h.press_all("@a").play.unwrap().keys.len(), 1);
+        }
+    }
+
+    #[test]
+    fn a_command_with_nowhere_to_go_fails() {
+        for (spec, keys, failed) in [
+            ("\u{2038}ab", "h", true),
+            ("a\u{2038}b", "h", false),
+            ("a\u{2038}b", "l", true),
+            ("\u{2038}ab", "j", true),
+            ("\u{2038}ab", "k", true),
+            ("a\u{2038}b", "w", true),
+            ("\u{2038}ab", "b", true),
+            ("a\u{2038}b", "e", true),
+            ("\u{2038}ab", "0", false),
+            ("a\u{2038}b", "$", false),
+            ("\u{2038}ab", "fz", true),
+            ("\u{2038}ab", "dfz", true),
+            ("\u{2038}ab", "dj", true),
+            ("\u{2038}ab", "di(", true),
+            ("\u{2038}", "x", true),
+            ("\u{2038}ab", "p", true),
+            ("\u{2038}ab", "x", false),
+            ("a\u{2038}b", "dw", false),
+        ] {
+            assert_eq!(
+                H::new(spec, "\n").press_all(keys).failed,
+                failed,
+                "{spec} {keys}"
+            );
+        }
     }
 }

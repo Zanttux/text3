@@ -1132,6 +1132,10 @@ vim-not-found = Motif introuvable : { $pattern }
 vim-no-search = Aucune recherche précédente
 vim-not-a-command = Pas une commande Text³ : { $text }
 vim-press-esc = Rien n'a été modifié. Appuyez sur Échap pour continuer.
+vim-macro-not-kept = La macro { $name } n’a pas été enregistrée : la souris, les menus et les recherches ne peuvent pas être rejoués.
+vim-macro-none-yet = Il n’y a pas de macro à répéter.
+vim-macro-missing = Il n’y a pas de macro { $name }.
+vim-macro-ended = La macro a été arrêtée : elle durait trop longtemps ou produisait trop de texte. Annuler revient sur tout.
 
 # Extension packages, data only (#942). A package is a folder in the
 # extensions folder; “package” and “extension” mean that, not a software

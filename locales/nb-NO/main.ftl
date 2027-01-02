@@ -1107,6 +1107,10 @@ vim-not-found = Mønsteret ble ikke funnet: { $pattern }
 vim-no-search = Ingen tidligere søk
 vim-not-a-command = Ikke en Text³-kommando: { $text }
 vim-press-esc = Ingenting ble endret. Trykk Esc for å fortsette.
+vim-macro-not-kept = Makroen { $name } ble ikke tatt opp: musen, menyer og søk kan ikke spilles av.
+vim-macro-none-yet = Det er ingen makro å gjenta.
+vim-macro-missing = Det finnes ingen makro { $name }.
+vim-macro-ended = Makroen ble stoppet: den kjørte for lenge eller laget for mye tekst. Angre tar tilbake alt.
 
 # Extension packages, data only (#942). A package is a folder in the
 # extensions folder; “package” and “extension” mean that, not a software
