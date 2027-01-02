@@ -10,7 +10,8 @@ Text³ draws its window with the graphics card:
 | System | How Text³ draws |
 |---|---|
 | Windows | OpenGL. If OpenGL cannot start, Text³ starts again with Direct3D (through wgpu) and remembers that for this version. |
-| Linux | OpenGL. If OpenGL cannot start, Text³ starts again with Vulkan (through wgpu) and remembers that for this version. |
+| Linux, X11 | Text³ draws its windows itself on the processor, without a graphics driver. Where an earlier start of the same version fell back to Vulkan, it goes on with that until the next version. |
+| Linux, Wayland | OpenGL. If OpenGL cannot start, Text³ starts again with Vulkan (through wgpu) and remembers that for this version. |
 | macOS | Metal. There is no other choice. |
 
 On Windows and Linux you can choose the renderer yourself with the
@@ -18,8 +19,9 @@ environment variable `TEXT3_RENDERER`:
 
 - `TEXT3_RENDERER=wgpu`: Direct3D on Windows, Vulkan on Linux.
 - `TEXT3_RENDERER=glow`: OpenGL.
-- `TEXT3_RENDERER=cpu`: no graphics driver at all (Linux with X11). Text³
-  chooses this itself when there is no graphics card to draw with.
+- `TEXT3_RENDERER=cpu`: no graphics driver at all (Linux with X11, where
+  this is the default). In a very large window on a slow processor,
+  `=glow` can scroll more smoothly.
 
 Windows, in Command Prompt:
 

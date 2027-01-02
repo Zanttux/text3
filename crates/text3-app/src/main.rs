@@ -377,14 +377,17 @@ fn main() -> eframe::Result {
         (damage && text3_app::migrate::var("GL_API").as_deref() != Some("glx"))
             .then_some(text3_app::x11gpu::draws_in_software),
     );
-    // There Text³ draws on the processor itself (#292). TEXT3_RENDERER=cpu
-    // asks for it on any X11 system, =glow for OpenGL.
+    // Under X11 Text³ draws on the processor itself (#292, #1299);
+    // TEXT3_RENDERER=glow asks for OpenGL, and so does VirtualGL (`vglrun`).
     #[cfg(all(unix, not(target_vendor = "apple")))]
     eframe::soft::set_painter(match text3_app::migrate::var("RENDERER").as_deref() {
-        Some("cpu") => Some(|| cpu_painter(true)),
-        None => Some(|| cpu_painter(false)),
+        Some("cpu") => Some(cpu_painter),
+        None if !text3_app::x11gpu::virtual_gl() => Some(cpu_painter),
         _ => None,
     });
+    // To measure what a frame costs (scripts/bench/workloads.py).
+    #[cfg(all(unix, not(target_vendor = "apple")))]
+    eframe::soft::set_paced(text3_app::migrate::var("FRAME_PACE").as_deref() != Some("0"));
     // An X server that ends keeps the unsaved texts (#1305).
     #[cfg(all(unix, not(target_vendor = "apple"), not(target_os = "android")))]
     text3_app::xlost::install();
@@ -609,13 +612,10 @@ fn damage_limited_frames() {
     })));
 }
 
-/// Draws the windows on the processor, where OpenGL would do so too or when
-/// `forced`.
+/// Draws the windows on the processor, if this X server can be drawn to like
+/// that; OpenGL otherwise.
 #[cfg(all(unix, not(target_vendor = "apple")))]
-fn cpu_painter(forced: bool) -> Option<Box<dyn eframe::soft::Painter>> {
-    if !forced && !text3_app::x11gpu::draws_in_software() {
-        return None;
-    }
+fn cpu_painter() -> Option<Box<dyn eframe::soft::Painter>> {
     Some(Box::new(text3_app::softpaint::SoftPaint::new()?))
 }
 

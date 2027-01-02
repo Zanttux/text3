@@ -230,6 +230,9 @@ def env_for(profile, scenario, file, out, extra, timeout):
         # The OpenGL renderer needs a GPU driver; CI runners have none, and
         # wgpu falls back to Direct3D's software adapter.
         env.setdefault("TEXT3_RENDERER", os.environ.get("TEXT3_RENDERER", "wgpu"))
+    # Linux (X11): frames back to back instead of at the monitor's rate, so
+    # that a frame's time is what it costs (#1299).
+    env.setdefault("TEXT3_FRAME_PACE", "0")
     for k, v in extra.items():
         env[f"TEXT3_BENCH_{k}"] = v
     return env

@@ -6,7 +6,12 @@
 //! it under X11 before it makes an OpenGL context; without one, or when it
 //! answers `None`, OpenGL is used as before.
 
-use std::cell::Cell;
+use std::{
+    cell::Cell,
+    collections::HashMap,
+    sync::{Arc, Mutex, MutexGuard, PoisonError},
+    time::{Duration, Instant},
+};
 
 // Text³ patch (#1305): winit's word that the X server is gone, for the
 // application, which does not depend on winit itself.
@@ -75,6 +80,60 @@ thread_local! {
 /// Set how to make the painter, before [`crate::run_native`] on its thread.
 pub fn set_painter(make: Option<Make>) {
     MAKE.with(|m| m.set(make));
+}
+
+/// Keeps animations to the monitor's refresh rate (#1299). OpenGL waits for
+/// the monitor when a frame is shown; nothing does here, so an animation
+/// would be drawn as often as the processor can. Only frames the
+/// application asks for wait: input is answered at once.
+#[derive(Clone, Debug, Default)]
+pub struct Pace(Arc<Mutex<HashMap<egui::ViewportId, Instant>>>);
+
+impl Pace {
+    fn next(&self) -> MutexGuard<'_, HashMap<egui::ViewportId, Instant>> {
+        self.0.lock().unwrap_or_else(PoisonError::into_inner)
+    }
+
+    /// A frame was begun `at`, on a monitor of `millihertz` if that is known.
+    pub fn begun(&self, viewport_id: egui::ViewportId, at: Instant, millihertz: Option<u32>) {
+        // What a virtual display reports may make no sense.
+        let rate = millihertz.filter(|r| (20_000..=1_000_000).contains(r));
+        let interval = Duration::from_secs_f64(1000.0 / f64::from(rate.unwrap_or(60_000)));
+        self.next().insert(viewport_id, at + interval);
+    }
+
+    /// When to draw a frame asked for at `when`.
+    pub fn at(&self, viewport_id: egui::ViewportId, when: Instant) -> Instant {
+        self.next()
+            .get(&viewport_id)
+            .map_or(when, |next| when.max(*next))
+    }
+
+    /// Forget the viewports that `open` says no to.
+    pub fn retain(&self, open: &dyn Fn(egui::ViewportId) -> bool) {
+        self.next().retain(|id, _| open(*id));
+    }
+}
+
+thread_local! {
+    static PACED: Cell<bool> = const { Cell::new(true) };
+}
+
+/// Whether to keep to the monitor's refresh rate ([`Pace`]; the default), or
+/// to draw as often as possible, to measure what a frame costs.
+pub fn set_paced(paced: bool) {
+    PACED.with(|p| p.set(paced));
+}
+
+#[cfg(all(
+    feature = "glow",
+    feature = "x11",
+    unix,
+    not(target_vendor = "apple"),
+    not(target_os = "android")
+))]
+pub(crate) fn paced() -> bool {
+    PACED.with(Cell::get)
 }
 
 /// The application's painter for an X11 event loop.
