@@ -36,8 +36,16 @@ const KEEP: usize = 4;
 const FULL_SHARE: f64 = 0.9;
 
 /// At most this many rectangles a frame (each is a pass over the frame's
-/// meshes); more are merged into their bounding box.
+/// meshes); more are merged, first those that take in the least besides.
 const MAX_RECTS: usize = 8;
+
+/// Unchanged tiles between two changed ones from which they are apart: a
+/// large window's text and its scroll bar (#1299).
+const GAP: usize = 8;
+
+/// Tiles a rectangle may take in besides what changed when a tile row joins
+/// it: lines differ in length, and only much shorter ones are left apart.
+const SPARE: u32 = 32;
 
 /// A rectangle in pixels: x0, y0, x1, y1 (exclusive), origin top left.
 pub type PxRect = [u32; 4];
@@ -273,10 +281,10 @@ fn tiles(
     Some((tiles, marked))
 }
 
-/// The tiles that differ between `now` and `then` or are `marked`: per
-/// tile row the span
-/// from its first to its last changed tile, rows with overlapping spans
-/// merged; more than [`MAX_RECTS`] become their bounding box.
+/// The tiles that differ between `now` and `then` or are `marked`: per tile
+/// row the spans with less than [`GAP`] unchanged tiles between changed ones,
+/// joined with the row above while that takes in at most [`SPARE`] others;
+/// then merged to at most [`MAX_RECTS`], which may overlap.
 fn rects(now: &[u64], then: &[u64], marked: &[bool], [w, h]: [u32; 2]) -> Option<Vec<PxRect>> {
     if now.len() != then.len() || now.len() != marked.len() {
         return None;
@@ -289,37 +297,64 @@ fn rects(now: &[u64], then: &[u64], marked: &[bool], [w, h]: [u32; 2]) -> Option
         .zip(marked.chunks(cols))
         .enumerate()
     {
-        let changed: Vec<usize> = (0..a.len()).filter(|&i| a[i] != b[i] || m[i]).collect();
-        let (Some(&first), Some(&last)) = (changed.first(), changed.last()) else {
-            continue;
-        };
-        let r = [
-            first as u32 * TILE,
-            ty as u32 * TILE,
-            ((last as u32 + 1) * TILE).min(w),
-            ((ty as u32 + 1) * TILE).min(h),
-        ];
-        match out.last_mut() {
-            Some(p) if p[3] == r[1] && p[0] < r[2] && r[0] < p[2] => {
-                p[0] = p[0].min(r[0]);
-                p[2] = p[2].max(r[2]);
-                p[3] = r[3];
+        let mut spans: Vec<(usize, usize)> = Vec::new();
+        for i in (0..a.len()).filter(|&i| a[i] != b[i] || m[i]) {
+            match spans.last_mut() {
+                Some((_, end)) if i - *end < GAP => *end = i + 1,
+                _ => spans.push((i, i + 1)),
             }
-            _ => out.push(r),
+        }
+        for (first, end) in spans {
+            let r = [
+                first as u32 * TILE,
+                ty as u32 * TILE,
+                (end as u32 * TILE).min(w),
+                ((ty as u32 + 1) * TILE).min(h),
+            ];
+            let above = out.iter_mut().find(|p| {
+                p[3] == r[1]
+                    && p[0] < r[2]
+                    && r[0] < p[2]
+                    && spare(p, &r) <= u64::from(SPARE * TILE * TILE)
+            });
+            match above {
+                Some(p) => *p = around(p, &r),
+                None => out.push(r),
+            }
         }
     }
-    if out.len() > MAX_RECTS {
-        let b = out.iter().fold([u32::MAX, u32::MAX, 0, 0], |a, r| {
-            [
-                a[0].min(r[0]),
-                a[1].min(r[1]),
-                a[2].max(r[2]),
-                a[3].max(r[3]),
-            ]
-        });
-        out = vec![b];
+    // Looking for the best pairs of very many would take longer than drawing.
+    if out.len() > MAX_RECTS * 8 {
+        out = vec![out.iter().skip(1).fold(out[0], |a, r| around(&a, r))];
+    }
+    while out.len() > MAX_RECTS {
+        let (mut least, mut pair) = (u64::MAX, (0, 1));
+        for (j, b) in out.iter().enumerate() {
+            for (i, a) in out[..j].iter().enumerate() {
+                let s = spare(a, b);
+                if s < least {
+                    (least, pair) = (s, (i, j));
+                }
+            }
+        }
+        let b = out.swap_remove(pair.1);
+        out[pair.0] = around(&out[pair.0], &b);
     }
     Some(out)
+}
+
+fn around(a: &PxRect, b: &PxRect) -> PxRect {
+    [
+        a[0].min(b[0]),
+        a[1].min(b[1]),
+        a[2].max(b[2]),
+        a[3].max(b[3]),
+    ]
+}
+
+/// Pixels in the rectangle around both beyond the sum of theirs.
+fn spare(a: &PxRect, b: &PxRect) -> u64 {
+    area(&[around(a, b)]).saturating_sub(area(&[*a, *b]))
 }
 
 #[cfg(test)]
@@ -573,10 +608,87 @@ mod tests {
         assert_eq!(d.frame(&frame(&page(Color32::RED), 1)), None);
     }
 
+    /// Scrolling a large window changes the text at the left and the scroll
+    /// bar at the right; the empty middle stays (#1299).
+    #[test]
+    fn text_and_scroll_bar_are_apart_and_the_middle_stays() {
+        let size = [3840, 2112];
+        let window = |step: f32, line: f32| {
+            let mut shapes = vec![(r(0.0, 0.0, 3840.0, 2112.0), Color32::WHITE)];
+            shapes.extend((0..60).map(|i| {
+                let w = 500.0 + step + f32::from(i as u8 % 7) * 40.0;
+                (
+                    r(40.0, 64.0 + f32::from(i as u8) * 32.0, w, 20.0),
+                    Color32::BLACK,
+                )
+            }));
+            shapes.push((r(3830.0, 100.0 + step * 9.0, 8.0, 60.0), Color32::GRAY));
+            shapes.push((r(0.0, line, 3800.0, 20.0), Color32::GRAY));
+            let mut m = mesh(&shapes);
+            m.clip_rect = r(0.0, 0.0, 3840.0, 2112.0);
+            vec![m]
+        };
+        let mut d = Damage::default();
+        d.frame(&sized(&window(0.0, 640.0), size, 1.0));
+        let got = d.frame(&sized(&window(1.0, 1280.0), size, 1.0)).unwrap();
+        assert!(got.len() <= MAX_RECTS, "{got:?}");
+        assert!(area(&got) < share(size, 0.3), "{got:?}");
+        for (x, y) in [
+            (40, 64),
+            (500, 1970),
+            (3835, 105),
+            (2000, 650),
+            (2000, 1290),
+        ] {
+            let inside = |r: &PxRect| r[0] <= x && x < r[2] && r[1] <= y && y < r[3];
+            assert!(got.iter().any(inside), "{x}, {y} not in {got:?}");
+        }
+    }
+
+    /// Whatever changed is drawn, in at most [`MAX_RECTS`] parts.
+    #[test]
+    fn every_changed_tile_is_in_a_rectangle() {
+        let mut seed = 7u64;
+        let mut next = |n: u64| {
+            seed = mix(seed, 0x9e37) ^ (seed >> 29);
+            seed % n
+        };
+        for round in 0..2000 {
+            let (cols, rows) = (1 + next(120) as u32, 1 + next(70) as u32);
+            let size = [cols * TILE - next(31) as u32, rows * TILE - next(31) as u32];
+            let n = (cols * rows) as usize;
+            let (then, mut now) = (vec![0; n], vec![0; n]);
+            let mut marked = vec![false; n];
+            for _ in 0..next(1 + round % 90) {
+                let k = next(n as u64) as usize;
+                if next(4) == 0 {
+                    marked[k] = true;
+                } else {
+                    now[k] = 1;
+                }
+            }
+            let got = rects(&now, &then, &marked, size).unwrap();
+            assert!(got.len() <= MAX_RECTS);
+            for k in (0..n).filter(|&k| now[k] == 1 || marked[k]) {
+                let (x, y) = (k as u32 % cols * TILE, k as u32 / cols * TILE);
+                let (x1, y1) = ((x + TILE).min(size[0]), (y + TILE).min(size[1]));
+                let around = |r: &PxRect| r[0] <= x && x1 <= r[2] && r[1] <= y && y1 <= r[3];
+                assert!(
+                    got.iter().any(around),
+                    "tile {k} of {cols} x {rows}: {got:?}"
+                );
+            }
+            assert!(
+                got.iter()
+                    .all(|r| r[0] < r[2] && r[2] <= size[0] && r[1] < r[3] && r[3] <= size[1])
+            );
+        }
+    }
+
     /// Changes in many rows that do not touch are merged into their
     /// bounding box: each rectangle is a pass over the frame's meshes.
     #[test]
-    fn many_rectangles_merge_into_their_bounding_box() {
+    fn many_rectangles_merge_to_a_few_around_them_all() {
         let rows = |c| {
             let mut v = vec![(r(0.0, 0.0, 320.0, 320.0), Color32::WHITE)];
             for i in 0..10 {
@@ -588,10 +700,15 @@ mod tests {
         let (a, b) = (rows(Color32::BLACK), rows(Color32::RED));
         let mut d = Damage::default();
         d.frame(&sized(&a, [320, 320], 1.0));
-        assert_eq!(
-            d.frame(&sized(&b, [320, 320], 1.0)),
-            Some(vec![[32, 0, 256, 320]])
-        );
+        let got = d.frame(&sized(&b, [320, 320], 1.0)).unwrap();
+        assert_eq!(got.len(), MAX_RECTS);
+        for i in 0..10 {
+            let tile = [if i % 2 == 0 { 32 } else { 224 }, 32 * i];
+            let inside = |r: &PxRect| {
+                r[0] <= tile[0] && tile[0] + 32 <= r[2] && r[1] <= tile[1] && tile[1] + 32 <= r[3]
+            };
+            assert!(got.iter().any(inside), "{tile:?} not in {got:?}");
+        }
     }
 
     /// Fractional scales: the clip rectangle and the tiles are in pixels,
