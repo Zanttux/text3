@@ -1,6 +1,7 @@
 //! macOS access control lists (#1250), through open files: read, set and
 //! remove the list of a file, and make a file that gets none from its
-//! folder. Empty on other systems.
+//! folder, and ask what the system would let be removed. Empty on other
+//! systems.
 //!
 //! The calls are those of acl(3) and of `<sys/acl.h>` and `<sys/fcntl.h>`
 //! in the macOS SDK. Neither std, libc nor rustix offers them, and
@@ -25,6 +26,9 @@ const NO_INHERIT: c_uint = 1 << 17;
 /// `FILESEC_MODE` and `FILESEC_ACL`.
 const SEC_MODE: c_uint = 4;
 const SEC_ACL: c_uint = 5;
+/// `_DELETE_OK` and `_RMFILE_OK` of `<sys/unistd.h>`, for access(2).
+const DELETE_OK: c_int = 1 << 12;
+const RMFILE_OK: c_int = 1 << 14;
 
 // SAFETY: these are the declarations of the SDK's <sys/acl.h> and
 // <sys/fcntl.h>: `acl_t`, `acl_entry_t`, `acl_flagset_t` and `filesec_t`
@@ -162,6 +166,30 @@ pub fn remove(file: &File) -> io::Result<()> {
     Acl::empty()?.set(file)
 }
 
+/// Whether the system would let the file at `path`, links followed, be
+/// removed or renamed away: by its own list, its folder's and the modes.
+/// `true` when it cannot be told.
+pub fn may_delete(path: &Path) -> bool {
+    !refused(path, DELETE_OK)
+}
+
+/// Whether the folder `path` lets files be taken out of it. A file's own
+/// list can still let that file go. `true` when it cannot be told.
+pub fn may_delete_from(path: &Path) -> bool {
+    !refused(path, RMFILE_OK)
+}
+
+/// Only a plain refusal counts: any other failure says nothing here.
+fn refused(path: &Path, right: c_int) -> bool {
+    let Ok(path) = c_path(path) else {
+        return false;
+    };
+    // SAFETY: a NUL-terminated string that outlives the call.
+    #[allow(unsafe_code)]
+    let done = unsafe { libc::access(path.as_ptr(), right) };
+    done != 0 && io::Error::last_os_error().raw_os_error() == Some(libc::EACCES)
+}
+
 /// What [`create_private`] asks for: the mode 0600 and nothing inherited.
 struct Private(NonNull<c_void>);
 
@@ -286,6 +314,34 @@ mod tests {
         assert_eq!(mode & 0o777, 0o600);
         let again = create_private(&path).map(drop).expect_err("taken");
         assert_eq!(again.kind(), io::ErrorKind::AlreadyExists);
+    }
+
+    #[test]
+    fn a_folder_that_denies_deleting_is_told_from_the_files_own_right() {
+        let dir = tempfile::tempdir().expect("a folder");
+        let plain = dir.path().join("plain");
+        let allowed = dir.path().join("allowed");
+        for path in [&plain, &allowed] {
+            File::create(path).expect("create");
+        }
+        let chmod = |entry: &str, path: &Path| {
+            let status = Command::new("/bin/chmod")
+                .args(["+a", entry])
+                .arg(path)
+                .status();
+            assert!(status.expect("chmod").success());
+        };
+        assert!(may_delete(&plain) && may_delete_from(dir.path()));
+        chmod("everyone allow delete", &allowed);
+        chmod("everyone deny delete_child", dir.path());
+        assert!(!may_delete(&plain) && !may_delete_from(dir.path()));
+        assert!(may_delete(&allowed));
+        assert!(may_delete(&dir.path().join("missing")), "cannot be told");
+        let cleared = Command::new("/bin/chmod")
+            .args(["-R", "-N"])
+            .arg(dir.path())
+            .status();
+        assert!(cleared.expect("chmod").success());
     }
 
     #[test]
