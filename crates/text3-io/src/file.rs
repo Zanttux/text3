@@ -1580,6 +1580,18 @@ impl TempFile {
                     (Some(old), Some(wanted)) => Some(replacing(&self.file, old, wanted)?),
                     (_, permissions) => permissions,
                 };
+                // Some file systems have one mode for all files and refuse
+                // any other: the app's own files are still saved there.
+                #[cfg(unix)]
+                let permissions = match permissions {
+                    Some(p) if self.file.set_permissions(p.clone()).is_err() => {
+                        use std::os::unix::fs::PermissionsExt;
+                        let is = self.file.metadata()?.permissions().mode();
+                        // Tried again, and refused, where it is too open.
+                        (!no_wider(is, p.mode())).then_some(p)
+                    }
+                    permissions => permissions,
+                };
                 self.seal(permissions)
             })
             .inspect_err(|_| self.discard())?;
@@ -1780,6 +1792,12 @@ fn take_after(temp: &Path, target: &Path, old: &fs::Metadata) -> io::Result<()> 
     fs::set_permissions(temp, replacement_permissions(target, old.permissions()))
 }
 
+/// Whether the mode `is` allows nobody more than `wanted` does.
+#[cfg(unix)]
+fn no_wider(is: u32, wanted: u32) -> bool {
+    is & !wanted & 0o7777 == 0
+}
+
 /// Make the rename durable. Best effort: not all platforms or filesystems
 /// support syncing a directory handle.
 pub(crate) fn sync_dir(dir: &Path) {
@@ -1849,6 +1867,21 @@ mod tests {
             ],
             "replace_with_flushed does not flush its file: flush it before the call (#681)"
         );
+    }
+
+    /// #1260: where the mode cannot be set, a file is fine as it is only
+    /// when nobody can do more with it than they should.
+    #[cfg(unix)]
+    #[test]
+    fn a_mode_that_stays_may_not_be_wider() {
+        for (is, wanted, fine) in [
+            (0o600, 0o644, true),
+            (0o777, 0o777, true),
+            (0o644, 0o600, false),
+            (0o640, 0o604, false),
+        ] {
+            assert_eq!(no_wider(is, wanted), fine, "{is:o} {wanted:o}");
+        }
     }
 
     /// As `export`: a list that denies reading it hides the mode too.

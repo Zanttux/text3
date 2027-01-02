@@ -89,9 +89,11 @@ impl Kept {
         }
     }
 
-    /// No attributes, and `mode` for the new file.
+    /// No attributes, and `mode` for the new file. On Linux it also loses
+    /// the list its folder gave it, as in a save (#1260).
     pub(crate) fn mode_only(mode: fs::Permissions) -> Self {
         Self {
+            rules: Some(HERE),
             mode: Some(mode),
             ..Self::default()
         }
@@ -183,8 +185,9 @@ impl Kept {
     /// mode, so the returned permissions, which the caller sets next, take
     /// their bits from it. `old` are those of the replaced file.
     fn apply(&self, new: &impl Store, old: fs::Permissions) -> io::Result<fs::Permissions> {
+        let old = self.mode.clone().unwrap_or(old);
         let Some(rules) = self.rules else {
-            return Ok(self.mode.clone().unwrap_or(old));
+            return Ok(old);
         };
         // While the mode still lets the owner write.
         for (name, value) in &self.values {
@@ -569,6 +572,26 @@ mod tests {
         let mut old = fake(&[(b"user.a", b"1")]);
         old.no_names = true;
         copy(&old, &fake(&[]), Rules::Linux).unwrap();
+    }
+
+    /// #1260, on every system: a file that gets only a mode loses the list
+    /// its folder gave it, and a list that stays is an error.
+    #[test]
+    fn a_mode_alone_leaves_no_list() {
+        let mode = || <fs::Permissions as std::os::unix::fs::PermissionsExt>::from_mode(0o640);
+        let only = Kept::mode_only(mode());
+        assert!(only.rules == Some(HERE), "rules");
+        let only = Kept {
+            rules: Some(Rules::Linux),
+            ..only
+        };
+        let own = <fs::Permissions as std::os::unix::fs::PermissionsExt>::from_mode(0o600);
+        let new = fake(&[(ACL, b"folder's")]);
+        assert_eq!(only.apply(&new, own.clone()).unwrap(), mode());
+        assert!(!new.has(ACL));
+        let mut stays = fake(&[(ACL, b"folder's")]);
+        stays.broken = vec![ACL];
+        assert!(only.apply(&stays, own).is_err());
     }
 
     #[test]

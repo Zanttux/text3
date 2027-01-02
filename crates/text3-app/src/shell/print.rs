@@ -231,7 +231,12 @@ fn swap_in(
     // wider, in the rare modes that allow that; the rename below does not.
     #[cfg(target_os = "macos")]
     if existed && text3_io::system_swap_would_widen(partial, target) {
-        return text3_io::replace_with_flushed(partial, target);
+        text3_io::replace_with_flushed(partial, target)?;
+        // The system's folder for it, empty now; never the target's own.
+        if let Some(dir) = partial.parent().filter(|d| Some(*d) != target.parent()) {
+            let _ = std::fs::remove_dir(dir);
+        }
+        return Ok(());
     }
     match text3_platform::print::replace_file(partial, target, existed) {
         Some(done) => done,
@@ -1523,6 +1528,17 @@ mod tests {
             assert_ne!(after.gid(), meta.gid());
             assert_eq!(after.mode() & 0o7777, narrowed, "{mode:o}");
         }
+        // The system's folder for the partial file goes with it.
+        let d = tempfile::tempdir_in("/private/tmp").unwrap();
+        let target = d.path().join("theirs.pdf");
+        std::fs::write(&target, "old").unwrap();
+        std::fs::set_permissions(&target, std::fs::Permissions::from_mode(0o604)).unwrap();
+        chown(d.path(), None, Some(groups[0])).unwrap();
+        let partial = super::new_partial(&target).unwrap();
+        assert_ne!(partial.parent(), target.parent());
+        std::fs::write(&partial, "new").unwrap();
+        super::swap_in(&partial, &target, true).unwrap();
+        assert!(!partial.parent().unwrap().exists());
     }
 
     /// #537 review: a complete PDF replaces the target and says so; an
