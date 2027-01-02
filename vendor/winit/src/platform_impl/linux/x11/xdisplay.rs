@@ -75,6 +75,10 @@ impl XConnection {
 
         unsafe { (xlib.XInitThreads)() };
         unsafe { (xlib.XSetErrorHandler)(error_handler) };
+        // Text³ patch (#1305): without a hook, Xlib's own handler stays.
+        if crate::platform_impl::X11_LOST_HOOK.get().is_some() {
+            unsafe { (xlib.XSetIOErrorHandler)(Some(crate::platform_impl::x_io_error_callback)) };
+        }
 
         // calling XOpenDisplay
         let display = unsafe {

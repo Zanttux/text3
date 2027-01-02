@@ -742,6 +742,19 @@ fn hide_macos_window(content_view: usize) {
     }
 }
 
+/// End the process at once with `code`: no exit handlers, which in a
+/// graphics driver would talk to a display server that is gone (#1305).
+/// Nothing is flushed or dropped.
+#[cfg(unix)]
+pub fn exit_now(code: i32) -> ! {
+    // SAFETY: `_exit` takes any code, touches no memory of ours and does
+    // not return.
+    #[allow(unsafe_code)]
+    unsafe {
+        libc::_exit(code)
+    }
+}
+
 /// Unix: from now on, SIGTERM and SIGHUP do not end the process at once
 /// but are noted ([`terminate_requested`]) and `wake` is called on a
 /// thread of its own, so the app can quit as for any outside quit: hide

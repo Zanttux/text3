@@ -68,6 +68,8 @@ pub mod toolbar;
 pub mod update;
 pub mod workspace;
 pub mod x11gpu;
+#[cfg(all(unix, not(target_vendor = "apple"), not(target_os = "android")))]
+pub mod xlost;
 pub mod zipread;
 
 pub use editor::{Command, Editor, SaveOutcome};
