@@ -1,0 +1,36 @@
+name: Check a shared extension or theme
+
+# Answers an issue made with "Share an extension" or "Share a theme" (#1325):
+# what is in it, or what to correct. Anyone can start this by opening an
+# issue, so it has no secrets, runs only the code of main, and its one right
+# is to write to issues. The issue's text is never put into a command.
+on:
+  issues:
+    types: [opened, edited]
+
+permissions: {}
+
+jobs:
+  check:
+    if: >-
+      github.event.issue.state == 'open' &&
+      (github.event.action == 'opened' || github.event.changes.body) &&
+      (contains(github.event.issue.body, '### Extension name') ||
+       contains(github.event.issue.body, '### Theme name'))
+    # Here and not above, so that an edit this job skips cancels nothing.
+    concurrency:
+      group: check-shared-${{ github.event.issue.number }}
+      cancel-in-progress: true
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    permissions:
+      contents: read
+      issues: write
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: main
+          persist-credentials: false
+      - run: python3 scripts/check_shared.py
+        env:
+          GITHUB_TOKEN: ${{ github.token }}

@@ -152,7 +152,9 @@ class Page(Case):
             self.assertIn(extensions.sha256(p.files), page.replace(" ", ""))
         page.encode()
         self.assertEqual(page.count("<h1>"), 1)
-        for text in ("<script", "url(", "http-equiv"):
+        self.assertEqual(page.lower().count("<script"), 1)
+        self.assertIn('<script src="extensions.js" defer></script>', page)
+        for text in ("url(", "http-equiv"):
             self.assertNotIn(text, page)
         self.assertIn('<a href="extensions.html" aria-current="page">', page)
         self.assertIn('href="extensions.html"', build.page(build.T["en"], "v1.2.3"))
@@ -162,11 +164,40 @@ class Page(Case):
         page = self.page([])
         self.assertIn("nightly build</a>.", page)
         # Before the packages, not after a download (#1148).
-        self.assertLess(page.index("nightly build"), page.index('<ul class="themes">'))
+        self.assertLess(page.index("nightly build"), page.index("<h1>"))
         for tag in ("v0.2.8", "v0.10.0", "v1.0.0"):
             page = self.page([], tag)
             self.assertIn("newer than 0.2.7", page)
             self.assertNotIn("nightly", page)
+
+    def test_every_package_shows_what_it_does(self):
+        packages, _ = extensions.load()
+        shown = extensions.samples()
+        # Made by a test of the app; a theme shows itself.
+        self.assertEqual(sorted(shown), sorted(p.id for p in packages if not p.themes))
+        for p in packages:
+            with self.subTest(package=p.id):
+                picture = extensions.window(p, shown.get(p.id))
+                self.assertIn('class="pv"', picture)
+                card = extensions.card(p, 1, shown.get(p.id))
+                self.assertIn(picture, card)
+                self.assertIn('class="bit"', card)
+                # Without the script the tile itself says everything.
+                plain = re.sub(r"<template>.*</template>", "", card, flags=re.S)
+                for text in (p.info["description"], p.info["author"], p.licence, "Details and SHA-256"):
+                    self.assertIn(extensions.e(text), plain)
+                # A theme has its own colours, the others the app's.
+                self.assertEqual('style="--p-' in plain, bool(p.themes))
+        recipe = next(p for p in packages if p.recipes)
+        both = extensions.window(recipe, shown[recipe.id])
+        self.assertNotIn("aria-hidden", both)
+        self.assertLess(both.index("Before"), both.index("After"))
+
+    def test_sharing_is_offered_before_the_packages(self):
+        page = self.page(extensions.load()[0])
+        self.assertLess(page.index('href="#share"'), page.index('<ul class="wall'))
+        self.assertIn('<section id="share">', page)
+        self.assertIn("issues/new?template=share-extension.yml", page)
 
     def test_texts_are_escaped(self):
         self.change("package.toml", "Log files", "<b>&'")
@@ -198,7 +229,7 @@ class Page(Case):
             with open(os.path.join(ROOT, *path), encoding="utf-8") as f:
                 return f.read()
         workflow = read(".github", "workflows", "pages.yml")
-        for text in ("- examples/extensions/**", "website/extensions.html", "cp website/extensions/*.zip _site/extensions/"):
+        for text in ("- examples/extensions/**", "website/extensions.html", "website/extensions.js", "cp website/extensions/*.zip _site/extensions/"):
             self.assertIn(text, workflow)
         form = read(".github", "ISSUE_TEMPLATE", "share-extension.yml")
         self.assertEqual(re.findall(r"^        - ([A-Z][\w.-]+)$", form, re.M), list(gallery.LICENCES))

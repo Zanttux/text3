@@ -25,7 +25,14 @@
      "other_word": "best",
      "other": "Sublime Text",
      "other_value": "207 ms",
-     "reason": null
+     "reason": null,
+     "all": {
+      "Text³": "293 ms",
+      "Notepad++": "356 ms",
+      "Sublime Text": "207 ms",
+      "Visual Studio Code": "1.6 s",
+      "Notepad": "392 ms"
+     }
     },
     "Memory, small file": {
      "rank": 3,
@@ -34,7 +41,14 @@
      "other_word": "best",
      "other": "Notepad++",
      "other_value": "60 MiB",
-     "reason": 1
+     "reason": 1,
+     "all": {
+      "Text³": "92 MiB",
+      "Notepad++": "60 MiB",
+      "Sublime Text": "88 MiB",
+      "Visual Studio Code": "1,410 MiB",
+      "Notepad": "157 MiB"
+     }
     },
     "Open a 10 MB file": {
      "rank": 1,
@@ -43,7 +57,14 @@
      "other_word": "next",
      "other": "Notepad++",
      "other_value": "487 ms",
-     "reason": null
+     "reason": null,
+     "all": {
+      "Text³": "287 ms",
+      "Notepad++": "487 ms",
+      "Sublime Text": "778 ms",
+      "Visual Studio Code": "5.5 s",
+      "Notepad": "3.3 s"
+     }
     },
     "Open a 100 MB file": {
      "rank": 1,
@@ -52,7 +73,14 @@
      "other_word": "next",
      "other": "Notepad++",
      "other_value": "623 ms",
-     "reason": null
+     "reason": null,
+     "all": {
+      "Text³": "309 ms",
+      "Notepad++": "623 ms",
+      "Sublime Text": "3.8 s",
+      "Visual Studio Code": "3.9 s",
+      "Notepad": "20.0 s"
+     }
     },
     "Memory, 100 MB file": {
      "rank": 1,
@@ -61,7 +89,14 @@
      "other_word": "next",
      "other": "Notepad++",
      "other_value": "272 MiB",
-     "reason": null
+     "reason": null,
+     "all": {
+      "Text³": "235 MiB",
+      "Notepad++": "272 MiB",
+      "Sublime Text": "326 MiB",
+      "Visual Studio Code": "1,644 MiB",
+      "Notepad": "604 MiB"
+     }
     },
     "Typing latency": {
      "rank": 3,
@@ -70,7 +105,14 @@
      "other_word": "best",
      "other": "Sublime Text",
      "other_value": "15 ms",
-     "reason": 2
+     "reason": 2,
+     "all": {
+      "Text³": "15.4 ms",
+      "Notepad++": "15.0 ms",
+      "Sublime Text": "14.7 ms",
+      "Visual Studio Code": "32.2 ms",
+      "Notepad": "49.2 ms"
+     }
     },
     "Typing, 10 MB file": {
      "rank": 2,
@@ -79,7 +121,14 @@
      "other_word": "best",
      "other": "Sublime Text",
      "other_value": "15 ms",
-     "reason": null
+     "reason": null,
+     "all": {
+      "Text³": "15.4 ms",
+      "Notepad++": "182 ms",
+      "Sublime Text": "15.0 ms",
+      "Visual Studio Code": "32.3 ms",
+      "Notepad": "32.4 ms"
+     }
     },
     "Page Down, 10 MB file": {
      "rank": 3,
@@ -88,8 +137,22 @@
      "other_word": "best",
      "other": "Notepad++",
      "other_value": "15 ms",
-     "reason": 4
+     "reason": 4,
+     "all": {
+      "Text³": "15.5 ms",
+      "Notepad++": "15.0 ms",
+      "Sublime Text": "48.8 ms",
+      "Visual Studio Code": "32.2 ms",
+      "Notepad": "15.4 ms"
+     }
     }
+   },
+   "versions": {
+    "Text³": "0.2.7",
+    "Notepad++": "8.9.9.1",
+    "Sublime Text": "4215",
+    "Visual Studio Code": "1.148.0",
+    "Notepad": "11.2609.11.0"
    }
   },
   {
@@ -107,7 +170,13 @@
      "other_word": "next",
      "other": "TextEdit",
      "other_value": "318 ms",
-     "reason": null
+     "reason": null,
+     "all": {
+      "Text³": "296 ms",
+      "TextEdit": "318 ms",
+      "CotEditor": "450 ms",
+      "Visual Studio Code": "807 ms"
+     }
     },
     "Memory, small file": {
      "rank": 2,
@@ -116,7 +185,13 @@
      "other_word": "best",
      "other": "TextEdit",
      "other_value": "65 MiB",
-     "reason": null
+     "reason": null,
+     "all": {
+      "Text³": "107 MiB",
+      "TextEdit": "65 MiB",
+      "CotEditor": "149 MiB",
+      "Visual Studio Code": "1,500 MiB"
+     }
     },
     "Open a 10 MB file": {
      "rank": 1,
@@ -125,7 +200,13 @@
      "other_word": "next",
      "other": "TextEdit",
      "other_value": "343 ms",
-     "reason": null
+     "reason": null,
+     "all": {
+      "Text³": "282 ms",
+      "TextEdit": "343 ms",
+      "CotEditor": "648 ms",
+      "Visual Studio Code": "4.1 s"
+     }
     },
     "Open a 100 MB file": {
      "rank": 1,
@@ -134,7 +215,13 @@
      "other_word": "next",
      "other": "TextEdit",
      "other_value": "578 ms",
-     "reason": null
+     "reason": null,
+     "all": {
+      "Text³": "350 ms",
+      "TextEdit": "578 ms",
+      "CotEditor": "1.6 s",
+      "Visual Studio Code": "2.2 s"
+     }
     },
     "Memory, 100 MB file": {
      "rank": 2,
@@ -143,7 +230,13 @@
      "other_word": "best",
      "other": "TextEdit",
      "other_value": "167 MiB",
-     "reason": null
+     "reason": null,
+     "all": {
+      "Text³": "261 MiB",
+      "TextEdit": "167 MiB",
+      "CotEditor": "511 MiB",
+      "Visual Studio Code": "1,776 MiB"
+     }
     },
     "Typing latency": {
      "rank": 1,
@@ -152,7 +245,13 @@
      "other_word": "next",
      "other": "TextEdit",
      "other_value": "26 ms",
-     "reason": null
+     "reason": null,
+     "all": {
+      "Text³": "12.1 ms",
+      "TextEdit": "26.5 ms",
+      "CotEditor": "28.8 ms",
+      "Visual Studio Code": "36.9 ms"
+     }
     },
     "Typing, 10 MB file": {
      "rank": 1,
@@ -161,7 +260,13 @@
      "other_word": "next",
      "other": "TextEdit",
      "other_value": "26 ms",
-     "reason": null
+     "reason": null,
+     "all": {
+      "Text³": "12.2 ms",
+      "TextEdit": "26.1 ms",
+      "CotEditor": "50.2 ms",
+      "Visual Studio Code": "37.9 ms"
+     }
     },
     "Page Down, 10 MB file": {
      "rank": 1,
@@ -170,8 +275,20 @@
      "other_word": "next",
      "other": "CotEditor",
      "other_value": "31 ms",
-     "reason": null
+     "reason": null,
+     "all": {
+      "Text³": "15.5 ms",
+      "TextEdit": "46.1 ms",
+      "CotEditor": "31.4 ms",
+      "Visual Studio Code": "39.1 ms"
+     }
     }
+   },
+   "versions": {
+    "Text³": "0.2.7",
+    "TextEdit": "1.21",
+    "CotEditor": "7.2.1",
+    "Visual Studio Code": "1.138.0"
    }
   },
   {
@@ -189,7 +306,15 @@
      "other_word": "next",
      "other": "Mousepad",
      "other_value": "556 ms",
-     "reason": null
+     "reason": null,
+     "all": {
+      "Text³": "131 ms",
+      "gedit": "766 ms",
+      "GNOME Text Editor": "825 ms",
+      "Mousepad": "556 ms",
+      "Geany": "564 ms",
+      "Kate": "886 ms"
+     }
     },
     "Memory, small file": {
      "rank": 2,
@@ -198,7 +323,15 @@
      "other_word": "best",
      "other": "Kate",
      "other_value": "69 MiB",
-     "reason": null
+     "reason": null,
+     "all": {
+      "Text³": "103 MiB",
+      "gedit": "171 MiB",
+      "GNOME Text Editor": "345 MiB",
+      "Mousepad": "136 MiB",
+      "Geany": "104 MiB",
+      "Kate": "69 MiB"
+     }
     },
     "Open a 10 MB file": {
      "rank": 1,
@@ -207,7 +340,15 @@
      "other_word": "next",
      "other": "Geany",
      "other_value": "816 ms",
-     "reason": null
+     "reason": null,
+     "all": {
+      "Text³": "319 ms",
+      "gedit": "12.7 s",
+      "GNOME Text Editor": "37.0 s",
+      "Mousepad": "6.5 s",
+      "Geany": "816 ms",
+      "Kate": "1.4 s"
+     }
     },
     "Open a 100 MB file": {
      "rank": 1,
@@ -216,7 +357,14 @@
      "other_word": "next",
      "other": "Geany",
      "other_value": "1.9 s",
-     "reason": null
+     "reason": null,
+     "all": {
+      "Text³": "655 ms",
+      "gedit": "116.9 s",
+      "Mousepad": "59.4 s",
+      "Geany": "1.9 s",
+      "Kate": "2.0 s"
+     }
     },
     "Memory, 100 MB file": {
      "rank": 1,
@@ -225,7 +373,14 @@
      "other_word": "next",
      "other": "Geany",
      "other_value": "323 MiB",
-     "reason": null
+     "reason": null,
+     "all": {
+      "Text³": "240 MiB",
+      "gedit": "429 MiB",
+      "Mousepad": "514 MiB",
+      "Geany": "323 MiB",
+      "Kate": "395 MiB"
+     }
     },
     "Typing latency": {
      "rank": 2,
@@ -234,7 +389,15 @@
      "other_word": "best",
      "other": "Mousepad",
      "other_value": "27 ms",
-     "reason": null
+     "reason": null,
+     "all": {
+      "Text³": "27.2 ms",
+      "gedit": "29.0 ms",
+      "GNOME Text Editor": "35.2 ms",
+      "Mousepad": "27.2 ms",
+      "Geany": "28.2 ms",
+      "Kate": "27.5 ms"
+     }
     },
     "Typing, 10 MB file": {
      "rank": 3,
@@ -243,7 +406,15 @@
      "other_word": "best",
      "other": "Mousepad",
      "other_value": "28 ms",
-     "reason": 3
+     "reason": 3,
+     "all": {
+      "Text³": "27.9 ms",
+      "gedit": "31.6 ms",
+      "GNOME Text Editor": "35.1 ms",
+      "Mousepad": "27.6 ms",
+      "Geany": "27.8 ms",
+      "Kate": "33.6 ms"
+     }
     },
     "Page Down, 10 MB file": {
      "rank": 1,
@@ -252,8 +423,24 @@
      "other_word": "next",
      "other": "Geany",
      "other_value": "32 ms",
-     "reason": null
+     "reason": null,
+     "all": {
+      "Text³": "29.0 ms",
+      "gedit": "48.9 ms",
+      "GNOME Text Editor": "55.4 ms",
+      "Mousepad": "35.5 ms",
+      "Geany": "31.6 ms",
+      "Kate": "39.6 ms"
+     }
     }
+   },
+   "versions": {
+    "Text³": "0.2.7",
+    "gedit": "48.1-9build1",
+    "GNOME Text Editor": "50.1-0ubuntu0.1",
+    "Mousepad": "0.7.0-1",
+    "Geany": "2.1-2",
+    "Kate": "4:25.12.3-0ubuntu1"
    }
   }
  ],

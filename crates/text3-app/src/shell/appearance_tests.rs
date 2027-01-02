@@ -138,7 +138,16 @@ impl App {
         for _ in 0..8 {
             self.frame();
         }
-        while self.repaints.try_recv().is_ok() {}
+        // A request that is taken but not drawn would hold back the next one
+        // (#1328). The limit is for a frame that always asks for another.
+        for _ in 0..100 {
+            if self.repaints.try_recv().is_err() {
+                return;
+            }
+            while self.repaints.try_recv().is_ok() {}
+            self.frame();
+        }
+        panic!("the window does not settle");
     }
 }
 
@@ -309,4 +318,26 @@ fn without_a_portal_match_system_is_left_to_the_window_library() {
         app.ctx.options(|o| o.theme_preference),
         egui::ThemePreference::System
     );
+}
+
+/// Background threads (fonts, spelling) ask for a frame at any moment. One
+/// that asks during the last frame the helper draws must not hide the
+/// request the test waits for (#1328): egui passes on no second request
+/// while the first is not drawn.
+#[test]
+fn a_request_while_settling_does_not_hide_the_next() {
+    let (connect, send, _) = portal();
+    let mut app = App::start(ThemeChoice::System, connect, None);
+    let frames = std::sync::atomic::AtomicUsize::new(0);
+    app.ctx.on_end_pass(
+        "another thread",
+        std::sync::Arc::new(move |ui| {
+            if frames.fetch_add(1, std::sync::atomic::Ordering::Relaxed) == 7 {
+                ui.ctx().request_repaint();
+            }
+        }),
+    );
+    app.settle();
+    send.send(answer(2, 2)).unwrap();
+    app.woken_to(&theme::LIGHT);
 }

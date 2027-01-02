@@ -74,7 +74,7 @@ jobs:
           mkdir -p _site/screenshots _site/themes _site/extensions
           cp themes/*.theme _site/themes/
           cp website/extensions/*.zip _site/extensions/
-          cp website/index.html website/themes.html website/extensions.html website/gallery.js website/style.css website/manifest.webmanifest website/favicon.ico website/favicon.svg website/apple-touch-icon.png website/icon-192.png website/icon-512.png website/icon-512-maskable.png _site/
+          cp website/index.html website/themes.html website/extensions.html website/notepad-plus-plus.html website/coteditor.html website/sitemap.xml website/robots.txt website/gallery.js website/extensions.js website/style.css website/manifest.webmanifest website/favicon.ico website/favicon.svg website/apple-touch-icon.png website/icon-192.png website/icon-512.png website/icon-512-maskable.png _site/
           cp assets/brand/text3-lockup.svg assets/brand/text3-lockup-dark.svg assets/brand/social-preview.png _site/
           # The page shows the WebP screenshots (#918); the PNGs stay for old links.
           cp docs/screenshots/*.webp _site/screenshots/
