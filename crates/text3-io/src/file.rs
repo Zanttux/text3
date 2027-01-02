@@ -1961,13 +1961,6 @@ mod tests {
         f.sync_all().unwrap();
     }
 
-    /// #681: [`replace_with_flushed`] does not flush its `temp`, so each
-    /// caller must have flushed it first (a save would lose its data after
-    /// a power loss). These are the callers, checked to do that: the
-    /// Export as PDF swap (flushed by the shell's `flushing` or in
-    /// `export_ended_with`), its PDF tests (`flush_file` first) and this
-    /// file's tests (`write_flushed`). A new caller fails here until it
-    /// flushes first and is added.
     /// #1311: a crash while a backup was made left a file as large as the
     /// document for good.
     #[test]
@@ -2040,6 +2033,13 @@ mod tests {
         assert!(dir.path().join(".text3-save-1-0-0.tmp").is_symlink());
     }
 
+    /// #681: [`replace_with_flushed`] does not flush its `temp`, so each
+    /// caller must have flushed it first (a save would lose its data after
+    /// a power loss). These are the callers, checked to do that: the
+    /// Export as PDF swap (flushed by the shell's `flushing` or in
+    /// `export_ended_with`), its PDF tests (`flush_file` first) and this
+    /// file's tests (`write_flushed`). A new caller fails here until it
+    /// flushes first and is added.
     #[test]
     fn replace_with_flushed_callers_flush_first() {
         let root = Path::new(env!("CARGO_MANIFEST_DIR")).join("../..");
