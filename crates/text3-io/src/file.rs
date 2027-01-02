@@ -1552,6 +1552,44 @@ fn would_stay(target: &Path, gets: Gets) -> bool {
             && handed_on_list(target).is_none()
 }
 
+/// How the name of a [`TempFile`] begins.
+const TEMPORARY: &str = ".text3-save-";
+
+/// A file whose writing was cut short is taken for left behind after this
+/// long without a change. The app may be running twice, and a large text on a
+/// slow disk takes its time.
+const LEFT_BEHIND: std::time::Duration = std::time::Duration::from_secs(24 * 60 * 60);
+
+/// Remove the temporary files that a crash left in `dir`, a folder of the
+/// app's own (#1311): each may be as large as a document, and nothing else
+/// names them. Only plain files with the name [`TempFile`] gives them go,
+/// never what a link of that name points to.
+///
+/// Reads the folder, so not for the UI thread.
+pub fn remove_old_temporaries(dir: &Path) {
+    remove_temporaries_before(dir, SystemTime::now() - LEFT_BEHIND);
+}
+
+fn remove_temporaries_before(dir: &Path, time: SystemTime) {
+    let Ok(entries) = fs::read_dir(dir) else {
+        return;
+    };
+    for entry in entries.filter_map(Result::ok) {
+        let name = entry.file_name();
+        let ours = name
+            .to_str()
+            .is_some_and(|n| n.starts_with(TEMPORARY) && n.ends_with(".tmp"));
+        // The entry's own, not that of what a link names.
+        if ours
+            && let Ok(meta) = entry.metadata()
+            && meta.is_file()
+            && meta.modified().is_ok_and(|changed| changed < time)
+        {
+            let _ = fs::remove_file(entry.path());
+        }
+    }
+}
+
 /// A temporary file next to the target, removed on drop unless persisted.
 /// Created with default permissions (0666 minus umask on Unix) so new files
 /// get the same mode any other program would give them; when the caller sets
@@ -1574,7 +1612,7 @@ impl TempFile {
         for _ in 0..16 {
             let n = COUNTER.fetch_add(1, Ordering::Relaxed);
             let path = dir.join(format!(
-                ".text3-save-{}-{n}-{nanos:x}.tmp",
+                "{TEMPORARY}{}-{n}-{nanos:x}.tmp",
                 std::process::id()
             ));
             match Self::open_new(&path, private, over) {
@@ -1921,6 +1959,78 @@ mod tests {
         let mut f = fs::OpenOptions::new().write(true).open(path).unwrap();
         f.write_all(bytes).unwrap();
         f.sync_all().unwrap();
+    }
+
+    /// #1311: a crash while a backup was made left a file as large as the
+    /// document for good.
+    #[test]
+    fn only_old_temporary_files_of_our_own_are_removed() {
+        let dir = tempfile::tempdir().unwrap();
+        let day = std::time::Duration::from_secs(24 * 60 * 60);
+        let make = |name: &str, age: std::time::Duration| {
+            let file = fs::File::create(dir.path().join(name)).unwrap();
+            file.set_modified(SystemTime::now() - age).unwrap();
+        };
+        make(".text3-save-1-7-25401e18.tmp", day * 2);
+        // Another window may be writing this one.
+        make(".text3-save-2-7-25401e18.tmp", day / 2);
+        // A clock that was set back.
+        let ahead = fs::File::create(dir.path().join(".text3-save-3-7-25401e18.tmp")).unwrap();
+        ahead.set_modified(SystemTime::now() + day * 2).unwrap();
+        for name in [
+            ".a.txt.text3-backup-18f6e91d8bcab588000063cf00000000",
+            "18f6e91d8bcab588000063cf00000000.text3-save",
+            "notes.tmp",
+            ".text3-save-notes.txt",
+        ] {
+            make(name, day * 2);
+        }
+        fs::create_dir(dir.path().join(".text3-save-4-0-0.tmp")).unwrap();
+        let names = || {
+            let mut names: Vec<_> = fs::read_dir(dir.path())
+                .unwrap()
+                .map(|e| e.unwrap().file_name().into_string().unwrap())
+                .collect();
+            names.sort();
+            names
+        };
+        let mut left = names();
+        left.retain(|n| n != ".text3-save-1-7-25401e18.tmp");
+        remove_old_temporaries(dir.path());
+        assert_eq!(names(), left);
+        // No such folder: nothing to do.
+        remove_old_temporaries(&dir.path().join("none"));
+    }
+
+    /// The name is the one a cut off write leaves.
+    #[test]
+    fn a_temporary_file_has_the_name_that_is_looked_for() {
+        let dir = tempfile::tempdir().unwrap();
+        let mut file = TempFile::create_in(dir.path(), true, None).unwrap();
+        file.persisted = true;
+        let path = file.path.clone();
+        drop(file);
+        assert!(path.exists());
+        remove_temporaries_before(
+            dir.path(),
+            SystemTime::now() + std::time::Duration::from_secs(60),
+        );
+        assert!(!path.exists());
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn an_old_temporary_name_that_is_a_link_stays() {
+        let dir = tempfile::tempdir().unwrap();
+        let text = dir.path().join("text.txt");
+        fs::write(&text, "mine").unwrap();
+        std::os::unix::fs::symlink(&text, dir.path().join(".text3-save-1-0-0.tmp")).unwrap();
+        remove_temporaries_before(
+            dir.path(),
+            SystemTime::now() + std::time::Duration::from_secs(60),
+        );
+        assert_eq!(fs::read(&text).unwrap(), b"mine");
+        assert!(dir.path().join(".text3-save-1-0-0.tmp").is_symlink());
     }
 
     /// #681: [`replace_with_flushed`] does not flush its `temp`, so each
