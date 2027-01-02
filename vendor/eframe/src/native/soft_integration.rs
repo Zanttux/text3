@@ -69,6 +69,9 @@ struct SoftWinitRunning<'app> {
 
     /// Any not yet applied deltas for this app.
     pending_deltas: TexturesDelta,
+
+    /// Text³ patch (#1299): animations keep to the monitor's refresh rate.
+    pace: soft::Pace,
 }
 
 impl Drop for SoftWinitRunning<'_> {
@@ -295,13 +298,15 @@ impl<'app> SoftWinitApp<'app> {
             None,
         );
 
+        let pace = soft::Pace::default(); // Text³ patch (#1299).
         {
             let event_loop_proxy = Arc::clone(&self.repaint_proxy);
+            let pace = pace.clone();
             integration
                 .egui_ctx
                 .set_request_repaint_callback(move |info| {
                     log::trace!("request_repaint_callback: {info:?}");
-                    let when = Instant::now() + info.delay;
+                    let when = pace.at(info.viewport_id, Instant::now() + info.delay);
                     let cumulative_pass_nr = info.current_cumulative_pass_nr;
                     event_loop_proxy
                         .lock()
@@ -395,6 +400,7 @@ impl<'app> SoftWinitApp<'app> {
             windows,
             painter,
             pending_deltas: Default::default(),
+            pace,
         }))
     }
 }
@@ -597,6 +603,16 @@ impl SoftWinitRunning<'_> {
             }
         }
 
+        // Text³ patch (#1299).
+        if soft::paced()
+            && let Some(window) = self.windows.borrow().viewports[&viewport_id].window.as_ref()
+        {
+            let rate = window
+                .current_monitor()
+                .and_then(|m| m.refresh_rate_millihertz());
+            self.pace.begun(viewport_id, Instant::now(), rate);
+        }
+
         let (raw_input, viewport_ui_cb, is_visible, show_ui) = {
             let mut windows = self.windows.borrow_mut();
             let egui_ctx = windows.egui_ctx.clone();
@@ -713,6 +729,7 @@ impl SoftWinitRunning<'_> {
             windows,
             painter,
             pending_deltas,
+            pace,
             ..
         } = self;
 
@@ -730,6 +747,7 @@ impl SoftWinitRunning<'_> {
 
         windows.remove_viewports_not_in(&viewport_output);
         painter.retain(&|id| viewport_output.contains_key(&id));
+        pace.retain(&|id| viewport_output.contains_key(&id));
 
         let Some(viewport) = windows.viewports.get_mut(&viewport_id) else {
             return Ok(EventResult::Wait);

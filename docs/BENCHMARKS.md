@@ -3409,9 +3409,67 @@ Text³ alone in a window of the whole screen, `TEXT3_BENCH=scroll` and `pagedown
 | Page Down, per frame, median | 18.9 ms | 43 ms |
 | Processor time, whole run | 4.2 and 6.1 s | 21 and 22 s |
 
-So the processor is better in an ordinary window and clearly worse when a whole
-4K window changes. The default stays as it is until that is solved (#1299). Not
-measured: Wayland (the default of Ubuntu's desktop), other graphics drivers.
+So the processor was better in an ordinary window and clearly worse when a whole
+4K window changed. #1313 then made the drawing of large windows faster.
 
 Raw data: `bench/results/linux-gpu/2027-01-02-editors-linux-server-monitor.json`
 and `2027-01-02-text3-full-4k-window*`.
+
+### The same after #1313, and the new default (2027-01-02, #1299)
+The same screen, method and command with the build of 8cb6b4f9, 1-minute load at
+most 2.0. "On the graphics chip" is what that build did by default, "Text³" is
+`TEXT3_RENDERER=cpu`, which this run made the default under X11 (D71).
+
+| | Text³ | On the graphics chip | Mousepad | Geany | Kate | gedit | GNOME Text Editor |
+|---|---|---|---|---|---|---|---|
+| Start-up, window | 139 ms | 262 ms | 570 ms | 587 ms | 908 ms | 793 ms | 706 ms |
+| Memory, small file | 103.9 MiB | 186.8 MiB | 136.0 MiB | 104.4 MiB | 79.2 MiB | 171.5 MiB | 294.3 MiB |
+| 10 MB, ready | 313 ms | 422 ms | 6.6 s | 848 ms | 1.7 s | 13.2 s | 34.9 s |
+| Typing | 35.8 ms | 46.3 ms | 35.9 ms | 37.0 ms | 36.4 ms | 39.9 ms | 51.3 ms |
+| Typing, 10 MB | 36.0 ms | 50.2 ms | 36.1 ms | 37.0 ms | 45.3 ms | 47.0 ms | 50.1 ms |
+| Page Down, 10 MB | 37.8 ms | 50.0 ms | 42.9 ms | 41.9 ms | 50.2 ms | 53.8 ms | 56.2 ms |
+
+Medians; 120 keys for typing and 90 for Page Down, all seen. Text³ is first in
+every row but memory, where Kate is. In typing it is level with Mousepad: 0.1 ms
+is less than runs differ (in the run above Mousepad was 0.3 ms ahead).
+
+Text³ alone in a window of the whole screen, three rounds in turn:
+
+| | On the graphics chip | On the processor |
+|---|---|---|
+| Scroll, per frame, median | 16.7 ms | 21.4 ms |
+| Page Down, per frame, median | 18.5 ms | 24.0 ms |
+| Processor time, whole run | 4.3 and 6.0 s | 9.7 and 10.4 s |
+| Peak memory | 144 MiB | 90 MiB |
+
+This is the cost of the new default: with a whole 4K window changing, 42 to 47
+frames a second instead of 54 to 60 on this slow processor, for twice the
+processor time. `TEXT3_RENDERER=glow` brings the graphics chip back.
+
+Nothing waits for the monitor when the processor draws, so animations now keep to
+its refresh rate; a key or a click never waits. The new build without link-time
+optimization on a TigerVNC display (59.96 Hz), 120 steps of a 10 MB file, two
+runs; "free" is `TEXT3_FRAME_PACE=0`, which shows what a frame costs:
+
+| Window | Step | Free | Kept to the rate |
+|---|---|---|---|
+| 1280×900 | Scroll | 9.8 and 9.7 ms | 16.9 ms |
+| 1280×900 | Page Down | 10.3 and 10.3 ms | 16.9 ms |
+| 2560×1440 | Scroll | 12.9 and 13.1 ms | 16.9 ms |
+| 2560×1440 | Page Down | 15.3 and 15.5 ms | 16.9 ms |
+| 3840×2160 | Scroll | 18.1 and 19.1 ms | 18.7 and 18.3 ms |
+| 3840×2160 | Page Down | 25.1 and 24.9 ms | 25.4 and 25.5 ms |
+
+The tables from the real screen are of a build without this. Keys with and
+without it, `editors.py` under Xvfb (1280×900), 8cb6b4f9 on the processor against
+the new build, medians: typing 27.0 and 26.7 ms, typing in 10 MB 26.7 and 26.6 ms,
+Page Down 27.4 and 27.2 ms, start-up 131 and 135 ms (the new build has no
+link-time optimization). So keys do not wait.
+
+Not measured: Wayland (the default of Ubuntu's desktop, where Text³ still draws
+with OpenGL), other graphics drivers, screens faster than 60 Hz, battery use.
+
+Raw data: `bench/results/linux-gpu/2027-01-02-editors-linux-server-monitor-2.json`
+("Text³ candidate" is the processor drawing) and
+`2027-01-02-text3-full-4k-window-2*`; `2027-01-02-text3-frame-pace.txt` for the
+frame rate and the keys.
