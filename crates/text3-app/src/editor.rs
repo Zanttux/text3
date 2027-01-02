@@ -418,6 +418,9 @@ pub struct VimLayer {
     /// The undo mark of a Visual `c` on several selections (#1192): what
     /// is typed until Insert mode ends is one step with its delete.
     changed_every: Option<usize>,
+    /// While a macro is recorded (#1290), what its last key left: anything
+    /// else there at the next key was not done by a key.
+    recorded: Option<(text3_core::Revision, usize, usize, usize)>,
 }
 
 /// The layer's own anchor and head, whose head character the real
@@ -455,8 +458,15 @@ impl VimVisual {
     }
 }
 
+/// How long a Vim macro may run, and how much text it may add, before it is
+/// ended: a macro can call itself, or double the text each time.
+const MACRO_TIME: std::time::Duration = std::time::Duration::from_secs(2);
+const MACRO_BYTES: usize = text3_core::vim::MAX_PRODUCED;
+/// Macros waiting for the one they called.
+const MACRO_DEPTH: usize = 10_000;
+
 /// What [`Editor::vim_key`] learned from the Vim layer.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
 pub struct VimKey {
     /// The key was the layer's; false: handle it as usual.
     pub handled: bool,
@@ -464,6 +474,10 @@ pub struct VimKey {
     pub too_large: bool,
     /// A search or command-line request for the shell (#960).
     pub request: Option<text3_core::vim::Request>,
+    /// What to say about a macro.
+    pub notice: Option<text3_core::vim::Notice>,
+    failed: bool,
+    play: Option<text3_core::vim::Play>,
 }
 
 impl Default for Editor {
@@ -1767,11 +1781,88 @@ impl Editor {
         self.sels = Selections::new(lines, primary, self.doc.len_chars());
     }
 
+    fn vim_place(&self) -> (text3_core::Revision, usize, usize, usize) {
+        let at = self.sels.primary();
+        (self.doc.revision(), at.anchor, at.head, self.sels.len())
+    }
+
+    /// Feed one typed key to the Vim layer, and play the macro it asks for.
+    pub fn vim_key(&mut self, layer: &mut VimLayer, key: text3_core::vim::Key) -> VimKey {
+        if layer.recorded.is_some_and(|at| at != self.vim_place()) {
+            layer.vim.spoil_recording();
+        }
+        let mut answer = self.vim_feed(layer, key);
+        if let Some(play) = answer.play.take() {
+            self.vim_play(layer, play, &mut answer);
+        }
+        layer.recorded = layer.vim.recording().map(|_| self.vim_place());
+        answer
+    }
+
+    /// Type a macro's keys (#1290), as one undo step. It ends at the first
+    /// command that cannot be carried out, as in Vim: that is how a macro
+    /// with a large count stops at the end of the text.
+    fn vim_play(&mut self, layer: &mut VimLayer, play: text3_core::vim::Play, answer: &mut VimKey) {
+        use text3_core::vim::{Key, Notice, Play};
+        let mut mark = self.doc.undo_mark();
+        let most = self.doc.rope().len_bytes().saturating_add(MACRO_BYTES);
+        let started = std::time::Instant::now();
+        layer.vim.set_playing(true);
+        // The macros called, each with its next key.
+        let mut calls: Vec<(Play, usize)> = vec![(play, 0)];
+        let mut ended = false;
+        while let Some((play, at)) = calls.last_mut() {
+            let Some(&key) = play.keys.get(*at) else {
+                // A count left over belongs to nothing.
+                layer.vim.reset_pending();
+                play.count -= 1;
+                *at = 0;
+                if play.count == 0 {
+                    calls.pop();
+                }
+                continue;
+            };
+            *at += 1;
+            if *at == play.keys.len() && play.count == 1 {
+                // Done with it: a macro that ends by calling itself needs
+                // no room.
+                calls.pop();
+            }
+            let r = self.vim_feed(layer, key);
+            // A `u` in it can go back past its start: its own edits are
+            // those after that.
+            mark = mark.min(self.doc.undo_mark());
+            answer.too_large |= r.too_large;
+            answer.notice = r.notice.or(answer.notice);
+            if r.failed || r.request.is_some() {
+                ended = true;
+            } else if calls.len() > MACRO_DEPTH
+                || self.doc.rope().len_bytes() > most
+                || started.elapsed() > MACRO_TIME
+            {
+                answer.notice = Some(Notice::Ended);
+                ended = true;
+            } else if let Some(play) = r.play {
+                calls.push((play, 0));
+            }
+            if ended {
+                break;
+            }
+        }
+        layer.vim.reset_pending();
+        if ended {
+            // Nothing of it may wait for the next key typed.
+            self.vim_feed(layer, Key::esc());
+        }
+        layer.vim.set_playing(false);
+        self.doc.merge_undo_since(mark);
+    }
+
     /// Feed one key to the Vim layer (#959) and apply its answer: edits as
     /// undo steps (`merge` joins an edit into the one before, so a command
     /// or an Insert session is one step), selections, and undo or redo with
     /// the caret from the history. Returns what the layer reported.
-    pub fn vim_key(&mut self, layer: &mut VimLayer, key: text3_core::vim::Key) -> VimKey {
+    fn vim_feed(&mut self, layer: &mut VimLayer, key: text3_core::vim::Key) -> VimKey {
         use text3_core::vim::{Action, KeyCode};
         self.vim_sync(layer);
         if !self.sels.primary().is_empty() && !self.vim_selection_is_whole() {
@@ -1785,8 +1876,7 @@ impl Editor {
             }
             return VimKey {
                 handled: true,
-                too_large: false,
-                request: None,
+                ..VimKey::default()
             };
         }
         // In Visual mode the real head is one past the layer's.
@@ -1889,6 +1979,9 @@ impl Editor {
             handled: feed.handled,
             too_large: feed.too_large,
             request: feed.request,
+            notice: feed.notice,
+            failed: feed.failed,
+            play: feed.play,
         }
     }
 
