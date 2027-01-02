@@ -272,6 +272,36 @@ fn says(texts: &[String], part: &str) -> bool {
         .any(|t| t.replace(['\u{2068}', '\u{2069}'], "").contains(part))
 }
 
+/// #1311: what a crash left half written goes at the next start, both of a
+/// backup and of a recovery snapshot.
+#[test]
+fn old_temporary_files_go_after_the_start() {
+    let place = Place::new();
+    let old = std::time::SystemTime::now() - Duration::from_secs(3 * 24 * 60 * 60);
+    let make = |path: PathBuf, old| {
+        let file = std::fs::File::create(&path).unwrap();
+        file.set_modified(old).unwrap();
+        path
+    };
+    let store = place.store.dir();
+    let gone = [
+        make(store.join("save-backups/.text3-save-1-7-25401e18.tmp"), old),
+        make(store.join(".text3-save-1-9-25401e18.tmp"), old),
+    ];
+    let stays = make(
+        store.join("save-backups/.text3-save-2-7-25401e18.tmp"),
+        std::time::SystemTime::now(),
+    );
+    let mut h = place.shell();
+    let until = std::time::Instant::now() + Duration::from_secs(20);
+    while gone.iter().any(|p| p.exists()) {
+        assert!(std::time::Instant::now() < until, "still there: {gone:?}");
+        h.step(Vec::new());
+        std::thread::sleep(Duration::from_millis(5));
+    }
+    assert!(stays.exists());
+}
+
 #[test]
 fn nothing_is_looked_for_before_the_first_frame_is_over() {
     let place = Place::new();
