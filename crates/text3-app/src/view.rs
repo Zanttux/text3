@@ -387,6 +387,24 @@ pub struct ContextLabels {
     pub open_link: String,
 }
 
+/// The keys held with the main button: those of its press or, when that was
+/// in an earlier frame, of its release. In a slow frame the keys held at the
+/// end may be others (#1295). Without either the keys held now.
+fn click_modifiers(i: &egui::InputState) -> egui::Modifiers {
+    let of = |down: bool| {
+        i.events.iter().rev().find_map(move |e| match e {
+            Event::PointerButton {
+                button: egui::PointerButton::Primary,
+                pressed,
+                modifiers,
+                ..
+            } if *pressed == down => Some(*modifiers),
+            _ => None,
+        })
+    };
+    of(true).or_else(|| of(false)).unwrap_or(i.modifiers)
+}
+
 /// Whether the held keys make a click open an address: Ctrl, or Cmd on
 /// macOS, alone. Ctrl there is the context menu.
 fn opens_links(m: egui::Modifiers) -> bool {
@@ -1957,8 +1975,8 @@ impl EditorView {
                 .interact_pointer_pos()
                 .filter(|_| !toggled && !pasting)
             {
-                let shift = ui.input(|i| i.modifiers.shift);
-                let alt = ui.input(|i| i.modifiers.alt);
+                let held = ui.input(click_modifiers);
+                let (shift, alt) = (held.shift, held.alt);
                 if alt && response.drag_started() {
                     self.block_from = Some(pos - origin);
                 }
@@ -2008,7 +2026,7 @@ impl EditorView {
                     if response.clicked()
                         && !response.double_clicked()
                         && !response.triple_clicked()
-                        && ui.input(|i| opens_links(i.modifiers))
+                        && opens_links(held)
                     {
                         self.link_request = link_at(ui, pos, &rows, editor);
                     }
@@ -2023,8 +2041,11 @@ impl EditorView {
             // punctuation) at the pointer; triple-click the whole line,
             // with its line break (#113).
             if let Some(pos) = response.interact_pointer_pos().filter(|_| !toggled)
-                && !ui.input(|i| i.modifiers.alt || i.modifiers.shift)
                 && (response.double_clicked() || response.triple_clicked())
+                && !ui.input(|i| {
+                    let held = click_modifiers(i);
+                    held.alt || held.shift
+                })
             {
                 let at = hit_character(ui, pos, &rows, editor);
                 let rope = editor.document().rope();
