@@ -224,7 +224,7 @@ class Ahead(unittest.TestCase):
             "Memory": {"all": {"Text³": "92 MiB"}}}}]}
         self.assertEqual(
             build.compare.ahead(build.compare.PAGES[0], sb, build.num),
-            ["These matter most to you, where it was ahead: typing latency (15.0 ms against 15.4 ms)."])
+            ["These matter most to you, where it was ahead: Typing latency (15.0 ms against 15.4 ms)."])
 
 
 class StickyMenu(unittest.TestCase):

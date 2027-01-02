@@ -91,7 +91,7 @@ def ahead(page, sb, num):
         values = on(page, sb)["cells"].get(row, {}).get("all", {})
         ours, other = values.get("Text³"), values.get(page["name"])
         if ours and other and num(other) < num(ours):
-            won.append(f"{row[0].lower()}{row[1:]} ({other} against {ours})")
+            won.append(f"{row} ({other} against {ours})")
     return [f"These matter most to you, where it was ahead: {'; '.join(won)}."] if won else []
 
 
