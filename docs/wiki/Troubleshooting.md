@@ -18,6 +18,8 @@ environment variable `TEXT3_RENDERER`:
 
 - `TEXT3_RENDERER=wgpu`: Direct3D on Windows, Vulkan on Linux.
 - `TEXT3_RENDERER=glow`: OpenGL.
+- `TEXT3_RENDERER=cpu`: no graphics driver at all (Linux with X11). Text³
+  chooses this itself when there is no graphics card to draw with.
 
 Windows, in Command Prompt:
 

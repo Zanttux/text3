@@ -184,7 +184,7 @@ fn pair(a: f32, b: f32) -> u64 {
 }
 
 /// The clip rectangle in pixels as egui_glow rounds it for its scissor.
-fn clip_px(r: Rect, ppp: f32, [w, h]: [u32; 2]) -> PxRect {
+pub(crate) fn clip_px(r: Rect, ppp: f32, [w, h]: [u32; 2]) -> PxRect {
     let px = |v: f32, max: u32| ((ppp * v).round().max(0.0) as u32).min(max);
     let (x0, y0) = (px(r.min.x, w), px(r.min.y, h));
     [x0, y0, px(r.max.x, w).max(x0), px(r.max.y, h).max(y0)]

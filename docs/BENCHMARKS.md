@@ -31,6 +31,9 @@ docs/PERFORMANCE.md. Decided before a workload's results are read:
   running on the host (other apps, emulators) is listed in the run's
   reading. All editors of a platform are measured in the same run, so
   they see the same host load.
+- **Linux server (the owner's, from 2027-01-01, #1215):** real hardware that
+  nobody else uses during a run. Nothing else is built or measured on it, and
+  its load is sampled every 10 s; the limits are those above.
 - A workload that does not count is run again on its own (`--only`) and
   the attempt is kept in `bench/results/set-aside/`; a result built from
   several runs keeps the raw files, the host-load log and a manifest in
@@ -2679,7 +2682,8 @@ are covered by the unit tests in `text3_app::damage` only. The render-node
 rule also leaves out systems that draw in software but expose a DRM
 device: VMs with a 2D-only virtual GPU (virtio-gpu without virgl,
 VirtualBox or VMware with 3D off) and VNC/RDP servers keep GLX and whole
-frames.
+frames. (Changed for X servers without a driver extension on 2027-01-01, #874,
+below.)
 
 **What a key still costs (2026-12-24, #874).** Headless, whole shell,
 1000 × 700 px, no VM and no timing comparison: what `text3_app::damage`
@@ -3299,3 +3303,62 @@ ends the wait: of 39 waits during fast typing 23 ended early, most of them
 within 0.1 ms.
 
 At 120 Hz the wait is 8.3 ms, so most of it is spent awake; not measured.
+
+## Damage-limited frames with a GPU the display does not share (2027-01-01, #874)
+Damage-limited frames ("Damage-limited frames without a GPU" above) were used
+only without a DRM render node. On the owner's Linux server (Ubuntu 26.04
+x86-64, AMD Opteron X3418 with a Radeon R6, 4 cores, 7 GB, Mesa 26.2.4) the node
+exists, but Xvfb does not share it: Mesa draws in software, GLX gave no buffer
+age and every frame was drawn whole. Text³ now asks the X server for a driver
+extension (DRI3, DRI2, NV-GLX) when there is a node, and without one makes the
+window through EGL. The server's own VNC desktop (TigerVNC 1.15) has DRI3, draws
+on the GPU and keeps GLX.
+
+One release build (12481f6e), the old behaviour forced with
+`TEXT3_GL_API=glx`; `editors.py`, two alternating rounds under Xvfb 1280 × 900
+with openbox, nothing else running. Key to screen, median / p95:
+
+| | New rule | GLX, as before | Mousepad |
+|---|---|---|---|
+| Typing, 2000 lines (80 keys) | 39.6 / 51.3 ms | 49.3 / 56.6 ms | 27.7 / 34.5 ms |
+| Typing, 10 MB (80 keys) | 45.3 / 55.1 ms | 54.1 / 65.7 ms | 27.8 / 34.6 ms |
+| Page Down, 10 MB (60 keys) | 60.6 / 70.7 ms | 59.2 / 73.1 ms | 34.6 / 47.3 ms |
+
+Page Down redraws the whole text area either way. `scripts/ci/damage-screens.sh`
+on the same machine: 15 captures identical to whole frames. Memory 8 s after the
+start was the same both ways (141 and 142 MiB RSS, one run each). Asking the X
+server costs a start about 1 ms there (0.9 to 1.0 ms in seven of eight calls on
+the VNC desktop, 9.9 ms in the first, cold one). Not tested:
+xrdp, older VNC servers, and virtual machines with a 2D display device.
+
+## Linux display on the graphics chip (2027-01-02, #1284)
+The Linux table of docs/PERFORMANCE.md is measured under Xvfb, which does not
+share the computer's graphics chip. This is the same server, build (CI's package
+of 5684dd63) and method on a TigerVNC 1.15 display (1280 × 900, openbox) that
+does (radeonsi on a Radeon R6). Nothing else was running, 1-minute load at most
+2.5. "On the processor" is the same build with `TEXT3_RENDERER=cpu`, measured in
+the same rounds; it is not what Text³ does by default on such a display.
+
+| | Text³ | On the processor | Mousepad | Geany | Kate | gedit | GNOME Text Editor |
+|---|---|---|---|---|---|---|---|
+| Start-up, window | 268 ms | 138 ms | 573 ms | 570 ms | 894 ms | 765 ms | 708 ms |
+| Memory, small file | 186 MiB | 102 MiB | 135 MiB | 104 MiB | 68.7 MiB | 171 MiB | 294 MiB |
+| 10 MB, ready | 447 ms | 315 ms | 6.3 s | 825 ms | 1.7 s | 13.0 s | 34.0 s |
+| Typing | 48.9 ms | 27.1 ms | 26.5 ms | 27.7 ms | 26.7 ms | 29.4 ms | 45.5 ms |
+| Typing, 10 MB | 47.0 ms | 27.5 ms | 26.4 ms | 27.8 ms | 32.4 ms | 32.2 ms | 45.4 ms |
+| Page Down, 10 MB | 55.8 ms | 33.8 ms | 46.0 ms | 33.7 ms | 42.1 ms | 52.6 ms | 58.7 ms |
+
+Medians; 120 keys for typing and 90 for Page Down, all seen. Text³ as it is:
+first in start-up and 10 MB, fifth of six in memory with a small file and in
+Page Down, last in typing. Whether it should draw on the processor there too is
+#1299; large screens have not been measured.
+
+A viewer has to be connected: without one TigerVNC hardly updates its picture,
+and both editors that draw on the chip (Text³ and GNOME Text Editor) missed every
+key. `scripts/bench/rfb_viewer.py <socket>` is such a viewer on the same computer,
+connected for every editor alike; the server listens on a socket file only. The
+run without it is in `bench/results/set-aside/`. A VNC display is not a desktop
+with a screen: what reaches a monitor was not measured.
+
+Raw data: `bench/results/linux-gpu/2027-01-02-editors-linux-server-gpu.json`
+("Text³ candidate" is the processor drawing).

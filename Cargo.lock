@@ -161,7 +161,7 @@ dependencies = [
  "ndk-context",
  "ndk-sys",
  "num_enum",
- "thiserror 2.0.30",
+ "thiserror 2.0.27",
 ]
 
 [[package]]
@@ -195,7 +195,7 @@ dependencies = [
  "objc2-foundation 0.3.2",
  "parking_lot",
  "percent-encoding",
- "windows-sys 0.61.2",
+ "windows-sys 0.52.0",
  "wl-clipboard-rs",
  "x11rb",
 ]
@@ -1009,7 +1009,7 @@ dependencies = [
  "epaint",
  "log",
  "profiling",
- "thiserror 2.0.30",
+ "thiserror 2.0.27",
  "type-map",
  "web-time",
  "wgpu",
@@ -1225,7 +1225,7 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "e35d6e78f4cebb90e51d543db8fe41528851d6deeef6ef21ebd4bfdc1e784776"
 dependencies = [
  "libc",
- "windows-sys 0.61.2",
+ "windows-sys 0.52.0",
 ]
 
 [[package]]
@@ -1309,9 +1309,9 @@ dependencies = [
 
 [[package]]
 name = "find-msvc-tools"
-version = "0.1.18"
+version = "0.1.19"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "4bdf85a5bc8b49a7a104626cda0d7687a65acf630529b5486b88f92a0d1160c1"
+checksum = "0d1b9ec354a411fa7d951de8ee54c378126d56a67bb89840242de8472ee9322c"
 
 [[package]]
 name = "finl_unicode"
@@ -1368,7 +1368,7 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "54f0d287c53ffd184d04d8677f590f4ac5379785529e5e08b1c8083acdd5c198"
 dependencies = [
  "memchr",
- "thiserror 2.0.30",
+ "thiserror 2.0.27",
 ]
 
 [[package]]
@@ -1694,7 +1694,7 @@ dependencies = [
  "hashbrown 0.16.1",
  "log",
  "presser",
- "thiserror 2.0.30",
+ "thiserror 2.0.27",
  "windows",
 ]
 
@@ -1977,7 +1977,7 @@ dependencies = [
  "jni-sys 0.4.1",
  "log",
  "simd_cesu8",
- "thiserror 2.0.30",
+ "thiserror 2.0.27",
  "walkdir",
  "windows-link",
 ]
@@ -2237,7 +2237,7 @@ dependencies = [
  "objc2-foundation 0.3.2",
  "objc2-ui-kit 0.3.2",
  "png",
- "thiserror 2.0.30",
+ "thiserror 2.0.27",
  "windows-sys 0.61.2",
 ]
 
@@ -2269,7 +2269,7 @@ dependencies = [
  "once_cell",
  "rustc-hash 1.1.0",
  "spirv",
- "thiserror 2.0.30",
+ "thiserror 2.0.27",
  "unicode-ident",
 ]
 
@@ -2282,7 +2282,7 @@ dependencies = [
  "hashbrown 0.17.2",
  "indexmap",
  "rustc-hash 1.1.0",
- "thiserror 2.0.30",
+ "thiserror 2.0.27",
 ]
 
 [[package]]
@@ -2643,6 +2643,16 @@ dependencies = [
 ]
 
 [[package]]
+name = "objc2-store-kit"
+version = "0.3.2"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "29a1cef520f802b637e2cca72d7dfd2f17cfff947fb5f802dd2d8c68e6c63072"
+dependencies = [
+ "objc2 0.6.5",
+ "objc2-foundation 0.3.2",
+]
+
+[[package]]
 name = "objc2-symbols"
 version = "0.2.2"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -2762,7 +2772,7 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "7d8fae84b431384b68627d0f9b3b1245fcf9f46f6c0e3dc902e9dce64edd1967"
 dependencies = [
  "libc",
- "windows-sys 0.61.2",
+ "windows-sys 0.52.0",
 ]
 
 [[package]]
@@ -3342,7 +3352,7 @@ dependencies = [
  "errno",
  "libc",
  "linux-raw-sys 0.12.1",
- "windows-sys 0.61.2",
+ "windows-sys 0.52.0",
 ]
 
 [[package]]
@@ -3415,7 +3425,7 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "8af5472a0fd13242ab1e30a2ae6290d5b875a095dd17b21c26d01d556cf766bd"
 dependencies = [
  "arraydeque",
- "thiserror 2.0.30",
+ "thiserror 2.0.27",
 ]
 
 [[package]]
@@ -3621,7 +3631,7 @@ dependencies = [
  "log",
  "memmap2",
  "rustix 1.1.7",
- "thiserror 2.0.30",
+ "thiserror 2.0.27",
  "wayland-backend",
  "wayland-client",
  "wayland-csd-frame",
@@ -3755,7 +3765,7 @@ dependencies = [
  "getrandom 0.4.4",
  "once_cell",
  "rustix 1.1.7",
- "windows-sys 0.61.2",
+ "windows-sys 0.52.0",
 ]
 
 [[package]]
@@ -3795,6 +3805,7 @@ dependencies = [
  "ureq",
  "wat",
  "wgpu",
+ "x11rb",
  "zbus",
 ]
 
@@ -3806,7 +3817,7 @@ dependencies = [
  "regex",
  "regex-syntax",
  "ropey",
- "thiserror 2.0.30",
+ "thiserror 2.0.27",
  "unicode-segmentation",
  "unicode-width",
 ]
@@ -3832,7 +3843,8 @@ dependencies = [
  "rustix 1.1.7",
  "tempfile",
  "text3-core",
- "thiserror 2.0.30",
+ "text3-macacl",
+ "thiserror 2.0.27",
 ]
 
 [[package]]
@@ -3841,7 +3853,7 @@ version = "0.2.7"
 dependencies = [
  "cc",
  "miniz_oxide 0.9.1",
- "thiserror 2.0.30",
+ "thiserror 2.0.27",
  "tree-sitter",
  "tree-sitter-bash",
  "tree-sitter-batch",
@@ -3873,6 +3885,14 @@ dependencies = [
 ]
 
 [[package]]
+name = "text3-macacl"
+version = "0.2.7"
+dependencies = [
+ "libc",
+ "tempfile",
+]
+
+[[package]]
 name = "text3-markdown"
 version = "0.2.7"
 dependencies = [
@@ -3893,6 +3913,7 @@ dependencies = [
  "objc2-core-graphics",
  "objc2-core-text",
  "objc2-foundation 0.3.2",
+ "objc2-store-kit",
  "raw-window-handle",
  "tempfile",
  "text3-core",
@@ -3900,6 +3921,7 @@ dependencies = [
  "wayland-client",
  "wayland-protocols",
  "windows",
+ "windows-collections",
  "windows-core",
  "windows-future",
  "windows-numerics",
@@ -3912,7 +3934,7 @@ name = "text3-sandbox"
 version = "0.2.7"
 dependencies = [
  "proptest",
- "thiserror 2.0.30",
+ "thiserror 2.0.27",
  "tinywasm",
  "wasmparser 0.259.0",
  "wat",
@@ -3927,7 +3949,7 @@ dependencies = [
  "quick-xml 0.42.0",
  "saphyr-parser",
  "similar",
- "thiserror 2.0.30",
+ "thiserror 2.0.27",
 ]
 
 [[package]]
@@ -3941,11 +3963,11 @@ dependencies = [
 
 [[package]]
 name = "thiserror"
-version = "2.0.30"
+version = "2.0.27"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "e72bd5725cd8a3a56d81a92de131c7ee547b4197a9936e3002faa58f2ab4fbf9"
+checksum = "ea02127266918ef4da7ab8c4599b7fbd21e7bc6627fc2454b9834b3a17cfb7c6"
 dependencies = [
- "thiserror-impl 2.0.30",
+ "thiserror-impl 2.0.27",
 ]
 
 [[package]]
@@ -3961,9 +3983,9 @@ dependencies = [
 
 [[package]]
 name = "thiserror-impl"
-version = "2.0.30"
+version = "2.0.27"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "8ae202eebd806adbad2b4f062a93543f8994f95f6fb710b3a6a57b4b1a3f6b38"
+checksum = "8affb847cf9e2042115052c2c7103652ebffd3a83225849e2434b0266e7a0e1f"
 dependencies = [
  "proc-macro2",
  "quote",
@@ -4234,7 +4256,7 @@ checksum = "b1ff52625bbb5d8fa6ce19c083dbb6ac2fa2a3b15655344acc598675014156b2"
 dependencies = [
  "regex",
  "streaming-iterator",
- "thiserror 2.0.30",
+ "thiserror 2.0.27",
  "tree-sitter",
 ]
 
@@ -4601,7 +4623,7 @@ dependencies = [
  "peniko",
  "png",
  "smallvec",
- "thiserror 2.0.30",
+ "thiserror 2.0.27",
 ]
 
 [[package]]
@@ -5016,7 +5038,7 @@ dependencies = [
  "raw-window-handle",
  "rustc-hash 1.1.0",
  "smallvec",
- "thiserror 2.0.30",
+ "thiserror 2.0.27",
  "wgpu-core-deps-apple",
  "wgpu-core-deps-windows-linux-android",
  "wgpu-hal",
@@ -5082,7 +5104,7 @@ dependencies = [
  "renderdoc-sys",
  "smallvec",
  "static_assertions",
- "thiserror 2.0.30",
+ "thiserror 2.0.27",
  "wgpu-naga-bridge",
  "wgpu-types",
  "windows",
@@ -5121,7 +5143,7 @@ version = "0.1.11"
 source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "c2a7b1c03c876122aa43f3020e6c3c3ee5c05081c9a00739faf7503aeba10d22"
 dependencies = [
- "windows-sys 0.61.2",
+ "windows-sys 0.52.0",
 ]
 
 [[package]]
@@ -5390,7 +5412,7 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "7d6f32a0ff4a9f6f01231eb2059cc85479330739333e0e58cadf03b6af2cca10"
 dependencies = [
  "cfg-if",
- "windows-sys 0.61.2",
+ "windows-sys 0.59.0",
 ]
 
 [[package]]
@@ -5403,7 +5425,7 @@ dependencies = [
  "log",
  "os_pipe",
  "rustix 1.1.7",
- "thiserror 2.0.30",
+ "thiserror 2.0.27",
  "tree_magic_mini",
  "wayland-backend",
  "wayland-client",

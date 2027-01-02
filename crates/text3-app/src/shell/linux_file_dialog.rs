@@ -1,6 +1,21 @@
-//! On-demand Linux file chooser availability, after a chooser returned no path.
+//! Linux file choosers: the window they belong to, and on-demand
+//! availability, after a chooser returned no path.
 
 use super::*;
+use raw_window_handle::{HasDisplayHandle, HasWindowHandle};
+use std::sync::{Arc, Weak};
+
+/// A window a file dialog can belong to.
+pub(super) trait Window: HasWindowHandle + HasDisplayHandle {}
+impl<T: HasWindowHandle + HasDisplayHandle> Window for T {}
+
+/// The dialogs' window, not kept alive by this: eframe closes it.
+pub(super) type Parent = Weak<dyn Window>;
+
+pub(super) fn parent<W: Window + 'static>(window: &Arc<W>) -> Parent {
+    let weak: Weak<W> = Arc::downgrade(window);
+    weak
+}
 
 /// Cancel is silent when either chooser works. A portal frontend can own its
 /// bus name without offering FileChooser; rfd returns `None` in both cases.
@@ -117,6 +132,47 @@ mod tests {
         );
         assert!(!missing_chooser(true, true, false), "portal Cancel");
         assert!(!missing_chooser(false, false, true), "zenity Cancel");
+    }
+
+    /// A window that only counts how often its handle was asked for.
+    struct Asked(std::sync::atomic::AtomicUsize);
+
+    impl HasWindowHandle for Asked {
+        fn window_handle(
+            &self,
+        ) -> Result<raw_window_handle::WindowHandle<'_>, raw_window_handle::HandleError> {
+            self.0.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
+            Err(raw_window_handle::HandleError::NotSupported)
+        }
+    }
+
+    impl HasDisplayHandle for Asked {
+        fn display_handle(
+            &self,
+        ) -> Result<raw_window_handle::DisplayHandle<'_>, raw_window_handle::HandleError> {
+            Err(raw_window_handle::HandleError::NotSupported)
+        }
+    }
+
+    /// #1238: a file dialog is given the editor's window, and a window
+    /// that is gone is not touched.
+    #[test]
+    fn file_dialogs_belong_to_the_window() {
+        let mut shell = Shell::new(
+            Workspace::new(None),
+            Localizer::new(&["en-US"]).unwrap(),
+            Vec::new(),
+            0,
+            None,
+            Settings::default(),
+            None,
+        );
+        let window = Arc::new(Asked(0.into()));
+        shell.file_dialog_parent = Some(parent(&window));
+        assert_eq!(shell.native_dialog(|_| Some(1)), Some(1));
+        assert_eq!(window.0.load(std::sync::atomic::Ordering::Relaxed), 1);
+        drop(window);
+        assert_eq!(shell.native_dialog(|_| Some(2)), Some(2));
     }
 
     #[test]

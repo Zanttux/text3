@@ -1,0 +1,3 @@
+## Status
+- #1284: the editor comparison's Linux table is from 2027-01-02 (5684dd63, same computer and method as the day before): first in start-up, 10 MB, 100 MB and Page Down, second in memory with a small file and in typing (level with Mousepad), third in typing in a 10 MB file, 0.3 ms behind the first. A tie in the table now ranks the other editor first.
+- #1284: on a Linux display that uses the graphics chip (TigerVNC, with a local viewer) Text³ is first in start-up and 10 MB, fifth of six in memory with a small file and in Page Down, last in typing (48.9 ms, Mousepad 26.5). Drawn on the processor there it took 27.1 ms. docs/BENCHMARKS.md.

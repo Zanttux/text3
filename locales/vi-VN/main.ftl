@@ -580,6 +580,20 @@ support-done = Xong
 support-dont-show = Không hiển thị lại
 settings-support-note = Hiện lời nhắn ủng hộ sau khi cập nhật
 support-link-hint = Mở github.com trong trình duyệt
+# The optional support purchase of the store builds. "Support" means backing
+# the project, not technical help; do not write "donate". $price is the
+# store's own price text, such as "4.99 €".
+app-support = Ủng hộ Text³…
+support-once = Giao dịch mua ủng hộ là khoản thanh toán một lần. Đây là tùy chọn và không mở khóa gì cả.
+support-buy = Ủng hộ { $price }
+support-loading = Đang lấy giá từ cửa hàng.
+support-unreachable = Không thể kết nối với cửa hàng.
+support-retry = Thử lại
+support-disabled = Tính năng mua đã bị tắt trên thiết bị này.
+support-working = Đang chờ cửa hàng.
+support-pending = Đang chờ phê duyệt.
+support-failed = Giao dịch mua không thành công.
+support-bought = Cảm ơn bạn đã ủng hộ.
 tools-xml-validate = Kiểm tra XML
 tools-yaml-validate = Kiểm tra YAML
 tools-markup-valid = { $format } hợp lệ
@@ -1063,6 +1077,7 @@ vim-label-command = Dòng lệnh
 vim-not-found = Không tìm thấy mẫu: { $pattern }
 vim-no-search = Chưa có lần tìm kiếm trước
 vim-not-a-command = Không phải lệnh của Text³: { $text }
+vim-press-esc = Không có gì bị thay đổi. Nhấn Esc để tiếp tục.
 
 # Extension packages, data only (#942). A package is a folder in the
 # extensions folder; “package” and “extension” mean that, not a software

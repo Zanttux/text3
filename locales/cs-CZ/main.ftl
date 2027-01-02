@@ -632,6 +632,20 @@ support-done = Hotovo
 support-dont-show = Už nezobrazovat
 settings-support-note = Zobrazovat výzvu k podpoře po aktualizacích
 support-link-hint = Otevře github.com v prohlížeči
+# The optional support purchase of the store builds. "Support" means backing
+# the project, not technical help; do not write "donate". $price is the
+# store's own price text, such as "4.99 €".
+app-support = Podpořit Text³…
+support-once = Podpůrný nákup je jednorázová platba. Je dobrovolný a nic neodemyká.
+support-buy = Podpořit částkou { $price }
+support-loading = Načítání cen z obchodu.
+support-unreachable = Obchod se nepodařilo kontaktovat.
+support-retry = Zkusit znovu
+support-disabled = Nákupy jsou na tomto zařízení vypnuté.
+support-working = Čeká se na obchod.
+support-pending = Čeká se na schválení.
+support-failed = Nákup se nezdařil.
+support-bought = Děkujeme za podporu.
 tools-xml-validate = Ověřit XML
 tools-yaml-validate = Ověřit YAML
 tools-markup-valid = { $format } je platný
@@ -1154,6 +1168,7 @@ vim-label-command = Příkazový řádek
 vim-not-found = Vzor nenalezen: { $pattern }
 vim-no-search = Žádné předchozí hledání
 vim-not-a-command = Toto není příkaz Text³: { $text }
+vim-press-esc = Nic se nezměnilo. Pokračujte stisknutím klávesy Esc.
 
 # Extension packages, data only (#942). A package is a folder in the
 # extensions folder; “package” and “extension” mean that, not a software

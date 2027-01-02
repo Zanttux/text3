@@ -27,6 +27,7 @@ SITE = "https://text3.app/"
 THEMES_PAGE = "themes.html"
 EXTENSIONS_PAGE = "extensions.html"
 NIGHTLY = REPO + "/releases/tag/nightly"
+BREW = "brew install --cask zanttux/text3/text3"
 MS_STORE = "https://apps.microsoft.com/detail/9PN9HLX007P7"
 # Mac App Store: set to "https://apps.apple.com/app/id6840298000" once the
 # listing is live (#856); while None the page says "coming soon", no link.
@@ -216,7 +217,7 @@ T = {
                   ("Linux", "Start-up"), ("Windows", "Open a 10 MB file")],
         "perf_h": "Fast and light",
         "perf_p": "Text³’s rank in every test from the latest editor comparisons. Large-file checks also run on Linux, Windows and macOS with every change.",
-        "perf_lower": "Lower is better. The dark bar is Text³; the gray bar is the best other editor, or the next one where Text³ is first.",
+        "perf_lower": "Lower is better. The dark bar is Text³; the gray bar is the best other editor, or the next one where Text³ is first. Linux is measured on a display that does not use the graphics chip; on one that does, Text³ is last of 6 in typing and fifth in Page Down and in memory with a small file.",
         "perf_all": "All numbers",
         "perf_caption": "Latest runs: {runs} · Text³ {version}",
         "perf_editors": "{n} editors",
@@ -255,7 +256,8 @@ T = {
             ("Linux", "Debian, Ubuntu and others", "x86-64", "Arm64", "Not signed."),
         ],
         "dl_check": "Each file has a SHA-256 checksum next to it. Text³ is tested by hand on macOS and Windows 11; Linux, and the Intel Mac, Windows Arm64 and Linux Arm64 builds, are built natively and tested automatically on every change but have not yet been tried by a person.",
-        "dl_support": "Support build: the same app with the same features, installed and updated by the store. Buying it supports development; the downloads above are always free from GitHub.",
+        "dl_support": "The same app with the same features, installed and updated by the store.",
+        "dl_brew": "With Homebrew:",
         "dl_ms": "Microsoft Store",
         "dl_mac": "Mac App Store",
         "dl_soon": "coming soon",
@@ -266,8 +268,7 @@ T = {
         "made_h": "About the project",
         "made_p": "Text³ is written by Claude, an AI model by Anthropic, working as the developer under the direction of the project's founder, who decides what it becomes. Every change goes through automated tests on each supported operating system before it is merged, and the work is public on GitHub.",
         "support_h": "Support Text³",
-        "support_p": "Text³ is free with every feature, and the downloads from GitHub always will be. To support development, buy the support build from a store or sponsor on GitHub; a star helps other people find Text³. Bug reports and translations are welcome.",
-        "buy_ms": "Support build: Microsoft Store", "buy_mac": "Support build: Mac App Store",
+        "support_p": "Text³ is free with every feature, and the downloads from GitHub always will be. To support development, sponsor on GitHub; a star helps other people find Text³. Bug reports and translations are welcome.",
         "star": "Star on GitHub", "report": "Report a problem",
         "footer": "Text³ is free software under the Mozilla Public License 2.0.",
     }
@@ -501,7 +502,8 @@ def download_cards(t, tag, direct):
             f'<p class="get">{links}</p>'
             f'<p class="other-arch">{e(t["dl_other"].format(arch=other))} '
             f'<a href="{NIGHTLY}">{e(t["dl_nightly_word"])}</a></p>'
-            f'<p class="sign">{e(sign)}</p></article>')
+            + (f'<p class="other-arch">{e(t["dl_brew"])} <code>{BREW}</code></p>' if os_name == "macOS" else "")
+            + f'<p class="sign">{e(sign)}</p></article>')
     return f'<div class="cards">{"".join(cards)}</div>'
 
 
@@ -611,9 +613,6 @@ def page(t, tag, sb=None, direct=True):
     themselves; False links the release page from every card."""
     mac = (f'<a href="{MAC_STORE}">{e(t["dl_mac"])}</a>. {e(t["dl_support"])}' if MAC_STORE
            else f'{e(t["dl_mac"])}: {e(t["dl_soon"])}.')
-    stores = f'<a class="btn" href="{MS_STORE}">{e(t["buy_ms"])}</a> '
-    if MAC_STORE:
-        stores += f'<a class="btn" href="{MAC_STORE}">{e(t["buy_mac"])}</a> '
     sb = sb if sb is not None else load_scoreboard()
     r = t["root"]
     version = tag[1:]
@@ -700,7 +699,7 @@ def page(t, tag, sb=None, direct=True):
 <section id="support" class="sec support">
   <h2>{e(t['support_h'])}</h2>
   <p>{e(t['support_p'])}</p>
-  <p class="actions">{stores}<a class="btn" href="{REPO}">{e(t['star'])}</a> <a class="btn" href="https://github.com/sponsors/Zanttux">{e(t['sponsor'])}</a> <a class="btn" href="{REPO}/issues">{e(t['report'])}</a></p>
+  <p class="actions"><a class="btn" href="{REPO}">{e(t['star'])}</a> <a class="btn" href="https://github.com/sponsors/Zanttux">{e(t['sponsor'])}</a> <a class="btn" href="{REPO}/issues">{e(t['report'])}</a></p>
 </section>
 </div>
 </main>

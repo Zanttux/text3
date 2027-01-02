@@ -1,6 +1,8 @@
 Text³ je nativní textový editor pro běžný text, kód, konfigurační soubory, Markdown a data. Je napsaný v Rustu a funguje zcela offline.
 
-Tato verze z obchodu Microsoft Store má stejné funkce jako bezplatná verze ke stažení. Text³ je open source pod licencí Mozilla Public License 2.0; nákupem zde podpoříte jeho vývoj a aktualizace dostanete přes Microsoft Store.
+Tato verze z obchodu Microsoft Store má stejné funkce jako bezplatná verze ke stažení. Text³ je open source pod licencí Mozilla Public License 2.0; aktualizace dostanete přes Microsoft Store.
+
+Text³ je zdarma a obsahuje všechny funkce. Pokud chcete, můžete jeho vývoj podpořit dobrovolným nákupem v nabídce Nápověda (Nápověda › Podpořit Text³…). Nic neodemyká.
 
 ÚPRAVY
 • Karty (změna pořadí, připnutí, zavření ostatních) a rozdělený editor
@@ -41,6 +43,6 @@ POHODLÍ
 • Rozhraní je dostupné ve 26 jazycích
 
 SOUKROMÍ
-Text³ funguje offline. Nemá účet, reklamy ani telemetrii a tato verze nenavazuje vůbec žádná síťová připojení. Vaše soubory nikdy neopustí váš počítač.
+Text³ funguje offline. Nemá účet, reklamy ani telemetrii. S Microsoft Store se spojí, jen když otevřete okno „Podpořte Text³“ nebo provedete podpůrný nákup. Vaše soubory nikdy neopustí váš počítač.
 
 Text³ se vyvíjí veřejně. Kód píše Claude, model umělé inteligence od společnosti Anthropic, pod vedením zakladatele projektu.

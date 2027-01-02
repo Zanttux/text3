@@ -598,6 +598,20 @@ support-done = Klaar
 support-dont-show = Niet meer tonen
 settings-support-note = Toon de steunmelding na updates
 support-link-hint = Opent github.com in je browser
+# The optional support purchase of the store builds. "Support" means backing
+# the project, not technical help; do not write "donate". $price is the
+# store's own price text, such as "4.99 €".
+app-support = Text³ steunen…
+support-once = Een steunaankoop is een eenmalige betaling. Hij is vrijwillig en ontgrendelt niets.
+support-buy = Steunen met { $price }
+support-loading = Prijzen ophalen bij de winkel.
+support-unreachable = Kan de winkel niet bereiken.
+support-retry = Opnieuw proberen
+support-disabled = Aankopen zijn uitgeschakeld op dit apparaat.
+support-working = Wachten op de winkel.
+support-pending = Wachten op goedkeuring.
+support-failed = De aankoop is niet gelukt.
+support-bought = Bedankt voor je steun.
 tools-xml-validate = Valideer XML
 tools-yaml-validate = Valideer YAML
 tools-markup-valid = { $format } is geldig
@@ -1092,6 +1106,7 @@ vim-label-command = Opdrachtregel
 vim-not-found = Patroon niet gevonden: { $pattern }
 vim-no-search = Geen eerdere zoekopdracht
 vim-not-a-command = Geen Text³-opdracht: { $text }
+vim-press-esc = Er is niets gewijzigd. Druk op Esc om door te gaan.
 
 # Extension packages, data only (#942). A package is a folder in the
 # extensions folder; “package” and “extension” mean that, not a software

@@ -126,6 +126,7 @@ mod goto_anything;
 mod goto_palette;
 mod history_ui;
 mod icon_packs;
+mod input_order;
 mod language_pick;
 #[cfg(test)]
 mod link_tests;
@@ -141,6 +142,8 @@ mod panes;
 mod preview_bench;
 mod preview_pane;
 mod print;
+#[cfg(test)]
+mod purchase_tests;
 mod quit_wait;
 mod recipe_editor;
 #[cfg(test)]
@@ -702,6 +705,9 @@ pub struct Shell {
     status: Option<(String, bool)>,
     #[cfg(target_os = "linux")]
     file_dialog_probe: Option<linux_file_dialog::DialogProbe>,
+    /// The window file dialogs belong to (#1238), from the first frame on.
+    #[cfg(target_os = "linux")]
+    file_dialog_parent: Option<linux_file_dialog::Parent>,
     title: String,
     allow_close: bool,
     find: FindBar,
@@ -770,6 +776,8 @@ pub struct Shell {
     /// first frame (Done takes focus).
     support_open: bool,
     support_off: bool,
+    /// The support window's purchases (#1262).
+    shop: support_note::Shop,
     /// The Text³ lockups shown in About, light and dark (each decoded the
     /// first time About shows it).
     about_logo: [Option<egui::TextureHandle>; 2],
@@ -1017,6 +1025,8 @@ pub struct Shell {
     tab_scroll_to: Option<f32>,
     /// Keyboard focus between regions (F6, Tab at region edges).
     focus: crate::focus::FocusCycle,
+    /// Input held for the next frame (shell/input_order.rs).
+    input_order: input_order::InputOrder,
     #[cfg(target_os = "macos")]
     native_menu: Option<menu::NativeMenu>,
     /// macOS: the native menu is built once the first frame is on screen
@@ -1394,6 +1404,8 @@ impl Shell {
             status,
             #[cfg(target_os = "linux")]
             file_dialog_probe: None,
+            #[cfg(target_os = "linux")]
+            file_dialog_parent: None,
             title: String::new(),
             allow_close: false,
             find: FindBar::default(),
@@ -1439,6 +1451,7 @@ impl Shell {
             about_open: false,
             support_open: false,
             support_off: false,
+            shop: Default::default(),
             about_logo: [None, None],
             headings: None,
             goto: Default::default(),
@@ -1546,6 +1559,7 @@ impl Shell {
             tab_arrow_hold: None,
             tab_scroll_to: None,
             focus: Default::default(),
+            input_order: Default::default(),
             #[cfg(target_os = "macos")]
             native_menu: None,
             #[cfg(target_os = "macos")]
@@ -1790,7 +1804,8 @@ impl Shell {
             | A::About
             | A::Help
             | A::KeyboardShortcuts
-            | A::ReportProblem => true,
+            | A::ReportProblem
+            | A::Support => true,
             A::Find | A::GoToLine | A::CopyPath | A::Reveal | A::LogFollow => log,
             A::CompareIgnoreWhitespace => !log,
             _ => false,
@@ -2110,7 +2125,8 @@ impl Shell {
             || egui::Popup::is_any_open(ctx)
             || self.text_field_focused(ctx)
             || self.editor().selections().len() > 1
-            || self.words_list_open(ctx);
+            || self.words_list_open(ctx)
+            || self.vim_pending();
         if busy {
             return;
         }
@@ -2259,6 +2275,7 @@ impl Shell {
             &[]
         };
         let mut touched = false;
+        let was_deaf = view.vim_deaf();
         ui.push_id(id, |ui| {
             ui.add_enabled_ui(interactive, |ui| {
                 touched = view.show(ui, editor, &name, highlights, syntax, &opts);
@@ -2282,11 +2299,15 @@ impl Shell {
         let vim_too_large = std::mem::take(&mut view.vim_too_large);
         let change_action = view.change_action.take();
         let link = view.link_request.take();
-        if touched {
+        // The words about ignored keys stay while they are ignored.
+        if touched && !(was_deaf && view.vim_deaf()) {
             self.status = None;
         }
         if let Some(req) = view.vim_request.take() {
             self.vim_request(req);
+        }
+        if active && pane == self.vim_slot() {
+            self.vim_deaf_status(was_deaf);
         }
         if vim_too_large {
             self.status = Some((self.t("vim-too-large", &[]), true));
@@ -2388,6 +2409,10 @@ impl eframe::App for Shell {
         }
         if self.native_window.is_none() {
             self.native_window = Some(native_window(frame));
+            #[cfg(target_os = "linux")]
+            {
+                self.file_dialog_parent = frame.winit_window().map(linux_file_dialog::parent);
+            }
         }
         // TEXT3_MEASURE_EXIT=1: the start-up has been measured.
         if text3_app::startprobe::frame_start() {
@@ -2435,6 +2460,7 @@ impl eframe::App for Shell {
             release_free_memory_later();
         }
         self.track_window(&ctx);
+        self.connect_store_after_first_frame(&ctx);
         self.poll_fonts(&ctx);
         self.poll_bracket_jump(&ctx);
         self.poll_user_languages();
@@ -2500,12 +2526,10 @@ impl eframe::App for Shell {
         // Which of them came from a keyboard shortcut.
         let mut keyed = Vec::new();
         #[cfg(target_os = "macos")]
-        if let Some(m) = &self.native_menu {
-            for (a, key) in m.poll() {
-                actions.push(a);
-                if key {
-                    keyed.push(a);
-                }
+        for (a, key) in self.input_order.take_chosen() {
+            actions.push(a);
+            if key {
+                keyed.push(a);
             }
         }
         // Without a native menu, file, tab and quit shortcuts are handled
@@ -2905,6 +2929,10 @@ impl eframe::App for Shell {
         if self.bench.is_some() {
             self.bench_frame_end(&ctx);
         }
+        self.input_order.frame_ran();
+        if self.input_order.pending() {
+            ctx.request_repaint();
+        }
     }
 
     fn raw_input_hook(&mut self, ctx: &egui::Context, raw_input: &mut egui::RawInput) {
@@ -2914,6 +2942,7 @@ impl eframe::App for Shell {
         if self.bench.is_some() {
             self.bench_input(raw_input);
         }
+        self.order_input(ctx, raw_input);
     }
 }
 
@@ -3364,3 +3393,7 @@ fn import_theme_file(path: &Path, dir: Option<&Path>, l10n: &Localizer) -> (Stri
         Err(ImportError::NoColours) => fail(lt("settings-theme-import-no-colours", &[])),
     }
 }
+
+#[cfg(test)]
+#[path = "shell/input_order_tests.rs"]
+mod input_order_tests;

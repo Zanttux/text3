@@ -227,6 +227,17 @@ fn swap_in(
     target: &std::path::Path,
     existed: bool,
 ) -> std::io::Result<()> {
+    // macOS's own call opens a file whose group it cannot keep a little
+    // wider, in the rare modes that allow that; the rename below does not.
+    #[cfg(target_os = "macos")]
+    if existed && text3_io::system_swap_would_widen(partial, target) {
+        text3_io::replace_with_flushed(partial, target)?;
+        // The system's folder for it, empty now; never the target's own.
+        if let Some(dir) = partial.parent().filter(|d| Some(*d) != target.parent()) {
+            let _ = std::fs::remove_dir(dir);
+        }
+        return Ok(());
+    }
     match text3_platform::print::replace_file(partial, target, existed) {
         Some(done) => done,
         None => text3_io::replace_with_flushed(partial, target),
@@ -506,9 +517,16 @@ impl Shell {
     }
 
     /// Why a PDF may not be written to `target`: it is a document open in
-    /// a tab, or it is read-only (as Save refuses it).
+    /// a tab, it is read-only (as Save refuses it), or it is a folder, a
+    /// pipe or other special file, or a link that loops, which the swap must
+    /// never replace (#1296).
     fn check_target(&self, target: &std::path::Path) -> Result<(), &'static str> {
-        let real = text3_io::resolve_target(target).unwrap_or_else(|_| target.to_owned());
+        let Ok(real) = text3_io::resolve_target(target) else {
+            return Err("pdf-reason-other");
+        };
+        if std::fs::metadata(&real).is_ok_and(|m| !m.is_file()) {
+            return Err("pdf-reason-other");
+        }
         let same = |p: &std::path::Path| {
             p == target
                 || match (std::fs::canonicalize(p), std::fs::canonicalize(&real)) {
@@ -1483,6 +1501,53 @@ mod tests {
         }
     }
 
+    /// #1260: the PDF swap opens the target to nobody new when its group
+    /// cannot be kept. Files under /private/tmp get the group `wheel`; the
+    /// folder's group is changed after, so the partial file gets another.
+    #[cfg(target_os = "macos")]
+    #[test]
+    fn a_swap_over_a_file_of_a_group_that_cannot_be_kept_widens_nothing() {
+        use std::io::Write;
+        use std::os::unix::fs::{MetadataExt, PermissionsExt, chown};
+        let out = std::process::Command::new("/usr/bin/id").arg("-G").output();
+        let groups = String::from_utf8(out.unwrap().stdout).unwrap();
+        let groups: Vec<u32> = groups
+            .split_whitespace()
+            .map(|g| g.parse().unwrap())
+            .collect();
+        for (mode, narrowed) in [(0o640, 0o600), (0o664, 0o644), (0o604, 0o600)] {
+            let d = tempfile::tempdir_in("/private/tmp").unwrap();
+            let target = d.path().join("theirs.pdf");
+            std::fs::write(&target, "old").unwrap();
+            std::fs::set_permissions(&target, std::fs::Permissions::from_mode(mode)).unwrap();
+            let meta = std::fs::metadata(&target).unwrap();
+            if groups.contains(&meta.gid()) {
+                let why = "SKIPPED: no group the user cannot give";
+                writeln!(std::io::stderr(), "{why}").unwrap();
+                return;
+            }
+            chown(d.path(), None, Some(groups[0])).unwrap();
+            let partial = text3_io::new_partial(&target, ".pdf").unwrap();
+            std::fs::write(&partial, "new").unwrap();
+            super::swap_in(&partial, &target, true).unwrap();
+            let after = std::fs::metadata(&target).unwrap();
+            assert_eq!(std::fs::read(&target).unwrap(), b"new");
+            assert_ne!(after.gid(), meta.gid());
+            assert_eq!(after.mode() & 0o7777, narrowed, "{mode:o}");
+        }
+        // The system's folder for the partial file goes with it.
+        let d = tempfile::tempdir_in("/private/tmp").unwrap();
+        let target = d.path().join("theirs.pdf");
+        std::fs::write(&target, "old").unwrap();
+        std::fs::set_permissions(&target, std::fs::Permissions::from_mode(0o604)).unwrap();
+        chown(d.path(), None, Some(groups[0])).unwrap();
+        let partial = super::new_partial(&target).unwrap();
+        assert_ne!(partial.parent(), target.parent());
+        std::fs::write(&partial, "new").unwrap();
+        super::swap_in(&partial, &target, true).unwrap();
+        assert!(!partial.parent().unwrap().exists());
+    }
+
     /// #537 review: a complete PDF replaces the target and says so; an
     /// incomplete one fails and leaves the target; a cancel removes the
     /// partial file quietly.
@@ -1554,6 +1619,68 @@ mod tests {
         assert_eq!(std::fs::read(&real).unwrap(), b"%PDF-1.7 new %%EOF\n");
         let (msg, error) = s.status.clone().unwrap();
         assert!(!error && msg.contains("link.pdf"), "{msg}");
+    }
+
+    /// #1296: a link that leads to a folder, or back to itself, takes no
+    /// PDF: nothing is made, and the link and the folder stay.
+    #[cfg(unix)]
+    #[test]
+    fn export_refuses_a_link_to_a_folder_and_a_loop() {
+        let d = tempfile::tempdir().unwrap();
+        let folder = d.path().join("folder");
+        std::fs::create_dir(&folder).unwrap();
+        std::fs::write(folder.join("kept"), b"old").unwrap();
+        let mut s = shell(upgraded());
+        for (name, to) in [("folder.pdf", "folder"), ("loop.pdf", "loop.pdf")] {
+            let link = d.path().join(name);
+            std::os::unix::fs::symlink(to, &link).unwrap();
+            let plan = s.plan_export(link.clone(), false, PrintOptions::default());
+            assert!(plan.is_none(), "{name}");
+            assert_eq!(std::fs::read_link(&link).unwrap().to_str(), Some(to));
+            let (msg, error) = s.status.clone().unwrap();
+            assert!(error && msg.contains(name), "{msg}");
+        }
+        assert_eq!(std::fs::read(folder.join("kept")).unwrap(), b"old");
+        assert_eq!(std::fs::read_dir(d.path()).unwrap().count(), 3);
+    }
+
+    /// #1296: a pipe takes no PDF, through a link or not, as Save refuses it.
+    #[cfg(unix)]
+    #[test]
+    fn export_refuses_a_pipe() {
+        let d = tempfile::tempdir().unwrap();
+        let pipe = d.path().join("pipe.pdf");
+        let made = std::process::Command::new("mkfifo").arg(&pipe).status();
+        assert!(made.is_ok_and(|s| s.success()), "mkfifo");
+        let link = d.path().join("link.pdf");
+        std::os::unix::fs::symlink("pipe.pdf", &link).unwrap();
+        let mut s = shell(upgraded());
+        for chosen in [link, pipe] {
+            let plan = s.plan_export(chosen.clone(), false, PrintOptions::default());
+            assert!(plan.is_none(), "{}", chosen.display());
+            assert!(s.status.clone().unwrap().1);
+        }
+        assert_eq!(std::fs::read_dir(d.path()).unwrap().count(), 2);
+    }
+
+    /// #1296: through a dangling link the PDF is made where the link leads.
+    #[cfg(unix)]
+    #[test]
+    fn export_through_a_dangling_link_makes_the_file() {
+        let d = tempfile::tempdir().unwrap();
+        let other = d.path().join("other");
+        std::fs::create_dir(&other).unwrap();
+        let link = d.path().join("link.pdf");
+        std::os::unix::fs::symlink("other/made.pdf", &link).unwrap();
+        let mut s = shell(upgraded());
+        let plan = s
+            .plan_export(link.clone(), false, PrintOptions::default())
+            .expect("a plan");
+        std::fs::write(&plan.temp, b"%PDF-1.7 new %%EOF\n").unwrap();
+        s.export_ended(&plan, End::Printed);
+        assert!(std::fs::symlink_metadata(&link).unwrap().is_symlink());
+        let made = std::fs::read(other.join("made.pdf")).unwrap();
+        assert_eq!(made, b"%PDF-1.7 new %%EOF\n");
     }
 
     /// #613: a finished PDF that could not replace the target is never

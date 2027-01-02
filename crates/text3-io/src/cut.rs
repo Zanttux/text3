@@ -148,7 +148,7 @@ pub struct CutSave {
     record: PathBuf,
     backup: PathBuf,
     old: Sum,
-    _lock: fs::File,
+    _lock: Locked,
 }
 
 impl CutSave {
@@ -214,19 +214,46 @@ impl CutReport {
     /// it is held: by a [`CutSave`], here or in another instance.
     pub fn end(&self) -> io::Result<()> {
         let open = open_plain(&self.record, true).and_then(|(file, _)| {
-            file.try_lock()?;
-            same_file(&self.record, &file)?;
-            Ok(file)
+            let lock = Locked::new(file)?;
+            same_file(&self.record, &lock)?;
+            Ok(lock)
         });
         // Held until the record is gone.
         let _lock = match open {
-            Ok(file) => file,
+            Ok(lock) => lock,
             Err(e) if e.kind() == io::ErrorKind::NotFound => return Ok(()),
             Err(e) => return Err(e),
         };
         remove_record(&self.record)?;
         sync_dir(folder_of(&self.record));
         Ok(())
+    }
+}
+
+/// An open file that is locked until this is dropped. Closing it alone is not
+/// enough: a program that is being started has the open file too for a moment,
+/// and the lock would last as long.
+#[derive(Debug)]
+struct Locked(fs::File);
+
+impl Locked {
+    fn new(file: fs::File) -> io::Result<Self> {
+        file.try_lock()?;
+        Ok(Self(file))
+    }
+}
+
+impl std::ops::Deref for Locked {
+    type Target = fs::File;
+
+    fn deref(&self) -> &fs::File {
+        &self.0
+    }
+}
+
+impl Drop for Locked {
+    fn drop(&mut self) {
+        let _ = self.0.unlock();
     }
 }
 
@@ -426,7 +453,7 @@ pub(crate) struct Record {
     /// The file being saved.
     target: PathBuf,
     /// Locked until the save is over.
-    _lock: fs::File,
+    _lock: Locked,
 }
 
 impl Record {
@@ -478,24 +505,27 @@ impl Record {
         options.write(true).create_new(true);
         #[cfg(unix)]
         std::os::unix::fs::OpenOptionsExt::mode(&mut options, 0o600);
-        let mut file = options.open(&new_path)?;
-        let written = file
-            .try_lock()
-            .map_err(io::Error::from)
-            .and_then(|()| file.write_all(text.as_bytes()))
-            .and_then(|()| file.sync_all())
-            .and_then(|()| fs::rename(&new_path, &path));
-        if let Err(e) = written {
-            let _ = fs::remove_file(&new_path);
-            return Err(e);
-        }
+        let file = options.open(&new_path)?;
+        let written = Locked::new(file).and_then(|lock| {
+            (&*lock).write_all(text.as_bytes())?;
+            lock.sync_all()?;
+            fs::rename(&new_path, &path)?;
+            Ok(lock)
+        });
+        let lock = match written {
+            Ok(lock) => lock,
+            Err(e) => {
+                let _ = fs::remove_file(&new_path);
+                return Err(e);
+            }
+        };
         sync_dir(backups);
         #[cfg(test)]
         RECORDS.with(|n| n.set(n.get() + 1));
         Ok(Self {
             path,
             target,
-            _lock: file,
+            _lock: lock,
         })
     }
 
@@ -636,14 +666,14 @@ fn cut_saves_with(backups: &Path, flush: Flush) -> Vec<CutSave> {
 fn examine(backups: &Path, record: PathBuf, flush: Flush) -> Option<CutSave> {
     // Open for writing: NFS locks no other handle for one alone.
     let (file, _) = open_plain(&record, true).ok()?;
-    file.try_lock().ok()?;
+    let file = Locked::new(file).ok()?;
     // The save it was of may have ended between the opening and the lock.
     same_file(&record, &file).ok()?;
     if !fs::symlink_metadata(&record).ok()?.is_file() {
         return None;
     }
     let mut text = String::new();
-    (&file)
+    (&*file)
         .take(MAX_RECORD + 1)
         .read_to_string(&mut text)
         .ok()?;
@@ -945,12 +975,24 @@ mod tests {
         let place = Place::new();
         // The file holds the new bytes, so only the lock keeps them.
         place.crash(whole);
-        let held = fs::File::open(place.record()).unwrap();
-        held.try_lock().unwrap();
+        let held = Locked::new(fs::File::open(place.record()).unwrap()).unwrap();
         assert!(cut_saves(&place.backups).is_empty());
         assert_eq!(place.kept().len(), 2);
         drop(held);
         place.nothing_to_report_or_keep();
+    }
+
+    /// A program started at that moment has the open record too, until it
+    /// runs: the lock must not last until then.
+    #[test]
+    fn a_lock_goes_although_another_handle_is_open() {
+        let place = Place::new();
+        place.crash(truncated);
+        let first = place.only();
+        let child = first._lock.try_clone().unwrap();
+        drop(first);
+        place.only();
+        drop(child);
     }
 
     #[test]

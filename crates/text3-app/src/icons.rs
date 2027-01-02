@@ -1344,6 +1344,19 @@ pub fn of(action: MenuAction) -> Option<&'static [Seg]> {
             Line(&[(11.0, 6.5), (12.0, 6.5)]),
             Line(&[(5.0, 9.5), (11.0, 9.5)]),
         ],
+        // A heart: backing the project.
+        A::Support => &[Closed(&[
+            (8.0, 13.5),
+            (2.0, 7.5),
+            (2.0, 4.5),
+            (4.0, 2.5),
+            (6.0, 2.5),
+            (8.0, 4.5),
+            (10.0, 2.5),
+            (12.0, 2.5),
+            (14.0, 4.5),
+            (14.0, 7.5),
+        ])],
         // A speech bubble with an exclamation mark.
         A::ReportProblem => &[
             Closed(&[

@@ -437,6 +437,10 @@ class ReadmeCharts(unittest.TestCase):
         self.assertAlmostEqual(ours, 2 * other, delta=0.1)
         self.assertIn(">failed</text>", svg)
 
+    def test_a_tie_is_not_won_by_text3(self):
+        rank, n, _v, _u, best = report.rank_of({"Text³": 27.2, "Mousepad": 27.2, "Geany": 28.2}, "ms")
+        self.assertEqual((rank, n, best), (2, 3, ("Mousepad", 27.2)))
+
     def test_readme_text_matches_the_charts(self):
         page = (report.REPO / "README.md").read_text(encoding="utf-8")
         for plat, e in self.editors.items():

@@ -20,7 +20,8 @@ jobs:
       matrix:
         os: [ubuntu-latest, windows-latest, macos-latest]
     runs-on: ${{ matrix.os }}
-    timeout-minutes: 30
+    # Windows needed 30 minutes before the store steps of #1262.
+    timeout-minutes: 50
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -42,11 +43,21 @@ jobs:
           cargo test --locked
       # The store builds (#689): the Mac App Store app and the Microsoft
       # Store MSIX are built with `--features store`, which hides and
-      # gates code (#687). Only text3-app has the feature, so this rebuilds
-      # text3-app alone; Linux has no store build.
+      # gates code (#687); Linux has no store build. It also turns on the
+      # support purchase of text3-platform (#1262): StoreKit on macOS,
+      # whose tests use made-up objects, and Windows.Services.Store on
+      # Windows. No test asks a store.
       - name: text3-app tests, store build
         if: runner.os != 'Linux'
         run: cargo test -p text3-app --locked --features store
+      - name: text3-platform tests, store build
+        if: runner.os != 'Linux'
+        run: cargo test -p text3-platform --locked --features store
+      # store/macos.rs and store/windows.rs are compiled only with the
+      # feature, so the workspace clippy above does not see them.
+      - name: text3-platform clippy, store build
+        if: runner.os != 'Linux'
+        run: cargo clippy -p text3-platform --all-targets --locked --features store -- -D warnings
       # The X11 test of hide_window (#616) needs an X server; without one
       # it skips, so here TEXT3_REQUIRE_X11 makes a skip fail.
       - name: X11 window test (Xvfb)
@@ -61,7 +72,9 @@ jobs:
         if: runner.os == 'Linux'
         run: |
           sudo apt-get install -y --no-install-recommends xdotool libxkbcommon-x11-0 libgl1 libegl1 libgl1-mesa-dri
-          TEXT3_REQUIRE_X11=1 xvfb-run -a cargo test -p text3-app --test terminate --locked -- --nocapture
+          # -noreset: by default Xvfb starts over when its last client leaves,
+          # and the test's second start then sometimes finds no display (#1215).
+          TEXT3_REQUIRE_X11=1 xvfb-run -a -s "-screen 0 1280x1024x24 -nolisten tcp -noreset" cargo test -p text3-app --test terminate --locked -- --nocapture
       # Each library crate also builds on its own, without Cargo features
       # unified in from other workspace members (#483), and is linted that
       # way with -D warnings (#658): code used only under a feature another
@@ -227,9 +240,10 @@ jobs:
       - name: workloads (Linux, Xvfb)
         if: runner.os == 'Linux'
         run: xvfb-run -a -s "-screen 0 1280x1024x24" python3 scripts/bench/workloads.py --quick --runs 3 --no-build --check bench/budgets.json --json target/workloads.json
-      # Damage-limited frames (#742) draw what whole frames draw: a
-      # scripted session with and without them, every capture compared.
-      - name: damage-limited frames (Linux, Xvfb, llvmpipe)
+      # Frames drawn on the processor (#292) and damage-limited OpenGL
+      # frames (#742) show what whole OpenGL frames show: a scripted session
+      # with each, every capture compared.
+      - name: three ways to draw (Linux, Xvfb)
         if: runner.os == 'Linux'
         run: |
           sudo apt-get install -y --no-install-recommends openbox xdotool x11-apps imagemagick
@@ -300,6 +314,9 @@ jobs:
       # Built from crates.io with its own lockfile: the repository allows
       # only GitHub-owned actions.
       - run: cargo install cargo-deny --version 0.22.1 --locked
-      - run: cargo deny --locked check
+      # With the store feature, so that the store builds' crates (#1262) are
+      # checked too: a superset of the default graph.
+      - run: cargo deny --locked --features text3-app/store check
       # Every linked crate must have license text for the notices file.
       - run: python3 scripts/third-party-notices.py target/THIRD_PARTY_NOTICES.md
+      - run: python3 scripts/third-party-notices.py target/THIRD_PARTY_NOTICES-store.md --features store

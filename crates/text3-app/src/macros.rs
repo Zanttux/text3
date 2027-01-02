@@ -148,7 +148,7 @@ impl MacroStore {
             // disk) never leaves a half-written backup behind.
             text3_io::write_atomic(&backup, &fs::read(&path)?, None)?;
         }
-        text3_io::write_atomic(&dir.join(FILE), self.encode().as_bytes(), None).map(|_| ())
+        text3_io::write_linked(&dir.join(FILE), self.encode().as_bytes(), None).map(|_| ())
     }
 
     /// Whether every macro in the file at `path` is understood, so

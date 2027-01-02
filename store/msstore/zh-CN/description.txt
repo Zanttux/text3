@@ -1,6 +1,8 @@
 Text³ 是一款原生文本编辑器，适用于日常文本、代码、配置文件、Markdown 和数据。它使用 Rust 编写，完全离线工作。
 
-此 Microsoft Store 版本的功能与免费下载版相同。Text³ 依据 Mozilla Public License 2.0 开源，在此购买可支持其开发，并通过 Microsoft Store 获取更新。
+此 Microsoft Store 版本的功能与免费下载版相同。Text³ 依据 Mozilla Public License 2.0 开源，更新通过 Microsoft Store 提供。
+
+Text³ 免费，包含全部功能。如果愿意，你可以通过“帮助”菜单中的可选购买项（帮助 › 支持 Text³…）支持它的开发。购买不会解锁任何功能。
 
 编辑
 • 标签页（重新排序、固定、关闭其他标签页）和拆分编辑器
@@ -41,6 +43,6 @@ Markdown
 • 界面提供 26 种语言
 
 隐私
-Text³ 离线工作。它没有账户、没有广告、没有遥测，此版本完全不建立任何网络连接。你的文件永远不会离开你的电脑。
+Text³ 离线工作。它没有账户、没有广告、没有遥测。只有当你打开“支持 Text³”窗口或进行支持性购买时，它才会连接 Microsoft Store。你的文件永远不会离开你的电脑。
 
 Text³ 公开开发。Claude（Anthropic 开发的 AI 模型）在项目创始人的指导下编写代码。

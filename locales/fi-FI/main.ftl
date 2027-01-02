@@ -598,6 +598,20 @@ support-done = Valmis
 support-dont-show = Älä näytä tätä uudelleen
 settings-support-note = Näytä tukimuistutus päivitysten jälkeen
 support-link-hint = Avaa github.comin selaimessa
+# The optional support purchase of the store builds. "Support" means backing
+# the project, not technical help; do not write "donate". $price is the
+# store's own price text, such as "4.99 €".
+app-support = Tue Text³:a…
+support-once = Tukiosto on kertamaksu. Se on vapaaehtoinen eikä avaa mitään lisää.
+support-buy = Tue summalla { $price }
+support-loading = Haetaan hintoja kaupasta.
+support-unreachable = Kauppaan ei saatu yhteyttä.
+support-retry = Yritä uudelleen
+support-disabled = Ostot on poistettu käytöstä tällä laitteella.
+support-working = Odotetaan kauppaa.
+support-pending = Odotetaan hyväksyntää.
+support-failed = Osto ei mennyt läpi.
+support-bought = Kiitos tuestasi.
 tools-xml-validate = Tarkista XML
 tools-yaml-validate = Tarkista YAML
 tools-markup-valid = Kelvollinen { $format }.
@@ -1103,6 +1117,7 @@ vim-label-command = Komentorivi
 vim-not-found = Hakua ei löytynyt: { $pattern }
 vim-no-search = Ei edellistä hakua
 vim-not-a-command = Ei ole Text³-komento: { $text }
+vim-press-esc = Mitään ei muutettu. Jatka painamalla Esc.
 
 # Extension packages, data only (#942). A package is a folder in the
 # extensions folder; “package” and “extension” mean that, not a software

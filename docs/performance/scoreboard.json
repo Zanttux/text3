@@ -70,7 +70,7 @@
      "other_word": "best",
      "other": "Sublime Text",
      "other_value": "15 ms",
-     "reason": 3
+     "reason": 2
     },
     "Typing, 10 MB file": {
      "rank": 2,
@@ -88,7 +88,7 @@
      "other_word": "best",
      "other": "Notepad++",
      "other_value": "15 ms",
-     "reason": 6
+     "reason": 4
     }
    }
   },
@@ -176,83 +176,83 @@
   },
   {
    "name": "Linux",
-   "editors": 8,
-   "machine": "VM, no GPU",
-   "date": "2026-12-23",
-   "version": "0.2.6",
-   "commit": "f3ccd54",
+   "editors": 6,
+   "machine": "no GPU",
+   "date": "2027-01-02",
+   "version": "0.2.7",
+   "commit": "5684dd63",
    "cells": {
     "Start-up": {
      "rank": 1,
-     "of": 8,
-     "value": "500 ms",
+     "of": 6,
+     "value": "131 ms",
      "other_word": "next",
-     "other": "Geany",
-     "other_value": "574 ms",
+     "other": "Mousepad",
+     "other_value": "556 ms",
      "reason": null
     },
     "Memory, small file": {
-     "rank": 5,
-     "of": 8,
-     "value": "142 MiB",
+     "rank": 2,
+     "of": 6,
+     "value": "103 MiB",
      "other_word": "best",
-     "other": "Geany",
-     "other_value": "77 MiB",
-     "reason": 2
+     "other": "Kate",
+     "other_value": "69 MiB",
+     "reason": null
     },
     "Open a 10 MB file": {
-     "rank": 2,
-     "of": 8,
-     "value": "1.1 s",
-     "other_word": "best",
+     "rank": 1,
+     "of": 6,
+     "value": "319 ms",
+     "other_word": "next",
      "other": "Geany",
-     "other_value": "750 ms",
+     "other_value": "816 ms",
      "reason": null
     },
     "Open a 100 MB file": {
      "rank": 1,
-     "of": 7,
-     "value": "1.7 s",
+     "of": 5,
+     "value": "655 ms",
      "other_word": "next",
      "other": "Geany",
-     "other_value": "3.4 s",
+     "other_value": "1.9 s",
      "reason": null
     },
     "Memory, 100 MB file": {
      "rank": 1,
-     "of": 7,
-     "value": "282 MiB",
+     "of": 5,
+     "value": "240 MiB",
      "other_word": "next",
      "other": "Geany",
-     "other_value": "295 MiB",
+     "other_value": "323 MiB",
      "reason": null
     },
     "Typing latency": {
-     "rank": 5,
-     "of": 8,
-     "value": "28 ms",
+     "rank": 2,
+     "of": 6,
+     "value": "27 ms",
      "other_word": "best",
-     "other": "gedit",
-     "other_value": "14 ms",
-     "reason": 4
+     "other": "Mousepad",
+     "other_value": "27 ms",
+     "reason": null
     },
     "Typing, 10 MB file": {
-     "rank": 6,
-     "of": 8,
-     "value": "34 ms",
+     "rank": 3,
+     "of": 6,
+     "value": "28 ms",
      "other_word": "best",
-     "other": "gedit",
-     "other_value": "19 ms",
-     "reason": 5
+     "other": "Mousepad",
+     "other_value": "28 ms",
+     "reason": 3
     },
     "Page Down, 10 MB file": {
-     "rank": 6,
-     "of": 8,
-     "value": "41 ms",
-     "other_word": "best",
-     "other": "Kate",
-     "other_value": "30 ms",
-     "reason": 7
+     "rank": 1,
+     "of": 6,
+     "value": "29 ms",
+     "other_word": "next",
+     "other": "Geany",
+     "other_value": "32 ms",
+     "reason": null
     }
    }
   }
@@ -264,34 +264,19 @@
    "text": "mostly private memory, not DLLs; the graphics driver's DLL is 10 MiB (#327, #309)"
   },
   {
-   "system": "Linux",
-   "row": "Memory, small file",
-   "text": "about half is Mesa's software OpenGL, not loaded with a graphics driver (#740)"
-  },
-  {
    "system": "Windows",
    "row": "Typing latency",
    "text": "0.7 ms behind Sublime Text and 0.4 ms behind Notepad++ at the median (#492)"
   },
   {
    "system": "Linux",
-   "row": "Typing latency",
-   "text": "no GPU: Mesa redraws the whole window in software; slower first frame since #521 (#742, #741)"
-  },
-  {
-   "system": "Linux",
    "row": "Typing, 10 MB file",
-   "text": "the same software-rendering cost as typing in the small file (#743)"
+   "text": "0.3 ms behind Mousepad and 0.1 ms behind Geany at the median; the order changes from run to run (#1284)"
   },
   {
    "system": "Windows",
    "row": "Page Down, 10 MB file",
    "text": "0.5 ms behind Notepad++; most of the time is outside Text³'s own frame (#311, #492)"
-  },
-  {
-   "system": "Linux",
-   "row": "Page Down, 10 MB file",
-   "text": "no GPU: a full frame rasterised in software costs several times Mousepad's drawing (#744)"
   }
  ],
  "page": "docs/PERFORMANCE.md"

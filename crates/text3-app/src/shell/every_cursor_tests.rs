@@ -255,6 +255,24 @@ fn vim_visual_d_after_the_keys_deletes_every_occurrence() {
     }
 }
 
+/// #1276: `fd` names a target, it is not the `d` that deletes them all.
+#[test]
+fn a_vim_target_does_not_delete_the_other_selections() {
+    let mut w = Win::new(
+        "ab 1 d\nab 2 d\n",
+        Settings {
+            vim_keys: true,
+            ..Settings::default()
+        },
+    );
+    w.run(MenuAction::SelectAllOccurrences);
+    for c in ["f", "d"] {
+        w.frame(vec![egui::Event::Text(c.into())]);
+        w.frame(Vec::new());
+    }
+    assert_eq!(w.shell.editor().document().text(), "ab 1 d\nab 2 d\n");
+}
+
 /// Ctrl+Shift+D was taken by Ctrl+D, listed before it, as Ctrl+Shift+L
 /// would be by Go to Line's Ctrl+L.
 #[test]

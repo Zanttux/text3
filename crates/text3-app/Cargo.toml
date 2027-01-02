@@ -15,8 +15,10 @@ path = "src/main.rs"
 [features]
 # Store builds (#79): Mac App Store (sandboxed) and Microsoft Store (MSIX,
 # scripts/make-msix.py): no update check, no default-app offer or shell
-# registration (the store handles updates and installs).
-store = []
+# registration (the store handles updates and installs). The support
+# purchase goes through StoreKit on macOS and Windows.Services.Store on
+# Windows (#1262).
+store = ["text3-platform/store"]
 # Run the text commands of extension packages (#1211, ADR 0007): brings in
 # the WebAssembly interpreter. Off until it is measured (G2); the Mac App
 # Store build keeps it off.
@@ -110,6 +112,13 @@ embed-resource = "3"
 # FIFO (#501); already in the tree through winit, wgpu and others.
 [target.'cfg(unix)'.dependencies]
 libc = "0.2"
+
+# Asks the X server whether it shares the GPU (#874); already in the tree
+# through winit and arboard.
+[target.'cfg(all(unix, not(target_vendor = "apple")))'.dependencies]
+x11rb = { version = "0.13.2", default-features = false, features = ["shm"] }
+# The X window to draw in (#292); already in the tree through winit.
+raw-window-handle = "0.6"
 
 # Already used by Linux accessibility; query the session bus only after a
 # file chooser returns nothing, to distinguish a missing portal from Cancel.

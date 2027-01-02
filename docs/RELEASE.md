@@ -166,8 +166,8 @@ Tested 2026-12-27 with 0.2.6 on Windows 11 on Arm (build 26300, winget
   review accepts an unsigned installer shows only when it is sent.
 
 ## Microsoft Store (MSIX)
-Paid Microsoft Store build as a support option (#79); every feature stays
-in the free downloads too. The Mac App Store build is in docs/APP_STORE.md.
+Microsoft Store build, free with an optional support purchase (D69, below;
+#79); every feature stays in the free downloads too. The Mac App Store build is in docs/APP_STORE.md.
 
 What the package is:
 - `scripts/make-msix.py` builds the release with the `store` feature (no
@@ -202,8 +202,9 @@ What the package is:
 
 What only the owner can supply (Partner Center account, annual fee):
 1. Reserve the app name in Partner Center (Apps and games › New product ›
-   MSIX or PWA app) and set the price: 4.99 € (D40, the same as the Mac
-   App Store, D31).
+   MSIX or PWA app) and set the price: free (D69, which replaces the
+   4.99 € of D40; the change to 0 € was submitted to certification on
+   2027-01-01 and is not confirmed live).
 2. From Product management › Product identity, copy **Package/Identity/Name**,
    **Package/Identity/Publisher** (`CN=…`) and
    **Package/Properties/PublisherDisplayName**, and store them as repository
@@ -224,6 +225,67 @@ the public `.cer` next to it. Trust it once (elevated:
 `Import-Certificate -FilePath <cer> -CertStoreLocation
 Cert:\LocalMachine\TrustedPeople`), then `Add-AppxPackage <msix>`; remove
 both afterwards. Never ship a test-signed package.
+
+### Support purchase in the Microsoft Store (#1262, D69)
+The store build offers two add-ons that unlock nothing, under Help ›
+Support Text³… (also the command palette and a link in About). Code:
+`text3-platform/src/store/windows.rs` makes the calls
+(Windows.Services.Store), `addons.rs` decides what the answers mean.
+
+| Product ID (`InAppOfferToken`) | Name in the store | About |
+|---|---|---|
+| `text3.support.small` | Small support purchase | 4.99 EUR |
+| `text3.support.large` | Large support purchase | 19.99 EUR |
+
+**Developer-managed consumables**, not Store-managed. A Store-managed one
+would fit a purchase that unlocks nothing better (it can be bought again
+without any report), but the [submission API](https://learn.microsoft.com/en-us/windows/uwp/monetize/create-and-manage-submissions-using-windows-store-services)
+"cannot be used with apps or add-ons that use mandatory app updates and
+Store-managed consumable add-ons" and answers 409, which would end the
+automatic updates below (checked 2027-01-01). A developer-managed one
+[cannot be bought again](https://learn.microsoft.com/en-us/windows/uwp/monetize/enable-consumable-add-on-purchases)
+until the app reports it fulfilled (quantity 1), so:
+
+- After a purchase succeeds the window thanks for it and the app reports it
+  fulfilled.
+- A report that did not get through (connection lost, app closed) is made
+  when the window next asks for the prices: the app asks for the person's
+  unfinished add-ons and reports them, without a dialog or a charge.
+- A purchase the store answers with "already purchased" is reported and then
+  thanked for, without a charge.
+- Nothing is asked of the store before the window opens: not at start-up.
+- Outside a Store package (the exe built with `--features store` and run
+  directly) the window says "Could not reach the store."
+- A failed call writes its error code to stderr (`text3: store error
+  0x803f6107`), nothing else. The purchase window does not work when Text³
+  runs as administrator (Microsoft's limit).
+
+**To create in Partner Center** (owner; the add-ons do not exist yet):
+1. Apps and games › Text³ › Pricing and availability: base price **Free**
+   (submitted to certification on 2027-01-01; check that it is live).
+2. Apps and games › Text³ › Add-ons › **Create a new add-on**. Product type
+   **Developer-managed consumable**, product ID `text3.support.small`. The
+   type and the product ID cannot be changed afterwards. Do **not** choose
+   Store-managed consumable: the submission API would stop working.
+3. Start the submission. Pricing and availability: markets as the app, base
+   price the tier at 4.99 EUR. Properties: content type as offered for a
+   support purchase (Electronic software download fits), no subscription.
+   Store listing (at least English): title "Small support purchase",
+   description "Supports the development of Text³. It unlocks nothing."
+   Submit to the Store.
+4. The same for `text3.support.large`: "Large support purchase", the tier at
+   19.99 EUR.
+5. Publish the app version that has the purchase (the packages must be
+   certified and installed from the Store before add-ons answer). The app
+   finds the add-ons by their product IDs; their Store IDs are not in the
+   code.
+6. Test with the Store install: both prices show; buy, cancel, buy the same
+   amount twice; disconnect the network and open the window.
+
+Not tried with the Microsoft Store: whether certification accepts an add-on
+that unlocks nothing, and what the purchase dialog answers on cancel (the
+code takes "not purchased" with no error, or with a cancel code, as
+cancelled; any other error shows "The purchase did not go through.").
 
 ### Automatic Microsoft Store updates (#417)
 Submissions run one at a time (concurrency group `microsoft-store-submission`); if several tags queue behind a running one, GitHub keeps only the newest pending run, which is fine because a later version supersedes the skipped one.
@@ -262,16 +324,19 @@ that a failed run printed: the draft's packages are replaced and it is
 sent. A draft that already lists the new packages (the upload or the commit
 failed) is refused; delete it in Partner Center and leave the number empty.
 
-**Updates by hand while the price is set in Partner Center (#1053).** An
-update through the API replaces the whole submission, price included. For
-Text³ the API returns the price as `Base` and refuses `Base` when it is sent
-back; leaving it out would silently make the app free, and a price tier would
-replace the 4.99 € price (D40). So the script stops before it creates a draft
-(exit code 3), and the tag's job shows a warning instead of failing. Then, in
-Partner Center: Text³ › Start update › Packages, remove the old packages, add
-the tag's two MSIX files (artifacts `text3-msix-x64` and `text3-msix-arm64`),
-leave Pricing and availability alone and submit. The automatic path works
-again by itself when the API returns a price it also accepts
+**The price and updates by hand (#1053).** An update through the API
+replaces the whole submission, price included. While the price was set to
+4.99 € in Partner Center the API returned it as `Base` and refused `Base`
+when sent back, and leaving it out would silently have made the app free. So
+the script stops before it creates a draft (exit code 3) when it cannot send
+the price back, and the tag's job shows a warning instead of failing. The
+price change to **Free** (D69) was made by hand in Partner Center and
+submitted to certification on 2027-01-01; it is not confirmed live. If the
+API then returns `Free`, which the script accepts, the tag's upload works by
+itself again (not tried yet). If it still returns `Base`, updates stay
+manual: in Partner Center, Text³ › Start update › Packages, remove the old
+packages, add the tag's two MSIX files (artifacts `text3-msix-x64` and
+`text3-msix-arm64`), leave Pricing and availability alone and submit
 ([msstore-cli #195](https://github.com/microsoft/msstore-cli/issues/195)).
 
 Publication is automatic after certification (TEAM.md, owner 2026-12-22).

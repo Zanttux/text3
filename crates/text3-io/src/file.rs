@@ -488,9 +488,11 @@ pub fn load_with_bytes(path: &Path) -> Result<(Loaded, Vec<u8>), LoadError> {
 /// (xattr_flags(3)); it is written in place when the names cannot be listed,
 /// or quarantine cannot be read, or set on a file that has none.
 ///
-/// Known limits: macOS access control lists are lost. Linux lists of NFSv4
-/// and CIFS are not seen, so such a file can become open to more users.
-/// Other Linux attributes are not copied (`security.capability` on purpose),
+/// A macOS access control list is kept too (#1250); when it cannot be set
+/// on the new file, the file is written in place.
+///
+/// Known limits: Linux lists of NFSv4 and CIFS are not seen, so such a file
+/// can become open to more users. Other Linux attributes are not copied (`security.capability` on purpose),
 /// nor, without a message, are `user.` and other macOS values over 1 MiB or
 /// past 4 MiB in all. Other systems lose all of these, and split hard
 /// links.
@@ -592,7 +594,7 @@ pub fn save_replacing(
         source: e,
     })?;
     let document = Some(encoding);
-    let meta = put(&target, existing.as_ref(), &bytes, backups, document).map_err(io_err)?;
+    let meta = put(&target, existing.as_ref(), &bytes, backups, document, None).map_err(io_err)?;
     // The user's whole text is on the disk: an earlier save that could not be
     // undone matters no more. Not so for `Expect`, whose text may have been
     // read from the damaged file.
@@ -608,34 +610,141 @@ pub fn save_replacing(
 
 /// Write `bytes` to a file the user chose, which is not a document (an
 /// export), replacing what is there as [`write_atomic`] does and keeping its
-/// permissions on Unix as [`replacement_permissions`] gives them; its
-/// attributes and access control list are not copied. Where only the
+/// group, and its permissions on Unix as [`replacement_permissions`] gives
+/// them, narrowed where the group cannot be kept; its
+/// attributes are not copied, nor its access control list, but for the macOS
+/// one that its folder hands on anyway. Where only the
 /// file itself may be written, as in the Mac App Store's sandbox (#1246), it
-/// is written as [`save_replacing`] would, also for `backups`.
+/// is written as [`save_replacing`] would, also for `backups`. Through a
+/// link, as [`write_linked`] does (#1296); what is not a regular file is
+/// refused, and so is a read-only one, as by a save (#1302).
 ///
 /// # Errors
 ///
-/// As [`write_atomic`]. What was there is then unchanged, as far as
+/// As [`write_atomic`]. [`io::ErrorKind::PermissionDenied`] for a read-only
+/// file. What was there is then unchanged, as far as
 /// [`save_replacing`] promises it.
 pub fn export(path: &Path, bytes: &[u8], backups: Option<&Path>) -> io::Result<()> {
+    // Followed once: a link put there later is replaced, not followed.
+    let path = &linked_target(path)?;
     // A private file stays private. Not on Windows, where this is only the
     // read-only flag.
-    let mode = match fs::metadata(path) {
-        Ok(meta) if cfg!(unix) => Some(replacement_permissions(path, meta.permissions())),
+    // Asked once: on macOS it can take a file made in the folder.
+    let old = fs::metadata(path);
+    // A rename would replace it, and the new file could be written. A bare
+    // kind: the text is shown inside a localized message.
+    if old.as_ref().is_ok_and(|meta| meta.permissions().readonly()) {
+        return Err(io::ErrorKind::PermissionDenied.into());
+    }
+    let keeps = match &old {
+        Ok(meta) if cfg!(unix) => Some(export_keeps(path, meta)),
+        Err(e) if e.kind() != io::ErrorKind::NotFound => unknown_permissions().map(Kept::mode_only),
         _ => None,
     };
-    let refused = match write_atomic(path, bytes, mode) {
-        Err(e) if cfg!(unix) && e.kind() == io::ErrorKind::PermissionDenied => e,
-        result => return result.map(drop),
+    let refused = match replace_export(path, bytes, keeps.as_ref(), old.as_ref().ok()) {
+        Err(e) if cfg!(unix) && folder_refused(&e) => e,
+        result => return result,
     };
-    let target = resolve_symlink(path)?;
-    let existing = match read_same(&target) {
+    let existing = match read_same(path) {
         Ok((_, meta)) if meta.permissions().readonly() => return Err(refused),
-        Ok(read) => Some(read),
-        Err(e) if e.kind() == io::ErrorKind::NotFound => None,
+        Ok(read) => read,
+        // Nothing to lose, and the temporary file was refused: not a second
+        // one, which may stay behind (#1258).
+        Err(e) if e.kind() == io::ErrorKind::NotFound => {
+            return write_first(path, bytes, overwrite).map(drop);
+        }
         Err(_) => return Err(refused),
     };
-    put(&target, existing.as_ref(), bytes, backups, None).map(drop)
+    put(path, Some(&existing), bytes, backups, None, keeps).map(drop)
+}
+
+/// [`write_atomic`] for an export, which gets what `keeps` says from the file
+/// it replaces, `old`, and is its owner's alone if that cannot be given.
+fn replace_export(
+    target: &Path,
+    bytes: &[u8],
+    keeps: Option<&Kept>,
+    old: Option<&fs::Metadata>,
+) -> io::Result<()> {
+    let Some(keeps) = keeps else {
+        return write_atomic(target, bytes, None).map(drop);
+    };
+    let tmp = TempFile::create_in(
+        folder_of(target),
+        true,
+        old.map(|_| (target, Gets::Nothing)),
+    )?;
+    // Before the text: a list that is handed on is only right for this group.
+    if let Some(old) = old {
+        give_owner(&tmp.file, old);
+    }
+    (&tmp.file)
+        .write_all(bytes)
+        .and_then(|()| {
+            let own = tmp.file.metadata()?.permissions();
+            let permissions = match keeps.give(&tmp.file, own) {
+                Ok(permissions) => Some(match old {
+                    Some(old) => narrowed_for(&tmp.file, old, permissions)?,
+                    None => permissions,
+                }),
+                Err(_) => unknown_permissions(),
+            };
+            tmp.seal(permissions)
+        })
+        .inspect_err(|_| tmp.discard())?;
+    tmp.persist(target)?;
+    sync_dir(folder_of(target));
+    Ok(())
+}
+
+/// For a file that is there and cannot be asked about, as when its macOS
+/// list denies reading it: the owner's alone.
+fn unknown_permissions() -> Option<fs::Permissions> {
+    #[cfg(unix)]
+    return Some(std::os::unix::fs::PermissionsExt::from_mode(0o600));
+    #[cfg(not(unix))]
+    None
+}
+
+/// What an export over `target` gets from it: the mode, and on macOS the
+/// list when the folder hands on the same one.
+fn export_keeps(target: &Path, meta: &fs::Metadata) -> Kept {
+    #[cfg(target_os = "macos")]
+    if crate::attrs::has_list_at(target) {
+        let list = handed_on_list(target);
+        let mode = std::os::unix::fs::PermissionsExt::mode(&meta.permissions());
+        let mode = replacement_bits(mode, list.is_none());
+        return Kept::mode_only(std::os::unix::fs::PermissionsExt::from_mode(mode)).with_list(list);
+    }
+    Kept::mode_only(replacement_permissions(target, meta.permissions()))
+}
+
+/// The macOS list of the file at `target`, when a file made in its folder
+/// gets just that list, owner and group: then a file with them and the old
+/// mode opens to nobody new. An empty file is made to see what the folder hands
+/// on, as only the system knows its rules, and removed again.
+#[cfg(target_os = "macos")]
+fn handed_on_list(target: &Path) -> Option<text3_macacl::Acl> {
+    use std::os::unix::fs::MetadataExt;
+    let old = text3_macacl::Acl::at(target).ok()??;
+    let owned = fs::metadata(target).ok()?;
+    // A file that cannot be replaced has no use for this, and its probe
+    // might stay behind (#1258).
+    if !text3_macacl::may_delete(target) {
+        return None;
+    }
+    let probe = TempFile::create_in(folder_of(target), false, None).ok()?;
+    let given = text3_macacl::Acl::of(&probe.file);
+    let made = probe.file.metadata();
+    // Where the folder lets nothing be removed, the old list does: the file
+    // could be deleted by it.
+    if fs::remove_file(&probe.path).is_err() {
+        let _ = old.set(&probe.file);
+    }
+    probe.discard();
+    let made = made.ok()?;
+    let theirs = (made.uid(), made.gid()) == (owned.uid(), owned.gid());
+    (theirs && old.same_as(&given.ok()??)).then_some(old)
 }
 
 /// Make `bytes` the contents of `target`, which holds `existing` now.
@@ -647,6 +756,7 @@ fn put(
     bytes: &[u8],
     backups: Option<&Path>,
     document: Option<TextEncoding>,
+    exported: Option<Kept>,
 ) -> io::Result<fs::Metadata> {
     let Some((old, meta)) = existing else {
         return match write_atomic(target, bytes, None) {
@@ -670,7 +780,7 @@ fn put(
             // attributes sends it into the file itself.
             let kept = match document {
                 Some(_) => attributes(target, meta, document)?,
-                None => Kept::mode_only(replacement_permissions(target, meta.permissions())),
+                None => exported.unwrap_or_else(|| export_keeps(target, meta)),
             };
             keep_owner(new, meta, kept.has_list())?;
             Ok(kept)
@@ -742,7 +852,12 @@ fn may_let_group_go(new_owner: bool, listed: bool, mode: u32) -> bool {
 
 /// The mode bits of a file that replaces one with `mode` and takes nothing
 /// else from it.
-#[cfg(any(target_os = "linux", target_os = "android", all(test, unix)))]
+#[cfg(any(
+    target_os = "linux",
+    target_os = "android",
+    target_os = "macos",
+    all(test, unix)
+))]
 fn replacement_bits(mode: u32, listed: bool) -> u32 {
     if listed { mode & !0o077 } else { mode }
 }
@@ -750,22 +865,104 @@ fn replacement_bits(mode: u32, listed: bool) -> u32 {
 /// The permissions for a file that takes the place of the one at `path`,
 /// links followed, whose permissions are `old`, and gets nothing else of it:
 /// what [`export`], [`replace_with_flushed`] and callers of [`write_atomic`]
-/// do. With a Linux access control list the group bits of the mode are the
-/// list's mask, not the group's rights, and the list may deny somebody what
-/// the other bits allow: without the list only the owner keeps rights.
+/// do. With a macOS access control list, which may deny somebody what the
+/// mode allows, and with a Linux one, where the group bits of the mode are the
+/// list's mask, not the group's rights: without the list only the owner
+/// keeps rights. But `old` stays for a macOS list that a new file in the
+/// folder gets just the same: [`write_atomic`] then keeps it.
 /// Elsewhere `old` unchanged.
 pub fn replacement_permissions(path: &Path, old: fs::Permissions) -> fs::Permissions {
-    #[cfg(any(target_os = "linux", target_os = "android"))]
+    #[cfg(any(target_os = "linux", target_os = "android", target_os = "macos"))]
     {
         use std::os::unix::fs::PermissionsExt;
         let listed = crate::attrs::has_list_at(path);
+        #[cfg(target_os = "macos")]
+        let listed =
+            listed && resolve_symlink(path).map_or(true, |path| handed_on_list(&path).is_none());
         fs::Permissions::from_mode(replacement_bits(old.mode(), listed))
     }
-    #[cfg(not(any(target_os = "linux", target_os = "android")))]
+    #[cfg(not(any(target_os = "linux", target_os = "android", target_os = "macos")))]
     {
         let _ = path;
         old
     }
+}
+
+/// Give `new`, which only its owner can reach yet, the owner and group of
+/// the file it replaces, `old`, as far as the system allows (#1260). What
+/// was not given is answered by [`narrowed_for`].
+#[cfg(unix)]
+fn give_owner(new: &fs::File, old: &fs::Metadata) {
+    use std::os::unix::fs::{MetadataExt, fchown};
+    // Both as a save does; else the group alone.
+    if keep_owner(new, old, true).is_err() {
+        let _ = fchown(new, None, Some(old.gid()));
+    }
+}
+
+#[cfg(not(unix))]
+fn give_owner(_: &fs::File, _: &fs::Metadata) {}
+
+/// `wanted`, the permissions meant for `new`, without what would open it to
+/// somebody who could not reach `old`, as far as its owner and group are
+/// not those of `old`.
+#[cfg(unix)]
+fn narrowed_for(
+    new: &fs::File,
+    old: &fs::Metadata,
+    wanted: fs::Permissions,
+) -> io::Result<fs::Permissions> {
+    use std::os::unix::fs::{MetadataExt, PermissionsExt};
+    let now = new.metadata()?;
+    let (owner, group) = (now.uid() == old.uid(), now.gid() == old.gid());
+    Ok(fs::Permissions::from_mode(narrowed(
+        wanted.mode(),
+        owner,
+        group,
+    )))
+}
+
+#[cfg(not(unix))]
+fn narrowed_for(
+    _: &fs::File,
+    _: &fs::Metadata,
+    wanted: fs::Permissions,
+) -> io::Result<fs::Permissions> {
+    Ok(wanted)
+}
+
+/// The mode of a file that replaces one with `mode` and could be given its
+/// owner and its group, or not. Without the group, its members are among
+/// everybody else and the new group's were there or in the old one: both get
+/// only what the two had alike, and nothing runs with the new group. Without
+/// the owner nothing runs as the new one.
+#[cfg(unix)]
+fn narrowed(mode: u32, owner_kept: bool, group_kept: bool) -> u32 {
+    let mut mode = mode;
+    if !owner_kept {
+        mode &= !0o4000;
+    }
+    if !group_kept {
+        let both = (mode >> 3) & mode & 0o7;
+        mode = mode & !0o2077 | both << 3 | both;
+    }
+    mode
+}
+
+/// Whether the system's own swap of `partial` for `target` could open it to
+/// somebody new: the group cannot be kept, and everybody else may do what
+/// the group may not. macOS gives a new group what everybody has, then.
+/// Gives `partial` the group on the way.
+#[cfg(target_os = "macos")]
+pub fn system_swap_would_widen(partial: &Path, target: &Path) -> bool {
+    use std::os::unix::fs::{MetadataExt, fchown};
+    let Ok(old) = fs::metadata(target) else {
+        return false;
+    };
+    old.mode() & !(old.mode() >> 3) & 0o7 != 0
+        && fs::File::open(partial)
+            .and_then(|f| fchown(&f, None, Some(old.gid())))
+            .is_err()
 }
 
 /// Whether the group of a file with `mode` may do something else with it
@@ -805,8 +1002,19 @@ fn attributes(_: &Path, _: &fs::Metadata, _: Option<TextEncoding>) -> io::Result
 /// writable (#1236). Not on Windows: there it can also mean that another
 /// program has the file open.
 fn closed(e: &io::Error, backups: Option<&Path>) -> bool {
-    cfg!(unix) && e.kind() == io::ErrorKind::PermissionDenied && backups.is_some()
+    cfg!(unix) && folder_refused(e) && backups.is_some()
 }
+
+/// Whether `e` says that the folder gives no file that could take the
+/// target's place.
+fn folder_refused(e: &io::Error) -> bool {
+    e.kind() == io::ErrorKind::PermissionDenied || e.get_ref().is_some_and(|e| e.is::<NotPrivate>())
+}
+
+/// No file could be made without the folder's macOS list; the system's error.
+#[derive(Debug, thiserror::Error)]
+#[error(transparent)]
+struct NotPrivate(io::Error);
 
 /// Replace `target`, whose contents are `old` and metadata `meta`, as
 /// [`write_atomic`] does. `keep` gives the new file, while it is empty and
@@ -814,9 +1022,9 @@ fn closed(e: &io::Error, backups: Option<&Path>) -> bool {
 /// attributes it gets when it is written. When either cannot be done,
 /// `target` is overwritten in place.
 ///
-/// By its mode and any Linux list, the new file is the writer's alone until it
-/// is complete: attributes are set while it is, and its mode and list only
-/// after them. A list that a macOS folder passes on applies to it all along.
+/// The new file is the writer's alone until it is complete: a macOS folder's
+/// list is never passed to it, attributes are set while it is private, and
+/// its list and mode only after them.
 pub(crate) fn write_over(
     target: &Path,
     old: &[u8],
@@ -827,7 +1035,9 @@ pub(crate) fn write_over(
     keep: impl FnOnce(&fs::File) -> io::Result<Kept>,
 ) -> io::Result<fs::Metadata> {
     let in_place = || write_in_place(target, old, bytes, meta, backups, document);
-    let tmp = match TempFile::create_in(folder_of(target), true) {
+    // A document save gives the new file the old one's list.
+    let gets = document.map_or(Gets::Nothing, |_| Gets::OldList);
+    let tmp = match TempFile::create_in(folder_of(target), true, Some((target, gets))) {
         Err(e) if closed(&e, backups) => return in_place(),
         result => result?,
     };
@@ -837,12 +1047,16 @@ pub(crate) fn write_over(
     };
     // An error here is about the disk or the contents, never a reason to
     // write the same to the file itself.
-    (&tmp.file).write_all(bytes)?;
+    (&tmp.file)
+        .write_all(bytes)
+        .inspect_err(|_| tmp.discard())?;
     let Ok(permissions) = kept.give(&tmp.file, meta.permissions()) else {
+        // It holds the text: emptied where it cannot be removed.
+        tmp.discard();
         drop(tmp);
         return in_place();
     };
-    let new = tmp.seal(Some(permissions))?;
+    let new = tmp.seal(Some(permissions)).inspect_err(|_| tmp.discard())?;
     match tmp.persist(target) {
         Err(e) if closed(&e, backups) => in_place(),
         result => {
@@ -1154,6 +1368,10 @@ pub(crate) fn write_in_place_with(
 /// directory and an atomic rename. Returns the new file's metadata, read
 /// before the rename so nothing can fail after the file is replaced.
 ///
+/// On Unix a file that is replaced keeps its owner and group as far as the
+/// system allows, and gets no more open than it was (#1260): without
+/// `permissions` it keeps its own, as [`replacement_permissions`] gives them.
+///
 /// # Errors
 ///
 /// Fails when the temporary file cannot be created, written, given
@@ -1164,11 +1382,79 @@ pub fn write_atomic(
     bytes: &[u8],
     permissions: Option<fs::Permissions>,
 ) -> io::Result<fs::Metadata> {
-    TempFile::create_in(folder_of(target), permissions.is_some())?.replace(
+    let (old, permissions) = match fs::metadata(target) {
+        Ok(meta) if cfg!(unix) => {
+            let own = || replacement_permissions(target, meta.permissions());
+            let permissions = Some(permissions.unwrap_or_else(own));
+            (Some(meta), permissions)
+        }
+        Err(e) if e.kind() != io::ErrorKind::NotFound => {
+            (None, permissions.or_else(unknown_permissions))
+        }
+        _ => (None, permissions),
+    };
+    let over = old.as_ref().map(|_| (target, Gets::Nothing));
+    TempFile::create_in(folder_of(target), permissions.is_some(), over)?.replace(
         target,
         bytes,
         permissions,
+        old.as_ref(),
     )
+}
+
+/// [`write_atomic`] for a path the user may have made a link: the file it
+/// leads to is written, and made where there is none, and the link stays, as
+/// with a save (#1296). The target is replaced as [`write_atomic`] replaces a
+/// file, so unlike a save its other hard links keep the old contents, and its
+/// extended attributes and access control list are not kept.
+///
+/// # Errors
+///
+/// As [`write_atomic`]. Also when the link loops, leads to a read-only
+/// file ([`io::ErrorKind::PermissionDenied`]), or when what is there is not
+/// a regular file. Nothing is changed then.
+pub fn write_linked(
+    path: &Path,
+    bytes: &[u8],
+    permissions: Option<fs::Permissions>,
+) -> io::Result<fs::Metadata> {
+    write_atomic(&linked_target(path)?, bytes, permissions)
+}
+
+/// The file to write for `path`: itself, or what the link there leads to.
+/// As a save refuses them: nothing but a regular file is replaced (#1080),
+/// and a link must not lead to a read-only one.
+fn linked_target(path: &Path) -> io::Result<PathBuf> {
+    let target = resolve_symlink(path)?;
+    let Ok(meta) = fs::metadata(&target) else {
+        return Ok(target);
+    };
+    // Bare kinds: the text is shown inside a localized message.
+    if meta.is_dir() {
+        Err(io::ErrorKind::IsADirectory.into())
+    } else if !meta.is_file() {
+        Err(io::ErrorKind::InvalidInput.into())
+    } else if target != path && meta.permissions().readonly() {
+        Err(io::ErrorKind::PermissionDenied.into())
+    } else {
+        Ok(target)
+    }
+}
+
+/// What `new`, which takes the place of `old`, is done with before it gets
+/// its mode: a list its folder handed on goes, as it does in a save, and the
+/// returned mode is `wanted` narrowed by [`narrowed_for`]. Its owner's alone
+/// where the list cannot be removed.
+fn replacing(
+    new: &fs::File,
+    old: &fs::Metadata,
+    wanted: fs::Permissions,
+) -> io::Result<fs::Permissions> {
+    let wanted = narrowed_for(new, old, wanted)?;
+    let private = |_| unknown_permissions().unwrap_or_else(|| wanted.clone());
+    Ok(Kept::mode_only(wanted.clone())
+        .give(new, wanted.clone())
+        .unwrap_or_else(private))
 }
 
 /// Write `bytes` to the first of `names` (paths in `dir`) that does not
@@ -1202,9 +1488,10 @@ fn write_new_unsynced(
     permissions: Option<fs::Permissions>,
     names: impl IntoIterator<Item = PathBuf>,
 ) -> io::Result<PathBuf> {
-    let tmp = TempFile::create_in(dir, permissions.is_some())?;
+    let tmp = TempFile::create_in(dir, permissions.is_some(), None)?;
     let mut file = &tmp.file;
-    file.write_all(bytes)?;
+    // Not yet linked to a name that stays, so it may be emptied.
+    file.write_all(bytes).inspect_err(|_| tmp.discard())?;
     // After the content: writing would clear a set-user-ID bit again.
     if let Some(perms) = permissions {
         tmp.file.set_permissions(perms)?;
@@ -1230,6 +1517,41 @@ fn write_new_unsynced(
     ))
 }
 
+#[cfg(target_os = "macos")]
+fn create_private(path: &Path) -> io::Result<fs::File> {
+    #[cfg(test)]
+    if FAIL_PRIVATE_CREATE.get() {
+        return Err(io::ErrorKind::Unsupported.into());
+    }
+    text3_macacl::create_private(path)
+}
+
+// Tests: making a file without its folder's list fails on this thread.
+#[cfg(all(test, target_os = "macos"))]
+thread_local!(pub(crate) static FAIL_PRIVATE_CREATE: std::cell::Cell<bool> = const { std::cell::Cell::new(false) });
+
+/// What a temporary file that is to replace a file gets of that one's macOS
+/// list.
+#[derive(Debug, Clone, Copy)]
+enum Gets {
+    /// The list itself.
+    OldList,
+    /// Only a list its folder hands on as well (`handed_on_list`).
+    Nothing,
+}
+
+/// Whether a temporary file made for `target` could neither take its place
+/// nor be removed again, as where the folder's list denies deleting its
+/// children (#1258). The system is asked, so that a file its own list lets
+/// be deleted is still replaced.
+#[cfg(target_os = "macos")]
+fn would_stay(target: &Path, gets: Gets) -> bool {
+    !text3_macacl::may_delete(target)
+        || matches!(gets, Gets::Nothing)
+            && !text3_macacl::may_delete_from(folder_of(target))
+            && handed_on_list(target).is_none()
+}
+
 /// A temporary file next to the target, removed on drop unless persisted.
 /// Created with default permissions (0666 minus umask on Unix) so new files
 /// get the same mode any other program would give them; when the caller sets
@@ -1241,7 +1563,9 @@ struct TempFile {
 }
 
 impl TempFile {
-    fn create_in(dir: &Path, private: bool) -> io::Result<Self> {
+    /// `over` is the file it is made to replace. Where it could not, and
+    /// would stay behind, none is made: [`io::ErrorKind::PermissionDenied`].
+    fn create_in(dir: &Path, private: bool, over: Option<(&Path, Gets)>) -> io::Result<Self> {
         use std::sync::atomic::{AtomicU64, Ordering};
         static COUNTER: AtomicU64 = AtomicU64::new(0);
         let nanos = SystemTime::now()
@@ -1253,15 +1577,7 @@ impl TempFile {
                 ".text3-save-{}-{n}-{nanos:x}.tmp",
                 std::process::id()
             ));
-            let mut options = fs::OpenOptions::new();
-            options.write(true).create_new(true);
-            #[cfg(unix)]
-            if private {
-                std::os::unix::fs::OpenOptionsExt::mode(&mut options, 0o600);
-            }
-            #[cfg(not(unix))]
-            let _ = private;
-            match options.open(&path) {
+            match Self::open_new(&path, private, over) {
                 Ok(file) => {
                     return Ok(Self {
                         path,
@@ -1279,6 +1595,70 @@ impl TempFile {
         ))
     }
 
+    /// Create the file `path`, which must not exist. A `private` one gets the
+    /// mode 0600 on Unix and, on macOS, nothing from its folder's list
+    /// (#1250), from the moment it exists.
+    fn open_new(path: &Path, private: bool, over: Option<(&Path, Gets)>) -> io::Result<fs::File> {
+        let mut options = fs::OpenOptions::new();
+        options.write(true).create_new(true);
+        #[cfg(unix)]
+        if private {
+            std::os::unix::fs::OpenOptionsExt::mode(&mut options, 0o600);
+        }
+        #[cfg(not(unix))]
+        let _ = private;
+        #[cfg(not(target_os = "macos"))]
+        let _ = over;
+        // Only a folder with a list passes anything on. Elsewhere the file is
+        // made as usual, which stores no list of its own on it.
+        #[cfg(target_os = "macos")]
+        if private && !matches!(text3_macacl::Acl::at(folder_of(path)), Ok(None)) {
+            // Asked here, so that only a folder with a list costs more. A
+            // link is replaced itself, and what it names says nothing of that.
+            if over.is_some_and(|(target, gets)| would_stay(target, gets) && !target.is_symlink()) {
+                return Err(io::ErrorKind::PermissionDenied.into());
+            }
+            return match create_private(path) {
+                // A file system that cannot be asked for it: the file is
+                // good only if its folder passed nothing on.
+                Err(e) if e.kind() != io::ErrorKind::AlreadyExists => {
+                    let file = options.open(path)?;
+                    if matches!(text3_macacl::Acl::of(&file), Ok(None)) {
+                        Ok(file)
+                    } else {
+                        let _ = fs::remove_file(path);
+                        Err(io::Error::new(e.kind(), NotPrivate(e)))
+                    }
+                }
+                result => result,
+            };
+        }
+        options.open(path)
+    }
+
+    /// Remove a temporary file that did not take the target's place. Where
+    /// that is refused, no copy of the text stays in it. Not once
+    /// `write_new` has linked it: then it has a second name that is kept.
+    fn discard(&self) {
+        // Emptied only while the path still names this file: a network file
+        // system can report a rename as failed that did happen, and then this
+        // is the user's file. Windows can only tell that the path is gone.
+        match fs::remove_file(&self.path) {
+            Ok(()) => return,
+            Err(e) if e.kind() == io::ErrorKind::NotFound => return,
+            Err(_) => {}
+        }
+        if same_file(&self.path, &self.file).is_err() {
+            return;
+        }
+        let _ = self.file.set_len(0);
+        // Its own list, given to it from the old file, can deny removing it.
+        #[cfg(target_os = "macos")]
+        if text3_macacl::remove(&self.file).is_ok() {
+            let _ = fs::remove_file(&self.path);
+        }
+    }
+
     /// Write `bytes`, sync them and replace `target`. Returns the new file's
     /// metadata, read before the rename.
     fn replace(
@@ -1286,17 +1666,58 @@ impl TempFile {
         target: &Path,
         bytes: &[u8],
         permissions: Option<fs::Permissions>,
+        old: Option<&fs::Metadata>,
     ) -> io::Result<fs::Metadata> {
-        let meta = self.fill(bytes, permissions)?;
+        if let Some(old) = old {
+            give_owner(&self.file, old);
+        }
+        let meta = (&self.file)
+            .write_all(bytes)
+            .and_then(|()| {
+                #[cfg(target_os = "macos")]
+                let permissions = self.carry_list(target, permissions);
+                let permissions = match (old, permissions) {
+                    (Some(old), Some(wanted)) => Some(replacing(&self.file, old, wanted)?),
+                    (_, permissions) => permissions,
+                };
+                // Some file systems have one mode for all files and refuse
+                // any other: the app's own files are still saved there.
+                #[cfg(unix)]
+                let permissions = match permissions {
+                    Some(p) if self.file.set_permissions(p.clone()).is_err() => {
+                        use std::os::unix::fs::PermissionsExt;
+                        let is = self.file.metadata()?.permissions().mode();
+                        // Tried again, and refused, where it is too open.
+                        (!no_wider(is, p.mode())).then_some(p)
+                    }
+                    permissions => permissions,
+                };
+                self.seal(permissions)
+            })
+            .inspect_err(|_| self.discard())?;
         self.persist(target)?;
         sync_dir(folder_of(target));
         Ok(meta)
     }
 
-    /// Write `bytes` and sync them. Returns the metadata after that.
-    fn fill(&self, bytes: &[u8], permissions: Option<fs::Permissions>) -> io::Result<fs::Metadata> {
-        (&self.file).write_all(bytes)?;
-        self.seal(permissions)
+    /// For a file that replaces `target`, over one with a macOS list: give
+    /// it that list when the folder hands on the same one, else leave it to
+    /// its owner. Returns the mode it is to get.
+    #[cfg(target_os = "macos")]
+    fn carry_list(
+        &self,
+        target: &Path,
+        permissions: Option<fs::Permissions>,
+    ) -> Option<fs::Permissions> {
+        use std::os::unix::fs::PermissionsExt;
+        let permissions = permissions?;
+        if !crate::attrs::has_list_at(target) {
+            return Some(permissions);
+        }
+        let given = handed_on_list(target)
+            .is_some_and(|list| crate::attrs::set_list(&list, &self.file).is_ok());
+        let mode = replacement_bits(permissions.mode(), !given);
+        Some(fs::Permissions::from_mode(mode))
     }
 
     /// Give the written file its mode and sync it. Returns the metadata after
@@ -1316,11 +1737,7 @@ impl TempFile {
     fn persist(mut self, target: &Path) -> io::Result<()> {
         if let Err(e) = fs::rename(&self.path, target) {
             // A folder that refuses this can refuse to remove the file too.
-            // Then at least no copy of the text stays in it. Only here: in
-            // `write_new` the file can have a second name that is kept.
-            if fs::remove_file(&self.path).is_err() {
-                let _ = self.file.set_len(0);
-            }
+            self.discard();
             return Err(e);
         }
         self.persisted = true;
@@ -1390,6 +1807,12 @@ pub fn new_partial(target: &Path, suffix: &str) -> io::Result<PathBuf> {
         let path = target.with_file_name(format!(".{name}.text3-partial-{pid}-{n}{suffix}"));
         let mut options = fs::OpenOptions::new();
         options.write(true).create_new(true);
+        // Over a file that is there, nobody else sees what is written until
+        // `replace_with_flushed` gives it the mode (#1260).
+        #[cfg(unix)]
+        if !matches!(fs::metadata(&target), Err(e) if e.kind() == io::ErrorKind::NotFound) {
+            std::os::unix::fs::OpenOptionsExt::mode(&mut options, 0o600);
+        }
         // Hidden on Windows too (the leading dot hides it elsewhere), so a
         // partial file the print spooler still holds stays out of sight
         // until it can be removed (#613).
@@ -1417,8 +1840,9 @@ pub fn new_partial(target: &Path, suffix: &str) -> io::Result<PathBuf> {
 /// and [`write_new`] flush their own data. The test
 /// `replace_with_flushed_callers_flush_first` lists every caller.
 ///
-/// `temp` gets the target's permissions, as [`replacement_permissions`] gives
-/// them, and is renamed over the target
+/// `temp` gets the target's owner and group as far as the system allows, and
+/// its permissions, as [`replacement_permissions`] gives them, narrowed where
+/// the group cannot be kept, and is renamed over the target
 /// atomically, so the target is either its old contents or the whole new
 /// file; the folder is synced after. A read-only target is refused, as
 /// [`save`] refuses it. On failure `temp` stays for the caller to remove
@@ -1431,20 +1855,47 @@ pub fn new_partial(target: &Path, suffix: &str) -> io::Result<PathBuf> {
 /// `temp` cannot be given the target's permissions or renamed over it.
 pub fn replace_with_flushed(temp: &Path, target: &Path) -> io::Result<()> {
     let target = resolve_symlink(target)?;
-    if let Ok(meta) = fs::metadata(&target) {
-        if meta.permissions().readonly() {
+    match fs::metadata(&target) {
+        Ok(meta) if meta.permissions().readonly() => {
             return Err(io::Error::new(
                 io::ErrorKind::PermissionDenied,
                 "the file is read-only",
             ));
         }
-        fs::set_permissions(temp, replacement_permissions(&target, meta.permissions()))?;
+        Ok(meta) => take_after(temp, &target, &meta)?,
+        Err(e) if e.kind() != io::ErrorKind::NotFound => {
+            if let Some(private) = unknown_permissions() {
+                fs::set_permissions(temp, private)?;
+            }
+        }
+        Err(_) => {}
     }
     fs::rename(temp, &target)?;
     if let Some(dir) = target.parent().filter(|p| !p.as_os_str().is_empty()) {
         sync_dir(dir);
     }
     Ok(())
+}
+
+/// Give the finished `temp` what [`replace_with_flushed`] keeps of `target`.
+#[cfg(unix)]
+fn take_after(temp: &Path, target: &Path, old: &fs::Metadata) -> io::Result<()> {
+    let file = open_nonblocking(fs::OpenOptions::new().read(true), temp)?;
+    same_file(temp, &file)?;
+    give_owner(&file, old);
+    let wanted = replacement_permissions(target, old.permissions());
+    file.set_permissions(replacing(&file, old, wanted)?)
+}
+
+#[cfg(not(unix))]
+fn take_after(temp: &Path, target: &Path, old: &fs::Metadata) -> io::Result<()> {
+    fs::set_permissions(temp, replacement_permissions(target, old.permissions()))
+}
+
+/// Whether the mode `is` allows nobody more than `wanted` does.
+#[cfg(unix)]
+fn no_wider(is: u32, wanted: u32) -> bool {
+    is & !wanted & 0o7777 == 0
 }
 
 /// Make the rename durable. Best effort: not all platforms or filesystems
@@ -1518,6 +1969,41 @@ mod tests {
         );
     }
 
+    /// #1260: where the mode cannot be set, a file is fine as it is only
+    /// when nobody can do more with it than they should.
+    #[cfg(unix)]
+    #[test]
+    fn a_mode_that_stays_may_not_be_wider() {
+        for (is, wanted, fine) in [
+            (0o600, 0o644, true),
+            (0o777, 0o777, true),
+            (0o644, 0o600, false),
+            (0o640, 0o604, false),
+        ] {
+            assert_eq!(no_wider(is, wanted), fine, "{is:o} {wanted:o}");
+        }
+    }
+
+    /// As `export`: a list that denies reading it hides the mode too.
+    #[cfg(target_os = "macos")]
+    #[test]
+    fn replace_with_flushed_takes_an_unreadable_file_to_be_private() {
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("f.pdf");
+        fs::write(&path, "old").unwrap();
+        fs::set_permissions(&path, std::os::unix::fs::PermissionsExt::from_mode(0o600)).unwrap();
+        let status = std::process::Command::new("/bin/chmod")
+            .args(["+a", "everyone deny readsecurity"])
+            .arg(&path)
+            .status();
+        assert!(status.unwrap().success());
+        let part = new_partial(&path, ".pdf").unwrap();
+        fs::write(&part, "new").unwrap();
+        replace_with_flushed(&part, &path).unwrap();
+        let mode = std::os::unix::fs::MetadataExt::mode(&fs::metadata(&path).unwrap());
+        assert_eq!(mode & 0o7777, 0o600);
+    }
+
     /// #537: a finished file replaces the target whole, keeping the
     /// target's permissions; a missing file leaves the target as it was,
     /// partial names never collide, and a read-only target is refused.
@@ -1580,6 +2066,197 @@ mod tests {
         assert_eq!(fs::read(&real).unwrap(), b"%PDF new");
         let mode = fs::metadata(&real).unwrap().permissions().mode() & 0o777;
         assert_eq!(mode, 0o640);
+    }
+
+    /// #1296: a link at `name` in `dir`, leading to `to`.
+    #[cfg(unix)]
+    fn link(dir: &Path, name: &str, to: &str) -> PathBuf {
+        let link = dir.join(name);
+        std::os::unix::fs::symlink(to, &link).unwrap();
+        link
+    }
+
+    #[cfg(unix)]
+    fn leads_to(link: &Path) -> String {
+        fs::read_link(link).unwrap().to_str().unwrap().to_owned()
+    }
+
+    #[cfg(unix)]
+    fn names(dir: &Path) -> Vec<String> {
+        let mut names: Vec<String> = fs::read_dir(dir)
+            .unwrap()
+            .map(|e| e.unwrap().file_name().into_string().unwrap())
+            .collect();
+        names.sort();
+        names
+    }
+
+    #[cfg(unix)]
+    fn set_mode(path: &Path, mode: u32) {
+        use std::os::unix::fs::PermissionsExt;
+        fs::set_permissions(path, fs::Permissions::from_mode(mode)).unwrap();
+    }
+
+    /// Both writes outside a save that take a path the user may have made a
+    /// link (#1296).
+    #[cfg(unix)]
+    type LinkedWrite = fn(&Path, &[u8]) -> io::Result<()>;
+
+    #[cfg(unix)]
+    const LINKED: [(&str, LinkedWrite); 2] = [
+        ("export", |p, b| export(p, b, None)),
+        ("write_linked", |p, b| write_linked(p, b, None).map(drop)),
+    ];
+
+    /// #1296: as a save, they write the file a link leads to, also in
+    /// another folder, and keep the link and the file's mode.
+    #[cfg(unix)]
+    #[test]
+    fn writes_through_a_link_as_a_save_does() {
+        use std::os::unix::fs::PermissionsExt;
+        for (what, write) in LINKED {
+            let d = tempfile::tempdir().unwrap();
+            let other = d.path().join("other");
+            fs::create_dir(&other).unwrap();
+            let real = other.join("real.zip");
+            fs::write(&real, b"old").unwrap();
+            set_mode(&real, 0o640);
+            let first = link(d.path(), "first.zip", "second.zip");
+            link(d.path(), "second.zip", "other/real.zip");
+            write(&first, b"new").unwrap();
+            assert_eq!(leads_to(&first), "second.zip", "{what}");
+            assert_eq!(fs::read(&real).unwrap(), b"new", "{what}");
+            let mode = fs::metadata(&real).unwrap().permissions().mode() & 0o777;
+            assert_eq!(mode, 0o640, "{what}");
+            assert_eq!(names(&other), ["real.zip"], "{what}");
+        }
+    }
+
+    /// #1296: through a dangling link the target is made.
+    #[cfg(unix)]
+    #[test]
+    fn writes_the_target_of_a_dangling_link() {
+        for (what, write) in LINKED {
+            let d = tempfile::tempdir().unwrap();
+            let other = d.path().join("other");
+            fs::create_dir(&other).unwrap();
+            let chosen = link(d.path(), "link.zip", "other/made.zip");
+            write(&chosen, b"new").unwrap();
+            assert_eq!(leads_to(&chosen), "other/made.zip", "{what}");
+            assert_eq!(fs::read(other.join("made.zip")).unwrap(), b"new", "{what}");
+            assert_eq!(names(&other), ["made.zip"], "{what}");
+        }
+    }
+
+    /// #1296: where what a link leads to cannot be written, nothing changes:
+    /// not the link, and not the file.
+    #[cfg(unix)]
+    #[test]
+    fn a_refused_write_through_a_link_changes_nothing() {
+        for (what, write) in LINKED {
+            let d = tempfile::tempdir().unwrap();
+            let other = d.path().join("other");
+            fs::create_dir(&other).unwrap();
+            let read_only = other.join("read-only.zip");
+            fs::write(&read_only, b"old").unwrap();
+            set_mode(&read_only, 0o400);
+            let closed = d.path().join("closed");
+            fs::create_dir(&closed).unwrap();
+            fs::write(closed.join("real.zip"), b"old").unwrap();
+            set_mode(&closed, 0o500);
+            let folder = d.path().join("folder");
+            fs::create_dir(&folder).unwrap();
+            fs::write(folder.join("kept"), b"old").unwrap();
+            for (name, to) in [
+                ("to-read-only", "other/read-only.zip"),
+                ("into-closed", "closed/real.zip"),
+                ("dangling-into-closed", "closed/none.zip"),
+                ("dangling-into-nowhere", "nowhere/none.zip"),
+                ("to-folder", "folder"),
+                ("loop", "loop"),
+            ] {
+                let chosen = link(d.path(), name, to);
+                assert!(write(&chosen, b"new").is_err(), "{what} {name}");
+                assert_eq!(leads_to(&chosen), to, "{what} {name}");
+            }
+            set_mode(&closed, 0o700);
+            assert_eq!(fs::read(&read_only).unwrap(), b"old", "{what}");
+            assert_eq!(fs::read(closed.join("real.zip")).unwrap(), b"old", "{what}");
+            assert_eq!(names(&closed), ["real.zip"], "{what}");
+            assert_eq!(names(&folder), ["kept"], "{what}");
+            assert_eq!(names(&other), ["read-only.zip"], "{what}");
+            assert_eq!(
+                names(d.path()),
+                [
+                    "closed",
+                    "dangling-into-closed",
+                    "dangling-into-nowhere",
+                    "folder",
+                    "into-closed",
+                    "loop",
+                    "other",
+                    "to-folder",
+                    "to-read-only",
+                ],
+                "{what}"
+            );
+        }
+    }
+
+    /// #1296: what is not a regular file is refused, as a save refuses it
+    /// (#1080), through a link or not.
+    #[cfg(unix)]
+    #[test]
+    fn a_pipe_is_never_replaced() {
+        use std::os::unix::fs::FileTypeExt;
+        for (what, write) in LINKED {
+            let d = tempfile::tempdir().unwrap();
+            let pipe = d.path().join("pipe");
+            let made = std::process::Command::new("mkfifo").arg(&pipe).status();
+            assert!(made.is_ok_and(|s| s.success()), "mkfifo");
+            let chosen = link(d.path(), "link.zip", "pipe");
+            for path in [&chosen, &pipe] {
+                let e = write(path, b"new").expect_err(what);
+                assert!(e.get_ref().is_none(), "{what}: the system's words: {e}");
+                let kind = fs::symlink_metadata(&pipe).unwrap().file_type();
+                assert!(kind.is_fifo(), "{what}");
+            }
+            assert_eq!(leads_to(&chosen), "pipe", "{what}");
+            assert_eq!(names(d.path()), ["link.zip", "pipe"], "{what}");
+        }
+    }
+
+    /// #1296: the refusal of a read-only file carries no words of ours: it
+    /// is shown inside a localized message.
+    #[cfg(unix)]
+    #[test]
+    fn a_read_only_target_is_refused_in_the_systems_words() {
+        let d = tempfile::tempdir().unwrap();
+        fs::write(d.path().join("real.zip"), b"old").unwrap();
+        set_mode(&d.path().join("real.zip"), 0o400);
+        let chosen = link(d.path(), "link.zip", "real.zip");
+        let e = export(&chosen, b"new", None).unwrap_err();
+        assert_eq!(e.kind(), io::ErrorKind::PermissionDenied);
+        assert!(e.get_ref().is_none(), "{e}");
+    }
+
+    /// #1296: with a backup folder, an export through a link into a folder
+    /// that takes no new file writes the target itself, as a save does.
+    #[cfg(unix)]
+    #[test]
+    fn export_through_a_link_into_a_closed_folder_writes_the_file() {
+        let d = tempfile::tempdir().unwrap();
+        let backups = tempfile::tempdir().unwrap();
+        let closed = d.path().join("closed");
+        fs::create_dir(&closed).unwrap();
+        fs::write(closed.join("real.zip"), b"old").unwrap();
+        set_mode(&closed, 0o500);
+        let chosen = link(d.path(), "link.zip", "closed/real.zip");
+        let done = export(&chosen, b"new", Some(backups.path()));
+        set_mode(&closed, 0o700);
+        done.unwrap();
+        assert_eq!(leads_to(&chosen), "closed/real.zip");
+        assert_eq!(fs::read(closed.join("real.zip")).unwrap(), b"new");
     }
 
     /// The pre-#220 whole-file path: read everything, then decode.
@@ -1723,6 +2400,37 @@ mod tests {
         }
     }
 
+    /// A network file system can report a rename that did happen as failed:
+    /// the file is then the user's, and keeps its text.
+    #[test]
+    fn a_temporary_file_that_did_take_the_targets_place_is_not_emptied() {
+        let dir = tempfile::tempdir().unwrap();
+        let target = dir.path().join("f");
+        fs::write(&target, "old").unwrap();
+        let tmp = TempFile::create_in(dir.path(), true, None).unwrap();
+        (&tmp.file).write_all(b"new").unwrap();
+        fs::rename(&tmp.path, &target).unwrap();
+        tmp.discard();
+        drop(tmp);
+        assert_eq!(fs::read(&target).unwrap(), b"new");
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn a_temporary_file_that_cannot_be_removed_is_emptied() {
+        use std::os::unix::fs::PermissionsExt;
+        let dir = tempfile::tempdir().unwrap();
+        let tmp = TempFile::create_in(dir.path(), true, None).unwrap();
+        (&tmp.file).write_all(b"text").unwrap();
+        let mode = |m| fs::set_permissions(dir.path(), fs::Permissions::from_mode(m));
+        mode(0o500).unwrap();
+        tmp.discard();
+        let left = fs::metadata(&tmp.path).map(|m| m.len());
+        mode(0o700).unwrap();
+        // Gone where nothing is refused, as for root.
+        assert_eq!(left.unwrap_or(0), 0);
+    }
+
     /// The temporary file holding new content is the owner's alone until it
     /// gets the target's mode (#1020), and the final mode is unchanged.
     #[cfg(unix)]
@@ -1731,13 +2439,13 @@ mod tests {
         use std::os::unix::fs::PermissionsExt;
         let dir = tempfile::tempdir().unwrap();
         let mode = |p: &Path| fs::metadata(p).unwrap().permissions().mode() & 0o7777;
-        let tmp = TempFile::create_in(dir.path(), true).unwrap();
+        let tmp = TempFile::create_in(dir.path(), true, None).unwrap();
         assert_eq!(mode(&tmp.path) & 0o177, 0);
         drop(tmp);
         // A new file without a mode to copy gets the usual one.
         let plain = dir.path().join("plain");
         fs::write(&plain, "x").unwrap();
-        let tmp = TempFile::create_in(dir.path(), false).unwrap();
+        let tmp = TempFile::create_in(dir.path(), false, None).unwrap();
         assert_eq!(mode(&tmp.path), mode(&plain));
         drop(tmp);
         for m in [0o600, 0o644, 0o755, 0o4755] {
@@ -1789,6 +2497,116 @@ mod tests {
     }
 
     #[cfg(unix)]
+    type Replace = fn(&Path);
+
+    /// Every way but a document save that replaces a file (#1260): an
+    /// export, a recipe save or settings import, one of the app's own files
+    /// and the PDF swap.
+    #[cfg(unix)]
+    const REPLACERS: [(&str, Replace); 4] = [
+        ("export", |p| export(p, b"new", None).unwrap()),
+        ("recipe", |p| {
+            let mode = fs::metadata(p).unwrap().permissions();
+            let mode = replacement_permissions(p, mode);
+            write_atomic(p, b"new", Some(mode)).unwrap();
+        }),
+        ("own file", |p| _ = write_atomic(p, b"new", None).unwrap()),
+        ("swap", |p| {
+            let part = new_partial(p, ".pdf").unwrap();
+            write_flushed(&part, b"new");
+            replace_with_flushed(&part, p).unwrap();
+        }),
+    ];
+
+    /// SKIPPED is written past the test harness's capture.
+    #[cfg(unix)]
+    fn skipped(why: &str) {
+        let _ = writeln!(io::stderr(), "SKIPPED: {why}");
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn replacing_a_file_keeps_its_group_and_mode() {
+        use std::os::unix::fs::{MetadataExt, PermissionsExt, chown};
+        for (what, replace) in REPLACERS {
+            for mode in [0o600, 0o640, 0o664] {
+                let d = tempfile::tempdir().unwrap();
+                let path = d.path().join("shared");
+                fs::write(&path, "old").unwrap();
+                let Some(group) = another_group(&path) else {
+                    return skipped("this user has one group");
+                };
+                if let Err(e) = chown(&path, None, Some(group)) {
+                    return skipped(&format!("group {group}: {e}"));
+                }
+                fs::set_permissions(&path, fs::Permissions::from_mode(mode)).unwrap();
+                replace(&path);
+                let after = fs::metadata(&path).unwrap();
+                assert_eq!(fs::read(&path).unwrap(), b"new", "{what}");
+                assert_eq!(after.gid(), group, "{what} {mode:o}");
+                assert_eq!(after.mode() & 0o7777, mode, "{what} {mode:o}");
+            }
+        }
+    }
+
+    /// A file whose group this user cannot give to another one, in a folder
+    /// whose new files get one of his: made under /private/tmp, where files
+    /// get the group `wheel`, and the folder's group changed after.
+    #[cfg(target_os = "macos")]
+    fn of_a_foreign_group(mode: u32) -> Option<(tempfile::TempDir, PathBuf)> {
+        use std::os::unix::fs::{MetadataExt, PermissionsExt, chown};
+        let id = |arg| {
+            let out = std::process::Command::new("/usr/bin/id").arg(arg).output();
+            let text = String::from_utf8(out.unwrap().stdout).unwrap();
+            let ids = text.split_whitespace().map(|g| g.parse().unwrap());
+            ids.collect::<Vec<u32>>()
+        };
+        let d = tempfile::tempdir_in("/private/tmp").unwrap();
+        let path = d.path().join("theirs");
+        fs::write(&path, "old").unwrap();
+        fs::set_permissions(&path, fs::Permissions::from_mode(mode)).unwrap();
+        if id("-G").contains(&fs::metadata(&path).unwrap().gid()) {
+            return None;
+        }
+        chown(d.path(), None, Some(id("-g")[0])).unwrap();
+        Some((d, path))
+    }
+
+    #[cfg(target_os = "macos")]
+    #[test]
+    fn a_group_that_cannot_be_kept_narrows_the_mode() {
+        use std::os::unix::fs::MetadataExt;
+        for (what, replace) in REPLACERS {
+            for (mode, narrowed) in [(0o640, 0o600), (0o664, 0o644), (0o604, 0o600)] {
+                let Some((_d, path)) = of_a_foreign_group(mode) else {
+                    return skipped("no group the user cannot give");
+                };
+                let group = fs::metadata(&path).unwrap().gid();
+                replace(&path);
+                let after = fs::metadata(&path).unwrap();
+                assert_eq!(fs::read(&path).unwrap(), b"new", "{what}");
+                assert_ne!(after.gid(), group, "{what}");
+                assert_eq!(after.mode() & 0o7777, narrowed, "{what} {mode:o}");
+            }
+        }
+    }
+
+    /// The partial file of a swap over a file that is there is private
+    /// before anything is written to it.
+    #[cfg(unix)]
+    #[test]
+    fn a_partial_file_over_an_existing_one_is_private() {
+        use std::os::unix::fs::PermissionsExt;
+        let d = tempfile::tempdir().unwrap();
+        let path = d.path().join("f.pdf");
+        fs::write(&path, "old").unwrap();
+        fs::set_permissions(&path, fs::Permissions::from_mode(0o600)).unwrap();
+        let part = new_partial(&path, ".pdf").unwrap();
+        let mode = fs::metadata(part).unwrap().permissions().mode();
+        assert_eq!(mode & 0o077, 0);
+    }
+
+    #[cfg(unix)]
     fn refuse(_: &fs::File) -> io::Result<Kept> {
         Err(io::ErrorKind::PermissionDenied.into())
     }
@@ -1817,6 +2635,33 @@ mod tests {
         assert!(!may_let_group_go(false, false, 0o640), "the group matters");
         assert!(!may_let_group_go(false, true, 0o644), "a list");
         assert!(!may_let_group_go(true, false, 0o644), "the owner too");
+    }
+
+    /// #1260: old mode, owner kept, group kept, new mode.
+    #[cfg(unix)]
+    #[test]
+    fn the_mode_of_a_replacing_file_follows_what_was_kept() {
+        for (mode, owner, group, new) in [
+            (0o640, true, true, 0o640),
+            (0o6775, true, true, 0o6775),
+            (0o600, true, false, 0o600),
+            (0o640, true, false, 0o600),
+            (0o644, true, false, 0o644),
+            (0o664, true, false, 0o644),
+            (0o660, true, false, 0o600),
+            (0o604, true, false, 0o600),
+            (0o765, true, false, 0o744),
+            (0o2755, true, false, 0o755),
+            (0o1777, true, false, 0o1777),
+            (0o6755, false, true, 0o2755),
+            (0o6750, false, false, 0o700),
+        ] {
+            assert_eq!(
+                narrowed(mode, owner, group),
+                new,
+                "{mode:o} {owner} {group}"
+            );
+        }
     }
 
     #[cfg(unix)]
@@ -2391,6 +3236,31 @@ mod tests {
         let mode = fs::metadata(&path).unwrap().permissions().mode();
         assert_eq!(mode & 0o777, 0o600);
         assert_eq!(fs::read(&path).unwrap(), b"new");
+    }
+
+    /// #1302: a read-only file is not exported over, as Save refuses it. On
+    /// Windows this is the read-only attribute.
+    #[test]
+    fn an_export_never_replaces_a_read_only_file() {
+        let d = tempfile::tempdir().unwrap();
+        let backups = tempfile::tempdir().unwrap();
+        let path = d.path().join("s.zip");
+        fs::write(&path, "old").unwrap();
+        let writable = fs::metadata(&path).unwrap().permissions();
+        let mut read_only = writable.clone();
+        read_only.set_readonly(true);
+        fs::set_permissions(&path, read_only).unwrap();
+        for to in [None, Some(backups.path())] {
+            let e = export(&path, b"new", to).unwrap_err();
+            assert_eq!(e.kind(), io::ErrorKind::PermissionDenied, "{to:?}");
+            assert!(e.get_ref().is_none(), "no words of ours: {e}");
+            assert_eq!(fs::read(&path).unwrap(), b"old", "{to:?}");
+            assert!(fs::metadata(&path).unwrap().permissions().readonly());
+        }
+        assert_eq!(fs::read_dir(d.path()).unwrap().count(), 1, "nothing left");
+        assert_eq!(fs::read_dir(backups.path()).unwrap().count(), 0);
+        // Windows removes no read-only file.
+        fs::set_permissions(&path, writable).unwrap();
     }
 
     /// Outside a sandbox an export replaces what is there, as it always did:

@@ -580,6 +580,20 @@ support-done = Selesai
 support-dont-show = Jangan tampilkan lagi
 settings-support-note = Tampilkan catatan dukungan setelah pembaruan
 support-link-hint = Membuka github.com di browser
+# The optional support purchase of the store builds. "Support" means backing
+# the project, not technical help; do not write "donate". $price is the
+# store's own price text, such as "4.99 €".
+app-support = Dukung Text³…
+support-once = Pembelian dukungan adalah pembayaran sekali saja. Sifatnya opsional dan tidak membuka fitur apa pun.
+support-buy = Dukung dengan { $price }
+support-loading = Mengambil harga dari toko.
+support-unreachable = Tidak dapat menghubungi toko.
+support-retry = Coba lagi
+support-disabled = Pembelian dinonaktifkan di perangkat ini.
+support-working = Menunggu toko.
+support-pending = Menunggu persetujuan.
+support-failed = Pembelian tidak berhasil.
+support-bought = Terima kasih atas dukungan Anda.
 tools-xml-validate = Validasi XML
 tools-yaml-validate = Validasi YAML
 tools-markup-valid = { $format } valid
@@ -1063,6 +1077,7 @@ vim-label-command = Baris perintah
 vim-not-found = Pola tidak ditemukan: { $pattern }
 vim-no-search = Tidak ada pencarian sebelumnya
 vim-not-a-command = Bukan perintah Text³: { $text }
+vim-press-esc = Tidak ada yang diubah. Tekan Esc untuk melanjutkan.
 
 # Extension packages, data only (#942). A package is a folder in the
 # extensions folder; “package” and “extension” mean that, not a software

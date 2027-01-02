@@ -672,7 +672,7 @@ impl Settings {
             // half-written backup behind; on failure the original stays.
             text3_io::write_new(dir, &fs::read(&path)?, Some(perms), names)?;
         }
-        text3_io::write_atomic(&path, self.encode().as_bytes(), None).map(|_| ())
+        text3_io::write_linked(&path, self.encode().as_bytes(), None).map(|_| ())
     }
 
     /// Whether the file at `path` is UTF-8 with a header this version

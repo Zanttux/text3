@@ -1,6 +1,8 @@
 Text³ on natiivi tekstieditori arkiseen tekstiin, koodiin, asetustiedostoihin, Markdowniin ja dataan. Se on kirjoitettu Rustilla ja toimii kokonaan ilman verkkoa.
 
-Tässä Microsoft Store -versiossa on samat ominaisuudet kuin ilmaisessa latauksessa. Text³ on avointa lähdekoodia Mozilla Public License 2.0 -lisenssillä, ja täältä ostaminen tukee sen kehitystä ja tuo päivitykset Microsoft Storen kautta.
+Tässä Microsoft Store -versiossa on samat ominaisuudet kuin ilmaisessa latauksessa. Text³ on avointa lähdekoodia Mozilla Public License 2.0 -lisenssillä, ja päivitykset tulevat Microsoft Storen kautta.
+
+Text³ on ilmainen, ja kaikki ominaisuudet ovat mukana. Halutessasi voit tukea sen kehitystä vapaaehtoisella ostolla Ohje-valikosta (Ohje › Tue Text³:a…). Osto ei avaa mitään lisää.
 
 MUOKKAUS
 • Välilehdet (järjestely, kiinnitys, muiden sulkeminen) ja jaettu editori
@@ -41,6 +43,6 @@ MUKAVUUS
 • Käyttöliittymä on saatavilla 26 kielellä
 
 YKSITYISYYS
-Text³ toimii ilman verkkoa. Siinä ei ole tiliä, mainoksia eikä telemetriaa, eikä tämä versio muodosta lainkaan verkkoyhteyksiä. Tiedostosi eivät koskaan poistu tietokoneeltasi.
+Text³ toimii ilman verkkoa. Siinä ei ole tiliä, mainoksia eikä telemetriaa. Se ottaa yhteyttä Microsoft Storeen vain, kun avaat ikkunan ”Tue Text³:a” tai teet tukioston. Tiedostosi eivät koskaan poistu tietokoneeltasi.
 
 Text³:a kehitetään avoimesti. Claude, Anthropicin tekoälymalli, kirjoittaa koodin projektin perustajan ohjauksessa.

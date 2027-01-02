@@ -1,6 +1,8 @@
 Text³ er en native teksteditor til hverdagstekst, kode, konfigurationsfiler, Markdown og data. Den er skrevet i Rust og virker helt offline.
 
-Denne Microsoft Store-version har de samme funktioner som den gratis download. Text³ er open source under Mozilla Public License 2.0, og køber du den her, støtter du udviklingen og får opdateringer via Microsoft Store.
+Denne Microsoft Store-version har de samme funktioner som den gratis download. Text³ er open source under Mozilla Public License 2.0, og du får opdateringer via Microsoft Store.
+
+Text³ er gratis, og alle funktioner er med. Hvis du har lyst, kan du støtte udviklingen med et frivilligt køb i menuen Hjælp (Hjælp › Støt Text³…). Det låser ikke noget op.
 
 REDIGERING
 • Faner (omarranger, fastgør, luk andre) og en opdelt editor
@@ -41,6 +43,6 @@ KOMFORT
 • Brugerfladen findes på 26 sprog
 
 PRIVATLIV
-Text³ virker offline. Der er ingen konto, ingen reklamer og ingen telemetri, og denne version opretter slet ingen netværksforbindelser. Dine filer forlader aldrig din pc.
+Text³ virker offline. Der er ingen konto, ingen reklamer og ingen telemetri. Den kontakter kun Microsoft Store, når du åbner vinduet „Støt Text³“ eller foretager et støttekøb. Dine filer forlader aldrig din pc.
 
 Text³ udvikles offentligt. Claude, en AI-model fra Anthropic, skriver koden under ledelse af projektets grundlægger.

@@ -102,13 +102,13 @@ pub fn register_freedesktop(exe: &Path, apps: Option<PathBuf>) -> std::io::Resul
         .ok_or_else(|| std::io::Error::other("no home folder"))?;
     std::fs::create_dir_all(&dir)?;
     let path = dir.join(DESKTOP_FILE);
-    text3_io::write_atomic(&path, desktop_entry(exe).as_bytes(), None)?;
+    text3_io::write_linked(&path, desktop_entry(exe).as_bytes(), None)?;
     remove_legacy_freedesktop(&dir);
     if let Some(icon) = icon_path(&dir, ICON_NAME) {
         if let Some(parent) = icon.parent() {
             std::fs::create_dir_all(parent)?;
         }
-        text3_io::write_atomic(&icon, ICON_PNG, None)?;
+        text3_io::write_linked(&icon, ICON_PNG, None)?;
     }
     refresh_desktop_database(&dir);
     Ok(path)

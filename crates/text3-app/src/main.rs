@@ -365,17 +365,26 @@ fn main() -> eframe::Result {
         eframe::start_steps::set(text3_app::startprobe::step);
     }
     text3_app::startprobe::mark("options");
-    // Linux and the BSDs under X11 without a DRM render node (Mesa can
-    // only draw in software there): OpenGL through EGL, which tells the
-    // back buffer's age (damage-limited frames, #742); GLX otherwise, and
-    // always with TEXT3_GL_API=glx.
+    // Linux and the BSDs under X11 where Mesa can only draw in software
+    // (`x11gpu`): OpenGL through EGL, which tells the back buffer's age
+    // (damage-limited frames, #742); GLX otherwise, and always with
+    // TEXT3_GL_API=glx.
     #[cfg(all(unix, not(target_vendor = "apple")))]
     let damage = matches!(chosen_renderer, eframe::Renderer::Glow)
         && damage_wanted(text3_app::migrate::var("GL_DAMAGE").as_deref());
     #[cfg(all(unix, not(target_vendor = "apple")))]
     eframe::glow_damage::set_egl_for_software(
-        damage && text3_app::migrate::var("GL_API").as_deref() != Some("glx"),
+        (damage && text3_app::migrate::var("GL_API").as_deref() != Some("glx"))
+            .then_some(text3_app::x11gpu::draws_in_software),
     );
+    // There Text³ draws on the processor itself (#292). TEXT3_RENDERER=cpu
+    // asks for it on any X11 system, =glow for OpenGL.
+    #[cfg(all(unix, not(target_vendor = "apple")))]
+    eframe::soft::set_painter(match text3_app::migrate::var("RENDERER").as_deref() {
+        Some("cpu") => Some(|| cpu_painter(true)),
+        None => Some(|| cpu_painter(false)),
+        _ => None,
+    });
     let result = eframe::run_native(
         "Text³",
         options,
@@ -590,6 +599,16 @@ fn damage_limited_frames() {
             buffer_age: f.buffer_age,
         })
     })));
+}
+
+/// Draws the windows on the processor, where OpenGL would do so too or when
+/// `forced`.
+#[cfg(all(unix, not(target_vendor = "apple")))]
+fn cpu_painter(forced: bool) -> Option<Box<dyn eframe::soft::Painter>> {
+    if !forced && !text3_app::x11gpu::draws_in_software() {
+        return None;
+    }
+    Some(Box::new(text3_app::softpaint::SoftPaint::new()?))
 }
 
 /// An OpenGL error from starting the glow renderer.
@@ -825,6 +844,10 @@ fn renderer_description(cc: &eframe::CreationContext<'_>) -> String {
         // The OpenGL renderer string needs an unsafe call; the binary has
         // none, so OpenGL is named without its driver.
         return "glow".into();
+    }
+    // Windows drawn on the processor (#292) have neither.
+    if cfg!(all(unix, not(target_os = "macos"))) {
+        return "cpu".into();
     }
     "?".into()
 }

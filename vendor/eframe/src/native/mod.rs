@@ -15,5 +15,14 @@ pub(crate) mod winit_integration;
 #[cfg(feature = "glow")]
 mod glow_integration;
 
+#[cfg(all(
+    feature = "glow",
+    feature = "x11",
+    unix,
+    not(target_vendor = "apple"),
+    not(target_os = "android")
+))]
+mod soft_integration;
+
 #[cfg(feature = "wgpu_no_default_features")]
 mod wgpu_integration;

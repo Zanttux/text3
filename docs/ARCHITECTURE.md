@@ -4,7 +4,9 @@ Rust stable, Cargo workspace. GUI: egui/eframe recommended, GPUI alternative (do
 
 ## Workspace
 Implemented: `text3-core`, `text3-io`, `text3-i18n`, `text3-tools`
-(pure transformations, no dependencies beyond thiserror), `text3-markdown`
+(pure transformations, no dependencies beyond thiserror), `text3-macacl`
+(macOS access control list calls for `text3-io`'s saves; empty elsewhere;
+audited `unsafe` as ADR 0003), `text3-markdown`
 (comrak, BSD-2-Clause), `text3-language`
 (Tree-sitter grammars, MIT-licensed), `text3-app`
 (GUI-independent `Editor` state in the library; egui shell, editor view
@@ -15,6 +17,7 @@ docs/adr/0002-workspace-and-first-slice.md). The rest are planned and are
 added when a slice needs them.
 - text3-core: document IDs, rope, byte/character/grapheme mappings, transactions, undo, selections; no GUI/network.
 - text3-io: encoding, newline preservation, file identity, atomic save, watcher, recovery.
+- text3-macacl: the system calls for macOS access control lists; no other logic.
 - text3-i18n: Fluent resources, locale negotiation, fallback.
 - text3-language: syntax grammars, incremental parsing, cancellation.
 - text3-tools: pure transformations, diff, CSV/JSON/XML/YAML adapters.
@@ -62,6 +65,7 @@ listed here updates this table (check a name with `grep -n "fn name" file`).
 | Vim key mode (#930, slice 1, not wired) | `text3-core/src/vim.rs` | `Vim::feed`, `Key`, `Action`, `Mode` |
 | Counts, status numbers | `text3-core/src/stats.rs`, `A/counts.rs` | `stats::document`, `stats::update`, `Count` |
 | Load, save, encodings | `text3-io/src/file.rs`, `encoding.rs` | `load`, `load_as`, `save`, `save_replacing`, `write_atomic`, `decode`, `encode`, `TextEncoding` |
+| macOS access control lists (unsafe, audited) | `text3-macacl/src/lib.rs`, `text3-io/src/attrs.rs` | `Acl`, `create_private`, `Kept::give` |
 | Save flow in the app | `A/editor.rs` | `Editor::open`, `open_as`, `save`, `save_as`, `save_overwrite`, `SaveOutcome` |
 | Recovery, history | `text3-io/src/recovery.rs`, `history.rs`, `A/recovery.rs` | `RecoveryStore`, `Snapshot`, `HistoryStore::record_save` |
 | Change marks, stage, discard | `text3-io/src/git.rs` (read-only), `gitindex.rs` (stage; the only place `git` is started), `text3-tools/src/changes.rs`, `A/gitmarks.rs`, `A/shell/changes.rs` | `Repo::file_at`, `changes`, `staged_text`, `discard_edit`, `gitindex::{read, write}`, `gitmarks::stage` |
@@ -78,6 +82,7 @@ listed here updates this table (check a name with `grep -n "fn name" file`).
 | Print / PDF export | `text3-core/src/print.rs`, `A/print.rs`, `A/shell/print.rs`, `text3-platform/src/print.rs`, `print/{macos,win,gtk}.rs` | `paginate`, `Layout`, `PrintSource`, `export_chosen`; ADR 0005 |
 | Fonts, CJK | `A/fonts.rs`, `docs/FONTS.md` | `arrange`, `load_family`, `cjk_face`, `cjk_metrics`, `cjk_file` |
 | Spell check | `A/spell.rs`, `A/shell/spelling.rs`, `A/wordlist.rs` | `spell::word`, `Engine`, `Personal`, `match_language` |
+| Support window, store purchase (#1262) | `A/purchase.rs`, `A/shell/support_note.rs`, `text3-platform/src/store.rs`, `store/transaction.rs`, `store/macos.rs` (StoreKit), `store/addons.rs`, `store/windows.rs` (Windows.Services.Store) | `Purchase`, `open_support`, `connect_store`, `store::Store` |
 | Status bar | `A/shell/status_bar.rs`, `A/barwidgets.rs` | `status_bar`, `status_chip`, `status_panel`, `count_summary` |
 | Settings | `A/settings.rs`, `A/shell/settings_ui.rs`, `A/defaults.rs` | `Settings::load`, `save`, `encode`, `decode` |
 | Menus, keys, palette | `A/menu.rs`, `A/keymap.rs`, `A/palette.rs`, `A/toolbar.rs`, `A/toolbarview.rs` | `MenuAction`, `chord_to_egui`, `apply_import` |

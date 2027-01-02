@@ -632,6 +632,20 @@ support-done = Gotowe
 support-dont-show = Nie pokazuj ponownie
 settings-support-note = Pokazuj prośbę o wsparcie po aktualizacjach
 support-link-hint = Otwiera github.com w przeglądarce
+# The optional support purchase of the store builds. "Support" means backing
+# the project, not technical help; do not write "donate". $price is the
+# store's own price text, such as "4.99 €".
+app-support = Wesprzyj Text³…
+support-once = Zakup wspierający to jednorazowa płatność. Jest dobrowolny i niczego nie odblokowuje.
+support-buy = Wesprzyj kwotą { $price }
+support-loading = Pobieranie cen ze sklepu.
+support-unreachable = Nie można połączyć się ze sklepem.
+support-retry = Spróbuj ponownie
+support-disabled = Zakupy są wyłączone na tym urządzeniu.
+support-working = Oczekiwanie na sklep.
+support-pending = Oczekiwanie na zatwierdzenie.
+support-failed = Zakup nie doszedł do skutku.
+support-bought = Dziękujemy za wsparcie.
 tools-xml-validate = Sprawdź poprawność XML
 tools-yaml-validate = Sprawdź poprawność YAML
 tools-markup-valid = { $format } jest poprawny
@@ -1146,6 +1160,7 @@ vim-label-command = Wiersz poleceń
 vim-not-found = Nie znaleziono wzorca: { $pattern }
 vim-no-search = Brak poprzedniego wyszukiwania
 vim-not-a-command = To nie jest polecenie Text³: { $text }
+vim-press-esc = Nic nie zmieniono. Naciśnij Esc, aby kontynuować.
 
 # Extension packages, data only (#942). A package is a folder in the
 # extensions folder; “package” and “extension” mean that, not a software
