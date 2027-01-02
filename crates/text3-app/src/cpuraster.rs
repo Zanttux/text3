@@ -78,6 +78,16 @@ struct Band<'a> {
 /// Pixels to draw from which on more threads are worth starting.
 const SPLIT: u64 = 150_000;
 
+/// Pixels drawn to the end before the next ones: what is laid over them
+/// finds them in the processor's cache. Backgrounds lie on each other, and
+/// each pass over a whole large window waits for the memory.
+const STRIP: u32 = 1 << 16;
+
+/// Rows of a part `width` pixels wide to draw at a time.
+fn strip_rows(width: u32) -> u32 {
+    (STRIP / width.max(1)).max(8)
+}
+
 /// More threads than this gain little: memory is the limit.
 const MAX_THREADS: usize = 4;
 
@@ -195,25 +205,29 @@ impl Raster {
     ) {
         let end = band.first_row + (band.pixels.len() / band.width as usize) as u32;
         for r in rects {
-            let r = [r[0], r[1].max(band.first_row), r[2], r[3].min(end)];
-            for y in r[1]..r[3].max(r[1]) {
-                band.span(y, r[0], r[2]).fill(opaque(clear));
-            }
-            for (p, groups) in prims {
-                let c = clip_px(p.clip_rect, ppp, size);
-                let c = [
-                    c[0].max(r[0]),
-                    c[1].max(r[1]),
-                    c[2].min(r[2]),
-                    c[3].min(r[3]),
-                ];
-                if c[0] >= c[2] || c[1] >= c[3] {
-                    continue;
+            let (top, low) = (r[1].max(band.first_row), r[3].min(end));
+            let rows = strip_rows(r[2] - r[0]);
+            for top in (top..low).step_by(rows as usize) {
+                let r = [r[0], top, r[2], low.min(top + rows)];
+                for y in r[1]..r[3].max(r[1]) {
+                    band.span(y, r[0], r[2]).fill(opaque(clear));
                 }
-                if let Primitive::Mesh(m) = &p.primitive
-                    && let Some(t) = self.textures.get(&m.texture_id)
-                {
-                    mesh(&mut band, m, groups, t, ppp, c);
+                for (p, groups) in prims {
+                    let c = clip_px(p.clip_rect, ppp, size);
+                    let c = [
+                        c[0].max(r[0]),
+                        c[1].max(r[1]),
+                        c[2].min(r[2]),
+                        c[3].min(r[3]),
+                    ];
+                    if c[0] >= c[2] || c[1] >= c[3] {
+                        continue;
+                    }
+                    if let Primitive::Mesh(m) = &p.primitive
+                        && let Some(t) = self.textures.get(&m.texture_id)
+                    {
+                        mesh(&mut band, m, groups, t, ppp, c);
+                    }
                 }
             }
         }
@@ -999,57 +1013,105 @@ mod tests {
         assert!(draw(&white(), m).iter().all(|p| *p == 0));
     }
 
+    /// Large parts are drawn a few rows at a time: nothing is drawn twice or
+    /// left out where those meet, whatever lies across it.
+    #[test]
+    fn rows_drawn_at_a_time_meet_without_a_trace() {
+        let size = [2000u32, 150];
+        assert!(strip_rows(size[0]) * 2 < size[1]);
+        let clear = Color32::from_rgb(10, 20, 30);
+        let see_through = Color32::from_rgba_premultiplied(40, 20, 10, 90);
+        let mut m = Mesh::default();
+        m.add_colored_rect(
+            Rect::from_min_size(Pos2::ZERO, vec2(2000.0, 150.0)),
+            see_through,
+        );
+        let n = m.vertices.len() as u32;
+        m.colored_vertex(pos2(13.0, 2.0), Color32::RED);
+        m.colored_vertex(pos2(1990.0, 77.0), see_through);
+        m.colored_vertex(pos2(400.0, 149.0), Color32::BLUE);
+        m.add_triangle(n, n + 1, n + 2);
+        let prims = [ClippedPrimitive {
+            clip_rect: Rect::EVERYTHING,
+            primitive: Primitive::Mesh(m),
+        }];
+        let draw = |rects: &[PxRect]| {
+            let mut pixels = vec![0; (size[0] * size[1]) as usize];
+            let target = &mut Target {
+                size,
+                pixels: &mut pixels,
+            };
+            white().draw(target, &prims, 1.0, clear, rects);
+            pixels
+        };
+        // One row each: no two rows are ever drawn together.
+        let rows: Vec<PxRect> = (0..size[1]).map(|y| [0, y, size[0], y + 1]).collect();
+        let whole = draw(&[[0, 0, size[0], size[1]]]);
+        assert!(whole == draw(&rows));
+        // Parts that overlap: what lies over them is not laid twice, which
+        // would change a color by far more than the one step by which a
+        // shade may round when it is begun at another pixel.
+        let twice = draw(&[[0, 0, 1500, 150], [700, 0, 2000, 150]]);
+        for (a, b) in whole.iter().zip(&twice) {
+            let (a, b) = (a.to_be_bytes(), b.to_be_bytes());
+            assert!(a.iter().zip(&b).all(|(a, b)| a.abs_diff(*b) <= 1));
+        }
+    }
+
     /// What a window full of text costs:
     /// `cargo test --release -p text3-app --lib cpuraster::tests::cost -- --ignored --nocapture`
     #[test]
     #[ignore = "a measurement"]
     fn cost() {
-        let ctx = egui::Context::default();
-        let size = [1280u32, 900];
-        let input = || egui::RawInput {
-            screen_rect: Some(Rect::from_min_size(Pos2::ZERO, vec2(1280.0, 900.0))),
-            ..Default::default()
-        };
-        let mut raster = Raster::default();
-        let mut prims = Vec::new();
-        for _ in 0..2 {
-            let out = ctx.run_ui(input(), |ui| {
-                for i in 0..55 {
-                    ui.monospace(format!("{i:4} {}", "fn main() { let x = 1; } ".repeat(6)));
-                }
-            });
-            raster.set_textures(&out.textures_delta);
-            prims = ctx.tessellate(out.shapes, 1.0);
-        }
-        let mut pixels = vec![0; (size[0] * size[1]) as usize];
-        let mut draw = |r: PxRect| {
-            let t = std::time::Instant::now();
-            let target = &mut Target {
-                size,
-                pixels: &mut pixels,
+        for [w, h] in [[1280u32, 900], [3840, 2140]] {
+            println!("{w} x {h}");
+            let ctx = egui::Context::default();
+            let size = [w, h];
+            let input = || egui::RawInput {
+                screen_rect: Some(Rect::from_min_size(Pos2::ZERO, vec2(w as f32, h as f32))),
+                ..Default::default()
             };
-            raster.draw(target, &prims, 1.0, Color32::BLACK, &[r]);
-            t.elapsed().as_secs_f64() * 1e3
-        };
-        for (name, r) in [
-            ("whole window", [0, 0, 1280, 900]),
-            ("one line", [0, 320, 1280, 352]),
-            ("a corner", [704, 416, 768, 700]),
-        ] {
-            // One after another, and after a rest, as keys come: the
-            // processor is then slow and its caches are empty.
-            for (when, rest) in [("busy", 0), ("rested", 100)] {
-                let mut ms: Vec<f64> = (0..40)
-                    .map(|_| {
-                        std::thread::sleep(std::time::Duration::from_millis(rest));
-                        draw(r)
-                    })
-                    .collect();
-                ms.sort_by(f64::total_cmp);
-                println!(
-                    "{name}, {when}: median {:.2} ms, max {:.2} ms",
-                    ms[20], ms[39]
-                );
+            let mut raster = Raster::default();
+            let mut prims = Vec::new();
+            for _ in 0..2 {
+                let out = ctx.run_ui(input(), |ui| {
+                    for i in 0..h / 16 {
+                        ui.monospace(format!("{i:4} {}", "fn main() { let x = 1; } ".repeat(6)));
+                    }
+                });
+                raster.set_textures(&out.textures_delta);
+                prims = ctx.tessellate(out.shapes, 1.0);
+            }
+            let mut pixels = vec![0; (size[0] * size[1]) as usize];
+            let mut draw = |r: PxRect| {
+                let t = std::time::Instant::now();
+                let target = &mut Target {
+                    size,
+                    pixels: &mut pixels,
+                };
+                raster.draw(target, &prims, 1.0, Color32::BLACK, &[r]);
+                t.elapsed().as_secs_f64() * 1e3
+            };
+            for (name, r) in [
+                ("whole window", [0, 0, w, h]),
+                ("one line", [0, 320, 1280, 352]),
+                ("a corner", [704, 416, 768, 700]),
+            ] {
+                // One after another, and after a rest, as keys come: the
+                // processor is then slow and its caches are empty.
+                for (when, rest) in [("busy", 0), ("rested", 100)] {
+                    let mut ms: Vec<f64> = (0..40)
+                        .map(|_| {
+                            std::thread::sleep(std::time::Duration::from_millis(rest));
+                            draw(r)
+                        })
+                        .collect();
+                    ms.sort_by(f64::total_cmp);
+                    println!(
+                        "{name}, {when}: median {:.2} ms, max {:.2} ms",
+                        ms[20], ms[39]
+                    );
+                }
             }
         }
     }
