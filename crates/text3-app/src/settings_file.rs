@@ -352,7 +352,10 @@ impl Plan {
             for (path, bytes) in &self.files {
                 // Not told, so not replaced: it came since, or two of the
                 // names are one file here.
-                if !now.files.contains_key(path) && dir.join(path).symlink_metadata().is_ok() {
+                // A link to nothing holds nothing: it is written through.
+                if !now.files.contains_key(path)
+                    && !matches!(dir.join(path).try_exists(), Ok(false))
+                {
                     let e = io::ErrorKind::AlreadyExists;
                     return Err(io::Error::new(e, format!("{path}: {e}")));
                 }
@@ -376,7 +379,8 @@ impl Plan {
                 write(path, old_macros.as_deref().unwrap_or_default())
             }
             Some(old) => write(path, old),
-            None => std::fs::remove_file(dir.join(path)),
+            // The file made, not a link that led to it.
+            None => text3_io::resolve_target(&dir.join(path)).and_then(std::fs::remove_file),
         };
         done.retain(|path| back(path).is_err());
         let left = done.into_iter().map(str::to_owned).collect();
@@ -835,13 +839,33 @@ mod tests {
         std::fs::create_dir(d.join("themes")).unwrap();
         std::os::unix::fs::symlink("../elsewhere", d.join("themes/x.theme")).unwrap();
         let own = Settings::default();
-        let mut now = Bundle::collect(d, &own).unwrap();
-        // Told: the link's name is taken, so the import may write it.
-        now.files.insert("themes/x.theme".to_owned(), Vec::new());
+        let now = Bundle::collect(d, &own).unwrap();
         let plan = Plan::new(&bundle(&[("themes/x.theme", "new")]), &now, &own, d).unwrap();
         plan.apply(d, &now, &own).unwrap();
         assert!(d.join("themes/x.theme").is_symlink());
         assert_eq!(read(d, "elsewhere"), "new");
+    }
+
+    /// #1296: an import that fails takes back the file it made through a
+    /// link, and leaves the link.
+    #[cfg(unix)]
+    #[test]
+    fn a_failed_import_keeps_the_link_and_removes_what_it_made() {
+        let dir = tempfile::tempdir().unwrap();
+        let d = dir.path();
+        std::fs::create_dir(d.join("themes")).unwrap();
+        std::os::unix::fs::symlink("../elsewhere", d.join("themes/x.theme")).unwrap();
+        // Written after x, and cannot be: its folder is not there.
+        std::os::unix::fs::symlink("../none/y", d.join("themes/y.theme")).unwrap();
+        let own = Settings::default();
+        let now = Bundle::collect(d, &own).unwrap();
+        let new = bundle(&[("themes/x.theme", "new"), ("themes/y.theme", "new")]);
+        let plan = Plan::new(&new, &now, &own, d).unwrap();
+        let error = plan.apply(d, &now, &own).unwrap_err();
+        assert_eq!(error.reason.kind(), io::ErrorKind::NotFound);
+        assert!(error.left.is_empty(), "{:?}", error.left);
+        assert!(d.join("themes/x.theme").is_symlink());
+        assert!(!d.join("elsewhere").exists());
     }
 
     /// What cannot be read whole is not left out in silence.

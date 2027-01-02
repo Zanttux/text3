@@ -517,14 +517,14 @@ impl Shell {
     }
 
     /// Why a PDF may not be written to `target`: it is a document open in
-    /// a tab, it is read-only (as Save refuses it), or it is a folder or a
-    /// link that leads to no file, which the swap must never replace
-    /// (#1296).
+    /// a tab, it is read-only (as Save refuses it), or it is a folder, a
+    /// pipe or other special file, or a link that loops, which the swap must
+    /// never replace (#1296).
     fn check_target(&self, target: &std::path::Path) -> Result<(), &'static str> {
         let Ok(real) = text3_io::resolve_target(target) else {
             return Err("pdf-reason-other");
         };
-        if real.is_dir() {
+        if std::fs::metadata(&real).is_ok_and(|m| !m.is_file()) {
             return Err("pdf-reason-other");
         }
         let same = |p: &std::path::Path| {
@@ -1642,6 +1642,25 @@ mod tests {
         }
         assert_eq!(std::fs::read(folder.join("kept")).unwrap(), b"old");
         assert_eq!(std::fs::read_dir(d.path()).unwrap().count(), 3);
+    }
+
+    /// #1296: a pipe takes no PDF, through a link or not, as Save refuses it.
+    #[cfg(unix)]
+    #[test]
+    fn export_refuses_a_pipe() {
+        let d = tempfile::tempdir().unwrap();
+        let pipe = d.path().join("pipe.pdf");
+        let made = std::process::Command::new("mkfifo").arg(&pipe).status();
+        assert!(made.is_ok_and(|s| s.success()), "mkfifo");
+        let link = d.path().join("link.pdf");
+        std::os::unix::fs::symlink("pipe.pdf", &link).unwrap();
+        let mut s = shell(upgraded());
+        for chosen in [link, pipe] {
+            let plan = s.plan_export(chosen.clone(), false, PrintOptions::default());
+            assert!(plan.is_none(), "{}", chosen.display());
+            assert!(s.status.clone().unwrap().1);
+        }
+        assert_eq!(std::fs::read_dir(d.path()).unwrap().count(), 2);
     }
 
     /// #1296: through a dangling link the PDF is made where the link leads.

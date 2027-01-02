@@ -616,7 +616,8 @@ pub fn save_replacing(
 /// one that its folder hands on anyway. Where only the
 /// file itself may be written, as in the Mac App Store's sandbox (#1246), it
 /// is written as [`save_replacing`] would, also for `backups`. Through a
-/// link, as [`write_linked`] does (#1296).
+/// link, as [`write_linked`] does (#1296); what is not a regular file is
+/// refused.
 ///
 /// # Errors
 ///
@@ -1395,14 +1396,17 @@ pub fn write_atomic(
     )
 }
 
-/// [`write_atomic`] for a path the user may have made a link: as a save
-/// does, the file it leads to is written, and made where there is none, and
-/// the link stays (#1296).
+/// [`write_atomic`] for a path the user may have made a link: the file it
+/// leads to is written, and made where there is none, and the link stays, as
+/// with a save (#1296). The target is replaced as [`write_atomic`] replaces a
+/// file, so unlike a save its other hard links keep the old contents, and its
+/// extended attributes and access control list are not kept.
 ///
 /// # Errors
 ///
-/// As [`write_atomic`]. Also when the link loops, or leads to a read-only
-/// file ([`io::ErrorKind::PermissionDenied`]). Nothing is changed then.
+/// As [`write_atomic`]. Also when the link loops, leads to a read-only
+/// file ([`io::ErrorKind::PermissionDenied`]), or when what is there is not
+/// a regular file. Nothing is changed then.
 pub fn write_linked(
     path: &Path,
     bytes: &[u8],
@@ -1411,15 +1415,24 @@ pub fn write_linked(
     write_atomic(&linked_target(path)?, bytes, permissions)
 }
 
-/// The file to write for `path`: itself, or what the link there leads to,
-/// which must not be read-only, as a save refuses it.
+/// The file to write for `path`: itself, or what the link there leads to.
+/// As a save refuses them: nothing but a regular file is replaced (#1080),
+/// and a link must not lead to a read-only one.
 fn linked_target(path: &Path) -> io::Result<PathBuf> {
     let target = resolve_symlink(path)?;
-    if target != path && fs::metadata(&target).is_ok_and(|m| m.permissions().readonly()) {
-        let reason = "the file is read-only";
-        return Err(io::Error::new(io::ErrorKind::PermissionDenied, reason));
+    let Ok(meta) = fs::metadata(&target) else {
+        return Ok(target);
+    };
+    // Bare kinds: the text is shown inside a localized message.
+    if meta.is_dir() {
+        Err(io::ErrorKind::IsADirectory.into())
+    } else if !meta.is_file() {
+        Err(io::ErrorKind::InvalidInput.into())
+    } else if target != path && meta.permissions().readonly() {
+        Err(io::ErrorKind::PermissionDenied.into())
+    } else {
+        Ok(target)
     }
-    Ok(target)
 }
 
 /// What `new`, which takes the place of `old`, is done with before it gets
@@ -2182,6 +2195,43 @@ mod tests {
                 "{what}"
             );
         }
+    }
+
+    /// #1296: what is not a regular file is refused, as a save refuses it
+    /// (#1080), through a link or not.
+    #[cfg(unix)]
+    #[test]
+    fn a_pipe_is_never_replaced() {
+        use std::os::unix::fs::FileTypeExt;
+        for (what, write) in LINKED {
+            let d = tempfile::tempdir().unwrap();
+            let pipe = d.path().join("pipe");
+            let made = std::process::Command::new("mkfifo").arg(&pipe).status();
+            assert!(made.is_ok_and(|s| s.success()), "mkfifo");
+            let chosen = link(d.path(), "link.zip", "pipe");
+            for path in [&chosen, &pipe] {
+                let e = write(path, b"new").expect_err(what);
+                assert!(e.get_ref().is_none(), "{what}: the system's words: {e}");
+                let kind = fs::symlink_metadata(&pipe).unwrap().file_type();
+                assert!(kind.is_fifo(), "{what}");
+            }
+            assert_eq!(leads_to(&chosen), "pipe", "{what}");
+            assert_eq!(names(d.path()), ["link.zip", "pipe"], "{what}");
+        }
+    }
+
+    /// #1296: the refusal of a read-only file carries no words of ours: it
+    /// is shown inside a localized message.
+    #[cfg(unix)]
+    #[test]
+    fn a_read_only_target_is_refused_in_the_systems_words() {
+        let d = tempfile::tempdir().unwrap();
+        fs::write(d.path().join("real.zip"), b"old").unwrap();
+        set_mode(&d.path().join("real.zip"), 0o400);
+        let chosen = link(d.path(), "link.zip", "real.zip");
+        let e = export(&chosen, b"new", None).unwrap_err();
+        assert_eq!(e.kind(), io::ErrorKind::PermissionDenied);
+        assert!(e.get_ref().is_none(), "{e}");
     }
 
     /// #1296: with a backup folder, an export through a link into a folder
