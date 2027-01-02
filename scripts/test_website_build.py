@@ -176,6 +176,46 @@ class NoOtherSites(unittest.TestCase):
                     self.assertIn(url, workflow)
 
 
+class SearchEngines(unittest.TestCase):
+    """#1320: every page is published, listed and names its own address."""
+
+    def setUp(self):
+        here = os.path.dirname(_PATH)
+        self.files = {}
+        for name in ["sitemap.xml", "robots.txt"] + [p["file"] for p in build.compare.PAGES]:
+            with open(os.path.join(here, name), encoding="utf-8") as f:
+                self.files[name] = f.read()
+        with open(os.path.join(here, "..", ".github", "workflows", "pages.yml"), encoding="utf-8") as f:
+            self.workflow = f.read()
+
+    def test_every_page_is_in_the_sitemap(self):
+        pages = ["index.html", "themes.html", "extensions.html"] + [p["file"] for p in build.compare.PAGES]
+        self.assertEqual(self.files["sitemap.xml"], build.sitemap(pages))
+        self.assertEqual(self.files["robots.txt"], build.ROBOTS)
+        self.assertIn("Sitemap: https://text3.app/sitemap.xml", build.ROBOTS)
+        for name in [*pages, "sitemap.xml", "robots.txt"]:
+            self.assertIn("website/" + name, self.workflow)
+
+    def test_committed_comparisons_are_build_output(self):
+        sb = build.load_scoreboard()
+        for p in build.compare.PAGES:
+            html = build.compare_page(build.T["en"], p, sb)
+            self.assertEqual(self.files[p["file"]], html, "run website/build.py and commit")
+            self.assertIn(f'<link rel="canonical" href="https://text3.app/{p["file"]}">', html)
+            self.assertIn(f'href="{p["file"]}"', build.page(build.T["en"], "v1.2.3", sb))
+
+    def test_comparison_shows_every_test_also_those_lost(self):
+        sb = build.load_scoreboard()
+        for p in build.compare.PAGES:
+            system = next(s for s in sb["systems"] if s["name"] == p["system"])
+            table = build.compare.measured(p, sb)
+            self.assertEqual(table.count('<th scope="row">'), len(sb["rows"]))
+            for row in sb["rows"]:
+                for name in ("Text³", p["name"]):
+                    value = system["cells"][row]["all"][name].replace(" ", "&nbsp;")
+                    self.assertIn(f"<td>{value}</td>", table)
+
+
 class StickyMenu(unittest.TestCase):
     """The menu stays at the top while the page scrolls (#1188)."""
 

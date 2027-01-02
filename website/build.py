@@ -18,7 +18,8 @@ import urllib.request
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 sys.path.insert(0, HERE)
-import extensions  # noqa: E402 - beside this file
+import compare  # noqa: E402 - beside this file
+import extensions  # noqa: E402
 import gallery  # noqa: E402
 
 REPO = "https://github.com/Zanttux/text3"
@@ -193,8 +194,8 @@ def resolve_release():
 T = {
     "en": {
         "lang": "en", "root": "",
-        "title": "Text³ — open-source text editor",
-        "desc": "Text³ is a free, open-source text editor for text, code, Markdown and data. It runs natively and works offline.",
+        "title": "Text³ — open-source text editor for Windows, macOS and Linux",
+        "desc": "Text³ (text3) is a free, open-source text editor for text, code, Markdown, data and large files on Windows, macOS and Linux. It runs natively and works offline.",
         "nav": ["Speed", "Features", "Download", "About"],
         "product": "Text³",
         "skip": "Skip to content",
@@ -203,6 +204,7 @@ T = {
         "themes_desc": "Colour themes for the Text³ text editor, free to download.",
         "extensions": "Extensions",
         "extensions_desc": "Extensions for the Text³ text editor: syntax languages, themes and recipes, free to download.",
+        "compare": "Compared with {name}",
         "privacy_file": "PRIVACY.md", "sponsor": "Sponsor",
         "featured": "Featured on ProductsBoost",
         "eyebrow": "Free and open source · Windows, macOS, Linux · {version} pre-alpha",
@@ -235,7 +237,7 @@ T = {
             ("Find and replace", "Search with regular expressions in one file or across a folder, with a preview before Replace All."),
             ("Markdown", "Side-by-side preview, tables, task lists, local images and an outline. No document scripts or network loads."),
             ("Data and logs", "JSON and YAML trees with validation, a CSV grid, file comparison and a log viewer for files of any size."),
-            ("Languages", "Syntax highlighting for 39 languages, including embedded code. Interface translations in 26 languages."),
+            ("Languages", "Syntax highlighting for 40 languages, including embedded code. Interface translations in 26 languages."),
             ("Comfort", "Light, dark, high-contrast and terminal themes, your own font, session restore and portable mode."),
         ],
         "phil_h": "Philosophy",
@@ -557,10 +559,11 @@ def head(t, title, desc, url, nav):
 
 def footer(t):
     r = t["root"]
+    compared = " ".join(f'<a href="{p["file"]}">{e(t["compare"].format(name=p["name"]))}</a>' for p in compare.PAGES)
     return f"""<footer><div class="wrap">
   <picture><source media="(prefers-color-scheme: dark)" srcset="{r}text3-lockup-dark.svg"><img class="lockup" src="{r}text3-lockup.svg" alt="{e(t['product'])}" width="201" height="60" loading="lazy"></picture>
   <p>{e(t['footer'])}</p>
-  <p class="links"><a href="{REPO}">{e(t['github'])}</a> <a href="{THEMES_PAGE}">{e(t['themes'])}</a> <a href="{EXTENSIONS_PAGE}">{e(t['extensions'])}</a> <a href="{REPO}/wiki">{e(t['wiki'])}</a> <a href="{REPO}/blob/main/PRIVACY.md">{e(t['privacy_file'])}</a> <a href="https://github.com/sponsors/Zanttux">{e(t['sponsor'])}</a> <a href="https://productsboost.com/p/text3">{e(t['featured'])}</a></p>
+  <p class="links"><a href="{REPO}">{e(t['github'])}</a> <a href="{THEMES_PAGE}">{e(t['themes'])}</a> <a href="{EXTENSIONS_PAGE}">{e(t['extensions'])}</a> <a href="{REPO}/wiki">{e(t['wiki'])}</a> {compared} <a href="{REPO}/blob/main/PRIVACY.md">{e(t['privacy_file'])}</a> <a href="https://github.com/sponsors/Zanttux">{e(t['sponsor'])}</a> <a href="https://productsboost.com/p/text3">{e(t['featured'])}</a></p>
 </div></footer>
 </body>
 </html>
@@ -609,6 +612,25 @@ def extensions_page(t, packages, sizes, tag):
 {extensions.content(packages, sizes, REPO, release_key(tag))}
 </main>
 {footer(t)}"""
+
+
+def compare_page(t, p, sb):
+    """Text³ beside one other editor (#1309)."""
+    top = head(t, p["title"], p["desc"], SITE + p["file"], nav_links(t, "./"))
+    return f"""{top}
+<main id="content">
+{compare.content(p, sb, REPO)}
+</main>
+{footer(t)}"""
+
+
+def sitemap(pages):
+    """The pages for search engines (#1320); the front page by its address."""
+    urls = "".join(f"<url><loc>{SITE}{'' if p == 'index.html' else p}</loc></url>\n" for p in pages)
+    return f'<?xml version="1.0" encoding="UTF-8"?>\n<urlset xmlns="http://www.sitemaps.org/schemas/sitemap/0.9">\n{urls}</urlset>\n'
+
+
+ROBOTS = f"User-agent: *\nAllow: /\n\nSitemap: {SITE}sitemap.xml\n"
 
 
 def page(t, tag, sb=None, direct=True):
@@ -729,9 +751,12 @@ def main():
     add_likes(themes)
     packages = usable_extensions()
     sizes = extensions.pack(packages, os.path.join(HERE, "extensions"))
-    for out, text in (("index.html", page(T["en"], tag, direct=direct)),
-                      (THEMES_PAGE, themes_page(T["en"], themes)),
-                      (EXTENSIONS_PAGE, extensions_page(T["en"], packages, sizes, tag))):
+    sb = load_scoreboard()
+    pages = [("index.html", page(T["en"], tag, sb, direct=direct)),
+             (THEMES_PAGE, themes_page(T["en"], themes)),
+             (EXTENSIONS_PAGE, extensions_page(T["en"], packages, sizes, tag))]
+    pages += [(p["file"], compare_page(T["en"], p, sb)) for p in compare.PAGES]
+    for out, text in (*pages, ("sitemap.xml", sitemap([name for name, _ in pages])), ("robots.txt", ROBOTS)):
         path = os.path.join(HERE, out)
         with open(path, "w", encoding="utf-8") as f:
             f.write(text)

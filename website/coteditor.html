@@ -1,0 +1,51 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Text³ and CotEditor compared: speed, memory and features</title>
+<meta name="description" content="Text³ and CotEditor measured on the same Mac, what each does, and where CotEditor is the better choice. Text³ also runs on Windows and Linux.">
+<meta name="color-scheme" content="light dark">
+<link rel="canonical" href="https://text3.app/coteditor.html">
+<meta property="og:type" content="website">
+<meta property="og:title" content="Text³">
+<meta property="og:description" content="Text³ and CotEditor measured on the same Mac, what each does, and where CotEditor is the better choice. Text³ also runs on Windows and Linux.">
+<meta property="og:url" content="https://text3.app/coteditor.html">
+<meta property="og:image" content="https://text3.app/social-preview.png">
+<meta name="twitter:card" content="summary_large_image">
+<link rel="icon" href="favicon.ico" sizes="32x32">
+<link rel="icon" href="favicon.svg" type="image/svg+xml">
+<link rel="apple-touch-icon" href="apple-touch-icon.png">
+<link rel="manifest" href="manifest.webmanifest">
+<link rel="stylesheet" href="style.css">
+</head>
+<body>
+<a class="skip" href="#content">Skip to content</a>
+<header class="top">
+  <a class="brand" href="./"><img src="favicon.svg" alt="" width="28" height="28">Text³</a>
+  <nav aria-label="Main navigation"><a href="./#speed">Speed</a><a href="./#features">Features</a><a href="./#download">Download</a><a href="themes.html">Themes</a><a href="extensions.html">Extensions</a><a href="./#about">About</a><a href="https://github.com/Zanttux/text3/wiki">Wiki</a><a class="nav-gh" href="https://github.com/Zanttux/text3">GitHub</a></nav>
+  <a class="gh" href="https://github.com/Zanttux/text3">GitHub</a>
+</header>
+<main id="content">
+<div class="wrap page">
+<div class="page-top"><h1>Text³ and CotEditor</h1><a href="./#download">Download Text³</a></div>
+<p class="intro">Both are free, open-source editors. CotEditor is made for the Mac alone; Text³ runs on macOS, Windows and Linux.</p>
+<div class="pair">
+<section><h2>Choose <a href="https://coteditor.com/">CotEditor</a> if</h2><ul class="steps"><li>You write scripts for your editor. CotEditor runs them in several languages; Text³ runs none.</li><li>You write vertical Japanese or Chinese text.</li><li>You want a finished program made with Apple&#x27;s own controls. Text³ is a pre-alpha: expect changes and some faults.</li></ul></section>
+<section><h2>Choose Text³ if</h2><ul class="steps"><li>You also work on Windows or Linux, or your Mac has a macOS older than 26.</li><li>You want a Markdown preview, JSON, XML and YAML trees, a CSV grid and file comparison beside the text.</li><li>You record macros, or open large logs with a filter and follow mode.</li></ul></section>
+</div>
+<section class="sec"><h2>Measured on the same computer</h2>
+<div class="scroll" tabindex="0" role="region" aria-label="Measured"><table class="score two"><caption>macOS, Apple M5 MacBook, 2026-12-31. Medians; lower is better.</caption><thead><tr><td></td><th scope="col">Text³<span class="sub">0.2.7</span></th><th scope="col">CotEditor<span class="sub">7.2.1</span></th></tr></thead><tbody><tr><th scope="row">Start-up</th><td>296&nbsp;ms</td><td>450&nbsp;ms</td></tr><tr><th scope="row">Memory, small file</th><td>107&nbsp;MiB</td><td>149&nbsp;MiB</td></tr><tr><th scope="row">Open a 10 MB file</th><td>282&nbsp;ms</td><td>648&nbsp;ms</td></tr><tr><th scope="row">Open a 100 MB file</th><td>350&nbsp;ms</td><td>1.6&nbsp;s</td></tr><tr><th scope="row">Memory, 100 MB file</th><td>261&nbsp;MiB</td><td>511&nbsp;MiB</td></tr><tr><th scope="row">Typing latency</th><td>12.1&nbsp;ms</td><td>28.8&nbsp;ms</td></tr><tr><th scope="row">Typing, 10 MB file</th><td>12.2&nbsp;ms</td><td>50.2&nbsp;ms</td></tr><tr><th scope="row">Page Down, 10 MB file</th><td>15.5&nbsp;ms</td><td>31.4&nbsp;ms</td></tr></tbody></table></div>
+<p><a href="https://github.com/Zanttux/text3/blob/main/docs/PERFORMANCE.md">Method, machine, versions and all numbers</a></p></section>
+<section class="sec"><h2>What each is</h2>
+<div class="scroll" tabindex="0" role="region" aria-label="What each is"><table class="score two"><caption>CotEditor&#x27;s own pages, read on 2 January 2027; each link is the source.</caption><thead><tr><td></td><th scope="col">Text³</th><th scope="col">CotEditor</th></tr></thead><tbody><tr><th scope="row">Systems</th><td>macOS 11 or later, Windows 10 and 11, Linux</td><td><a href="https://github.com/coteditor/CotEditor">macOS 26 or later</a></td></tr><tr><th scope="row">Price</th><td>Free, every feature</td><td><a href="https://coteditor.com/">Free</a></td></tr><tr><th scope="row">Licence</th><td>MPL 2.0</td><td><a href="https://github.com/coteditor/CotEditor">Apache 2.0</a></td></tr><tr><th scope="row">Languages highlighted</th><td>40</td><td><a href="https://coteditor.com/">More than 60</a></td></tr><tr><th scope="row">Extensions</th><td>Language, theme and recipe packages; none that run code</td><td><a href="https://coteditor.com/">Your own scripts, in AppleScript, Python, shell and others</a></td></tr><tr><th scope="row">Vertical text</th><td>No</td><td><a href="https://coteditor.com/">Yes</a></td></tr></tbody></table></div>
+<p>Something wrong here? <a href="https://github.com/Zanttux/text3/issues">Tell us</a> and we will correct it. CotEditor is a separate project that has nothing to do with Text³.</p></section>
+</div>
+</main>
+<footer><div class="wrap">
+  <picture><source media="(prefers-color-scheme: dark)" srcset="text3-lockup-dark.svg"><img class="lockup" src="text3-lockup.svg" alt="Text³" width="201" height="60" loading="lazy"></picture>
+  <p>Text³ is free software under the Mozilla Public License 2.0.</p>
+  <p class="links"><a href="https://github.com/Zanttux/text3">GitHub</a> <a href="themes.html">Themes</a> <a href="extensions.html">Extensions</a> <a href="https://github.com/Zanttux/text3/wiki">Wiki</a> <a href="notepad-plus-plus.html">Compared with Notepad++</a> <a href="coteditor.html">Compared with CotEditor</a> <a href="https://github.com/Zanttux/text3/blob/main/PRIVACY.md">PRIVACY.md</a> <a href="https://github.com/sponsors/Zanttux">Sponsor</a> <a href="https://productsboost.com/p/text3">Featured on ProductsBoost</a></p>
+</div></footer>
+</body>
+</html>

@@ -126,6 +126,8 @@ details[open] summary::before { content: "−"; }
 summary::-webkit-details-marker { display: none; }
 .scroll { overflow-x: auto; padding-bottom: var(--s4); }
 table.score { border-collapse: collapse; width: 100%; min-width: 44rem; font-size: .875rem; }
+/* The comparison pages: three columns that fit a phone (#1309). */
+table.two { min-width: 0; table-layout: fixed; }
 .score caption { text-align: left; color: var(--mute); padding-block: var(--s2); }
 .score th, .score td { text-align: left; vertical-align: top; padding: var(--s3) var(--s3) var(--s3) 0; border-top: 1px solid var(--line); }
 .score th { font-weight: 600; }
