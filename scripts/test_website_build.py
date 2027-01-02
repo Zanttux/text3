@@ -216,6 +216,17 @@ class SearchEngines(unittest.TestCase):
                     self.assertIn(f"<td>{value}</td>", table)
 
 
+class Ahead(unittest.TestCase):
+    def test_tests_the_other_editor_won_lead_the_page(self):
+        sb = {"rows": ["Start-up", "Typing latency", "Memory"], "systems": [{"name": "Windows", "cells": {
+            "Start-up": {"all": {"Text³": "900 ms", "Notepad++": "1.1 s"}},
+            "Typing latency": {"all": {"Text³": "15.4 ms", "Notepad++": "15.0 ms"}},
+            "Memory": {"all": {"Text³": "92 MiB"}}}}]}
+        self.assertEqual(
+            build.compare.ahead(build.compare.PAGES[0], sb, build.num),
+            ["These matter most to you, where it was ahead: typing latency (15.0 ms against 15.4 ms)."])
+
+
 class StickyMenu(unittest.TestCase):
     """The menu stays at the top while the page scrolls (#1188)."""
 

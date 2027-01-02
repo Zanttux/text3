@@ -537,7 +537,7 @@ def head(t, title, desc, url, nav):
 <meta name="color-scheme" content="light dark">
 <link rel="canonical" href="{url}">
 <meta property="og:type" content="website">
-<meta property="og:title" content="{e(t['product'])}">
+<meta property="og:title" content="{e(title)}">
 <meta property="og:description" content="{e(desc)}">
 <meta property="og:url" content="{url}">
 <meta property="og:image" content="{SITE}social-preview.png">
@@ -619,7 +619,7 @@ def compare_page(t, p, sb):
     top = head(t, p["title"], p["desc"], SITE + p["file"], nav_links(t, "./"))
     return f"""{top}
 <main id="content">
-{compare.content(p, sb, REPO)}
+{compare.content(p, sb, REPO, num)}
 </main>
 {footer(t)}"""
 

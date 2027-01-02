@@ -77,10 +77,27 @@ def scroll(label, caption, head, body):
             f"<caption>{caption}</caption><thead><tr><td></td>{head}</tr></thead><tbody>{body}</tbody></table></div>")
 
 
+def on(page, sb):
+    """The results on the system both run on."""
+    return next(s for s in sb["systems"] if s["name"] == page["system"])
+
+
+def ahead(page, sb, num):
+    """The tests the other editor won, for the head of the page: taken from
+    the results, so that they are neither left out nor out of date. `num`
+    turns a shown value into a number."""
+    won = []
+    for row in sb["rows"]:
+        values = on(page, sb)["cells"].get(row, {}).get("all", {})
+        ours, other = values.get("Text³"), values.get(page["name"])
+        if ours and other and num(other) < num(ours):
+            won.append(f"{row[0].lower()}{row[1:]} ({other} against {ours})")
+    return [f"These matter most to you, where it was ahead: {'; '.join(won)}."] if won else []
+
+
 def measured(page, sb):
-    """The results on the system both run on; a test without a figure for
-    the other editor says so."""
-    system = next(s for s in sb["systems"] if s["name"] == page["system"])
+    """Every test; one without a figure for the other editor says so."""
+    system = on(page, sb)
     rows = []
     for row in sb["rows"]:
         values = system["cells"].get(row, {}).get("all", {})
@@ -90,7 +107,7 @@ def measured(page, sb):
         rows.append(f'<tr><th scope="row">{e(row)}</th>{cells}</tr>')
     names = "".join(f'<th scope="col">{e(n)}<span class="sub">{e(system["versions"][n])}</span></th>'
                     for n in ("Text³", page["name"]))
-    return scroll("Measured", e(f"{system['name']}, {system['machine']}, {system['date']}. Medians; lower is better."),
+    return scroll("Measured", e(f"{system['name']} computer with {system['machine']}, {system['date']}. Medians; lower is better."),
                   names, "".join(rows))
 
 
@@ -105,13 +122,13 @@ def points(items):
     return '<ul class="steps">' + "".join(f"<li>{e(i)}</li>" for i in items) + "</ul>"
 
 
-def content(page, sb, repo):
+def content(page, sb, repo, num):
     name = e(page["name"])
     return f"""<div class="wrap page">
 <div class="page-top"><h1>Text³ and {name}</h1><a href="./#download">Download Text³</a></div>
 <p class="intro">{e(page['lead'])}</p>
 <div class="pair">
-<section><h2>Choose <a href="{page['site']}">{name}</a> if</h2>{points(page['other'])}</section>
+<section><h2>Choose <a href="{page['site']}">{name}</a> if</h2>{points([*ahead(page, sb, num), *page['other']])}</section>
 <section><h2>Choose Text³ if</h2>{points(page['ours'])}</section>
 </div>
 <section class="sec"><h2>Measured on the same computer</h2>
