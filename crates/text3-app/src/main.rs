@@ -385,6 +385,9 @@ fn main() -> eframe::Result {
         None => Some(|| cpu_painter(false)),
         _ => None,
     });
+    // An X server that ends keeps the unsaved texts (#1305).
+    #[cfg(all(unix, not(target_vendor = "apple"), not(target_os = "android")))]
+    text3_app::xlost::install();
     let result = eframe::run_native(
         "Text³",
         options,
@@ -488,6 +491,11 @@ fn main() -> eframe::Result {
             Ok(shell::end_session::app(shell))
         }),
     );
+    // Not a reason to try another renderer.
+    #[cfg(all(unix, not(target_vendor = "apple"), not(target_os = "android")))]
+    if result.is_err() {
+        text3_app::xlost::end_if_lost();
+    }
     #[cfg(not(target_os = "macos"))]
     if let Err(e) = &result
         && glow_fallback(gl_failed(e), text3_app::migrate::var("RENDERER").as_deref())

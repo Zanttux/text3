@@ -297,6 +297,15 @@ impl RecoveryStore {
         self.remove_legacy(id)
     }
 
+    /// Remove this instance's owner file although the process is still
+    /// running, just before it ends without unwinding (no [`OwnerLock`] is
+    /// dropped then): others restore its snapshots at once.
+    pub fn release_owner(&self) {
+        if let Some(id) = &self.owner {
+            let _ = fs::remove_file(self.dir.join(format!("{id}.{OWNER_EXTENSION}")));
+        }
+    }
+
     /// Remove a snapshot. Missing snapshots are not an error.
     ///
     /// # Errors

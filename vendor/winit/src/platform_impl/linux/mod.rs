@@ -113,6 +113,39 @@ impl Default for PlatformSpecificWindowAttributes {
 pub(crate) static X11_BACKEND: Lazy<Mutex<Result<Arc<XConnection>, XNotSupported>>> =
     Lazy::new(|| Mutex::new(XConnection::new(Some(x_error_callback)).map(Arc::new)));
 
+// Text³ patch (#1305): the application hears of a lost X server.
+#[cfg(x11_platform)]
+pub(crate) static X11_LOST_HOOK: std::sync::OnceLock<fn()> = std::sync::OnceLock::new();
+
+/// The connection the event loop uses, once it does.
+#[cfg(x11_platform)]
+static X11_IN_USE: std::sync::OnceLock<Arc<XConnection>> = std::sync::OnceLock::new();
+
+/// Xlib's handler for a dead connection. Xlib ends the process if this
+/// returns.
+#[cfg(x11_platform)]
+pub(crate) unsafe extern "C" fn x_io_error_callback(_: *mut x11::ffi::Display) -> c_int {
+    if let Some(hook) = X11_LOST_HOOK.get() {
+        hook();
+    }
+    0
+}
+
+/// Text³ patch (#1305): whether the event loop's X connection is broken. A
+/// round trip through XCB, which, unlike Xlib, reports it as an error.
+#[cfg(x11_platform)]
+pub(crate) fn x11_connection_lost() -> bool {
+    use x11rb::protocol::xproto::ConnectionExt as _;
+    X11_IN_USE.get().is_some_and(|xconn| {
+        match xconn.xcb_connection().get_input_focus() {
+            Ok(cookie) => {
+                matches!(cookie.reply(), Err(x11rb::errors::ReplyError::ConnectionError(_)))
+            },
+            Err(_) => true,
+        }
+    })
+}
+
 #[derive(Debug, Clone)]
 pub enum OsError {
     Misc(&'static str),
@@ -789,6 +822,7 @@ impl<T: 'static> EventLoop<T> {
             },
         };
 
+        let _ = X11_IN_USE.set(xconn.clone()); // Text³ patch (#1305).
         Ok(EventLoop::X(x11::EventLoop::new(xconn)))
     }
 

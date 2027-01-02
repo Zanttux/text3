@@ -71,6 +71,10 @@ windows itself under X11, without OpenGL:
   new `glow_integration.rs`.
 - `src/native/run.rs`, `mod.rs`, `src/lib.rs`: the choice between the two.
 
+A fourth, marked `Text³ patch (#1305)`, is two lines in `src/soft.rs`: it
+re-exports winit's `set_connection_lost_hook` and `connection_lost` (see
+winit below), as Text³ does not depend on winit itself.
+
 Moving to a new eframe: copy the new crates.io source over
 `vendor/eframe/` in one commit, then re-apply the marked changes (the
 diff above) in the next; `cargo test -p text3-app damage` and the
@@ -108,6 +112,16 @@ forgets them on every `ConfigureNotify`, `ReparentNotify`, `MapNotify`,
 `UnmapNotify` and `PropertyNotify` of that window. egui asks for them several
 times a frame; each question waited for the server, about ten times for a
 typed key. Offer it upstream; drop it when winit or egui-winit keeps them.
+
+Three X11 files carry `Text³ patch (#1305)`, so that an X server that
+ends does not take unsaved text with it: `src/platform_impl/linux/mod.rs`
+keeps the application's hook, Xlib's I/O error handler that calls it and
+the question whether the connection is broken (a round trip over XCB);
+`x11/xdisplay.rs` installs the handler when a hook is set, and
+`src/platform/x11.rs` makes both public (`set_connection_lost_hook`,
+`connection_lost`). Without a hook nothing changes. winit's `expect`s on a
+dead connection stay: the application's panic hook asks
+`connection_lost` before anything is printed.
 
 This retains the already-locked version and dependency graph; the vendored
 source occupies about 3 MiB on disk. It adds no dependency or runtime work.

@@ -9,9 +9,13 @@
 //! Hot exit ([`Recovery::write_now`]) writes the current text through the
 //! same thread and waits for the result, so it lands after any checkpoint
 //! still queued and the caller knows whether it reached disk.
+//!
+//! Text not yet queued is held beside the writer, so [`keep_all`] can write
+//! it when the process has to end without the app's exit work (#1305).
 
 use std::path::Path;
 use std::sync::mpsc::{Receiver, Sender, channel};
+use std::sync::{Arc, Mutex, MutexGuard, PoisonError, Weak};
 use std::thread;
 use std::time::{Duration, Instant};
 
@@ -31,12 +35,16 @@ enum Job {
     WriteNow(String, PendingSnapshot, Sender<std::io::Result<()>>),
     Remove(String),
     Flush(Sender<()>),
+    /// The process ends: remove the owner file, so the next start restores
+    /// the snapshots at once.
+    Release(Sender<()>),
     /// Tests: hold the writer until the sender is dropped or sends (not
     /// in release builds).
     #[cfg(any(test, debug_assertions))]
     Stall(Receiver<()>),
 }
 
+#[derive(Debug)]
 struct PendingSnapshot {
     path: Option<std::path::PathBuf>,
     encoding: text3_io::TextEncoding,
@@ -62,6 +70,82 @@ impl PendingSnapshot {
             base: self.base.clone(),
         }
     }
+}
+
+/// The part of a [`Recovery`] that [`keep_all`] reaches.
+#[derive(Debug)]
+struct Live {
+    jobs: Sender<Job>,
+    /// The id and text of unsaved changes no write has been queued for.
+    held: Mutex<Option<(String, PendingSnapshot)>>,
+}
+
+impl Live {
+    fn held(&self) -> MutexGuard<'_, Option<(String, PendingSnapshot)>> {
+        self.held.lock().unwrap_or_else(PoisonError::into_inner)
+    }
+}
+
+/// Every [`Recovery`] of this process.
+static LIVE: Mutex<Vec<Weak<Live>>> = Mutex::new(Vec::new());
+
+/// Write every unsaved text not yet on its way to disk, wait (at most
+/// `limit`) for all writes and give up the owner file: for an end without
+/// the app's exit work, as when the X server is gone (#1305). The texts are
+/// those of the last frame. Returns how many tabs could not be written.
+/// Callable from any thread.
+pub fn keep_all(limit: Duration) -> usize {
+    let live: Vec<_> = LIVE
+        .lock()
+        .unwrap_or_else(PoisonError::into_inner)
+        .iter()
+        .filter_map(Weak::upgrade)
+        .collect();
+    keep(&live, limit)
+}
+
+fn keep(live: &[Arc<Live>], limit: Duration) -> usize {
+    let deadline = Instant::now() + limit;
+    let left = || deadline.saturating_duration_since(Instant::now());
+    let mut failed = 0;
+    let mut writes = Vec::new();
+    let mut flushes = Vec::new();
+    for l in live {
+        match l.held().take() {
+            Some((id, snapshot)) => {
+                let (tx, rx) = channel();
+                match l.jobs.send(Job::WriteNow(id, snapshot, tx)) {
+                    Ok(()) => writes.push(rx),
+                    Err(_) => failed += 1,
+                }
+            }
+            None => {
+                let (tx, rx) = channel();
+                if l.jobs.send(Job::Flush(tx)).is_ok() {
+                    flushes.push(rx);
+                }
+            }
+        }
+    }
+    for done in writes {
+        if !matches!(done.recv_timeout(left()), Ok(Ok(()))) {
+            failed += 1;
+        }
+    }
+    for done in flushes {
+        let _ = done.recv_timeout(left());
+    }
+    let releases: Vec<_> = live
+        .iter()
+        .filter_map(|l| {
+            let (tx, rx) = channel();
+            l.jobs.send(Job::Release(tx)).ok().map(|()| rx)
+        })
+        .collect();
+    for done in releases {
+        let _ = done.recv_timeout(left());
+    }
+    failed
 }
 
 /// Why [`Recovery::write_now`] could not keep a buffer.
@@ -96,7 +180,7 @@ pub struct Recovery {
     /// Revision [`Self::write_now`] last confirmed on disk.
     confirmed: Option<Revision>,
     due: Option<Instant>,
-    jobs: Sender<Job>,
+    live: Arc<Live>,
     errors: Receiver<String>,
 }
 
@@ -107,6 +191,7 @@ impl std::fmt::Debug for Job {
             Job::WriteNow(id, ..) => write!(f, "WriteNow({id})"),
             Job::Remove(id) => write!(f, "Remove({id})"),
             Job::Flush(_) => write!(f, "Flush"),
+            Job::Release(_) => write!(f, "Release"),
             #[cfg(any(test, debug_assertions))]
             Job::Stall(_) => write!(f, "Stall"),
         }
@@ -134,6 +219,11 @@ impl Recovery {
                             let _ = done.send(());
                             Ok(())
                         }
+                        Job::Release(done) => {
+                            store.release_owner();
+                            let _ = done.send(());
+                            Ok(())
+                        }
                         #[cfg(any(test, debug_assertions))]
                         Job::Stall(release) => {
                             let _ = release.recv();
@@ -147,12 +237,20 @@ impl Recovery {
             })
             .map_err(|e| eprintln!("text3: recovery disabled: {e}"))
             .ok();
+        let live = Arc::new(Live {
+            jobs,
+            held: Mutex::new(None),
+        });
+        let mut all = LIVE.lock().unwrap_or_else(PoisonError::into_inner);
+        all.retain(|l| l.strong_count() > 0);
+        all.push(Arc::downgrade(&live));
+        drop(all);
         Self {
             id: id.unwrap_or_else(RecoveryStore::new_id),
             written: None,
             confirmed: None,
             due: None,
-            jobs,
+            live,
             errors,
         }
     }
@@ -164,16 +262,20 @@ impl Recovery {
         if !editor.has_unkept_text() {
             self.due = None;
             self.confirmed = None;
+            *self.live.held() = None;
             if self.written.take().is_some() {
-                let _ = self.jobs.send(Job::Remove(self.id.clone()));
+                let _ = self.live.jobs.send(Job::Remove(self.id.clone()));
             }
             return None;
         }
         if self.written == Some(doc.revision()) {
+            *self.live.held() = None;
             return None;
         }
         let due = *self.due.get_or_insert(now + INTERVAL);
         if now < due {
+            // O(1) for the text, and only until the checkpoint.
+            *self.live.held() = Some((self.id.clone(), PendingSnapshot::of(editor)));
             return Some(due - now);
         }
         self.queue(editor);
@@ -205,7 +307,8 @@ impl Recovery {
 
     fn queue(&mut self, editor: &Editor) {
         let snapshot = PendingSnapshot::of(editor);
-        let _ = self.jobs.send(Job::Write(self.id.clone(), snapshot));
+        *self.live.held() = None;
+        let _ = self.live.jobs.send(Job::Write(self.id.clone(), snapshot));
         self.written = Some(editor.document().revision());
         self.due = None;
     }
@@ -213,7 +316,8 @@ impl Recovery {
     /// Drop the snapshot (changes were discarded) and start a fresh one for
     /// the next document.
     pub fn discard(&mut self) {
-        let _ = self.jobs.send(Job::Remove(self.id.clone()));
+        *self.live.held() = None;
+        let _ = self.live.jobs.send(Job::Remove(self.id.clone()));
         self.id = RecoveryStore::new_id();
         self.written = None;
         self.confirmed = None;
@@ -224,7 +328,7 @@ impl Recovery {
     /// Call before the process exits.
     pub fn flush(&self, limit: Duration) {
         let (tx, rx) = channel();
-        if self.jobs.send(Job::Flush(tx)).is_ok() {
+        if self.live.jobs.send(Job::Flush(tx)).is_ok() {
             let _ = rx.recv_timeout(limit);
         }
     }
@@ -264,7 +368,9 @@ impl Recovery {
         }
         let (tx, rx) = channel();
         let job = Job::WriteNow(self.id.clone(), PendingSnapshot::of(editor), tx);
-        if self.jobs.send(job).is_err() {
+        // Older than this write; it must not replace it.
+        *self.live.held() = None;
+        if self.live.jobs.send(job).is_err() {
             return Err(KeepError::Failed("recovery is not running".into()));
         }
         Ok(Some(SentWrite {
@@ -319,7 +425,7 @@ impl Recovery {
     #[doc(hidden)]
     pub fn stall(&self) -> Sender<()> {
         let (release, wait) = channel();
-        let _ = self.jobs.send(Job::Stall(wait));
+        let _ = self.live.jobs.send(Job::Stall(wait));
         release
     }
 
@@ -347,6 +453,12 @@ pub fn pick(entries: Vec<Entry>, path: Option<&Path>) -> Option<Entry> {
 mod tests {
     use super::*;
     use crate::Command;
+
+    /// [`keep_all`] for these only: other tests' recoveries are live too.
+    fn keep_recoveries(recoveries: &[&Recovery], limit: Duration) -> usize {
+        let live: Vec<_> = recoveries.iter().map(|r| r.live.clone()).collect();
+        keep(&live, limit)
+    }
 
     fn wait_for(store: &RecoveryStore, n: usize) -> Vec<Entry> {
         for _ in 0..200 {
@@ -593,4 +705,104 @@ mod tests {
         std::fs::set_permissions(&rdir, std::fs::Permissions::from_mode(0o700)).unwrap();
         assert!(matches!(r, Err(KeepError::Failed(_))), "{r:?}");
     }
+
+    fn texts(store: &RecoveryStore) -> Vec<String> {
+        let mut texts: Vec<_> = store
+            .list()
+            .unwrap()
+            .into_iter()
+            .map(|e| e.unwrap().snapshot.text)
+            .collect();
+        texts.sort();
+        texts
+    }
+
+    /// The X server is gone (#1305): what was typed since the last
+    /// checkpoint, or before the first one, is written.
+    #[test]
+    fn keep_all_writes_what_no_checkpoint_has_taken_yet() {
+        let dir = tempfile::tempdir().unwrap();
+        let store = RecoveryStore::open(dir.path()).unwrap();
+        let (lock, owned) = store.claim_owner().unwrap();
+        let owner_file = dir.path().join(format!("{}.owner", lock.id()));
+        let t0 = Instant::now();
+
+        let mut first = Recovery::start(owned.clone(), None);
+        let mut never_written = Editor::new();
+        never_written.execute(Command::Insert("typed just now".into()));
+        first.tick(&never_written, t0);
+
+        let mut second = Recovery::start(owned, None);
+        let mut after_checkpoint = Editor::new();
+        after_checkpoint.execute(Command::Insert("one".into()));
+        second.tick(&after_checkpoint, t0);
+        second.tick(&after_checkpoint, t0 + INTERVAL);
+        after_checkpoint.execute(Command::Insert(" two".into()));
+        second.tick(&after_checkpoint, t0 + INTERVAL);
+
+        assert_eq!(
+            keep_recoveries(&[&first, &second], LIMIT),
+            0,
+            "nothing failed"
+        );
+        assert_eq!(texts(&store), ["one two", "typed just now"]);
+        // The next start restores them at once, not when the owner goes stale.
+        assert!(!owner_file.exists());
+        drop(lock);
+    }
+
+    /// Nothing is brought back: not a discarded text, not one that was
+    /// saved, and a later write is not replaced by an older held one.
+    #[test]
+    fn keep_all_brings_nothing_old_back() {
+        let dir = tempfile::tempdir().unwrap();
+        let store = RecoveryStore::open(dir.path().join("r")).unwrap();
+        let t0 = Instant::now();
+
+        let mut discarded = Recovery::start(store.clone(), None);
+        let mut ed = Editor::new();
+        ed.execute(Command::Insert("discarded".into()));
+        discarded.tick(&ed, t0);
+        discarded.discard();
+
+        let mut saved = Recovery::start(store.clone(), None);
+        let mut ed = Editor::new();
+        ed.execute(Command::Insert("saved".into()));
+        saved.tick(&ed, t0);
+        assert!(matches!(
+            ed.save_as(&dir.path().join("f.txt")),
+            crate::SaveOutcome::Saved
+        ));
+        saved.tick(&ed, t0);
+
+        let mut newer = Recovery::start(store.clone(), None);
+        let mut ed = Editor::new();
+        ed.execute(Command::Insert("old".into()));
+        newer.tick(&ed, t0);
+        ed.execute(Command::Insert(" and new".into()));
+        newer.write_now(&ed, usize::MAX, LIMIT).unwrap();
+
+        assert_eq!(keep_recoveries(&[&discarded, &saved, &newer], LIMIT), 0);
+        assert_eq!(texts(&store), ["old and new"]);
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn keep_all_counts_what_it_could_not_write() {
+        use std::os::unix::fs::PermissionsExt;
+        let dir = tempfile::tempdir().unwrap();
+        let rdir = dir.path().join("r");
+        let store = RecoveryStore::open(&rdir).unwrap();
+        let mut rec = Recovery::start(store, None);
+        let mut ed = Editor::new();
+        ed.execute(Command::Insert("x".into()));
+        rec.tick(&ed, Instant::now());
+        std::fs::set_permissions(&rdir, std::fs::Permissions::from_mode(0o500)).unwrap();
+        let enforced = std::fs::write(rdir.join("probe"), b"x").is_err(); // not root
+        let failed = keep_recoveries(&[&rec], LIMIT);
+        std::fs::set_permissions(&rdir, std::fs::Permissions::from_mode(0o700)).unwrap();
+        assert!(!enforced || failed == 1, "{failed}");
+    }
+
+    const LIMIT: Duration = Duration::from_secs(10);
 }

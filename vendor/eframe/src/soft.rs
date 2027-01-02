@@ -8,6 +8,16 @@
 
 use std::cell::Cell;
 
+// Text³ patch (#1305): winit's word that the X server is gone, for the
+// application, which does not depend on winit itself.
+#[cfg(all(
+    feature = "x11",
+    unix,
+    not(target_vendor = "apple"),
+    not(target_os = "android")
+))]
+pub use winit::platform::x11::{connection_lost, set_connection_lost_hook};
+
 /// What to draw into one window.
 #[derive(Debug)]
 pub struct Frame<'a> {
