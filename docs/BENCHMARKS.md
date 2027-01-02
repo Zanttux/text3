@@ -3351,7 +3351,24 @@ the same rounds; it is not what Text³ does by default on such a display.
 Medians; 120 keys for typing and 90 for Page Down, all seen. Text³ as it is:
 first in start-up and 10 MB, fifth of six in memory with a small file and in
 Page Down, last in typing. Whether it should draw on the processor there too is
-#1299; large screens have not been measured.
+#1299.
+
+Whole windows on the processor, before and after only the changed parts are
+drawn (#1299), 2027-01-02: median frame of 80 steps in a 10 MB file, two runs
+each in turn, Xtigervnc on the same computer, load below 2. Before is the build
+5684dd63. After is this change built without link-time optimization, which can
+only count against it.
+
+| Window | Step | Before | After |
+|---|---|---|---|
+| 3840×2160 | Scroll | 38.0 and 41.2 ms | 18.9 and 18.9 ms |
+| 3840×2160 | Page Down | 43.4 and 45.7 ms | 25.1 and 26.0 ms |
+| 1280×900 | Scroll | 10.9 and 10.9 ms | 10.1 and 10.2 ms |
+| 1280×900 | Page Down | 11.5 and 11.4 ms | 10.9 and 10.8 ms |
+
+Drawing with OpenGL in software, which gets the same changed parts, stays as it
+was: 54 and 53 ms for a scroll at 3840×2160, 20 ms at 1280×900. This is not a
+monitor: what reaches a screen was not measured with this change.
 
 A viewer has to be connected: without one TigerVNC hardly updates its picture,
 and both editors that draw on the chip (Text³ and GNOME Text Editor) missed every

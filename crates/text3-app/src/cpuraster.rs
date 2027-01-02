@@ -1046,7 +1046,10 @@ mod tests {
         };
         // One row each: no two rows are ever drawn together.
         let rows: Vec<PxRect> = (0..size[1]).map(|y| [0, y, size[0], y + 1]).collect();
-        assert!(draw(&[[0, 0, size[0], size[1]]]) == draw(&rows));
+        let whole = draw(&[[0, 0, size[0], size[1]]]);
+        assert!(whole == draw(&rows));
+        // Parts that overlap: what lies over them is not laid twice.
+        assert!(whole == draw(&[[0, 0, 1500, 150], [700, 0, 2000, 150]]));
     }
 
     /// What a window full of text costs:
