@@ -217,7 +217,7 @@ T = {
                   ("Linux", "Start-up"), ("Windows", "Open a 10 MB file")],
         "perf_h": "Fast and light",
         "perf_p": "Text³’s rank in every test from the latest editor comparisons. Large-file checks also run on Linux, Windows and macOS with every change.",
-        "perf_lower": "Lower is better. The dark bar is Text³; the gray bar is the best other editor, or the next one where Text³ is first. Linux is measured on a display that does not use the graphics chip; on one that does, Text³ is last of 6 in typing and fifth in Page Down and in memory with a small file.",
+        "perf_lower": "Lower is better. The dark bar is Text³; the gray bar is the best other editor, or the next one where Text³ is first. Linux is measured on a display that does not use the graphics chip; on a real 4K screen, where it draws on the chip, Text³ is fifth of 6 in typing and in memory with a small file, and third in Page Down.",
         "perf_all": "All numbers",
         "perf_caption": "Latest runs: {runs} · Text³ {version}",
         "perf_editors": "{n} editors",
