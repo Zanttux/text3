@@ -57,8 +57,9 @@ fn collect_inline(i: &InlineExpression<&str>, vars: &mut BTreeSet<String>) {
     }
 }
 
-/// The deflated resources (build.rs, #310) inflate to the exact bytes of
-/// every locales/*/main.ftl, and every folder there is shipped.
+/// The packed resources (build.rs, #310, #1326) read as the exact text of
+/// every locales/*/main.ftl but its comments, and every folder there is
+/// shipped.
 #[test]
 fn embedded_locales_are_the_files_in_locales() {
     let dir = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../../locales");
@@ -72,7 +73,9 @@ fn embedded_locales_are_the_files_in_locales() {
     assert_eq!(folders, shipped);
     for tag in tags() {
         let file = std::fs::read_to_string(dir.join(tag).join("main.ftl")).unwrap();
-        assert_eq!(source(tag).unwrap(), file, "{tag}");
+        let lines = file.split_inclusive('\n');
+        let want: String = lines.filter(|l| !l.starts_with('#')).collect();
+        assert!(source(tag).unwrap() == want, "{tag}");
     }
     assert_eq!(source("xx-XX"), None);
 }

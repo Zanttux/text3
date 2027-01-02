@@ -7,6 +7,7 @@
 //! visible instead of blank.
 
 mod dictionary_names;
+mod ids;
 pub use dictionary_names::dictionary_names;
 
 use fluent_bundle::FluentResource;
@@ -98,16 +99,19 @@ pub fn tags() -> impl Iterator<Item = &'static str> {
     RESOURCES.iter().map(|(tag, _)| *tag)
 }
 
-/// The FTL source of an embedded locale, inflated; `None` for a tag that
+/// The FTL source of an embedded locale without its comments; `None` for a tag that
 /// is not shipped.
 pub fn source(tag: &str) -> Option<String> {
     inflate(RESOURCES, tag)
 }
 
 fn inflate(resources: &[(&str, &[u8])], tag: &str) -> Option<String> {
-    let (_, packed) = resources.iter().find(|(t, _)| *t == tag)?;
-    let bytes = miniz_oxide::inflate::decompress_to_vec(packed).ok()?;
-    String::from_utf8(bytes).ok()
+    let text = |tag: &str| {
+        let (_, packed) = resources.iter().find(|(t, _)| *t == tag)?;
+        let bytes = miniz_oxide::inflate::decompress_to_vec(packed).ok()?;
+        String::from_utf8(bytes).ok()
+    };
+    ids::unpack(&text(tag)?, || text(FALLBACK))
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -312,6 +316,43 @@ mod tests {
 
     fn deflated(text: &str) -> &'static [u8] {
         Box::leak(miniz_oxide::deflate::compress_to_vec(text.as_bytes(), 6).into_boxed_slice())
+    }
+
+    /// The ids are in en-US alone (#1326): a language in another order
+    /// would cost size.
+    #[test]
+    fn message_ids_are_stored_once() {
+        let (_, packed) = RESOURCES.iter().find(|(t, _)| *t == "fi-FI").unwrap();
+        let text = miniz_oxide::inflate::decompress_to_vec(packed).unwrap();
+        let text = String::from_utf8(text).unwrap();
+        let (bare, all) = (text.matches("\n=").count(), text.matches(" =").count());
+        assert!(bare > 500 && bare * 10 > all * 9, "{bare} of {all}");
+    }
+
+    #[test]
+    fn ids_are_left_out_and_put_back() {
+        let en = "a = A\nb = B\n    .x = X\n-c = C\nd =\n    D\n\n    = not an id\ne = E\n";
+        for (text, packed) in [
+            (
+                en,
+                "= A\n= B\n    .x = X\n= C\n=\n    D\n\n    = not an id\n= E\n",
+            ),
+            // Another order, one missing, one that en-US does not have.
+            (
+                "b = 1\n-c = 2\na = 3\nz = 4\nb = 5\ne = 6",
+                "b = 1\n= 2\na = 3\nz = 4\n= 5\ne = 6",
+            ),
+            ("a = 1\r\nb = 2\r\n", "= 1\r\n= 2\r\n"),
+            ("", ""),
+        ] {
+            assert_eq!(ids::pack(text, en), packed);
+            let back = ids::unpack(packed, || Some(en.to_owned()));
+            assert_eq!(back.as_deref(), Some(text));
+        }
+        // Without en-US, or with too short a one, there is no text.
+        assert_eq!(ids::unpack("= 1\n", || None), None);
+        assert_eq!(ids::unpack("= 1\n= 2\n", || Some("a = A\n".into())), None);
+        assert_eq!(ids::unpack("a = 1\n", || None).as_deref(), Some("a = 1\n"));
     }
 
     /// A locale whose embedded bytes do not inflate falls back to en-US
