@@ -7498,12 +7498,20 @@ mod tests {
     /// so that the view still follows the caret.
     #[test]
     fn large_text_beside_the_minimap_still_follows_the_caret() {
-        let mut p = Probe::new(&"e".repeat(100), false, vec2(420.0, 400.0));
-        p.opts.minimap = true;
-        p.opts.font_size = 72.0;
-        p.settle();
-        let out = p.key(Key::End, NONE);
-        assert_caret_in_text(&p, &out, "End");
+        for width in [240.0, 260.0, 280.0, 300.0, 320.0, 420.0] {
+            let mut p = Probe::new(&"e".repeat(100), false, vec2(width, 400.0));
+            p.opts.minimap = true;
+            p.opts.font_size = 72.0;
+            p.settle();
+            // A step at a time, the room wanted on both sides of the caret
+            // is out of view at once.
+            for i in 0..12 {
+                let out = p.key(Key::ArrowRight, NONE);
+                assert_caret_in_text(&p, &out, &format!("width {width}, step {i}"));
+            }
+            let out = p.key(Key::End, NONE);
+            assert_caret_in_text(&p, &out, &format!("width {width}, End"));
+        }
     }
 
     /// The caret is drawn inside the screen, both ways (#1272).
