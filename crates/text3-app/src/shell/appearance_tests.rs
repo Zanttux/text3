@@ -138,7 +138,16 @@ impl App {
         for _ in 0..8 {
             self.frame();
         }
-        while self.repaints.try_recv().is_ok() {}
+        // A request that is taken but not drawn would hold back the next one
+        // (#1328). The limit is for a frame that always asks for another.
+        for _ in 0..100 {
+            if self.repaints.try_recv().is_err() {
+                return;
+            }
+            while self.repaints.try_recv().is_ok() {}
+            self.frame();
+        }
+        panic!("the window does not settle");
     }
 }
 
