@@ -17,6 +17,7 @@ the release checklist catches it.
 """
 
 import os
+import re
 import sys
 
 from sbom import linked, metadata
@@ -64,6 +65,14 @@ def spdx_ids(expr):
     ) - {"OR", "AND", "WITH"}
 
 
+def like(body):
+    """Sorts license texts so that those that differ in little but their
+    copyright lines are next to each other: the packages deflate them to a
+    fifth less (#1326)."""
+    words = re.sub(r"(?im)^.*copyright (?:\(c\)|©|[12]).*$", "", body).lower()
+    return " ".join(words.split()), body
+
+
 def main() -> int:
     args = sys.argv[1:]
     features = ""
@@ -102,7 +111,7 @@ def main() -> int:
             pool[body] = (len(pool) + 1, [])
         number, users = pool[body]
         users.append(user)
-        return f"[text {number}](#text-{number})"
+        return f"\0{number}\0"
 
     lines = [
         "# Third-party notices",
@@ -144,8 +153,13 @@ def main() -> int:
                 body = f.read().strip()
             lines.append(f"- {t}: {ref(body, f'{name} ({t})')}")
         lines.append("")
+    texts = sorted(pool, key=like)
+    place = {pool[body][0]: n for n, body in enumerate(texts, 1)}
+    lines = [re.sub("\0([0-9]+)\0", lambda m: "[text {0}](#text-{0})".format(place[int(m[1])]), line)
+             for line in lines]
     lines += ["# License texts", ""]
-    for body, (number, users) in pool.items():
+    for number, body in enumerate(texts, 1):
+        users = pool[body][1]
         lines.append(f'<a id="text-{number}"></a>')
         lines.append("")
         lines.append(f"## Text {number}")

@@ -1,5 +1,4 @@
-//! Draws egui's triangles on the processor (#292), for systems where
-//! OpenGL would itself draw in software.
+//! Draws egui's triangles on the processor (#292), under X11 (#1299).
 //!
 //! The rules are those of the OpenGL renderer: a pixel belongs to a
 //! triangle when its centre does (a shared edge draws it once), a texture's

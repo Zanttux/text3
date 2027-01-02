@@ -46,8 +46,7 @@ works offline, with no account, ads or telemetry, and every feature is free.
 
 Measured, not claimed: four of our eight tests, the same on every system,
 with every editor that was measured, also where Text³ is not first. Its
-lowest place in all eight is third, and fifth of 6 in a separate Linux
-comparison on a real screen, drawn on the graphics chip (below). The Linux figures are of a build newer
+lowest place in all eight is third. The Linux figures are of a build newer
 than the 0.2.7 release (the nightly build has the same changes). Ranks,
 machines and methods: [docs/PERFORMANCE.md](docs/PERFORMANCE.md#all-ranks).
 
@@ -70,7 +69,7 @@ machines and methods: [docs/PERFORMANCE.md](docs/PERFORMANCE.md#all-ranks).
 
 - Why: most editors that open large files and start quickly are bare, and the full-featured ones are heavy, so Text³ aims to be both light and complete, with no account or telemetry.
 - Where it wins: on the Apple M5 it is first in start-up, opening 10 MB and 100 MB files, typing and Page Down, and on Linux it is first in start-up, opening 10 MB and 100 MB files and Page Down.
-- Where it loses: on Linux, on a virtual display that does not use the graphics chip, it is third in typing in a 10 MB file (27.9 ms against Mousepad's 27.6 ms and Geany's 27.8 ms) and second in typing in a small file, level with Mousepad at 27.2 ms. On the same computer's own 4K screen, where Text³ draws on the graphics chip, it is fifth of 6 in typing (48.3 ms against Mousepad's 35.4 ms) and in memory with a small file, fourth in typing in a 10 MB file and third in Page Down; being worked on (#1299).
+- Where it loses: on Linux, on a virtual display that does not use the graphics chip, it is third in typing in a 10 MB file (27.9 ms against Mousepad's 27.6 ms and Geany's 27.8 ms) and second in typing in a small file, level with Mousepad at 27.2 ms. On the same computer's own 4K screen it is first in all of these and second in memory with a small file (104 MiB against Kate's 79 MiB), but in a window of the whole 4K screen scrolling is slower than with the graphics chip it no longer uses (21 ms a frame against 17).
 - On Windows: it is first in opening 10 MB and 100 MB files, second in start-up behind Sublime Text, and third in typing, Page Down and memory with a small file.
 - Where it loses: it is second in memory on the Mac (behind TextEdit) and with a small file on that Linux machine (103 MiB against Kate's 68.7 MiB).
 - Missing: no extensions that run code, only data packages with languages, themes and recipes (VS Code, Sublime Text and Notepad++ have full ones), and Linux and some Windows and Mac builds are untried by a person; every number, machine and method is in [docs/PERFORMANCE.md](docs/PERFORMANCE.md).

@@ -463,6 +463,29 @@ mod tests {
     }
 
     #[test]
+    fn an_animation_keeps_to_the_monitor_and_input_does_not_wait() {
+        use std::time::{Duration, Instant};
+        let pace = soft::Pace::default();
+        let (root, other) = (ViewportId::ROOT, ViewportId::from_hash_of("other"));
+        let t = Instant::now();
+        let ms = Duration::from_millis;
+        assert_eq!(pace.at(root, t), t, "no frame yet");
+        pace.begun(root, t, Some(100_000));
+        assert_eq!(pace.at(root, t), t + ms(10));
+        assert_eq!(pace.at(root, t + ms(3)), t + ms(10));
+        assert_eq!(pace.at(root, t + ms(30)), t + ms(30), "later is later");
+        assert_eq!(pace.at(other, t), t, "each window on its own");
+        // Unknown, or nonsense from a virtual display: 60 Hz.
+        for rate in [None, Some(0), Some(1_000), Some(u32::MAX)] {
+            pace.begun(root, t, rate);
+            let wait = pace.at(root, t) - t;
+            assert!(wait > ms(16) && wait < ms(17), "{rate:?}: {wait:?}");
+        }
+        pace.retain(&|id| id != root);
+        assert_eq!(pace.at(root, t), t);
+    }
+
+    #[test]
     fn an_uncovered_part_waits_for_its_own_window() {
         let other = ViewportId::from_hash_of("other");
         let mut views = HashMap::new();
