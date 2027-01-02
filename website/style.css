@@ -260,6 +260,7 @@ table.two { min-width: 0; table-layout: fixed; }
 .c-attribute { background: var(--p-attribute); }
 .bar-row { display: flex; flex-wrap: wrap; align-items: center; gap: var(--s3) var(--s6); padding: var(--s4) var(--pad); }
 .bar-row > a { display: inline-flex; align-items: center; min-height: 44px; margin-inline-start: auto; }
+.bar-row > a + a { margin-inline-start: 0; }
 .tools { display: flex; flex-wrap: wrap; align-items: center; gap: var(--s3) var(--s6); }
 .tools[hidden], .steer[hidden], .tile[hidden], .try[hidden] { display: none; }
 .tools fieldset { display: flex; margin: 0; padding: 0; border: 0; min-width: 0; }
@@ -285,6 +286,37 @@ table.two { min-width: 0; table-layout: fixed; }
 .try:focus-visible { outline: 3px solid var(--p-text); outline-offset: -6px; }
 .try[aria-pressed="true"]::before { content: ""; position: absolute; inset: 0 0 auto; height: 6px; background: var(--p-text); }
 .tile a { position: relative; z-index: 2; }
+
+/* The extensions page (#1325): the same stage and wall, in the app's own
+   colours. A test in crates/text3-app/src/extensions.rs compares them. */
+.app {
+  --p-canvas: #ffffff; --p-surface: #f4f4f4; --p-text: #1f1f1c; --p-muted: #5a5a55; --p-border: #d4d4d4; --p-tab-accent: #5e7040;
+  --p-keyword: #9a4a0b; --p-string: #2f6f2a; --p-escape: #7a5a00; --p-comment: #5e6b74; --p-number: #8a3d7a; --p-function: #1f5e8c; --p-type: #7a5a00;
+  --p-tab-active: var(--p-canvas); --p-tab-inactive: var(--p-surface); --p-gutter: var(--p-canvas); --p-current-line: var(--p-canvas); --p-statusbar: var(--p-surface);
+}
+@media (prefers-color-scheme: dark) {
+  .app {
+    --p-canvas: #1a1a1a; --p-surface: #242424; --p-text: #ececec; --p-muted: #ababab; --p-border: #3d3d3d; --p-tab-accent: #a3b77a;
+    --p-keyword: #e6a46a; --p-string: #9dcc8f; --p-escape: #e3d08a; --p-comment: #84919b; --p-number: #d9a8d2; --p-function: #8fc6e8; --p-type: #e3d08a;
+  }
+}
+.stage.app { border-bottom: 1px solid var(--line); }
+/* The script puts another package in both parts at once. */
+.about { display: contents; }
+.stage .does { max-width: 30rem; }
+.does + .meta, .tile .does { margin-top: var(--s2); }
+.app details { margin-top: 0; font-size: .9375rem; }
+.app summary { display: inline-flex; align-items: center; min-height: 44px; cursor: pointer; text-decoration: underline; text-decoration-thickness: 1px; text-underline-offset: .2em; }
+.app .sha { margin-top: var(--s2); font: .8125rem/1.6 var(--mono); }
+/* Over the button that covers the tile. */
+.tile details { position: relative; z-index: 2; align-self: flex-start; max-width: 100%; }
+.tile.app .acts { margin-bottom: 0; }
+.wall.pkgs { grid-template-columns: repeat(auto-fill, minmax(min(100%, 22rem), 1fr)); gap: 1px; padding-top: 1px; }
+.pkgs .tile { outline: 1px solid var(--line); }
+.pv figure + figure { border-top: 1px solid var(--p-border); }
+.pv figcaption { padding: var(--s2) var(--s4); background: var(--p-tab-inactive); font-weight: 700; }
+.pv figure pre { margin: 0; padding: var(--s3) var(--s4); font: inherit; }
+.early.wrap { margin: 0; padding-block: var(--s4); }
 
 .pair { display: grid; grid-template-columns: 1fr 1fr; gap: var(--s12) 1.5rem; }
 .pair section { max-width: 34rem; }

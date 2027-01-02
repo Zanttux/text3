@@ -47,7 +47,7 @@ class Browser(unittest.TestCase):
         t = tempfile.TemporaryDirectory()
         cls.addClassCleanup(t.cleanup)
         cls.dir = t.name
-        for name in ("gallery.js", "style.css"):
+        for name in ("gallery.js", "extensions.js", "style.css"):
             shutil.copy(os.path.join(ROOT, "website", name), t.name)
         cls.themes = gallery.checked()
         for n, theme in enumerate(cls.themes):
