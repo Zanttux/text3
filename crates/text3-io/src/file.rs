@@ -617,11 +617,12 @@ pub fn save_replacing(
 /// file itself may be written, as in the Mac App Store's sandbox (#1246), it
 /// is written as [`save_replacing`] would, also for `backups`. Through a
 /// link, as [`write_linked`] does (#1296); what is not a regular file is
-/// refused.
+/// refused, and so is a read-only one, as by a save (#1302).
 ///
 /// # Errors
 ///
-/// As [`write_atomic`]. What was there is then unchanged, as far as
+/// As [`write_atomic`]. [`io::ErrorKind::PermissionDenied`] for a read-only
+/// file. What was there is then unchanged, as far as
 /// [`save_replacing`] promises it.
 pub fn export(path: &Path, bytes: &[u8], backups: Option<&Path>) -> io::Result<()> {
     // Followed once: a link put there later is replaced, not followed.
@@ -630,6 +631,11 @@ pub fn export(path: &Path, bytes: &[u8], backups: Option<&Path>) -> io::Result<(
     // read-only flag.
     // Asked once: on macOS it can take a file made in the folder.
     let old = fs::metadata(path);
+    // A rename would replace it, and the new file could be written. A bare
+    // kind: the text is shown inside a localized message.
+    if old.as_ref().is_ok_and(|meta| meta.permissions().readonly()) {
+        return Err(io::ErrorKind::PermissionDenied.into());
+    }
     let keeps = match &old {
         Ok(meta) if cfg!(unix) => Some(export_keeps(path, meta)),
         Err(e) if e.kind() != io::ErrorKind::NotFound => unknown_permissions().map(Kept::mode_only),
@@ -3230,6 +3236,31 @@ mod tests {
         let mode = fs::metadata(&path).unwrap().permissions().mode();
         assert_eq!(mode & 0o777, 0o600);
         assert_eq!(fs::read(&path).unwrap(), b"new");
+    }
+
+    /// #1302: a read-only file is not exported over, as Save refuses it. On
+    /// Windows this is the read-only attribute.
+    #[test]
+    fn an_export_never_replaces_a_read_only_file() {
+        let d = tempfile::tempdir().unwrap();
+        let backups = tempfile::tempdir().unwrap();
+        let path = d.path().join("s.zip");
+        fs::write(&path, "old").unwrap();
+        let writable = fs::metadata(&path).unwrap().permissions();
+        let mut read_only = writable.clone();
+        read_only.set_readonly(true);
+        fs::set_permissions(&path, read_only).unwrap();
+        for to in [None, Some(backups.path())] {
+            let e = export(&path, b"new", to).unwrap_err();
+            assert_eq!(e.kind(), io::ErrorKind::PermissionDenied, "{to:?}");
+            assert!(e.get_ref().is_none(), "no words of ours: {e}");
+            assert_eq!(fs::read(&path).unwrap(), b"old", "{to:?}");
+            assert!(fs::metadata(&path).unwrap().permissions().readonly());
+        }
+        assert_eq!(fs::read_dir(d.path()).unwrap().count(), 1, "nothing left");
+        assert_eq!(fs::read_dir(backups.path()).unwrap().count(), 0);
+        // Windows removes no read-only file.
+        fs::set_permissions(&path, writable).unwrap();
     }
 
     /// Outside a sandbox an export replaces what is there, as it always did:
