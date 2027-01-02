@@ -21,6 +21,7 @@ on:
       - bench/budgets.json
       - scripts/bench/size-check.py
       - scripts/package.py
+      - scripts/ci/deb-install.sh
       - scripts/check-windows-icon.py
       - scripts/macos-bundle.sh
       - scripts/third-party-notices.py
@@ -131,6 +132,21 @@ jobs:
           out=$(mktemp -d)
           ditto -x -k target/dist/*-portable.zip "$out"
           "$out"/*/Text³.app/Contents/MacOS/text3 --version
+      # In minimal systems, where no other program brings a library the
+      # package forgot to ask for (#1282).
+      - name: Install the .deb, open, type, save, remove it
+        if: runner.os == 'Linux'
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends xvfb openbox xdotool
+          pids=() d=90
+          for image in ubuntu:22.04 ubuntu:24.04 ubuntu:26.04 debian:13; do
+            scripts/ci/deb-install.sh target/dist/*.deb "$image" "$d" & pids+=($!)
+            d=$((d + 1))
+          done
+          failed=0
+          for pid in "${pids[@]}"; do wait "$pid" || failed=1; done
+          exit $failed
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: text3-${{ matrix.os }}
