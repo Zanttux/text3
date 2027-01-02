@@ -164,11 +164,20 @@ Done: `cargo-deny` runs in the package workflow and publishing needs it (#1023).
   list taken off and it is removed). A list that denies reading it also denies `stat`, so such a
   save is refused, as before. Still open: the PDF swap makes its partial file in the ordinary way,
   so it gets what the folder passes on, also over a file with another list; on a file system that
-  cannot make a file without its folder's list, the save goes in place; a folder that denies
-  deleting its children keeps empty temporary files, as a test counts them for a listed file:
-  three of one export (the file made to see what the folder hands on, and two tries) and three of
-  a recipe save or settings import, which then fails; what the signed Mac App Store build's sandbox does with
-  these calls has not been run. NFSv4 and CIFS lists are not
+  cannot make a file without its folder's list, the save goes in place. Since #1258, where a folder
+  with a list would let no temporary file be removed or take the file's place (`delete_child`
+  denied), the system is asked first (access(2) with `_DELETE_OK` and `_RMFILE_OK`, only in such a
+  folder or for a file with a list) and none is made: documents and exports are written in place,
+  recipe saves and settings imports fail and say why. A file whose own list lets it be deleted is
+  still replaced by a document save, and by an export or recipe save when the folder hands that list
+  on. Left behind there: one empty file for each file newly made, as only the temporary file shows
+  what the folder hands on; one each time for a locked file, a file whose group cannot be kept or
+  whose list denies reading it, a recipe save of a missing file, an export through a link in such a
+  folder, and a save that could replace the file but fails while writing or cannot set its list
+  (#1298); and, when `save-backups` cannot be used, the backup beside the file. Linux folders set
+  append-only by root (`chattr +a`), and NFSv4, CIFS and Windows lists that deny deleting, are not
+  asked about and can still keep an empty temporary file of each save (read from the code, not run).
+  What the signed Mac App Store build's sandbox does with these calls has not been run. NFSv4 and CIFS lists are not
   POSIX lists and are not seen, so such a file can become open to more users. Not yet known:
   what the signed Mac App Store build lets a save do with quarantine; it has to be run to see.
   A file that cannot be given to its owner again is written in
@@ -176,8 +185,7 @@ Done: `cargo-deny` runs in the package workflow and publishing needs it (#1023).
   a folder that lets no file be made or replaced. The backup (`.NAME.text3-backup`) is in
   `save-backups` in the recovery folder, or next to the file when it cannot be there. So in
   portable mode it is on the portable drive for a moment, and it is only as durable as the disk
-  that folder is on. A folder that never lets a file be removed keeps an empty temporary file
-  of each save. A
+  that folder is on. A
   crash or power loss during that write can leave the file cut off; the old text is then in the
   backup, which only the user who saved can read. Since #1245 a document save also keeps a
   record beside it in `save-backups` (mode 0600: the file's full path, time, encoding, lengths

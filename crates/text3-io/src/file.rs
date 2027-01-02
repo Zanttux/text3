@@ -639,6 +639,11 @@ pub fn export(path: &Path, bytes: &[u8], backups: Option<&Path>) -> io::Result<(
     let existing = match read_same(&target) {
         Ok((_, meta)) if meta.permissions().readonly() => return Err(refused),
         Ok(read) => Some(read),
+        // Nothing to lose, and the temporary file was refused: not a second
+        // one, which may stay behind (#1258).
+        Err(e) if e.kind() == io::ErrorKind::NotFound && target == path => {
+            return write_first(&target, bytes, overwrite).map(drop);
+        }
         Err(e) if e.kind() == io::ErrorKind::NotFound => None,
         Err(_) => return Err(refused),
     };
@@ -656,7 +661,11 @@ fn replace_export(
     let Some(keeps) = keeps else {
         return write_atomic(target, bytes, None).map(drop);
     };
-    let tmp = TempFile::create_in(folder_of(target), true)?;
+    let tmp = TempFile::create_in(
+        folder_of(target),
+        true,
+        old.map(|_| (target, Gets::Nothing)),
+    )?;
     // Before the text: a list that is handed on is only right for this group.
     if let Some(old) = old {
         give_owner(&tmp.file, old);
@@ -711,9 +720,19 @@ fn handed_on_list(target: &Path) -> Option<text3_macacl::Acl> {
     use std::os::unix::fs::MetadataExt;
     let old = text3_macacl::Acl::at(target).ok()??;
     let owned = fs::metadata(target).ok()?;
-    let probe = TempFile::create_in(folder_of(target), false).ok()?;
+    // A file that cannot be replaced has no use for this, and its probe
+    // might stay behind (#1258).
+    if !text3_macacl::may_delete(target) {
+        return None;
+    }
+    let probe = TempFile::create_in(folder_of(target), false, None).ok()?;
     let given = text3_macacl::Acl::of(&probe.file);
     let made = probe.file.metadata();
+    // Where the folder lets nothing be removed, the old list does: the file
+    // could be deleted by it.
+    if fs::remove_file(&probe.path).is_err() {
+        let _ = old.set(&probe.file);
+    }
     probe.discard();
     let made = made.ok()?;
     let theirs = (made.uid(), made.gid()) == (owned.uid(), owned.gid());
@@ -1008,7 +1027,9 @@ pub(crate) fn write_over(
     keep: impl FnOnce(&fs::File) -> io::Result<Kept>,
 ) -> io::Result<fs::Metadata> {
     let in_place = || write_in_place(target, old, bytes, meta, backups, document);
-    let tmp = match TempFile::create_in(folder_of(target), true) {
+    // A document save gives the new file the old one's list.
+    let gets = document.map_or(Gets::Nothing, |_| Gets::OldList);
+    let tmp = match TempFile::create_in(folder_of(target), true, Some((target, gets))) {
         Err(e) if closed(&e, backups) => return in_place(),
         result => result?,
     };
@@ -1364,7 +1385,8 @@ pub fn write_atomic(
         }
         _ => (None, permissions),
     };
-    TempFile::create_in(folder_of(target), permissions.is_some())?.replace(
+    let over = old.as_ref().map(|_| (target, Gets::Nothing));
+    TempFile::create_in(folder_of(target), permissions.is_some(), over)?.replace(
         target,
         bytes,
         permissions,
@@ -1419,7 +1441,7 @@ fn write_new_unsynced(
     permissions: Option<fs::Permissions>,
     names: impl IntoIterator<Item = PathBuf>,
 ) -> io::Result<PathBuf> {
-    let tmp = TempFile::create_in(dir, permissions.is_some())?;
+    let tmp = TempFile::create_in(dir, permissions.is_some(), None)?;
     let mut file = &tmp.file;
     // Not yet linked to a name that stays, so it may be emptied.
     file.write_all(bytes).inspect_err(|_| tmp.discard())?;
@@ -1461,6 +1483,28 @@ fn create_private(path: &Path) -> io::Result<fs::File> {
 #[cfg(all(test, target_os = "macos"))]
 thread_local!(pub(crate) static FAIL_PRIVATE_CREATE: std::cell::Cell<bool> = const { std::cell::Cell::new(false) });
 
+/// What a temporary file that is to replace a file gets of that one's macOS
+/// list.
+#[derive(Debug, Clone, Copy)]
+enum Gets {
+    /// The list itself.
+    OldList,
+    /// Only a list its folder hands on as well (`handed_on_list`).
+    Nothing,
+}
+
+/// Whether a temporary file made for `target` could neither take its place
+/// nor be removed again, as where the folder's list denies deleting its
+/// children (#1258). The system is asked, so that a file its own list lets
+/// be deleted is still replaced.
+#[cfg(target_os = "macos")]
+fn would_stay(target: &Path, gets: Gets) -> bool {
+    !text3_macacl::may_delete(target)
+        || matches!(gets, Gets::Nothing)
+            && !text3_macacl::may_delete_from(folder_of(target))
+            && handed_on_list(target).is_none()
+}
+
 /// A temporary file next to the target, removed on drop unless persisted.
 /// Created with default permissions (0666 minus umask on Unix) so new files
 /// get the same mode any other program would give them; when the caller sets
@@ -1472,7 +1516,9 @@ struct TempFile {
 }
 
 impl TempFile {
-    fn create_in(dir: &Path, private: bool) -> io::Result<Self> {
+    /// `over` is the file it is made to replace. Where it could not, and
+    /// would stay behind, none is made: [`io::ErrorKind::PermissionDenied`].
+    fn create_in(dir: &Path, private: bool, over: Option<(&Path, Gets)>) -> io::Result<Self> {
         use std::sync::atomic::{AtomicU64, Ordering};
         static COUNTER: AtomicU64 = AtomicU64::new(0);
         let nanos = SystemTime::now()
@@ -1484,7 +1530,7 @@ impl TempFile {
                 ".text3-save-{}-{n}-{nanos:x}.tmp",
                 std::process::id()
             ));
-            match Self::open_new(&path, private) {
+            match Self::open_new(&path, private, over) {
                 Ok(file) => {
                     return Ok(Self {
                         path,
@@ -1505,7 +1551,7 @@ impl TempFile {
     /// Create the file `path`, which must not exist. A `private` one gets the
     /// mode 0600 on Unix and, on macOS, nothing from its folder's list
     /// (#1250), from the moment it exists.
-    fn open_new(path: &Path, private: bool) -> io::Result<fs::File> {
+    fn open_new(path: &Path, private: bool, over: Option<(&Path, Gets)>) -> io::Result<fs::File> {
         let mut options = fs::OpenOptions::new();
         options.write(true).create_new(true);
         #[cfg(unix)]
@@ -1514,10 +1560,17 @@ impl TempFile {
         }
         #[cfg(not(unix))]
         let _ = private;
+        #[cfg(not(target_os = "macos"))]
+        let _ = over;
         // Only a folder with a list passes anything on. Elsewhere the file is
         // made as usual, which stores no list of its own on it.
         #[cfg(target_os = "macos")]
         if private && !matches!(text3_macacl::Acl::at(folder_of(path)), Ok(None)) {
+            // Asked here, so that only a folder with a list costs more. A
+            // link is replaced itself, and what it names says nothing of that.
+            if over.is_some_and(|(target, gets)| would_stay(target, gets) && !target.is_symlink()) {
+                return Err(io::ErrorKind::PermissionDenied.into());
+            }
             return match create_private(path) {
                 // A file system that cannot be asked for it: the file is
                 // good only if its folder passed nothing on.
@@ -2116,7 +2169,7 @@ mod tests {
         let dir = tempfile::tempdir().unwrap();
         let target = dir.path().join("f");
         fs::write(&target, "old").unwrap();
-        let tmp = TempFile::create_in(dir.path(), true).unwrap();
+        let tmp = TempFile::create_in(dir.path(), true, None).unwrap();
         (&tmp.file).write_all(b"new").unwrap();
         fs::rename(&tmp.path, &target).unwrap();
         tmp.discard();
@@ -2129,7 +2182,7 @@ mod tests {
     fn a_temporary_file_that_cannot_be_removed_is_emptied() {
         use std::os::unix::fs::PermissionsExt;
         let dir = tempfile::tempdir().unwrap();
-        let tmp = TempFile::create_in(dir.path(), true).unwrap();
+        let tmp = TempFile::create_in(dir.path(), true, None).unwrap();
         (&tmp.file).write_all(b"text").unwrap();
         let mode = |m| fs::set_permissions(dir.path(), fs::Permissions::from_mode(m));
         mode(0o500).unwrap();
@@ -2148,13 +2201,13 @@ mod tests {
         use std::os::unix::fs::PermissionsExt;
         let dir = tempfile::tempdir().unwrap();
         let mode = |p: &Path| fs::metadata(p).unwrap().permissions().mode() & 0o7777;
-        let tmp = TempFile::create_in(dir.path(), true).unwrap();
+        let tmp = TempFile::create_in(dir.path(), true, None).unwrap();
         assert_eq!(mode(&tmp.path) & 0o177, 0);
         drop(tmp);
         // A new file without a mode to copy gets the usual one.
         let plain = dir.path().join("plain");
         fs::write(&plain, "x").unwrap();
-        let tmp = TempFile::create_in(dir.path(), false).unwrap();
+        let tmp = TempFile::create_in(dir.path(), false, None).unwrap();
         assert_eq!(mode(&tmp.path), mode(&plain));
         drop(tmp);
         for m in [0o600, 0o644, 0o755, 0o4755] {

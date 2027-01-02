@@ -1458,14 +1458,7 @@ mod mac_lists {
             (ino(path), list(path), mode(path)),
             (before, entries, mode_before)
         );
-        // What could not be removed again holds nothing.
-        for name in dir.names().iter().filter(|n| *n != "f") {
-            assert_eq!(
-                fs::metadata(dir.path().join(name)).unwrap().len(),
-                0,
-                "{name}"
-            );
-        }
+        assert_eq!(dir.names(), ["f"], "nothing left");
     }
 
     #[test]
@@ -1474,7 +1467,6 @@ mod mac_lists {
         let path = dir.file("f", 0o640, &["everyone allow read"]);
         chmod(&["+a", "everyone deny add_file"], dir.path());
         written_in_place(&dir, &path);
-        assert_eq!(dir.names(), ["f"]);
     }
 
     #[test]
@@ -1483,7 +1475,7 @@ mod mac_lists {
         let path = dir.file("f", 0o640, &["everyone allow read"]);
         chmod(&["+a", "everyone deny delete_child"], dir.path());
         written_in_place(&dir, &path);
-        // Also when the temporary file was written and then not used.
+        // Also where the list could not be given to a new file.
         FAIL_LIST_SET.set(true);
         written_in_place(&dir, &path);
         FAIL_LIST_SET.set(false);
@@ -1520,27 +1512,128 @@ mod mac_lists {
         }
     }
 
-    /// What one export, or a recipe save, leaves in a folder that lets
-    /// nothing be removed: empty files.
+    const KEEPS_ALL: &str = "everyone deny delete_child";
+
+    /// #1258: no number of saves leaves anything in a folder that lets
+    /// nothing be removed, with a list on the file or without.
     #[test]
-    fn a_folder_that_denies_deleting_keeps_few_empty_files_of_an_export() {
+    fn repeated_saves_where_nothing_may_be_removed_leave_nothing() {
+        for entries in [&["everyone allow read"][..], &[]] {
+            let dir = Dir::new();
+            let path = dir.file("f", 0o640, entries);
+            chmod(&["+a", KEEPS_ALL], dir.path());
+            let (before, listed) = (ino(&path), list(&path));
+            let backups = tempfile::tempdir().unwrap();
+            for text in ["one", "two", "three"] {
+                save_replacing(
+                    &path,
+                    text,
+                    TextEncoding::Utf8,
+                    SaveMode::Overwrite,
+                    Some(backups.path()),
+                )
+                .unwrap();
+                assert_eq!(fs::read(&path).unwrap(), text.as_bytes());
+                export(&path, b"exported", Some(backups.path())).unwrap();
+                assert_eq!(fs::read(&path).unwrap(), b"exported");
+                assert_eq!(dir.names(), ["f"], "{entries:?} {text}");
+            }
+            assert_eq!((ino(&path), list(&path)), (before, listed), "in place");
+        }
+    }
+
+    /// Without backups there is no way in, and a recipe save or settings
+    /// import has none: they say why, and leave the file and folder alone.
+    #[test]
+    fn a_write_that_cannot_be_done_where_nothing_may_be_removed_leaves_nothing() {
+        for entries in [&["everyone allow read"][..], &[]] {
+            let dir = Dir::new();
+            let path = dir.file("f", 0o640, entries);
+            chmod(&["+a", KEEPS_ALL], dir.path());
+            for _ in 0..3 {
+                let Err(crate::SaveError::Io { source, .. }) =
+                    save(&path, "new", TextEncoding::Utf8, SaveMode::Overwrite)
+                else {
+                    panic!("saved");
+                };
+                assert_eq!(source.kind(), io::ErrorKind::PermissionDenied);
+                let exported = export(&path, b"exported", None).unwrap_err();
+                assert_eq!(exported.kind(), io::ErrorKind::PermissionDenied);
+                let mode = fs::metadata(&path).unwrap().permissions();
+                let mode = crate::replacement_permissions(&path, mode);
+                let recipe = crate::write_atomic(&path, b"recipe", Some(mode)).unwrap_err();
+                assert_eq!(recipe.kind(), io::ErrorKind::PermissionDenied);
+                assert_eq!(fs::read(&path).unwrap(), b"old");
+                assert_eq!(dir.names(), ["f"], "{entries:?}");
+            }
+        }
+    }
+
+    /// A file whose own list lets it be deleted can still be replaced by a
+    /// save, which gives the new file that list: it is, and stays atomic. An
+    /// export or recipe save gives no list, so its file would stay behind.
+    #[test]
+    fn a_file_that_may_be_deleted_is_still_replaced_by_a_save() {
         let dir = Dir::new();
-        let path = dir.file("f", 0o640, &["everyone allow read"]);
-        chmod(&["+a", "everyone deny delete_child"], dir.path());
+        let path = dir.file("f", 0o640, &["everyone allow delete"]);
+        chmod(&["+a", KEEPS_ALL], dir.path());
+        saves_keeping(&dir, &path);
+        let before = ino(&path);
+        let mode = fs::metadata(&path).unwrap().permissions();
+        let mode = crate::replacement_permissions(&path, mode);
+        let recipe = crate::write_atomic(&path, b"recipe", Some(mode)).unwrap_err();
+        assert_eq!(recipe.kind(), io::ErrorKind::PermissionDenied);
+        assert_eq!(dir.names(), ["f"], "nothing left");
         let backups = tempfile::tempdir().unwrap();
         export(&path, b"exported", Some(backups.path())).unwrap();
         assert_eq!(fs::read(&path).unwrap(), b"exported");
-        let left: Vec<String> = dir.names().into_iter().filter(|n| n != "f").collect();
-        // The probe, the temporary file and the one of the second try.
-        assert_eq!(left.len(), 3, "{left:?}");
-        // A recipe save cannot go in place: it asks twice and fails.
-        let mode = fs::metadata(&path).unwrap().permissions();
-        let mode = crate::replacement_permissions(&path, mode);
-        assert!(crate::write_atomic(&path, b"recipe", Some(mode)).is_err());
-        let all: Vec<String> = dir.names().into_iter().filter(|n| n != "f").collect();
-        assert_eq!(all.len(), 6, "{all:?}");
-        for name in all {
-            assert_eq!(fs::metadata(dir.path().join(name)).unwrap().len(), 0);
+        assert_eq!(ino(&path), before, "in place");
+        assert_eq!(dir.names(), ["f"], "nothing left");
+    }
+
+    /// Where the folder hands on the same list, exports and recipe saves
+    /// replace the file as before, and nothing stays behind.
+    #[test]
+    fn a_handed_on_right_to_delete_keeps_exports_atomic() {
+        for write in [export_over, replace] {
+            let dir = team();
+            chmod(&["+a", KEEPS_ALL], dir.path());
+            let path = dir.file("f", 0o660, &[]);
+            let (before, entries) = (ino(&path), list(&path));
+            write(&path);
+            assert_eq!(fs::read(&path).unwrap(), b"exported");
+            assert_ne!(ino(&path), before, "replaced");
+            assert_eq!((mode(&path), list(&path)), (0o660, entries));
+            assert_eq!(dir.names(), ["f"], "nothing left");
+        }
+    }
+
+    /// A new file in such a folder still costs one empty file, as only the
+    /// temporary file tells what the folder hands on; writing it again
+    /// costs none.
+    #[test]
+    fn a_new_file_where_nothing_may_be_removed_leaves_one_empty_file_at_most() {
+        type Write = fn(&Path, &Path);
+        let save_new: Write = |path, backups| {
+            let mode = SaveMode::CreateNew;
+            save_replacing(path, "new", TextEncoding::Utf8, mode, Some(backups)).unwrap();
+        };
+        let export_new: Write = |path, backups| export(path, b"new", Some(backups)).unwrap();
+        for write in [save_new, export_new] {
+            let dir = Dir::new();
+            chmod(&["+a", KEEPS_ALL], dir.path());
+            let backups = tempfile::tempdir().unwrap();
+            let path = dir.path().join("f");
+            write(&path, backups.path());
+            assert_eq!(fs::read(&path).unwrap(), b"new");
+            let names = dir.names();
+            assert!(names.len() <= 2, "{names:?}");
+            for name in names.iter().filter(|n| *n != "f") {
+                let left = fs::metadata(dir.path().join(name)).unwrap();
+                assert_eq!(left.len(), 0, "{name}");
+            }
+            export(&path, b"again", Some(backups.path())).unwrap();
+            assert_eq!(dir.names(), names, "no more");
         }
     }
 }
