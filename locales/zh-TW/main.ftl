@@ -1078,6 +1078,10 @@ vim-not-found = 找不到模式：{ $pattern }
 vim-no-search = 沒有上一次搜尋
 vim-not-a-command = 不是 Text³ 指令：{ $text }
 vim-press-esc = 未做任何變更。按 Esc 繼續。
+vim-macro-not-kept = 巨集 { $name } 未錄製：滑鼠、選單和搜尋無法播放。
+vim-macro-none-yet = 沒有可重複的巨集。
+vim-macro-missing = 沒有巨集 { $name }。
+vim-macro-ended = 巨集已停止：執行時間過長或產生的文字過多。復原可全部還原。
 
 # Extension packages, data only (#942). A package is a folder in the
 # extensions folder; “package” and “extension” mean that, not a software

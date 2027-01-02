@@ -1078,6 +1078,10 @@ vim-not-found = パターンが見つかりません: { $pattern }
 vim-no-search = 以前の検索はありません
 vim-not-a-command = Text³ のコマンドではありません: { $text }
 vim-press-esc = 何も変更されていません。続けるには Esc を押してください。
+vim-macro-not-kept = マクロ { $name } は記録されませんでした。マウス、メニュー、検索は再生できません。
+vim-macro-none-yet = 繰り返すマクロがありません。
+vim-macro-missing = マクロ { $name } はありません。
+vim-macro-ended = マクロを停止しました。時間がかかりすぎたか、テキストが多くなりすぎました。元に戻すですべて取り消せます。
 
 # Extension packages, data only (#942). A package is a folder in the
 # extensions folder; “package” and “extension” mean that, not a software

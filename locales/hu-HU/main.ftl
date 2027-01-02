@@ -1107,6 +1107,10 @@ vim-not-found = A minta nem található: { $pattern }
 vim-no-search = Nincs korábbi keresés
 vim-not-a-command = Nem Text³-parancs: { $text }
 vim-press-esc = Semmi sem változott. A folytatáshoz nyomja meg az Esc billentyűt.
+vim-macro-not-kept = A(z) { $name } makró nem lett rögzítve: az egér, a menük és a keresések nem játszhatók le.
+vim-macro-none-yet = Nincs megismételhető makró.
+vim-macro-missing = Nincs { $name } makró.
+vim-macro-ended = A makró leállt: túl sokáig futott, vagy túl sok szöveget hozott létre. A Visszavonás mindent visszavon.
 
 # Extension packages, data only (#942). A package is a folder in the
 # extensions folder; “package” and “extension” mean that, not a software
