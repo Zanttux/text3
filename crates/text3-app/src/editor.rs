@@ -1804,7 +1804,7 @@ impl Editor {
     /// with a large count stops at the end of the text.
     fn vim_play(&mut self, layer: &mut VimLayer, play: text3_core::vim::Play, answer: &mut VimKey) {
         use text3_core::vim::{Key, Notice, Play};
-        let mark = self.doc.undo_mark();
+        let mut mark = self.doc.undo_mark();
         let most = self.doc.rope().len_bytes().saturating_add(MACRO_BYTES);
         let started = std::time::Instant::now();
         layer.vim.set_playing(true);
@@ -1829,6 +1829,9 @@ impl Editor {
                 calls.pop();
             }
             let r = self.vim_feed(layer, key);
+            // A `u` in it can go back past its start: its own edits are
+            // those after that.
+            mark = mark.min(self.doc.undo_mark());
             answer.too_large |= r.too_large;
             answer.notice = r.notice.or(answer.notice);
             if r.failed || r.request.is_some() {

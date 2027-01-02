@@ -116,7 +116,9 @@ impl Vim {
     /// Something other than a key fed here changed the text or the caret:
     /// the macro being recorded could not do it again.
     pub fn spoil_recording(&mut self) {
-        if let Some(rec) = &mut self.macros.recording {
+        if let Some(rec) = &mut self.macros.recording
+            && !self.macros.playing
+        {
             rec.spoilt = true;
         }
     }

@@ -85,9 +85,10 @@ The choice is saved. The editor then starts every tab in Normal mode.
   ends at the first command that cannot be carried out, so `99@a` stops
   at the end of the text, and it is one undo step. The status bar shows
   `qa…` while recording. Brackets are not closed for you then, so that the
-  macro types what you typed. Searches, `:`, arrow keys that move the
-  caret, the mouse and menus cannot be played back: a macro with one is
-  not recorded, and the status bar says so when you end it. Macros belong
+  macro types what you typed. Searches and `:` cannot be played back, nor
+  can what the mouse, arrow keys and menus did to the text or the caret:
+  a macro with one is not recorded, and the status bar says so when you
+  end it. Macros belong
   to the pane they were recorded in and are forgotten with its tab; they
   are not the macros of the Tools menu. One that runs for more than two
   seconds, or adds more than 64 MiB, is stopped.

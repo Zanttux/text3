@@ -654,13 +654,23 @@ impl Vim {
     pub fn refuse_change(&mut self) -> bool {
         let change = self.op == Some(Op::Change);
         if change {
+            self.spoil_recording();
             self.refuse(self.op);
         }
         change
     }
 
     /// Drop pending count/operator/`g` (focus change, external caret move).
+    /// A macro being recorded has their keys, but not that they were
+    /// dropped: played, they would act on the keys after them.
     pub fn reset_pending(&mut self) {
+        if !self.idle() {
+            self.spoil_recording();
+        }
+        self.clear_pending();
+    }
+
+    fn clear_pending(&mut self) {
         self.count = None;
         self.op_count = None;
         self.op = None;
@@ -677,13 +687,13 @@ impl Vim {
         match op {
             Some(Op::Change) => self.go_deaf("c"),
             Some(Op::Other('!')) => self.go_deaf("!"),
-            _ => self.reset_pending(),
+            _ => self.clear_pending(),
         }
     }
 
     /// Ignore every key up to Esc, after the command `key`.
     fn go_deaf(&mut self, key: &'static str) {
-        self.reset_pending();
+        self.clear_pending();
         // A repeated command has no text to come.
         if !self.replaying {
             self.deaf = Some(key);
@@ -715,7 +725,7 @@ impl Vim {
 
     /// Forget a command that will not be finished.
     fn abandon(&mut self) {
-        self.reset_pending();
+        self.clear_pending();
         self.rec.clear();
         self.dirty = false;
         self.no_repeat = false;
@@ -723,7 +733,7 @@ impl Vim {
 
     /// Back to Normal mode with nothing pending (not recorded as a change).
     pub fn reset(&mut self) {
-        self.reset_pending();
+        self.clear_pending();
         self.mode.0 = Mode::Normal;
         self.rec.clear();
         self.dirty = false;
@@ -822,7 +832,7 @@ impl Vim {
             // The caret moved without the machine: a pending operator was
             // meant for the old place and must not act on the new one.
             if self.mode.0 != Mode::Insert && !self.idle() && self.expect_caret.is_some() {
-                self.reset_pending();
+                self.clear_pending();
                 self.rec.clear();
             }
         }
@@ -908,7 +918,7 @@ impl Vim {
             Mode::Insert => self.insert_key(ctx, key),
             _ => match key.code {
                 KeyCode::Esc => {
-                    self.reset_pending();
+                    self.clear_pending();
                     if self.mode.0 != Mode::Normal {
                         self.mode.0 = Mode::Normal;
                         ctx.caret = norm(&ctx.rope, ctx.caret);
@@ -920,7 +930,7 @@ impl Vim {
                     } else if key.ctrl {
                         // Only Ctrl+R in Normal mode gets here.
                         let n = self.count.take().unwrap_or(1).min(1000);
-                        self.reset_pending();
+                        self.clear_pending();
                         for _ in 0..n {
                             ctx.actions.push(Action::Redo);
                         }
@@ -1086,7 +1096,7 @@ impl Vim {
             return;
         }
         if c == 'q' && self.recording().is_some() {
-            self.reset_pending();
+            self.clear_pending();
             ctx.notice = self.macros.stop();
             return;
         }
@@ -1161,7 +1171,7 @@ impl Vim {
             }
             '.' => self.dot(ctx),
             '/' | '?' | ':' => {
-                self.reset_pending();
+                self.clear_pending();
                 self.no_repeat = true;
                 let backward = c == '?';
                 if c != ':' {
@@ -1175,7 +1185,7 @@ impl Vim {
             }
             'n' | 'N' => {
                 let count = self.count.take().unwrap_or(1).min(1_000_000);
-                self.reset_pending();
+                self.clear_pending();
                 self.no_repeat = true;
                 ctx.request = Some(Request::Step {
                     backward: self.search_back != (c == 'N'),
@@ -1183,7 +1193,7 @@ impl Vim {
                 });
             }
             c if is_motion(c) => self.motion_key(ctx, c),
-            _ => self.reset_pending(),
+            _ => self.clear_pending(),
         }
     }
 
@@ -1198,8 +1208,8 @@ impl Vim {
         let visual = self.mode.0 != Mode::Normal;
         self.register = false;
         match c {
-            'p' | 'P' | 'x' | 'X' | 'D' | 'Y' => self.reset_pending(),
-            'd' | 'y' if visual => self.reset_pending(),
+            'p' | 'P' | 'x' | 'X' | 'D' | 'Y' => self.clear_pending(),
+            'd' | 'y' if visual => self.clear_pending(),
             // It takes its motion and does nothing.
             'd' | 'y' => self.start_op(Op::Other(c)),
             _ => self.leave_deaf(ctx, "\""),
@@ -1208,7 +1218,7 @@ impl Vim {
 
     /// A command line that runs nothing.
     fn ignored_line(&mut self, ctx: &mut Ctx<'_>) {
-        self.reset_pending();
+        self.clear_pending();
         self.no_repeat = true;
         ctx.request = Some(Request::Prompt(Prompt::Ignored));
     }
@@ -1227,7 +1237,7 @@ impl Vim {
             }
             'i' | 'a' => self.object_key(ctx, prefix == 'a', c),
             'q' if self.op.is_none() && c.is_ascii_alphanumeric() => {
-                self.reset_pending();
+                self.clear_pending();
                 self.macros.start(c);
             }
             // Vim's command-line window, and the unnamed register.
@@ -1239,7 +1249,7 @@ impl Vim {
                 && (c.is_ascii_alphanumeric() || c == '@') =>
             {
                 let count = self.count.take().unwrap_or(1);
-                self.reset_pending();
+                self.clear_pending();
                 match self.macros.play(c, count) {
                     Ok(play) => ctx.play = Some(play),
                     Err(notice) => {
@@ -1334,7 +1344,7 @@ impl Vim {
             'i' | 'a' | 'q' => self.arg = Some(c),
             c if takes_key(c) => self.arg = Some(c),
             c if is_motion(c) => self.motion_key(ctx, c),
-            _ => self.reset_pending(),
+            _ => self.clear_pending(),
         }
     }
 
@@ -1701,7 +1711,7 @@ impl Vim {
             self.refuse(op);
             return;
         }
-        self.reset_pending();
+        self.clear_pending();
         self.want_col = None;
         let Some(op) = op else {
             if self.mode.0 != Mode::Normal {

@@ -6817,6 +6817,50 @@ mod tests {
         assert_eq!(p.view.vim_notice.take(), None);
     }
 
+    /// What was typed for a command given up is no part of a macro: played,
+    /// it would act on the keys after it.
+    #[test]
+    fn vim_macro_with_a_command_dropped_on_the_way_is_not_kept() {
+        use text3_core::vim::Notice;
+        // The focus leaves the editor after the first keys.
+        for (first, rest) in [("d", "jq"), ("3", "xq")] {
+            let mut p = vim_probe("one\ntwo\nthree");
+            type_str(&mut p, "qa");
+            type_str(&mut p, first);
+            p.view.vim.as_mut().unwrap().vim.reset_pending();
+            type_str(&mut p, rest);
+            assert_eq!(p.view.vim_notice.take(), Some(Notice::NotKept('a')));
+        }
+        // Home gives a count up.
+        let mut p = vim_probe("one two three");
+        type_str(&mut p, "wqav3");
+        p.frame(vec![key_event(Key::Home, NONE)]);
+        type_str(&mut p, "ldq");
+        assert_eq!(p.view.vim_notice.take(), Some(Notice::NotKept('a')));
+        // The Insert key is no target of `cf`.
+        let mut p = vim_probe("one two three");
+        type_str(&mut p, "qacf");
+        p.frame(vec![key_event(Key::Insert, NONE)]);
+        type_str(&mut p, "wfoo");
+        esc(&mut p);
+        type_str(&mut p, "q");
+        assert_eq!(p.editor.document().text(), "one two three");
+        assert_eq!(p.view.vim_notice.take(), Some(Notice::NotKept('a')));
+    }
+
+    #[test]
+    fn vim_macro_with_an_undo_in_it_undoes_as_one() {
+        let mut p = vim_probe("abcdefgh");
+        type_str(&mut p, "xqbuxxq");
+        assert_eq!(p.editor.document().text(), "cdefgh");
+        type_str(&mut p, "x");
+        assert_eq!(p.editor.document().text(), "defgh");
+        type_str(&mut p, "@b");
+        assert_eq!(p.editor.document().text(), "efgh");
+        type_str(&mut p, "u");
+        assert_eq!(p.editor.document().text(), "cdefgh");
+    }
+
     #[test]
     fn vim_macro_types_the_brackets_it_was_typed_with() {
         let mut p = pairing(vim_probe("\n\n"));
