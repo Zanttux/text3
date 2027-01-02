@@ -458,9 +458,10 @@ pub(crate) struct Record {
 
 impl Record {
     /// Record in `backups` that `target`, holding the bytes of `old` with a
-    /// copy at `backup`, named with `token`, is about to get those of `new`.
-    /// On the disk and locked when this returns, and so is the name of a
-    /// backup in `backups`. It is written under another name first, so that
+    /// copy that is about to be named `backup`, with `token`, is to get those
+    /// of `new`. Locked when this returns, and on the disk, but for its name
+    /// when the backup will be in `backups` too: the caller then syncs the
+    /// folder once for both. It is written under another name first, so that
     /// no half of a record is ever read.
     ///
     /// # Errors
@@ -485,12 +486,13 @@ impl Record {
         if recorded_name(&target, token).file_name() != backup.file_name() {
             return Err(invalid());
         }
+        let beside = folder_of(backup) != backups;
         let text = Told {
             saved: SystemTime::now(),
             encoding,
             old,
             new,
-            beside: folder_of(backup) != backups,
+            beside,
             token: token.to_owned(),
             path: target.clone(),
         }
@@ -519,7 +521,9 @@ impl Record {
                 return Err(e);
             }
         };
-        sync_dir(backups);
+        if beside {
+            sync_dir(backups);
+        }
         #[cfg(test)]
         RECORDS.with(|n| n.set(n.get() + 1));
         Ok(Self {
@@ -889,6 +893,36 @@ mod tests {
         assert_eq!(place.kept().len(), 2, "the backup and the record");
         place.nothing_to_report_or_keep();
         assert_eq!(fs::read(&place.file).unwrap(), OLD);
+    }
+
+    /// #1314: whenever the process dies around the moment the backup gets its
+    /// name, no copy is left that nothing tells of.
+    #[test]
+    fn a_crash_while_the_backup_gets_its_name_leaves_nothing() {
+        use crate::file::{DIE, Naming};
+        for (when, left) in [(Naming::Before, 1), (Naming::After, 2)] {
+            let place = Place::new();
+            DIE.set(Some(when));
+            place.crash(|_| unreachable!("the file is touched"));
+            assert_eq!(DIE.get(), None, "{when:?}");
+            assert_eq!(place.kept().len(), left, "{when:?}: {:?}", place.kept());
+            assert!(place.record().exists(), "{when:?}");
+            place.nothing_to_report_or_keep();
+            assert_eq!(fs::read(&place.file).unwrap(), OLD);
+        }
+    }
+
+    /// A record made for a name the file system then refuses goes: a numbered
+    /// backup has none.
+    #[test]
+    fn a_record_of_a_name_the_backup_did_not_get_goes() {
+        use crate::file::{DIE, Naming};
+        let place = Place::new();
+        DIE.set(Some(Naming::Refused));
+        place.crash(truncated);
+        assert_eq!(DIE.get(), None);
+        assert_eq!(place.kept(), [".a.txt.text3-backup"]);
+        assert_eq!(fs::read(place.backup()).unwrap(), OLD);
     }
 
     #[test]
