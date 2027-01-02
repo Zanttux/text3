@@ -1775,7 +1775,7 @@ impl Editor {
         // and `c` act on all of them here (#1192), never on one only.
         let every = self.sels.len() > 1
             && vim.mode() == text3_core::vim::Mode::Visual
-            && !vim.pending().ends_with('g')
+            && !vim.awaits_key()
             && !(key.ctrl || key.alt || key.cmd)
             && matches!(key.code, KeyCode::Char('d' | 'x' | 'c'));
         let mut feed = vim.feed(key, self.doc.rope(), caret, nl);

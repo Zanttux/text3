@@ -785,3 +785,138 @@ impl Win {
         self.keys(pattern);
     }
 }
+
+// ---- unsupported keys, text objects, f and t, Visual search (#1276) ----
+
+#[test]
+fn visual_search_extends_the_selection_instead_of_running_the_pattern() {
+    let mut w = Win::with_text("one bad two");
+    w.keys("v");
+    w.line('/', "bad");
+    assert_eq!(
+        w.content(),
+        "one bad two",
+        "`d` of the pattern is no command"
+    );
+    let sel = w.shell.editor().selections().primary();
+    assert_eq!((sel.anchor, sel.head), (0, 5), "up to and with the `b`");
+    w.keys("d");
+    assert_eq!(w.content(), "ad two");
+}
+
+#[test]
+fn a_quoted_text_object_is_changed() {
+    let mut w = Win::at("say \"old words\" now", 6);
+    w.keys("ci\"foo");
+    assert_eq!(w.content(), "say \"foo\" now");
+}
+
+/// Every key the issue names: it works as in Vim or changes nothing, and
+/// what belongs to it never runs as a command.
+#[test]
+fn a_key_after_an_operator_never_lets_its_arguments_run_as_commands() {
+    const TEXT: &str = "one two (three)";
+    for (keys, want) in [
+        ("dfo", " (three)"),
+        ("dto", "o (three)"),
+        ("dFo", "one two (three)"),
+        ("dTo", "one two (three)"),
+        ("diw", " two (three)"),
+        ("daw", "two (three)"),
+        ("dix", "one two (three)"),
+        ("dax", "one two (three)"),
+        ("d^", "one two (three)"),
+        ("d%", "one two (three)"),
+        ("d{", "one two (three)"),
+        ("d}", "one two (three)"),
+        ("d*", "one two (three)"),
+        ("d'x", "one two (three)"),
+        ("drx", "one two (three)"),
+        (">iw", "one two (three)"),
+        ("gUiw", "one two (three)"),
+        ("rx", "one two (three)"),
+        ("ma", "one two (three)"),
+    ] {
+        let mut w = Win::with_text(TEXT);
+        w.keys(keys);
+        assert_eq!(w.content(), want, "{keys}");
+        assert_eq!(w.pending(), "", "{keys}");
+    }
+    // `d:` opens the command line, whose command does not run.
+    for opener in ["d", "v"] {
+        let mut w = Win::with_text(TEXT);
+        w.keys(opener);
+        w.line(':', "wq");
+        assert_eq!(w.content(), TEXT, "{opener}:");
+        assert!(w.shell.vim_prompt.is_none());
+    }
+}
+
+impl Win {
+    fn selected(&self) -> (usize, usize) {
+        let sel = self.shell.editor().selections().primary();
+        (sel.anchor, sel.head)
+    }
+}
+
+#[test]
+fn visual_search_goes_backward_steps_with_n_and_keeps_the_selection_on_esc() {
+    let mut w = Win::at("one two one two", 12);
+    w.keys("v");
+    w.line('?', "one");
+    assert_eq!(w.selected(), (13, 8), "from the `t` back to the `o`");
+    w.keys("n");
+    assert_eq!(w.selected(), (13, 0));
+    w.keys("N");
+    assert_eq!(w.selected(), (13, 8));
+    w.esc();
+
+    // Typed and given up, missed, or empty: the selection is as it was.
+    let mut w = Win::at("one two one two", 4);
+    w.keys("vl");
+    assert_eq!(w.selected(), (4, 6));
+    w.type_char('/');
+    w.frame(Vec::new());
+    w.keys("one");
+    assert_eq!(w.selected(), (4, 6), "nothing moves before Enter");
+    w.esc();
+    assert_eq!(w.selected(), (4, 6));
+    w.line('/', "absent");
+    assert_eq!(w.selected(), (4, 6));
+    w.line('/', "");
+    assert_eq!(w.selected(), (4, 6));
+    // Still Visual mode; a match that starts right after the caret's
+    // character is the next one.
+    w.line('/', "o");
+    assert_eq!(w.selected(), (4, 7));
+    w.keys("d");
+    assert_eq!(w.content(), "one  one two");
+}
+
+#[test]
+fn visual_line_search_takes_the_lines_up_to_the_match() {
+    let mut w = Win::with_text("one\ntwo\nsix\nten");
+    w.keys("V");
+    w.line('/', "six");
+    w.keys("d");
+    assert_eq!(w.content(), "ten");
+}
+
+#[test]
+fn a_change_up_to_a_missing_match_takes_the_text_typed_for_it() {
+    let mut w = Win::with_text("one two");
+    w.keys("c");
+    w.line('/', "absent");
+    w.keys("dd ox");
+    assert_eq!(w.content(), "one two");
+    w.esc();
+    w.keys("x");
+    assert_eq!(w.content(), "ne two");
+    // Giving the search up by hand needs no second Esc.
+    w.keys("c");
+    w.type_char('/');
+    w.frame(Vec::new());
+    w.esc();
+    w.keys("x");
+    assert_eq!(w.content(), "e two");
+}

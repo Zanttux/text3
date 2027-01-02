@@ -8,8 +8,9 @@
 //! is off.
 //!
 //! Scope (the keys of the approved design only): Normal, Insert and
-//! Visual (character and line) modes; motions `h j k l w b e 0 $ gg G`
-//! with counts; operators `d c y` with motions and doubled (`dd cc yy`);
+//! Visual (character and line) modes; motions `h j k l w b e 0 $ gg G
+//! f t F T` with counts; operators `d c y` with motions, text objects
+//! (`iw aw`, quotes and brackets) and doubled (`dd cc yy`);
 //! `x X p P i a I A o O`; `u` and Ctrl+R (as [`Action::Undo`] and
 //! [`Action::Redo`]); `.` repeats the last change; Esc resets any pending
 //! state. Positions are `char` indices at grapheme boundaries; vertical
@@ -30,14 +31,20 @@
 //! (`Document::merge_undo_since`), so each command and each insert session
 //! is one undo step.
 //!
-//! Not in this slice: registers beyond the unnamed one, text objects,
-//! marks, macros, block visual, `V`-mode `p`, repeating Visual-mode
-//! changes with `.`.
+//! Not in this slice: registers beyond the unnamed one, other text
+//! objects, marks, macros, block visual, `V`-mode `p`, repeating
+//! Visual-mode changes with `.`.
+//!
+//! A command that is not supported changes nothing (#1276): it is taken
+//! with the keys that belong to it, and a `c` that cannot be carried out
+//! also takes the text typed for it, up to Esc.
 
 use ropey::Rope;
 
 use crate::words::is_word_char;
 use crate::{Change, grapheme};
+
+mod object;
 
 /// The modes the machine can be in.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -60,7 +67,7 @@ pub enum KeyCode {
     /// Any other key (arrows, Tab, function keys): never handled here.
     Other,
     /// Not a key: the host's answer to the search an operator asked for,
-    /// the `char` index where the match starts.
+    /// the `char` index where the match starts, or [`NO_MATCH`].
     SearchTo(usize),
 }
 
@@ -127,9 +134,17 @@ pub enum Request {
 /// Which line the host asks for.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Prompt {
-    Search { backward: bool },
+    Search {
+        backward: bool,
+    },
     Command,
+    /// A command line whose command must not run: the `:` of a command
+    /// that is not supported (`d:`, Visual `:`). It takes the typing.
+    Ignored,
 }
+
+/// The [`KeyCode::SearchTo`] of a search that found nothing.
+pub const NO_MATCH: usize = usize::MAX;
 
 /// The answer to one key.
 #[derive(Debug, Clone, PartialEq, Eq, Default)]
@@ -154,6 +169,9 @@ enum Op {
     Delete,
     Change,
     Yank,
+    /// An operator that is not supported (`>`, `gU`, `!`): it takes its
+    /// motion like the others and changes nothing. The key that doubles it.
+    Other(char),
 }
 
 impl Op {
@@ -162,6 +180,7 @@ impl Op {
             Op::Delete => 'd',
             Op::Change => 'c',
             Op::Yank => 'y',
+            Op::Other(c) => c,
         }
     }
 }
@@ -201,6 +220,11 @@ pub struct Vim {
     op_count: Option<usize>,
     op: Option<Op>,
     g: bool,
+    /// A key that takes the next one (`f`, `i`, `r`).
+    arg: Option<char>,
+    /// A `c` could not be carried out: what is typed for it does nothing,
+    /// up to Esc.
+    deaf: bool,
     want_col: Option<usize>,
     expect_caret: Option<usize>,
     anchor: usize,
@@ -565,6 +589,9 @@ impl Vim {
             s.push_str(&n.to_string());
         }
         if let Some(op) = self.op {
+            if matches!(op, Op::Other('u' | 'U' | '~' | 'q' | 'w' | '?' | '@')) {
+                s.push('g');
+            }
             s.push(op.ch());
         }
         if let Some(n) = self.count {
@@ -573,7 +600,17 @@ impl Vim {
         if self.g {
             s.push('g');
         }
+        s.extend(self.arg);
+        if self.deaf {
+            s.push_str("c\u{2026}");
+        }
         s
+    }
+
+    /// Whether the next key belongs to the one before it (`g`, `f`, `i`),
+    /// so it is no command of its own.
+    pub fn awaits_key(&self) -> bool {
+        self.g || self.arg.is_some()
     }
 
     /// Drop pending count/operator/`g` (focus change, external caret move).
@@ -582,7 +619,15 @@ impl Vim {
         self.op_count = None;
         self.op = None;
         self.g = false;
+        self.arg = None;
         self.searching = false;
+    }
+
+    /// End a command that cannot be carried out. After `c` the user goes on
+    /// to type text, which must not run as commands.
+    fn refuse(&mut self, op: Option<Op>) {
+        self.reset_pending();
+        self.deaf = op == Some(Op::Change) && !self.replaying;
     }
 
     /// While an operator waits for its search: which match it wants.
@@ -616,6 +661,7 @@ impl Vim {
         self.no_repeat = false;
         self.merge_next = false;
         self.ins_text.clear();
+        self.deaf = false;
     }
 
     /// Whether a count repeats the text typed in this Insert session.
@@ -655,6 +701,7 @@ impl Vim {
             && self.count.is_none()
             && self.op_count.is_none()
             && !self.g
+            && self.arg.is_none()
     }
 
     /// Feed one key. `rope` and `caret` are the document as it is now;
@@ -699,8 +746,12 @@ impl Vim {
             self.want_col = None;
             // The caret moved without the machine: a pending operator was
             // meant for the old place and must not act on the new one.
-            if self.mode.0 != Mode::Insert && !self.idle() && self.expect_caret.is_some() {
+            if self.mode.0 != Mode::Insert
+                && (!self.idle() || self.deaf)
+                && self.expect_caret.is_some()
+            {
                 self.reset_pending();
+                self.deaf = false;
                 self.rec.clear();
             }
         }
@@ -747,9 +798,13 @@ impl Vim {
     }
 
     fn handle(&mut self, ctx: &mut Ctx<'_>, key: Key) {
+        if self.deaf {
+            self.deaf = key.code != KeyCode::Esc;
+            return;
+        }
         let is_dot = self.mode.0 == Mode::Normal
             && self.op.is_none()
-            && !self.g
+            && !self.awaits_key()
             && key.code == KeyCode::Char('.');
         if let KeyCode::SearchTo(to) = key.code {
             self.search_motion(ctx, to);
@@ -879,6 +934,10 @@ impl Vim {
     // ---- normal / visual ------------------------------------------------
 
     fn normal_key(&mut self, ctx: &mut Ctx<'_>, c: char) {
+        if let Some(prefix) = self.arg.take() {
+            self.arg_key(ctx, prefix, c);
+            return;
+        }
         if (c.is_ascii_digit() && c != '0') || (c == '0' && self.count.is_some()) {
             let d = c as usize - '0' as usize;
             self.count = Some(
@@ -893,10 +952,13 @@ impl Vim {
         let visual = self.mode.0 != Mode::Normal;
         if self.g {
             self.g = false;
-            if c == 'g' {
-                self.motion_key(ctx, 'g');
-            } else {
-                self.reset_pending();
+            match c {
+                'g' => self.motion_key(ctx, 'g'),
+                '\'' | '`' | 'r' => self.arg = Some(c),
+                'u' | 'U' | '~' | 'q' | 'w' | '?' | '@' if self.op.is_none() && !visual => {
+                    self.start_op(Op::Other(c));
+                }
+                _ => self.refuse(self.op),
             }
             return;
         }
@@ -909,8 +971,12 @@ impl Vim {
                 self.motion_key(ctx, c);
             } else if matches!(c, '/' | '?' | 'n' | 'N') {
                 self.await_search(ctx, c);
+            } else if c == ':' {
+                self.ignored_line(ctx);
+            } else if takes_key(c) && !matches!(c, 'z' | 'Z') || matches!(c, 'i' | 'a') {
+                self.arg = Some(c);
             } else {
-                self.reset_pending();
+                self.refuse(Some(op));
             }
             return;
         }
@@ -919,15 +985,12 @@ impl Vim {
             return;
         }
         match c {
-            'd' | 'c' | 'y' => {
-                self.op = Some(match c {
-                    'd' => Op::Delete,
-                    'c' => Op::Change,
-                    _ => Op::Yank,
-                });
-                self.op_count = self.count.take();
-            }
+            'd' => self.start_op(Op::Delete),
+            'c' => self.start_op(Op::Change),
+            'y' => self.start_op(Op::Yank),
+            '>' | '<' | '=' | '!' => self.start_op(Op::Other(c)),
             'g' => self.g = true,
+            c if takes_key(c) => self.arg = Some(c),
             'x' => {
                 let n = self.count.take().unwrap_or(1);
                 let l = bounds(&ctx.rope, ctx.caret);
@@ -997,6 +1060,58 @@ impl Vim {
         }
     }
 
+    fn start_op(&mut self, op: Op) {
+        self.op = Some(op);
+        self.op_count = self.count.take();
+    }
+
+    /// A command line that runs nothing.
+    fn ignored_line(&mut self, ctx: &mut Ctx<'_>) {
+        self.reset_pending();
+        self.no_repeat = true;
+        ctx.request = Some(Request::Prompt(Prompt::Ignored));
+    }
+
+    /// The key that belongs to `prefix`.
+    fn arg_key(&mut self, ctx: &mut Ctx<'_>, prefix: char, c: char) {
+        match prefix {
+            'f' | 'F' | 't' | 'T' => {
+                let count = mul(self.op_count.take(), self.count.take()).unwrap_or(1);
+                let op = self.op.take();
+                self.want_col = None;
+                match object::find_char(&ctx.rope, ctx.caret, prefix, c, count) {
+                    Some(mv) => self.apply_motion(ctx, op, mv),
+                    None => self.refuse(op),
+                }
+            }
+            'i' | 'a' => self.object_key(ctx, prefix == 'a', c),
+            // Not supported: the key is taken and nothing happens.
+            _ => self.refuse(self.op),
+        }
+    }
+
+    /// `iw`, `a(` and their like, after an operator or in Visual mode.
+    fn object_key(&mut self, ctx: &mut Ctx<'_>, around: bool, c: char) {
+        let count = mul(self.op_count.take(), self.count.take()).unwrap_or(1);
+        let op = self.op.take();
+        self.want_col = None;
+        let Some(span) = object::text_object(&ctx.rope, ctx.caret, around, c, count) else {
+            self.refuse(op);
+            return;
+        };
+        if let Some(op) = op {
+            self.do_op(ctx, op, span);
+        } else if span.linewise {
+            self.mode.0 = Mode::VisualLine;
+            self.anchor = span.from;
+            ctx.caret = span.to;
+        } else if span.from < span.to {
+            self.mode.0 = Mode::Visual;
+            self.anchor = span.from;
+            ctx.caret = prev(&ctx.rope, span.to);
+        }
+    }
+
     fn enter_visual(&mut self, ctx: &mut Ctx<'_>, m: Mode) {
         self.count = None;
         self.mode.0 = m;
@@ -1038,6 +1153,10 @@ impl Vim {
                 self.no_repeat = true;
             }
             'g' => self.g = true,
+            '/' | '?' | 'n' | 'N' => self.await_search(ctx, c),
+            ':' | '!' => self.ignored_line(ctx),
+            'i' | 'a' => self.arg = Some(c),
+            c if takes_key(c) => self.arg = Some(c),
             c if is_motion(c) => self.motion_key(ctx, c),
             _ => self.reset_pending(),
         }
@@ -1126,7 +1245,6 @@ impl Vim {
     fn motion_key(&mut self, ctx: &mut Ctx<'_>, c: char) {
         let total = mul(self.op_count.take(), self.count.take());
         let op = self.op.take();
-        let visual = self.mode.0 != Mode::Normal;
         let caret = ctx.caret;
         // `cw` on a word behaves like `ce`, without hopping to the next word.
         let mv = if op == Some(Op::Change)
@@ -1140,16 +1258,21 @@ impl Vim {
         if !matches!(c, 'j' | 'k') {
             self.want_col = None;
         }
-        let Some(mv) = mv else {
-            return;
-        };
+        match mv {
+            Some(mv) => self.apply_motion(ctx, op, mv),
+            None => self.refuse(op),
+        }
+    }
+
+    /// Move the caret by `mv`, or do `op` on what it covers.
+    fn apply_motion(&mut self, ctx: &mut Ctx<'_>, op: Option<Op>, mv: Mv) {
+        let caret = ctx.caret;
         match op {
             None => {
                 ctx.caret = match mv.kind {
                     Kind::Line => mv.to,
                     _ => norm(&ctx.rope, mv.to),
                 };
-                let _ = visual;
             }
             Some(op) => {
                 let span = match mv.kind {
@@ -1387,20 +1510,28 @@ impl Vim {
     }
 
     /// The pending operator up to the match at `to`, an exclusive motion
-    /// either way round. Nothing if no operator waits for one.
+    /// either way round; in Visual mode the selection goes to the match.
+    /// Nothing if nothing waits for one.
     fn search_motion(&mut self, ctx: &mut Ctx<'_>, to: usize) {
         if !self.searching {
             return;
         }
         let op = self.op;
+        if to == NO_MATCH {
+            self.refuse(op);
+            return;
+        }
         self.reset_pending();
         self.want_col = None;
         let Some(op) = op else {
+            if self.mode.0 != Mode::Normal {
+                ctx.caret = norm(&ctx.rope, to);
+            }
             return;
         };
         // `.` does not search again; nor may it run an older change.
         self.no_repeat = true;
-        if op != Op::Yank {
+        if matches!(op, Op::Delete | Op::Change) {
             self.last.clear();
         }
         let r = &ctx.rope;
@@ -1447,6 +1578,13 @@ impl Vim {
     }
 
     fn do_op(&mut self, ctx: &mut Ctx<'_>, op: Op, span: Span) {
+        if let Op::Other(c) = op {
+            // The filter command that would follow must not run either.
+            if c == '!' {
+                self.ignored_line(ctx);
+            }
+            return;
+        }
         let r = ctx.rope.clone();
         if span.linewise {
             let first = bounds(&r, span.from.min(span.to));
@@ -1461,6 +1599,7 @@ impl Vim {
                 linewise: true,
             }));
             match op {
+                Op::Other(_) => {}
                 Op::Yank => {
                     let here = bounds(&r, ctx.caret);
                     if first.start < here.start {
@@ -1515,6 +1654,7 @@ impl Vim {
             }));
         }
         match op {
+            Op::Other(_) => {}
             Op::Yank => ctx.caret = norm(&ctx.rope, from),
             Op::Delete => {
                 self.edit(ctx, from, to, "");
@@ -1594,6 +1734,14 @@ struct Span {
     linewise: bool,
 }
 
+/// Keys whose next key is a name or a target, not a command.
+fn takes_key(c: char) -> bool {
+    matches!(
+        c,
+        'f' | 'F' | 't' | 'T' | 'r' | 'm' | '\'' | '`' | '"' | '@' | 'z' | 'Z' | '[' | ']'
+    )
+}
+
 fn is_motion(c: char) -> bool {
     matches!(c, 'h' | 'j' | 'k' | 'l' | 'w' | 'b' | 'e' | '0' | '$' | 'G')
 }
@@ -1642,6 +1790,7 @@ mod tests {
                         "CR" => Key::new(KeyCode::Enter),
                         "BS" => Key::new(KeyCode::Backspace),
                         "C-r" => Key::ctrl('r'),
+                        "lt" => Key::ch('<'),
                         other => panic!("key {other}"),
                     }
                 } else {
@@ -2154,7 +2303,7 @@ mod tests {
 
     #[test]
     fn random_keys_never_panic_and_keep_the_caret_in_bounds() {
-        let keys: Vec<Key> = "hjklwbe0$gGdcyxpPiaIAoOvVu.123\n"
+        let keys: Vec<Key> = "hjklwbe0$gGdcyxpPiaIAoOvVu.123\nfFtTrqmz\"'()[]{}<>=!U~:/?nN"
             .chars()
             .map(Key::ch)
             .chain([
@@ -2574,5 +2723,210 @@ mod tests {
         h.found(8);
         h.keys("X<Esc>");
         assert_eq!(h.doc.text(), "one\nX\nsix\n", "whole line");
+    }
+
+    // ---- text objects, f and t, and what is not supported (#1276) -------
+
+    fn check(cases: &[(&str, &str, &str)]) {
+        let bad: Vec<String> = cases
+            .iter()
+            .filter_map(|&(spec, keys, want)| {
+                let got = run(spec, keys);
+                (got != want).then(|| format!("{spec:?} + {keys:?}: got {got:?}, want {want:?}"))
+            })
+            .collect();
+        assert!(bad.is_empty(), "{}", bad.join("\n"));
+    }
+
+    #[test]
+    fn find_and_till_with_counts_and_operators() {
+        check(&[
+            ("‸a.b.c", "f.", "a‸.b.c"),
+            ("‸a.b.c", "2f.", "a.b‸.c"),
+            ("‸a.b.c", "t.", "‸a.b.c"),
+            ("‸a.b.c", "2t.", "a.‸b.c"),
+            ("a.b.‸c", "F.", "a.b‸.c"),
+            ("a.b.‸c", "2F.", "a‸.b.c"),
+            ("a.b.‸c", "T.", "a.b.‸c"),
+            ("a.b.‸c", "2T.", "a.‸b.c"),
+            ("‸ab\ncd", "fd", "‸ab\ncd"),
+            ("‸a1b2", "f2", "a1b‸2"),
+            ("‸a.b.c", "df.", "‸b.c"),
+            ("‸a.b.c", "d2f.", "‸c"),
+            ("‸a.b.c", "2df.", "‸c"),
+            ("‸a.b.c", "dt.", "‸.b.c"),
+            ("a.b.‸c", "dF.", "a.b‸c"),
+            ("a.b.‸c", "dT.", "a.b.‸c"),
+            ("‸a.b", "dfx", "‸a.b"),
+            ("‸a.b.c", "cf.X<Esc>", "‸Xb.c"),
+            ("‸a.b.c", "yf.P", "a‸.a.b.c"),
+            // The target is a key like any other, and `.` takes it again.
+            ("‸a.b.c", "df..", "‸c"),
+            ("‸x=1;y=2;", "df;.", "‸"),
+            ("‸ab gg", "fg", "ab ‸gg"),
+            ("‸(a)\n(b)", "ci(z<Esc>j.", "(z)\n(‸z)"),
+        ]);
+    }
+
+    #[test]
+    fn word_and_quote_objects() {
+        check(&[
+            ("one t‸wo three", "diw", "one ‸ three"),
+            ("one t‸wo three", "daw", "one ‸three"),
+            ("one two thr‸ee", "daw", "one tw‸o"),
+            ("    fo‸o", "daw", "   ‸ "),
+            ("one‸  two", "diw", "one‸two"),
+            ("one‸ two x", "daw", "one‸ x"),
+            ("‸one two three", "d3iw", "‸ three"),
+            ("‸one two three", "2daw", "‸three"),
+            ("a‸bc", "d2iw", "a‸bc"),
+            ("foo‸.bar", "diw", "foo‸bar"),
+            ("a\n‸\nb", "diw", "a\n‸\nb"),
+            ("say \"o‸ld\" now", "ci\"new<Esc>", "say \"ne‸w\" now"),
+            ("say \"old\" now", "di\"", "say \"‸\" now"),
+            ("say \"old‸\" now", "di\"", "say \"‸\" now"),
+            ("say \"ol‸d\" now", "da\"", "say ‸now"),
+            ("say \"ol‸d\"", "da\"", "sa‸y"),
+            ("say \"ol‸d\"", "d2i\"", "say‸ "),
+            ("\"a\\\"‸b\" c", "di\"", "\"‸\" c"),
+            ("\"a\" x‸ \"b\"", "di\"", "\"a\"‸\"b\""),
+            ("it's ‸x", "di'", "it's ‸x"),
+            ("f('a‸b')", "di'", "f('‸')"),
+            ("‸no quotes", "di\"x", "‸o quotes"),
+        ]);
+    }
+
+    #[test]
+    fn bracket_objects() {
+        check(&[
+            ("f(a, ‸b) g", "di(", "f(‸) g"),
+            ("f(a, ‸b) g", "di)", "f(‸) g"),
+            ("f(a, ‸b) g", "dib", "f(‸) g"),
+            ("f(a, ‸b) g", "da(", "f‸ g"),
+            ("f‸(a) g", "di(", "f(‸) g"),
+            ("f(a‸) g", "di(", "f(‸) g"),
+            ("f((a)‸, b)", "di(", "f(‸)"),
+            ("f((‸a), b)", "d2i(", "f(‸)"),
+            ("x[‸1] = 2", "ci]0<Esc>", "x[‸0] = 2"),
+            ("x[‸1]", "da[", "‸x"),
+            ("{ ‸a }", "di}", "{‸}"),
+            ("{ ‸a }", "daB", "‸"),
+            ("f()‸", "ci(x<Esc>", "f()‸"),
+            ("f‸()", "ci(x<Esc>", "f(‸x)"),
+            ("no ‸pair", "di(", "no ‸pair"),
+            (
+                "fn a() {\n    on‸e;\n    two;\n}\n",
+                "di{",
+                "fn a() {\n‸}\n",
+            ),
+            ("fn a() {\n    on‸e;\n}\n", "ci{x<Esc>", "fn a() {\n‸x\n}\n"),
+            ("{ a,\n  ‸b }", "di{", "{‸}"),
+            ("{‸a,\n}", "di{", "‸{\n}"),
+        ]);
+    }
+
+    #[test]
+    fn objects_select_in_visual_mode() {
+        check(&[
+            ("one t‸wo three", "viwd", "one ‸ three"),
+            ("say \"o‸ld\"", "va\"d", "sa‸y"),
+            ("f(a‸b) g", "vi(d", "f(‸) g"),
+            ("{\n  a‸\n}\n", "vi{d", "{\n‸}\n"),
+            ("one t‸wo three", "Viwd", "one ‸ three"),
+            ("one t‸wo", "vitd", "one t‸o"),
+            ("ab ‸cd ef", "vfed", "ab ‸f"),
+            ("‸abc", "vrxd", "‸bc"),
+        ]);
+    }
+
+    /// Nothing changes, and no key of the command runs on its own.
+    #[test]
+    fn what_is_not_supported_takes_its_keys() {
+        const T: &str = "‸one two";
+        let mut cases: Vec<(&str, &str, &str)> = [
+            "dix", "dax", "dit", "diW", "d'x", "d`x", "d[x", "d]x", "drx", "dmx", "d\"x", "d@x",
+            "dq", "dg'x", "dgU", "d^", "d%", "d{", "d}", "d*", "d:", "rx", "3rx", "mx", "'x", "`x",
+            "\"x", "@x", "zx", "Zx", "[x", "]x", "grx", "g'x", ">>", "<lt><lt>", "==", "!!", ">iw",
+            ">ap", "=iw", "!ip", "gUiw", "guu", "g~~", "gqip", "gw2w", "g?x", "g@iw", ">fx", "y^",
+        ]
+        .into_iter()
+        .map(|k| (T, k, T))
+        .collect();
+        cases.push(("one‸ two", ">fxx", "one‸two"));
+        check(&cases);
+        let mut h = H::new(T, "\n");
+        h.keys("d");
+        h.keys("i");
+        assert_eq!(h.vim.pending(), "di");
+        assert!(h.vim.awaits_key());
+        h.keys("<Esc>x");
+        assert_eq!(h.show(), "‸ne two");
+        // A `.` after it repeats the change before it.
+        h.keys("rx.");
+        assert_eq!(h.show(), "‸e two");
+    }
+
+    #[test]
+    fn a_change_that_cannot_happen_takes_the_text_typed_for_it() {
+        const T: &str = "‸one (two)";
+        check(&[
+            (T, "cipdd o x<CR><BS><Esc>", T),
+            (T, "ca<lt>dd<Esc>", T),
+            (T, "citdd<Esc>", T),
+            (T, "c^dd<Esc>", T),
+            (T, "c}dd<Esc>", T),
+            (T, "cgndd<Esc>", T),
+            (T, "c'add<Esc>", T),
+            (T, "ct\"dd<Esc>", T),
+            (T, "ci\"dd<Esc>", T),
+            (T, "cdx<Esc>", T),
+            (T, "cjdd<Esc>", T),
+            (T, "cipdd<Esc>x", "‸ne (two)"),
+            // `d` and `y` leave the next keys alone.
+            (T, "dipx", "‸ne (two)"),
+        ]);
+        let mut h = H::new(T, "\n");
+        h.keys("cip");
+        assert_eq!(h.vim.pending(), "c\u{2026}");
+        h.keys("<Esc>");
+        assert_eq!(h.vim.pending(), "");
+        // Moving the caret otherwise starts over.
+        h.keys("cip");
+        h.caret = 1;
+        h.keys("x");
+        assert_eq!(h.doc.text(), "oe (two)");
+        // A failed `.` leaves nothing to get out of.
+        assert_eq!(run("‸\"a\" b", "ci\"z<Esc>$.x"), "\"z\"‸ ");
+    }
+
+    #[test]
+    fn visual_search_moves_the_head_of_the_selection() {
+        let mut h = H::new("‸one two three", "\n");
+        h.keys("v");
+        let f = h.press(Key::ch('/'));
+        assert_eq!(
+            f.request,
+            Some(Request::Prompt(Prompt::Search { backward: false }))
+        );
+        h.found(4);
+        assert_eq!(h.vim.mode(), Mode::Visual);
+        assert_eq!(h.show(), "one ‸two three");
+        let f = h.press(Key::ch('n'));
+        assert_eq!(
+            f.request,
+            Some(Request::Step {
+                backward: false,
+                count: 1
+            })
+        );
+        h.found(NO_MATCH);
+        h.keys("d");
+        assert_eq!(h.show(), "‸wo three");
+        // `:` there runs nothing and keeps the selection.
+        let mut h = H::new("‸one", "\n");
+        h.keys("vl");
+        let f = h.press(Key::ch(':'));
+        assert_eq!(f.request, Some(Request::Prompt(Prompt::Ignored)));
+        assert_eq!(h.vim.mode(), Mode::Visual);
     }
 }
