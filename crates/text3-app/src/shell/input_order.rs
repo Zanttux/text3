@@ -200,25 +200,35 @@ fn is_input(e: &Event) -> bool {
     }
 }
 
-/// [`is_input`], but not the press of Cmd, Shift and their like, which
-/// egui reports as keys of their own.
-fn is_typed(e: &Event) -> bool {
+/// Cmd, Shift and their like, which egui reports as keys of their own.
+fn is_modifier(key: Key) -> bool {
     use Key as K;
-    let modifier = matches!(
-        e,
-        Event::Key {
-            key: K::ShiftLeft
-                | K::ShiftRight
-                | K::ControlLeft
-                | K::ControlRight
-                | K::AltLeft
-                | K::AltRight
-                | K::SuperLeft
-                | K::SuperRight,
-            ..
-        }
-    );
-    !modifier && is_input(e)
+    matches!(
+        key,
+        K::ShiftLeft
+            | K::ShiftRight
+            | K::ControlLeft
+            | K::ControlRight
+            | K::AltLeft
+            | K::AltRight
+            | K::SuperLeft
+            | K::SuperRight
+    )
+}
+
+/// [`is_input`], but not the press of a modifier.
+fn is_typed(e: &Event) -> bool {
+    !matches!(e, Event::Key { key, .. } if is_modifier(*key)) && is_input(e)
+}
+
+/// [`is_typed`], a click or a screen reader's request: what a menu command
+/// next to it must not change places with.
+fn has_place(e: &Event) -> bool {
+    is_typed(e)
+        || matches!(
+            e,
+            Event::PointerButton { .. } | Event::AccessKitActionRequest(_)
+        )
 }
 
 /// Whether this press does something other than edit at the caret.
@@ -282,6 +292,16 @@ fn cut(events: &[Event], bound: &dyn Fn(Key, Modifiers) -> bool, keys: Keys<'_>)
     let mut i = 0;
     while i < events.len() {
         let next = match &events[i] {
+            // Neither input nor a command (#1294), and goes with the change
+            // of the modifiers that follows it.
+            Event::Key {
+                key, pressed: true, ..
+            } if is_modifier(*key) => {
+                if command.is_some() {
+                    changed.get_or_insert(i);
+                }
+                None
+            }
             Event::Key {
                 key,
                 pressed: true,
@@ -414,7 +434,7 @@ fn places(
                 begun = Some(i);
             }
             was = now;
-        } else if is_typed(e) || matches!(e, Event::PointerButton { .. }) {
+        } else if has_place(e) {
             // A press with other input in it is not a certain place.
             if was {
                 releases.retain(|&(_, at)| Some(at) != begun);
@@ -453,8 +473,8 @@ fn places(
 /// of the commands must stay for a later frame.
 ///
 /// With `places` each command is where its key was, and those with nothing
-/// typed between them run together. Without, all run together: the menu keeps the
-/// key, so they belong to the first time Cmd or Ctrl was down that began in
+/// typed or clicked between them run together. Without, all run together: the
+/// menu keeps the key, so they belong to the first time Cmd or Ctrl was down that began in
 /// these events with nothing else in it. One held from the frame before
 /// (`held`) counts when there is none.
 fn menu_cut(
@@ -507,11 +527,11 @@ fn menu_cut(
     };
     let now = places
         .iter()
-        .take_while(|&&p| !events[first..p].iter().any(is_typed))
+        .take_while(|&&p| !events[first..p].iter().any(has_place))
         .count();
     let (last, later) = (places[now - 1], places.len() - now);
-    if let Some(typed) = events[..first].iter().rposition(is_typed) {
-        return (typed + 1, None, later);
+    if let Some(last) = events[..first].iter().rposition(has_place) {
+        return (last + 1, None, later);
     }
     let after = release(last).filter(|&up| events[up..].iter().any(is_input));
     (0, after, later)
@@ -740,8 +760,8 @@ mod tests {
         }
     }
 
-    /// Each command's place among the text: the text typed before it, then
-    /// its name.
+    /// Each command's place among the text and the clicks (`^`): what came
+    /// before it, then its name.
     fn story(chosen: &[(MenuAction, bool)], events: Vec<Event>) -> String {
         let all = events.clone();
         let mut story = String::new();
@@ -751,8 +771,10 @@ mod tests {
                 story += &format!("[{a:?}]");
             }
             for e in &events {
-                if let Event::Text(t) = e {
-                    story += t;
+                match e {
+                    Event::Text(t) => story += t,
+                    Event::PointerButton { pressed: true, .. } => story += "^",
+                    _ => {}
                 }
             }
             seen.extend(events);
@@ -833,6 +855,76 @@ mod tests {
         let save_as = (MenuAction::SaveAs, true);
         let all = [a(), menu_with(Key::S, true), b(), menu(Key::N), c()].concat();
         assert_eq!(story(&[save_as, NEW], all), "a[SaveAs]b[New]c");
+    }
+
+    /// #1294: egui reports Ctrl, Cmd and Shift as keys too. Their presses
+    /// are neither input nor commands: a shortcut is one frame, and after
+    /// text it is cut off whole.
+    #[test]
+    fn a_modifiers_own_press_cuts_nothing() {
+        let (none, cmd) = (Modifiers::NONE, Modifiers::COMMAND);
+        let both = cmd.plus(Modifiers::SHIFT);
+        let key = |key, pressed, modifiers| Event::Key {
+            key,
+            physical_key: None,
+            pressed,
+            repeat: false,
+            modifiers,
+        };
+        let plain = [
+            modifier(Key::ControlLeft, true, none, cmd).to_vec(),
+            vec![key(Key::S, true, cmd), key(Key::S, false, cmd)],
+            modifier(Key::ControlLeft, false, cmd, none).to_vec(),
+        ]
+        .concat();
+        let shifted = [
+            modifier(Key::ControlLeft, true, none, cmd).to_vec(),
+            modifier(Key::ShiftLeft, true, cmd, both).to_vec(),
+            vec![key(Key::S, true, both), key(Key::S, false, both)],
+            modifier(Key::ShiftLeft, false, both, cmd).to_vec(),
+            modifier(Key::ControlLeft, false, cmd, none).to_vec(),
+        ]
+        .concat();
+        let count = |events: Vec<Event>| {
+            let frames = frames(&[], events.clone());
+            let parts: Vec<Event> = frames.iter().flat_map(|(e, _)| e.clone()).collect();
+            assert_eq!(parts, events, "nothing lost, doubled or moved");
+            frames.len()
+        };
+        for chord in [plain, shifted] {
+            assert_eq!(count(chord.clone()), 1);
+            let after = [vec![text("a")], chord.clone()].concat();
+            assert_eq!(count(after), 2);
+            let twice = [chord.clone(), chord.clone()].concat();
+            assert_eq!(count(twice), 2);
+            let around = [vec![text("a")], chord, vec![text("b")]].concat();
+            assert_eq!(count(around), 3);
+        }
+    }
+
+    /// A click decides what a command acts on, so it keeps its place too.
+    #[test]
+    fn clicks_keep_their_place_among_the_menu_commands() {
+        let click = || {
+            [true, false].map(|pressed| Event::PointerButton {
+                pos: egui::pos2(9.0, 9.0),
+                button: egui::PointerButton::Primary,
+                pressed,
+                modifiers: Modifiers::NONE,
+            })
+        };
+        let b = || vec![text("b")];
+        let all = [click().to_vec(), menu(Key::S)].concat();
+        let ran = frames(&[SAVE], all.clone());
+        assert_eq!(story(&[SAVE], all), "^[Save]");
+        // In a later frame than the click, which that frame only then reads.
+        assert!(ran[0].1.is_empty() && ran[0].0.len() >= 2, "{ran:?}");
+        let all = [menu(Key::S), click().to_vec(), menu(Key::N)].concat();
+        assert_eq!(story(&[SAVE, NEW], all), "[Save]^[New]");
+        let all = [menu(Key::S), click().to_vec(), b(), menu(Key::S)].concat();
+        assert_eq!(story(&[SAVE, SAVE], all), "[Save]^b[Save]");
+        let all = [b(), click().to_vec(), menu(Key::S), b()].concat();
+        assert_eq!(story(&[SAVE], all), "b^[Save]b");
     }
 
     /// What cannot be told apart runs as before, all at the first quiet Cmd.

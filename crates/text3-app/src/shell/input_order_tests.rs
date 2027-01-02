@@ -613,3 +613,38 @@ fn a_shifted_menu_command_keeps_its_place_too() {
     w.settle();
     assert_eq!((w.tab_text(0), w.tab_text(1)), ("a".into(), "c".into()));
 }
+
+/// A click and then a menu command in one slow frame: the command acts
+/// where the click put the caret.
+#[cfg(target_os = "macos")]
+#[test]
+fn a_menu_command_acts_where_the_click_before_it_was() {
+    use crate::menu::MenuAction;
+    let pos = egui::pos2(900.0, 500.0);
+    let button = |pressed| Event::PointerButton {
+        pos,
+        button: PointerButton::Primary,
+        pressed,
+        modifiers: Modifiers::NONE,
+    };
+    let (none, cmd) = (Modifiers::NONE, Modifiers::COMMAND);
+    let both = cmd.plus(Modifiers::SHIFT);
+    let mut w = Win::new("first\nsecond", 0, Settings::default());
+    w.shell
+        .input_order
+        .choose(vec![(MenuAction::DeleteLine, true)]);
+    w.slow(join(vec![
+        vec![Event::PointerMoved(pos), button(true), button(false)],
+        modifier(Key::SuperLeft, none, cmd, true),
+        modifier(Key::ShiftLeft, cmd, both, true),
+        vec![key_event(Key::K, both, false)],
+        modifier(Key::ShiftLeft, both, cmd, false),
+        modifier(Key::SuperLeft, cmd, none, false),
+    ]));
+    while w.shell.input_order.pending() {
+        w.frame(Vec::new());
+    }
+    w.settle();
+    assert!(w.text().starts_with("first"), "{:?}", w.text());
+    assert!(!w.text().contains("second"), "{:?}", w.text());
+}
