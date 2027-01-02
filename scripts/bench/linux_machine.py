@@ -60,7 +60,7 @@ CI_STEPS = ["example extension code", "X11 window test (Xvfb)",
             "outside quit keeps unsaved text (Xvfb)", "per-crate clippy",
             "disk-full drill (4 MiB tmpfs)", "print to PDF (GTK 3, Xvfb)",
             "Wayland window export and hide (headless weston and mutter)",
-            "damage-limited frames (Linux, Xvfb, llvmpipe)"]
+            "three ways to draw (Linux, Xvfb)"]
 
 GPU_DRIVERS = {"i915", "xe", "amdgpu", "radeon", "nouveau", "nvidia", "panfrost", "panthor",
                "msm", "v3d", "vc4", "lima", "tegra", "asahi"}

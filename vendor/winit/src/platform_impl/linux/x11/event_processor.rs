@@ -179,6 +179,19 @@ impl EventProcessor {
             self.filter_event(xev)
         };
 
+        // Text³ patch (#1284): what is known of the window may have changed.
+        if matches!(
+            event_type,
+            xlib::ConfigureNotify
+                | xlib::ReparentNotify
+                | xlib::MapNotify
+                | xlib::UnmapNotify
+                | xlib::PropertyNotify
+        ) {
+            let window = unsafe { xev.any.window } as xproto::Window;
+            self.with_window(window, |window| window.forget_known());
+        }
+
         // Don't process event if it was filtered.
         if filtered {
             return;

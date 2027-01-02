@@ -781,6 +781,9 @@ pub struct EditorView {
     /// frame, for tests.
     #[cfg(test)]
     caret_shown: bool,
+    /// Rows laid out and drawn so far.
+    #[cfg(test)]
+    rows_drawn: usize,
     /// IME composition text, shown at the caret until committed.
     preedit: String,
     /// Logical anchor and moving corner for keyboard rectangular selection.
@@ -2694,6 +2697,11 @@ impl EditorView {
                 });
             }
             let visible = viewport.translate(origin.to_vec2()).intersect(rect);
+            // A page key scrolls below and egui runs this pass again at once:
+            // the page left behind would be laid out for nothing (#1284).
+            let drawn_again = page_top.is_some()
+                && ui.ctx().current_pass_index() == 0
+                && ui.ctx().options(|o| o.max_passes.get()) > 1;
             // The strip sits at the visible area's right edge, left of the
             // scroll bar (which floats over the content's edge).
             let bar = ui.spacing().scroll.bar_width + ui.spacing().scroll.bar_outer_margin;
@@ -2723,6 +2731,7 @@ impl EditorView {
             } else {
                 0..0
             };
+            let last = if drawn_again { first } else { last };
             // Underlines moved through this frame's edits: drawn where they
             // were found, the frame a key is typed showed every underline
             // after it a character out of place (#743).
@@ -2778,7 +2787,10 @@ impl EditorView {
                 let lines = row_lines(&rows, first..last);
                 Guides::new(rope, lines, tab, step, rope.char_to_line(primary_head))
             });
-            self.long_parts.clear();
+            // The next pass checks the spelling of what was drawn last.
+            if !drawn_again {
+                self.long_parts.clear();
+            }
             // The rows' lines, read top to bottom (#311).
             let mut lines = LineWalker::new(rope);
             let mut marks = opts
@@ -2790,6 +2802,10 @@ impl EditorView {
             // Opaque, so that a selected match does not mix two fills.
             let selection_fill = palette.text_selection();
             for row in first..last {
+                #[cfg(test)]
+                {
+                    self.rows_drawn += 1;
+                }
                 let seg = rows.at(row);
                 let line = seg.line;
                 let y = origin.y + row as f32 * row_h;
@@ -3296,6 +3312,9 @@ impl EditorView {
                     self.reveal_requested = true;
                     ui.ctx().request_discard("caret past the content");
                 }
+            }
+            if drawn_again && paged.is_none() {
+                ui.ctx().request_discard("page without text");
             }
             // The suggestion list under the caret's row (#465).
             self.words_rect = None;
@@ -5301,6 +5320,9 @@ mod tests {
         time: f64,
         matches: Vec<std::ops::Range<usize>>,
         syntax: Vec<CharSpan>,
+        /// How many parts of long lines each pass of the last frame found
+        /// drawn before it: what the shell checks the spelling of.
+        parts: Vec<usize>,
     }
 
     impl Probe {
@@ -5356,6 +5378,7 @@ mod tests {
                 time: 0.0,
                 matches: Vec::new(),
                 syntax: Vec::new(),
+                parts: Vec::new(),
             };
             p.frame(Vec::new());
             p
@@ -5382,7 +5405,10 @@ mod tests {
             let (view, editor, opts) = (&mut self.view, &mut self.editor, &self.opts);
             let matches = &self.matches;
             let syntax = &self.syntax;
+            let parts = &mut self.parts;
+            parts.clear();
             let mut out = self.ctx.run_ui(input, |ui| {
+                parts.push(view.long_parts.len());
                 if enabled {
                     view.show(ui, editor, "Editor", matches, syntax, opts);
                 } else {
@@ -5491,6 +5517,35 @@ mod tests {
         // Typing in view stays a single pass.
         let out = p.frame(vec![Event::Text("x".into())]);
         assert_eq!(out.platform_output.num_completed_passes, 1);
+    }
+
+    /// The page left behind is not drawn again on the way to the new one.
+    #[test]
+    fn page_down_draws_one_page() {
+        let mut p = Probe::new(&numbered_lines(300), false, SCREEN);
+        p.place(100, 4);
+        let before = p.view.rows_drawn;
+        p.frame(vec![Event::Text("x".into())]);
+        let page = p.view.rows_drawn - before;
+        assert!((10..=24).contains(&page), "{page}");
+        for key in [Key::PageDown, Key::PageUp] {
+            let before = p.view.rows_drawn;
+            p.frame(vec![key_event(key, NONE)]);
+            assert_eq!(p.view.rows_drawn - before, page, "{key:?}");
+        }
+        // Long lines' parts are still known when the new page is drawn.
+        let mut long = Probe::new(&"word ".repeat(LONG_LINE), true, SCREEN);
+        long.frame(vec![key_event(Key::PageDown, NONE)]);
+        assert_eq!(long.parts, [1, 1]);
+        // A caret out of view is shown, and so is the text around it.
+        p.view.page_offset = Some(0.0);
+        p.frame(vec![]);
+        let before = p.view.rows_drawn;
+        let out = p.frame(vec![key_event(Key::PageDown, NONE)]);
+        assert!(p.view.rows_drawn > before);
+        assert_eq!(out.platform_output.num_completed_passes, 2);
+        p.frame(vec![]);
+        assert!(p.view.caret_shown);
     }
 
     #[test]

@@ -1,10 +1,13 @@
 #!/bin/sh
-# Damage-limited frames (#742) draw what whole frames draw: the same
-# scripted session with them (default) and without (TEXT3_GL_DAMAGE=0),
-# window captured after each step, every capture compared pixel for pixel.
-# Linux under Xvfb with Mesa's software rasteriser (llvmpipe), which is
-# where Text³ uses them; checks that the first run draws through EGL (the
-# back buffer's age is known there) and the second through GLX.
+# Three ways to draw the same: the same scripted session drawn by Text³
+# itself on the processor (#292, the default without a GPU), by OpenGL with
+# damage-limited frames (#742, TEXT3_RENDERER=glow) and by OpenGL with whole
+# frames (TEXT3_GL_DAMAGE=0 too). The window is captured after each step and
+# every capture compared with the whole frames': pixel for pixel for OpenGL,
+# within 1 % of a color's range for the processor (OpenGL rounds and dithers
+# differently). Linux under Xvfb with Mesa's software rasteriser; checks that
+# the first run loads no OpenGL, the second draws through EGL (the back
+# buffer's age is known there) and the third through GLX.
 #
 # Usage: scripts/ci/damage-screens.sh TEXT3_BINARY OUT_DIR
 # Needs: xvfb-run, openbox, xdotool, xlogo (x11-apps), ImageMagick.
@@ -34,7 +37,7 @@ session() { # NAME ENV...
   printf 'text3-settings 1\ncheck_updates=false\ndefault_apps_asked=true\nupdates_asked=true\nsupport_note_off=true\n' > "$home/c/settings"
   cp "$DOC" "$home/sample.txt"
   rc=0
-  xvfb-run -a -s "-screen 0 1280x900x24" sh -s "$dir" "$home" "$BIN" "$STEPS" "$@" <<'INNER' || rc=$?
+  xvfb-run -a -s "-screen 0 1280x900x24 ${XVFB_MORE:-}" sh -s "$dir" "$home" "$BIN" "$STEPS" "$@" <<'INNER' || rc=$?
 dir=$1 home=$2 bin=$3 steps=$4; shift 4
 openbox >/dev/null 2>&1 &
 # Window activation needs the window manager up: wait for it to answer.
@@ -70,6 +73,7 @@ if [ -z "$w" ]; then
 fi
 p=$(xdotool getwindowpid "$w")
 grep -o 'lib\(EGL\|GLX\)_mesa[a-z_]*\.so' "/proc/$p/maps" | sort -u > "$dir/gl.txt" || true
+grep -c 'memfd:text3-window' "/proc/$p/maps" > "$dir/shared.txt" || true
 xdotool windowsize "$w" 1000 700
 xdotool windowmove "$w" 100 100
 # Input goes to the focused window, so a session that never got focus draws
@@ -122,21 +126,36 @@ run_session() {
   [ $rc = 0 ] || { echo "session $1: failed ($rc)"; exit 1; }
 }
 
-run_session damage env
-run_session whole env TEXT3_GL_DAMAGE=0
+run_session cpu env
+# A server without shared memory: the pixels are sent through the socket.
+XVFB_MORE="-extension MIT-SHM"
+run_session cpu-sent env
+XVFB_MORE=""
+run_session damage env TEXT3_RENDERER=glow
+run_session whole env TEXT3_RENDERER=glow TEXT3_GL_DAMAGE=0
 
 rc=0
+for run in cpu cpu-sent; do
+  [ ! -s "$OUT/$run/gl.txt" ] || { echo "$run run: OpenGL was loaded ($(cat "$OUT/$run/gl.txt"))"; rc=1; }
+done
+[ "$(cat "$OUT/cpu/shared.txt")" != 0 ] || { echo "cpu run: no memory shared with the X server"; rc=1; }
+[ "$(cat "$OUT/cpu-sent/shared.txt")" = 0 ] || { echo "cpu-sent run: memory shared with the X server"; rc=1; }
 grep -q libEGL_mesa "$OUT/damage/gl.txt" || { echo "damage run: not drawn through EGL ($(cat "$OUT/damage/gl.txt"))"; rc=1; }
 grep -q libGLX_mesa "$OUT/whole/gl.txt" || { echo "whole run: not drawn through GLX ($(cat "$OUT/whole/gl.txt"))"; rc=1; }
 n=0
-for a in "$OUT"/whole/s*.png; do
-  b="$OUT/damage/$(basename "$a")"
-  n=$((n + 1))
-  if [ ! -f "$b" ]; then echo "missing $b"; rc=1; continue; fi
-  d=$(compare -metric AE "$a" "$b" "$OUT/diff-$(basename "$a")" 2>&1 || true)
-  d=${d%% *} # ImageMagick 7 prints "N (normalized)"
-  if [ "$d" != 0 ]; then echo "$(basename "$a"): $d pixels differ"; rc=1; else rm -f "$OUT/diff-$(basename "$a")"; fi
+for run in damage cpu cpu-sent; do
+  fuzz=0
+  [ $run = damage ] || fuzz=1%
+  for a in "$OUT"/whole/s*.png; do
+    f=$(basename "$a")
+    b="$OUT/$run/$f"
+    n=$((n + 1))
+    if [ ! -f "$b" ]; then echo "missing $b"; rc=1; continue; fi
+    d=$(compare -metric AE -fuzz $fuzz "$a" "$b" "$OUT/diff-$run-$f" 2>&1 || true)
+    d=${d%% *} # ImageMagick 7 prints "N (normalized)"
+    if [ "$d" != 0 ]; then echo "$run $f: $d pixels differ"; rc=1; else rm -f "$OUT/diff-$run-$f"; fi
+  done
 done
-[ "$n" -ge 15 ] || { echo "only $n captures"; rc=1; }
-[ $rc = 0 ] && echo "damage-limited frames: $n captures identical to whole frames"
+[ "$n" -ge 45 ] || { echo "only $n captures"; rc=1; }
+[ $rc = 0 ] && echo "damage-limited frames and frames drawn on the processor: $n captures the same as whole frames"
 exit $rc
