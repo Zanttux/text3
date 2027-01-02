@@ -1,0 +1,12 @@
+glow scroll 3840x2160 suoritin 3.79+0.52 s kesto 5.44 s muisti 149340 KiB paluuarvo 0
+cpu scroll 3840x2160 suoritin 20.93+0.70 s kesto 12.74 s muisti 92984 KiB paluuarvo 0
+glow pagedown 3840x2160 suoritin 5.48+0.61 s kesto 6.15 s muisti 149372 KiB paluuarvo 0
+cpu pagedown 3840x2160 suoritin 20.85+0.73 s kesto 13.43 s muisti 93888 KiB paluuarvo 0
+glow scroll 3840x2160 suoritin 3.73+0.50 s kesto 5.44 s muisti 149460 KiB paluuarvo 0
+cpu scroll 3840x2160 suoritin 20.70+0.72 s kesto 12.64 s muisti 93220 KiB paluuarvo 0
+glow pagedown 3840x2160 suoritin 5.40+0.68 s kesto 6.13 s muisti 148064 KiB paluuarvo 0
+cpu pagedown 3840x2160 suoritin 20.84+0.78 s kesto 13.18 s muisti 93640 KiB paluuarvo 0
+glow scroll 3840x2160 suoritin 3.73+0.47 s kesto 5.43 s muisti 148348 KiB paluuarvo 0
+cpu scroll 3840x2160 suoritin 20.01+0.72 s kesto 12.47 s muisti 93164 KiB paluuarvo 0
+glow pagedown 3840x2160 suoritin 5.34+0.59 s kesto 6.00 s muisti 149132 KiB paluuarvo 0
+cpu pagedown 3840x2160 suoritin 20.98+0.74 s kesto 13.24 s muisti 93536 KiB paluuarvo 0
