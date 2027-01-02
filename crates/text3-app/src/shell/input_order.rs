@@ -289,6 +289,10 @@ fn cut(events: &[Event], bound: &dyn Fn(Key, Modifiers) -> bool, keys: Keys<'_>)
     // Where the modifiers changed after it: the command's frame ends with
     // them as they were.
     let mut changed = None;
+    // A modifier was pressed after it. A frame is read with the modifiers
+    // it ends with, so the press waits for the next one even when nothing
+    // follows: or a click before Shift went down would select.
+    let mut pressed_after = false;
     let mut i = 0;
     while i < events.len() {
         let next = match &events[i] {
@@ -299,6 +303,7 @@ fn cut(events: &[Event], bound: &dyn Fn(Key, Modifiers) -> bool, keys: Keys<'_>)
             } if is_modifier(*key) => {
                 if command.is_some() {
                     changed.get_or_insert(i);
+                    pressed_after = true;
                 }
                 None
             }
@@ -370,6 +375,7 @@ fn cut(events: &[Event], bound: &dyn Fn(Key, Modifiers) -> bool, keys: Keys<'_>)
             }
             command = Some((key, false));
             changed = None;
+            pressed_after = false;
             // The key's own text stays with it.
             while types && matches!(events.get(i + 1), Some(Event::Text(_))) {
                 i += 1;
@@ -377,7 +383,7 @@ fn cut(events: &[Event], bound: &dyn Fn(Key, Modifiers) -> bool, keys: Keys<'_>)
         }
         i += 1;
     }
-    None
+    changed.filter(|_| pressed_after)
 }
 
 /// Whether the next command may share the last one's frame.

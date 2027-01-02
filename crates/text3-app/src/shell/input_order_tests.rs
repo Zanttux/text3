@@ -435,6 +435,41 @@ fn a_hidden_window_can_still_be_closed() {
     assert!(input.viewport().close_requested());
 }
 
+/// A click is read with the modifiers the frame ends with: one pressed
+/// after it belongs to the next frame, or the click would select (#1294).
+#[test]
+fn a_modifier_pressed_after_a_click_does_not_change_it() {
+    let pos = egui::pos2(900.0, 500.0);
+    let button = |pressed| Event::PointerButton {
+        pos,
+        button: PointerButton::Primary,
+        pressed,
+        modifiers: Modifiers::NONE,
+    };
+    for (key, m) in [
+        (Key::ShiftLeft, Modifiers::SHIFT),
+        (Key::AltLeft, Modifiers::ALT),
+        (Key::ControlLeft, Modifiers::COMMAND),
+    ] {
+        let down = key_event(key, Modifiers::NONE, true);
+        for state_first in [false, true] {
+            let mut press = vec![down.clone(), Event::ModifiersChanged(m)];
+            if state_first {
+                press.reverse();
+            }
+            let mut w = Win::new("first\nsecond", 0, Settings::default());
+            w.slow(join(vec![
+                vec![Event::PointerMoved(pos), button(true), button(false)],
+                press,
+            ]));
+            let s = w.shell.editor().selections();
+            let what = format!("{key:?}, state first {state_first}");
+            assert_eq!(s.len(), 1, "{what}");
+            assert_eq!(s.primary().range(), 12..12, "{what}");
+        }
+    }
+}
+
 /// Two and three clicks in one slow frame are still a double and a triple
 /// click, and a drag stays a drag.
 #[test]
