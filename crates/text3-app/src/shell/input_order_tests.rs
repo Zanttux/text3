@@ -503,3 +503,113 @@ fn a_vim_operator_and_search_in_one_frame_act_as_typed_apart() {
     w.slow(join(vec![typed("/x"), press(Key::Enter), typed("dnx")]));
     assert_eq!(w.text(), "a  c");
 }
+
+/// A modifier going down or up as the Mac reports it: a key of its own,
+/// then the new state.
+#[cfg(target_os = "macos")]
+fn modifier(key: Key, before: Modifiers, after: Modifiers, pressed: bool) -> Vec<Event> {
+    vec![
+        key_event(key, before, pressed),
+        Event::ModifiersChanged(after),
+    ]
+}
+
+/// A shortcut the Mac's menu took: Cmd, and the key's release, are all that
+/// arrives.
+#[cfg(target_os = "macos")]
+fn menu_chord(key: Key) -> Vec<Event> {
+    let (none, cmd) = (Modifiers::NONE, Modifiers::COMMAND);
+    join(vec![
+        modifier(Key::SuperLeft, none, cmd, true),
+        vec![key_event(key, cmd, false)],
+        modifier(Key::SuperLeft, cmd, none, false),
+    ])
+}
+
+/// #1268: each command of the Mac's menu has its own place in the text.
+#[cfg(target_os = "macos")]
+#[test]
+fn several_menu_commands_keep_their_places_in_the_text() {
+    use crate::menu::MenuAction;
+    let dir = tempfile::tempdir().unwrap();
+    let path = dir.path().join("a.txt");
+    std::fs::write(&path, "one\n").unwrap();
+    let mut w = Win::new("", 0, Settings::default());
+    w.shell.open(&path);
+    w.settle();
+    for _ in 0..3 {
+        w.frame(Vec::new());
+    }
+    w.shell
+        .input_order
+        .choose(vec![(MenuAction::Save, true), (MenuAction::New, true)]);
+    w.slow(join(vec![
+        typed("a"),
+        menu_chord(Key::S),
+        typed("b"),
+        menu_chord(Key::N),
+        typed("c"),
+    ]));
+    while w.shell.input_order.pending() {
+        w.frame(Vec::new());
+    }
+    w.settle();
+    assert_eq!(std::fs::read(&path).unwrap(), b"aone\n");
+    let n = w.shell.ws.tabs().len();
+    assert_eq!(w.tab_text(n - 2), "abone\n");
+    assert_eq!(w.tab_text(n - 1), "c");
+}
+
+/// A tap of Cmd on its own is not the command's.
+#[cfg(target_os = "macos")]
+#[test]
+fn a_tap_of_cmd_is_not_the_menu_command() {
+    use crate::menu::MenuAction;
+    let mut w = Win::new("", 0, Settings::default());
+    w.shell.input_order.choose(vec![(MenuAction::New, true)]);
+    w.slow(join(vec![
+        modifier(Key::SuperLeft, Modifiers::NONE, Modifiers::COMMAND, true),
+        modifier(Key::SuperLeft, Modifiers::COMMAND, Modifiers::NONE, false),
+        typed("a"),
+        menu_chord(Key::N),
+        typed("b"),
+    ]));
+    while w.shell.input_order.pending() {
+        w.frame(Vec::new());
+    }
+    w.settle();
+    assert_eq!((w.tab_text(0), w.tab_text(1)), ("a".into(), "b".into()));
+}
+
+/// Cmd+Shift+K: Shift goes down while Cmd is held.
+#[cfg(target_os = "macos")]
+#[test]
+fn a_shifted_menu_command_keeps_its_place_too() {
+    use crate::menu::MenuAction;
+    let (none, cmd) = (Modifiers::NONE, Modifiers::COMMAND);
+    let both = cmd.plus(Modifiers::SHIFT);
+    let shifted = join(vec![
+        modifier(Key::SuperLeft, none, cmd, true),
+        modifier(Key::ShiftLeft, cmd, both, true),
+        vec![key_event(Key::K, both, false)],
+        modifier(Key::ShiftLeft, both, cmd, false),
+        modifier(Key::SuperLeft, cmd, none, false),
+    ]);
+    let mut w = Win::new("", 0, Settings::default());
+    w.shell.input_order.choose(vec![
+        (MenuAction::New, true),
+        (MenuAction::DeleteLine, true),
+    ]);
+    w.slow(join(vec![
+        typed("a"),
+        menu_chord(Key::N),
+        typed("b"),
+        shifted,
+        typed("c"),
+    ]));
+    while w.shell.input_order.pending() {
+        w.frame(Vec::new());
+    }
+    w.settle();
+    assert_eq!((w.tab_text(0), w.tab_text(1)), ("a".into(), "c".into()));
+}

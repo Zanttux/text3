@@ -239,6 +239,7 @@ impl Shell {
             vim,
             vim_step: vim && !self.vim_inserting(),
             command_down: ctx.input(|i| i.modifiers.command || i.modifiers.ctrl),
+            keymap: Some(&self.settings.keymap),
         };
         // Nothing is held back from an app that is about to end.
         let all = self.allow_close || self.terminating || text3_platform::terminate_requested();
