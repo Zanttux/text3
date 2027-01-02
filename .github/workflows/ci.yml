@@ -10,7 +10,14 @@ permissions:
 
 concurrency:
   group: ci-${{ github.ref }}
-  cancel-in-progress: true
+  # Only pull requests drop a superseded run: on main a cancelled run looks
+  # like a failed one, and its commit is left without a result (#1330).
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
+env:
+  # File and line in a panic, without the rest of the debug information:
+  # less to write and link (#1330).
+  CARGO_PROFILE_DEV_DEBUG: line-tables-only
 
 jobs:
   rust:
