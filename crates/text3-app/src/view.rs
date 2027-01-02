@@ -816,6 +816,8 @@ pub struct EditorView {
     /// once, #290) or a minimap drag asked for, applied when the scroll
     /// area starts.
     page_offset: Option<f32>,
+    /// The sideways offset that goes with a page move (#1275).
+    page_offset_x: Option<f32>,
     /// Paging through the text, down or up, and the scroll offset the last
     /// page key left: the page that comes next is laid out while there is
     /// nothing to do (#1284).
@@ -1731,8 +1733,9 @@ impl EditorView {
             }
             None => scroll,
         };
-        let scroll = match zoomed {
-            Some(o) if wrap_cols.is_none() => scroll.horizontal_scroll_offset(o.x),
+        let page_x = self.page_offset_x.take();
+        let scroll = match zoomed.map(|o| o.x).or(page_x) {
+            Some(x) if wrap_cols.is_none() => scroll.horizontal_scroll_offset(x),
             _ => scroll,
         };
         // Rows that grew (the wrap thread's) put the kept offset past the
@@ -3397,25 +3400,57 @@ impl EditorView {
                 let y = caret_rect.min.y - origin.y;
                 !reveal && y >= top - 0.5 && y + row_h <= top + viewport.height() + 0.5
             });
+            // Where a scroll to the caret puts it: with some room beside
+            // and under it, and clear of the minimap (#1275). Less room in a
+            // pane too narrow for it, or egui would not scroll at all.
+            let spare = viewport.width() - mini_w - caret_rect.width();
+            let beside = (spare / 2.0 - ui.spacing().item_spacing.x)
+                .min(char_w * 4.0)
+                .max(0.0);
+            let around = Rect::from_min_max(
+                caret_rect.min - vec2(beside, row_h),
+                caret_rect.max + vec2(beside + mini_w, row_h),
+            );
+            // The caret's place along its row; a line wider than any seen
+            // before widens the content in the next pass.
+            let along = caret_rect.max.x - text_x;
+            let content_w = gutter_w + self.max_width.max(along) + 4.0 * char_w + mini_w;
             if let Some(top) = paged {
                 // The new offset is set when the scroll area starts, and egui
                 // runs this pass again at once: Page Down shows the new page
                 // in this frame instead of first drawing the old one (#290).
                 // Without the second pass it lands in the next frame.
                 self.page_offset = Some(top);
+                // Sideways as well (#1275), in that same pass.
+                if wrap_cols.is_none() {
+                    let (left, right) = (around.min.x - origin.x, around.max.x - origin.x);
+                    let x = if right > viewport.max.x {
+                        Some(right - viewport.width())
+                    } else {
+                        (left < viewport.min.x).then_some(left.max(0.0))
+                    };
+                    if let Some(x) = x {
+                        self.max_width = self.max_width.max(along);
+                        self.page_offset_x = Some(x);
+                    }
+                }
                 ui.ctx().request_discard("page scroll");
                 // A frame to lay out the page after this one in.
                 ui.ctx()
                     .request_repaint_after(std::time::Duration::from_millis(30));
             } else if moved_by_keyboard || pasted || reveal {
-                ui.scroll_to_rect(caret_rect.expand2(Vec2::new(char_w * 4.0, row_h)), None);
+                ui.scroll_to_rect(around, None);
                 // The content was sized before this frame's edits: a caret
                 // past its end, or past the widest line seen, can be
                 // scrolled to only in the next pass, which egui runs at once
                 // (#1272).
-                let along = caret_rect.min.x - text_x;
+                // Only when this pass's scroll, which stops at the
+                // content's end, would leave the caret out of the text:
+                // typing on at a long line's end stays one pass.
+                let cover = if mini { bar + mini_w } else { 0.0 };
                 let wider = wrap_cols.is_none()
-                    && (along > self.max_width || caret_rect.max.x > rect.max.x);
+                    && caret_rect.max.x + cover > rect.max.x + 0.5
+                    && content_w.max(viewport.width()) > rect.width() + 0.5;
                 if wider || caret_rect.max.y > rect.max.y + 0.5 {
                     if wider {
                         self.max_width = self.max_width.max(along);
@@ -7311,6 +7346,171 @@ mod tests {
                 "caret x {}",
                 cursor.min.x
             );
+        }
+    }
+
+    /// The caret of `out` is left of the minimap and the scroll bar, and
+    /// not left of the view (#1275).
+    #[track_caller]
+    fn assert_caret_in_text(p: &Probe, out: &egui::FullOutput, what: &str) {
+        let cursor = out.platform_output.ime.as_ref().unwrap().cursor_rect;
+        let scroll = p.ctx.global_style().spacing.scroll;
+        let right = if p.opts.minimap {
+            p.size.x - scroll.bar_width - scroll.bar_outer_margin - MINI_W - 1.0
+        } else {
+            p.size.x
+        };
+        assert!(
+            cursor.min.x >= 0.0 && cursor.max.x <= right,
+            "{what}: caret {}..{} outside 0..{right}",
+            cursor.min.x,
+            cursor.max.x
+        );
+    }
+
+    /// Page Up and Page Down bring the caret into view sideways too, in the
+    /// frame that shows the new page, also onto a line drawn wider than any
+    /// seen before; the line, column and screen row are as before (#1275).
+    #[test]
+    fn page_keys_keep_the_caret_in_the_text_area() {
+        let k = page_step();
+        for (minimap, wide) in [(false, "a"), (true, "a"), (false, "\u{6f22}"), (true, "\t")] {
+            // Blocks of a page each: long plain lines, short ones, long wide
+            // ones, short ones.
+            let text = (0..12 * k)
+                .map(|i| match (i / k) % 4 {
+                    0 => "a".repeat(200),
+                    2 => wide.repeat(200),
+                    _ => "ab".into(),
+                })
+                .collect::<Vec<_>>()
+                .join("\n");
+            let mut p = Probe::new(&text, false, SCREEN);
+            p.opts.minimap = minimap;
+            p.place(4 * k + 3, 150);
+            let y = p.caret_y();
+            let mut line = 4 * k + 3;
+            for (key, col) in [
+                (Key::PageDown, 2),
+                (Key::PageDown, 150),
+                (Key::PageDown, 2),
+                (Key::PageDown, 150),
+                (Key::PageUp, 2),
+                (Key::PageUp, 150),
+            ] {
+                line = if key == Key::PageDown {
+                    line + k
+                } else {
+                    line - k
+                };
+                let what = format!("minimap {minimap}, {wide:?}, {key:?} to line {line}");
+                let out = p.frame(vec![key_event(key, NONE)]);
+                assert_eq!(p.line_col(), (line, col), "{what}");
+                assert_caret_in_text(&p, &out, &what);
+                let cursor = out.platform_output.ime.unwrap().cursor_rect;
+                assert!((cursor.min.y - y).abs() < 1.0, "{what}: row moved");
+                let out = p.settle();
+                assert_caret_in_text(&p, &out, &what);
+                assert!(p.view.caret_shown, "{what}");
+            }
+        }
+    }
+
+    /// A view scrolled back to the lines' starts, away from the caret, comes
+    /// to it again with a page key (#1275).
+    #[test]
+    fn a_page_key_brings_back_a_caret_scrolled_off_to_the_right() {
+        for minimap in [false, true] {
+            let text = vec!["a".repeat(200); 100].join("\n");
+            let mut p = Probe::new(&text, false, SCREEN);
+            p.opts.minimap = minimap;
+            for key in [Key::PageDown, Key::PageUp] {
+                p.place(50, 150);
+                p.frame(vec![Event::PointerMoved(pos2(200.0, 200.0))]);
+                p.frame(vec![Event::MouseWheel {
+                    unit: egui::MouseWheelUnit::Point,
+                    delta: vec2(1e5, 0.0),
+                    source: egui::MouseWheelSource::Wheel,
+                    phase: egui::TouchPhase::Move,
+                    modifiers: NONE,
+                }]);
+                let out = p.settle();
+                let cursor = out.platform_output.ime.unwrap().cursor_rect;
+                assert!(cursor.min.x > SCREEN.x, "scrolled away: {}", cursor.min.x);
+                let out = p.frame(vec![key_event(key, NONE)]);
+                assert_eq!(p.line_col().1, 150);
+                assert_caret_in_text(&p, &out, &format!("minimap {minimap}, {key:?}"));
+            }
+        }
+    }
+
+    /// Typing, a paste and End leave the caret beside the minimap, not under
+    /// it (#1275).
+    #[test]
+    fn the_caret_does_not_end_up_under_the_minimap() {
+        for minimap in [false, true] {
+            let new = |text: &str| {
+                let mut p = Probe::new(text, false, SCREEN);
+                p.opts.minimap = minimap;
+                p.settle();
+                p
+            };
+            let mut p = new("");
+            for i in 0..90 {
+                p.frame(vec![Event::Text("x".into())]);
+                let out = p.frame(Vec::new());
+                assert_caret_in_text(&p, &out, &format!("minimap {minimap}, typed {i}"));
+            }
+            for len in [55, 60, 300] {
+                let mut p = new("");
+                p.frame(vec![Event::Paste("p".repeat(len))]);
+                let out = p.settle();
+                assert_caret_in_text(&p, &out, &format!("minimap {minimap}, paste {len}"));
+            }
+            for len in [55, 60, 300, 2 * LONG_LINE] {
+                let mut p = new(&"e".repeat(len));
+                let out = p.key(Key::End, NONE);
+                assert_caret_in_text(&p, &out, &format!("minimap {minimap}, End {len}"));
+                let out = p.key(Key::Home, NONE);
+                assert_caret_in_text(&p, &out, &format!("minimap {minimap}, Home {len}"));
+            }
+        }
+    }
+
+    /// Following the caret along the widest line costs no second pass a
+    /// key.
+    #[test]
+    fn typing_on_at_the_end_of_a_long_line_takes_one_pass() {
+        for minimap in [false, true] {
+            let mut p = Probe::new(&"e".repeat(200), false, SCREEN);
+            p.opts.minimap = minimap;
+            p.key(Key::End, NONE);
+            for i in 0..10 {
+                let out = p.frame(vec![Event::Text("x".into())]);
+                assert_eq!(out.platform_output.num_completed_passes, 1, "{i}");
+                let out = p.frame(Vec::new());
+                assert_caret_in_text(&p, &out, &format!("minimap {minimap}, typed {i}"));
+            }
+        }
+    }
+
+    /// The room kept beside the caret shrinks in a pane too narrow for it,
+    /// so that the view still follows the caret.
+    #[test]
+    fn large_text_beside_the_minimap_still_follows_the_caret() {
+        for width in [240.0, 260.0, 280.0, 300.0, 320.0, 420.0] {
+            let mut p = Probe::new(&"e".repeat(100), false, vec2(width, 400.0));
+            p.opts.minimap = true;
+            p.opts.font_size = 72.0;
+            p.settle();
+            // A step at a time, the room wanted on both sides of the caret
+            // is out of view at once.
+            for i in 0..12 {
+                let out = p.key(Key::ArrowRight, NONE);
+                assert_caret_in_text(&p, &out, &format!("width {width}, step {i}"));
+            }
+            let out = p.key(Key::End, NONE);
+            assert_caret_in_text(&p, &out, &format!("width {width}, End"));
         }
     }
 
