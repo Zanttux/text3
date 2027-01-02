@@ -100,6 +100,10 @@ impl super::Shell {
         if !cfg!(any(windows, target_os = "macos")) || ctx.current_pass_index() > 0 {
             return;
         }
+        #[cfg(test)]
+        if self.unpaced {
+            return;
+        }
         let input = ctx.input(|i| !i.events.is_empty() || !i.raw.dropped_files.is_empty());
         let hold = if cfg!(target_os = "macos") && self.last_input && !input {
             self.display_hold(ctx)
