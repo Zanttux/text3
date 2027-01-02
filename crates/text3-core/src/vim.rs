@@ -8,8 +8,8 @@
 //! is off.
 //!
 //! Scope (the keys of the approved design only): Normal, Insert and
-//! Visual (character and line) modes; motions `h j k l w b e 0 $ gg G
-//! f t F T` with counts; operators `d c y` with motions, text objects
+//! Visual (character and line) modes; `s S C`; motions `h j k l w b e 0 $
+//! gg G f t F T` with counts; operators `d c y` with motions, text objects
 //! (`iw aw`, quotes and brackets) and doubled (`dd cc yy`);
 //! `x X p P i a I A o O`; `u` and Ctrl+R (as [`Action::Undo`] and
 //! [`Action::Redo`]); `.` repeats the last change; Esc resets any pending
@@ -36,8 +36,10 @@
 //! Visual-mode changes with `.`.
 //!
 //! A command that is not supported changes nothing (#1276): it is taken
-//! with the keys that belong to it, and a `c` that cannot be carried out
-//! also takes the text typed for it, up to Esc.
+//! with the keys that belong to it. One that Vim would follow with typed
+//! text or further commands (a `c` that cannot be carried out, `R`, `gi`, a
+//! macro, a named register) leaves the machine deaf: every key is ignored
+//! up to Esc ([`Vim::deaf`]).
 
 use ropey::Rope;
 
@@ -222,9 +224,11 @@ pub struct Vim {
     g: bool,
     /// A key that takes the next one (`f`, `i`, `r`).
     arg: Option<char>,
-    /// A `c` could not be carried out: what is typed for it does nothing,
-    /// up to Esc.
-    deaf: bool,
+    /// The command that left the keys ignored up to Esc: what is typed for
+    /// it must not run.
+    deaf: Option<&'static str>,
+    /// A named register was typed: the command after it is taken, not run.
+    register: bool,
     want_col: Option<usize>,
     expect_caret: Option<usize>,
     anchor: usize,
@@ -600,17 +604,26 @@ impl Vim {
         if self.g {
             s.push('g');
         }
+        if self.register {
+            s.push('"');
+        }
         s.extend(self.arg);
-        if self.deaf {
-            s.push_str("c\u{2026}");
+        if let Some(key) = self.deaf {
+            s.push_str(key);
+            s.push('\u{2026}');
         }
         s
     }
 
-    /// Whether the next key belongs to the one before it (`g`, `f`, `i`),
-    /// so it is no command of its own.
+    /// Whether keys are being ignored until Esc.
+    pub fn deaf(&self) -> bool {
+        self.deaf.is_some()
+    }
+
+    /// Whether the next key belongs to the one before it (`g`, `f`, `i`,
+    /// `"a`), so it is no command of its own.
     pub fn awaits_key(&self) -> bool {
-        self.g || self.arg.is_some()
+        self.g || self.arg.is_some() || self.register
     }
 
     /// Drop pending count/operator/`g` (focus change, external caret move).
@@ -620,14 +633,36 @@ impl Vim {
         self.op = None;
         self.g = false;
         self.arg = None;
+        self.register = false;
         self.searching = false;
     }
 
-    /// End a command that cannot be carried out. After `c` the user goes on
-    /// to type text, which must not run as commands.
+    /// End a command that cannot be carried out. After `c` and `!` the user
+    /// goes on to type text, which must not run as commands.
     fn refuse(&mut self, op: Option<Op>) {
+        match op {
+            Some(Op::Change) => self.go_deaf("c"),
+            Some(Op::Other('!')) => self.go_deaf("!"),
+            _ => self.reset_pending(),
+        }
+    }
+
+    /// Ignore every key up to Esc, after the command `key`.
+    fn go_deaf(&mut self, key: &'static str) {
         self.reset_pending();
-        self.deaf = op == Some(Op::Change) && !self.replaying;
+        // A repeated command has no text to come.
+        if !self.replaying {
+            self.deaf = Some(key);
+        }
+    }
+
+    /// [`Self::go_deaf`] from Visual mode too, which ends.
+    fn leave_deaf(&mut self, ctx: &mut Ctx<'_>, key: &'static str) {
+        if self.mode.0 != Mode::Normal {
+            self.mode.0 = Mode::Normal;
+            ctx.caret = norm(&ctx.rope, ctx.caret);
+        }
+        self.go_deaf(key);
     }
 
     /// While an operator waits for its search: which match it wants.
@@ -661,7 +696,7 @@ impl Vim {
         self.no_repeat = false;
         self.merge_next = false;
         self.ins_text.clear();
-        self.deaf = false;
+        self.deaf = None;
     }
 
     /// Whether a count repeats the text typed in this Insert session.
@@ -702,17 +737,19 @@ impl Vim {
             && self.op_count.is_none()
             && !self.g
             && self.arg.is_none()
+            && !self.register
     }
 
     /// Feed one key. `rope` and `caret` are the document as it is now;
     /// `newline` is its line ending (`"\n"` or `"\r\n"`), used for new lines.
     pub fn feed(&mut self, key: Key, rope: &Rope, caret: usize, newline: &str) -> Feed {
-        let in_normal_ctrl_r = key.ctrl
+        // Ctrl+R, and Ctrl+V so that block mode's keys do nothing.
+        let normal_chord = key.ctrl
             && !key.alt
             && !key.cmd
-            && key.code == KeyCode::Char('r')
+            && matches!(key.code, KeyCode::Char('r' | 'v'))
             && self.mode.0 == Mode::Normal;
-        if (key.ctrl && !in_normal_ctrl_r) || key.alt || key.cmd {
+        if (key.ctrl && !normal_chord) || key.alt || key.cmd {
             return Feed::default();
         }
         if key.code == KeyCode::Other {
@@ -746,12 +783,8 @@ impl Vim {
             self.want_col = None;
             // The caret moved without the machine: a pending operator was
             // meant for the old place and must not act on the new one.
-            if self.mode.0 != Mode::Insert
-                && (!self.idle() || self.deaf)
-                && self.expect_caret.is_some()
-            {
+            if self.mode.0 != Mode::Insert && !self.idle() && self.expect_caret.is_some() {
                 self.reset_pending();
-                self.deaf = false;
                 self.rec.clear();
             }
         }
@@ -798,8 +831,10 @@ impl Vim {
     }
 
     fn handle(&mut self, ctx: &mut Ctx<'_>, key: Key) {
-        if self.deaf {
-            self.deaf = key.code != KeyCode::Esc;
+        if self.deaf.is_some() {
+            if key.code == KeyCode::Esc {
+                self.deaf = None;
+            }
             return;
         }
         let is_dot = self.mode.0 == Mode::Normal
@@ -836,7 +871,9 @@ impl Vim {
                     }
                 }
                 KeyCode::Char(c) => {
-                    if key.ctrl {
+                    if key.ctrl && c == 'v' {
+                        self.go_deaf("^V");
+                    } else if key.ctrl {
                         // Only Ctrl+R in Normal mode gets here.
                         let n = self.count.take().unwrap_or(1).min(1000);
                         self.reset_pending();
@@ -950,6 +987,10 @@ impl Vim {
             return;
         }
         let visual = self.mode.0 != Mode::Normal;
+        if self.register {
+            self.register_command(ctx, c);
+            return;
+        }
         if self.g {
             self.g = false;
             match c {
@@ -957,6 +998,18 @@ impl Vim {
                 '\'' | '`' | 'r' => self.arg = Some(c),
                 'u' | 'U' | '~' | 'q' | 'w' | '?' | '@' if self.op.is_none() && !visual => {
                     self.start_op(Op::Other(c));
+                }
+                // Insert, Replace, Select and Ex modes by another name.
+                'i' | 'I' | 'R' | 'h' | 'H' | 'Q' if self.op.is_none() => {
+                    let key = match c {
+                        'i' => "gi",
+                        'I' => "gI",
+                        'R' => "gR",
+                        'h' => "gh",
+                        'H' => "gH",
+                        _ => "gQ",
+                    };
+                    self.leave_deaf(ctx, key);
                 }
                 _ => self.refuse(self.op),
             }
@@ -973,8 +1026,16 @@ impl Vim {
                 self.await_search(ctx, c);
             } else if c == ':' {
                 self.ignored_line(ctx);
-            } else if takes_key(c) && !matches!(c, 'z' | 'Z') || matches!(c, 'i' | 'a') {
+            } else if takes_key(c) || matches!(c, 'i' | 'a') {
                 self.arg = Some(c);
+            } else if matches!(c, 'v' | 'V') {
+                // A forced motion type: what follows is still the motion.
+                self.go_deaf(match op {
+                    Op::Delete => "d",
+                    Op::Change => "c",
+                    Op::Yank => "y",
+                    Op::Other(_) => "v",
+                });
             } else {
                 self.refuse(Some(op));
             }
@@ -990,7 +1051,22 @@ impl Vim {
             'y' => self.start_op(Op::Yank),
             '>' | '<' | '=' | '!' => self.start_op(Op::Other(c)),
             'g' => self.g = true,
-            c if takes_key(c) => self.arg = Some(c),
+            c if takes_key(c) || c == 'q' => self.arg = Some(c),
+            // `cl`, `cc` and `c$`.
+            's' => {
+                self.start_op(Op::Change);
+                self.motion_key(ctx, 'l');
+            }
+            'S' => {
+                self.start_op(Op::Change);
+                self.line_op(ctx, Op::Change);
+            }
+            'C' => {
+                self.start_op(Op::Change);
+                self.motion_key(ctx, '$');
+            }
+            'R' => self.go_deaf("R"),
+            'Q' => self.go_deaf("Q"),
             'x' => {
                 let n = self.count.take().unwrap_or(1);
                 let l = bounds(&ctx.rope, ctx.caret);
@@ -1065,6 +1141,20 @@ impl Vim {
         self.op_count = self.count.take();
     }
 
+    /// The command after `"` and a register's name. Only Vim's unnamed
+    /// register exists, so it must not paste, cut or change.
+    fn register_command(&mut self, ctx: &mut Ctx<'_>, c: char) {
+        let visual = self.mode.0 != Mode::Normal;
+        self.register = false;
+        match c {
+            'p' | 'P' | 'x' | 'X' | 'D' | 'Y' => self.reset_pending(),
+            'd' | 'y' if visual => self.reset_pending(),
+            // It takes its motion and does nothing.
+            'd' | 'y' => self.start_op(Op::Other(c)),
+            _ => self.leave_deaf(ctx, "\""),
+        }
+    }
+
     /// A command line that runs nothing.
     fn ignored_line(&mut self, ctx: &mut Ctx<'_>) {
         self.reset_pending();
@@ -1085,6 +1175,18 @@ impl Vim {
                 }
             }
             'i' | 'a' => self.object_key(ctx, prefix == 'a', c),
+            // A macro would be recorded, or a command-line window opened.
+            'q' if self.op.is_none()
+                && (c.is_ascii_alphanumeric() || matches!(c, '"' | ':' | '/' | '?')) =>
+            {
+                self.leave_deaf(ctx, "q");
+            }
+            // `""` is the unnamed register, the one there is.
+            '"' if self.op.is_none() => self.register = c != '"',
+            // `zf` is an operator.
+            'z' if c == 'f' && self.op.is_none() && self.mode.0 == Mode::Normal => {
+                self.start_op(Op::Other('z'));
+            }
             // Not supported: the key is taken and nothing happens.
             _ => self.refuse(self.op),
         }
@@ -1139,10 +1241,13 @@ impl Vim {
                 std::mem::swap(&mut self.anchor, &mut ctx.caret);
                 self.count = None;
             }
-            'd' | 'x' | 'c' | 'y' => {
+            'd' | 'x' | 'c' | 's' | 'S' | 'C' | 'R' | 'y' => {
+                if matches!(c, 'S' | 'C' | 'R') {
+                    self.mode.0 = Mode::VisualLine;
+                }
                 let op = match c {
                     'd' | 'x' => Op::Delete,
-                    'c' => Op::Change,
+                    'c' | 's' | 'S' | 'C' | 'R' => Op::Change,
                     _ => Op::Yank,
                 };
                 let span = self.visual_span(ctx);
@@ -1155,7 +1260,11 @@ impl Vim {
             'g' => self.g = true,
             '/' | '?' | 'n' | 'N' => self.await_search(ctx, c),
             ':' | '!' => self.ignored_line(ctx),
-            'i' | 'a' => self.arg = Some(c),
+            // Block mode's insert and append.
+            'I' => self.leave_deaf(ctx, "I"),
+            'A' => self.leave_deaf(ctx, "A"),
+            'Q' => self.leave_deaf(ctx, "Q"),
+            'i' | 'a' | 'q' => self.arg = Some(c),
             c if takes_key(c) => self.arg = Some(c),
             c if is_motion(c) => self.motion_key(ctx, c),
             _ => self.reset_pending(),
@@ -1790,6 +1899,7 @@ mod tests {
                         "CR" => Key::new(KeyCode::Enter),
                         "BS" => Key::new(KeyCode::Backspace),
                         "C-r" => Key::ctrl('r'),
+                        "C-v" => Key::ctrl('v'),
                         "lt" => Key::ch('<'),
                         other => panic!("key {other}"),
                     }
@@ -1968,7 +2078,7 @@ mod tests {
             // pending state and reset
             ("‸abc", "d<Esc>x", "‸bc"),
             ("‸abc", "2<Esc>x", "‸bc"),
-            ("‸abc", "dzx", "‸bc"),
+            ("‸abc", "dQx", "‸bc"),
             ("‸abc", "gzx", "‸bc"),
             ("‸abc", "d2<Esc>l", "a‸bc"),
             ("‸abc", "zzz", "‸abc"),
@@ -2189,7 +2299,7 @@ mod tests {
         assert_eq!(h.vim.pending(), "");
         h.keys("g");
         assert_eq!(h.vim.pending(), "g");
-        h.keys("i");
+        h.keys("a");
         assert_eq!(h.vim.pending(), "");
         assert_eq!(h.vim.mode(), Mode::Normal);
         h.keys("i");
@@ -2890,10 +3000,12 @@ mod tests {
         assert_eq!(h.vim.pending(), "c\u{2026}");
         h.keys("<Esc>");
         assert_eq!(h.vim.pending(), "");
-        // Moving the caret otherwise starts over.
+        // Only Esc ends it: a caret moved by an arrow key does not.
         h.keys("cip");
         h.caret = 1;
         h.keys("x");
+        assert_eq!(h.doc.text(), "one (two)");
+        h.keys("<Esc>x");
         assert_eq!(h.doc.text(), "oe (two)");
         // A failed `.` leaves nothing to get out of.
         assert_eq!(run("‸\"a\" b", "ci\"z<Esc>$.x"), "\"z\"‸ ");
@@ -2928,5 +3040,217 @@ mod tests {
         let f = h.press(Key::ch(':'));
         assert_eq!(f.request, Some(Request::Prompt(Prompt::Ignored)));
         assert_eq!(h.vim.mode(), Mode::Visual);
+    }
+
+    /// The text and caret after `keys` on the text the review used.
+    fn doc_after(keys: &str) -> String {
+        let mut h = H::new("\u{2038}one two\nthree four\n", "\n");
+        h.keys(keys);
+        h.doc.text()
+    }
+
+    const REVIEW: &str = "one two\nthree four\n";
+
+    #[test]
+    fn s_and_capital_s_and_c_change_as_cl_cc_and_c_dollar() {
+        check(&[
+            (
+                "\u{2038}one two\nthree",
+                "sX<Esc>",
+                "\u{2038}Xne two\nthree",
+            ),
+            ("\u{2038}one two\nthree", "3sX<Esc>", "\u{2038}X two\nthree"),
+            ("o\u{2038}ne two\nthree", "SX<Esc>", "\u{2038}X\nthree"),
+            ("\u{2038}one\ntwo\nthree", "2SX<Esc>", "\u{2038}X\nthree"),
+            ("one\u{2038} two\nthree", "CX<Esc>", "one\u{2038}X\nthree"),
+            (
+                "one\u{2038} two\nthree\nsix",
+                "2CX<Esc>",
+                "one\u{2038}X\nsix",
+            ),
+            ("\u{2038}\nb", "sX<Esc>", "\u{2038}X\nb"),
+            ("\u{2038}\nb", "CX<Esc>", "\u{2038}X\nb"),
+            ("\u{2038}ab\ncd", "sX<Esc>j.", "Xb\n\u{2038}Xd"),
+            ("\u{2038}ab cd", "CX<Esc>", "\u{2038}X"),
+            // Visual: `s` is `c`; `S`, `C` and `R` take whole lines.
+            ("\u{2038}one two\nsix", "vlsX<Esc>", "\u{2038}Xe two\nsix"),
+            ("\u{2038}one two\nsix", "vSX<Esc>", "\u{2038}X\nsix"),
+            ("\u{2038}one two\nsix", "vCX<Esc>", "\u{2038}X\nsix"),
+            ("\u{2038}one two\nsix", "vRX<Esc>", "\u{2038}X\nsix"),
+        ]);
+    }
+
+    /// Each sequence changes nothing: its keys and the text typed for it are
+    /// taken until Esc.
+    #[test]
+    fn a_command_with_text_of_its_own_is_deaf_until_esc() {
+        for keys in [
+            "Radd<Esc>",
+            "qaddq",
+            "qadd<Esc>q",
+            "giadd<Esc>",
+            "gIadd<Esc>",
+            "gRadd<Esc>",
+            "vIddd<Esc>",
+            "vAddd<Esc>",
+            "dvip",
+            "dVjx",
+            "cvwdd<Esc>",
+            "yvwx",
+            ">vipdd<Esc>",
+            "d<C-v>jx",
+            "<C-v>jjIdd<Esc>",
+            "Qdd<Esc>",
+            "gQdd<Esc>",
+            "ghdd<Esc>",
+            "gHdd<Esc>",
+            "q:idd<Esc>",
+            "q/idd<Esc>",
+            "\"ap",
+            "\"aP",
+            "\"add",
+            "\"ad2w",
+            "\"ayyp",
+            "\"aciwdd<Esc>",
+            "\"asdd<Esc>",
+            "\"aCdd<Esc>",
+            "\"a3p",
+            "3\"ax",
+            "v\"ap",
+            "v\"ad",
+            "v\"acdd<Esc>",
+            "zfip",
+            "zfj",
+            "!fxdd<Esc>",
+            "!ipdd<Esc>",
+            "vqadd<Esc>",
+            "vgIdd<Esc>",
+        ] {
+            assert_eq!(doc_after(keys), REVIEW, "{keys}");
+        }
+        // `""` is the unnamed register, which there is.
+        assert_eq!(run("\u{2038}ab", "yl\"\"p"), "a\u{2038}ab");
+        // A register's paste or delete is all that is taken.
+        for keys in ["\"apx", "\"addx"] {
+            assert_eq!(doc_after(keys), "ne two\nthree four\n", "{keys}");
+        }
+        // Esc ends it; the next command is its own.
+        assert_eq!(doc_after("qadd<Esc>x"), "ne two\nthree four\n");
+        let mut h = H::new("one", "\n");
+        h.keys("R");
+        assert_eq!(h.vim.pending(), "R\u{2026}");
+        assert!(h.vim.deaf());
+        h.keys("<Esc>");
+        assert!(!h.vim.deaf());
+        assert_eq!(h.vim.mode(), Mode::Normal);
+    }
+
+    /// `z` and `Z` take a key after an operator too, and the key after a
+    /// register or `@` is a name.
+    #[test]
+    fn names_are_not_commands() {
+        for keys in ["dzx", "czx<Esc>", "yzx", "dZx", "@x", "d\"x"] {
+            assert_eq!(doc_after(keys), REVIEW, "{keys}");
+        }
+    }
+
+    #[test]
+    fn text_objects_keep_crlf_breaks() {
+        for (spec, keys, want) in [
+            ("one t\u{2038}wo\r\nx", "diw", "one\u{2038} \r\nx"),
+            ("a \"b\u{2038}\"\r\nx", "di\"", "a \"\u{2038}\"\r\nx"),
+            (
+                "f {\r\n  a\u{2038};\r\n}\r\n",
+                "di{",
+                "f {\r\n\u{2038}}\r\n",
+            ),
+            (
+                "f {\r\n  a\u{2038};\r\n}\r\n",
+                "ci{x<Esc>",
+                "f {\r\n\u{2038}x\r\n}\r\n",
+            ),
+            ("f {\u{2038}a,\r\n}", "di{", "f \u{2038}{\r\n}"),
+            ("(a,\r\n \u{2038}b)", "di(", "(\u{2038})"),
+            ("f {\r\n\u{2038}}", "da{", "f\u{2038} "),
+            (
+                "f {\r\n  a\u{2038};\r\n}\r\n",
+                "vi{d",
+                "f {\r\n\u{2038}}\r\n",
+            ),
+        ] {
+            assert_eq!(run_crlf(spec, keys), want, "{spec:?} + {keys:?}");
+        }
+    }
+
+    #[test]
+    fn dot_is_kept_after_an_ignored_operator_with_a_search() {
+        let mut h = H::new("\u{2038}abcd", "\n");
+        h.keys("x>/");
+        h.found(2);
+        h.keys(".");
+        assert_eq!(h.show(), "\u{2038}cd");
+    }
+
+    /// Every key of Vim's Normal and Visual modes that Text³ does not
+    /// support, with the argument or text Vim would take and Esc: nothing
+    /// changes.
+    #[test]
+    fn no_unsupported_key_changes_the_text() {
+        const ALONE: &[&str] = &[
+            // No argument and no text of their own.
+            "#", "$", "%", "&", "(", ")", "*", "+", ",", "-", ";", "B", "D", "E", "H", "J", "K",
+            "L", "M", "U", "W", "Y", "^", "_", "{", "|", "}", "~", "\\", "gj", "gk", "g_", "g0",
+            "g^", "g$", "gm", "gM", "go", "g&", "g*", "g#", "g,", "g;", "ga", "g8", "gs", "gt",
+            "gT", "gx", "gv", "gn", "gN", "gf", "gF", "gd", "gD", "ge", "gE", "gJ", "gp", "gP",
+        ];
+        // With the key or keys Vim reads as a name or a target.
+        const NAMED: &[&str] = &[
+            "ma", "'a", "`a", "ra", "@a", "@@", "@:", "g'a", "g`a", "gra", "ZZ", "ZQ", "[[", "]]",
+            "[{", "]}", "[p", "]p", "zz", "zt", "zb", "z.", "z-", "zd", "za", "zo", "zc", "zR",
+            "zg", "zw", "z=1",
+        ];
+        // With the text typed for them.
+        const TYPED: &[&str] = &[
+            "R", "gi", "gI", "gR", "gh", "gH", "gQ", "Q", "qa", "q:", "q/", "q?", "\"ac", "\"as",
+        ];
+        // With a motion or an object.
+        const OPERATORS: &[&str] = &[
+            ">", "<lt>", "=", "!", "gu", "gU", "g~", "gq", "gw", "g?", "g@", "zf",
+        ];
+        const VISUAL: &[&str] = &[
+            "#", "$", "%", "*", "J", "U", "u", "~", ">", "<lt>", "=", "!", ":", "D", "X", "Y", "O",
+            "K", "p", "P", "ra", "ma", "'a", "@a", "\"ay", "\"ad", "zf", "gq", "gw", "g?", "gu",
+            "gU", "g~", "gJ", "gv",
+        ];
+        const VISUAL_TYPED: &[&str] = &["I", "A", "qa", "gI", "\"ac"];
+
+        let mut bad = Vec::new();
+        let mut check = |keys: String| {
+            if doc_after(&keys) != REVIEW {
+                bad.push(keys);
+            }
+        };
+        // Text that would change the document if it ran as commands.
+        const TEXT: &str = "dd ox";
+        for k in ALONE.iter().chain(NAMED) {
+            check(format!("{k}<Esc>"));
+        }
+        for k in TYPED {
+            check(format!("{k}{TEXT}<Esc>"));
+        }
+        for op in OPERATORS {
+            for motion in ["w", "j", "iw", "ip", "fo", "}", "%"] {
+                check(format!("{op}{motion}<Esc>"));
+            }
+        }
+        for k in VISUAL {
+            check(format!("vl{k}<Esc>"));
+            check(format!("V{k}<Esc>"));
+        }
+        for k in VISUAL_TYPED {
+            check(format!("vl{k}{TEXT}<Esc>"));
+            check(format!("V{k}{TEXT}<Esc>"));
+        }
+        assert!(bad.is_empty(), "changed the text: {bad:?}");
     }
 }

@@ -85,8 +85,9 @@ impl Shell {
             Request::Step { backward, count } => {
                 let operator = self.vim_search_count().is_some();
                 if self.find.query.pattern.is_empty() {
-                    self.vim_cancel_search(self.ws.active().id);
-                    self.status = Some((self.t("vim-no-search", &[]), true));
+                    self.vim_answer(NO_MATCH);
+                    let said = self.t("vim-no-search", &[]);
+                    self.vim_say_miss(said);
                     return;
                 }
                 self.find.open = true;
@@ -100,6 +101,44 @@ impl Shell {
                 }
             }
         }
+    }
+
+    /// Say why keys do nothing while the focused view ignores them, and
+    /// take the words away once it no longer does (#1276).
+    pub(super) fn vim_deaf_status(&mut self, was_deaf: bool) {
+        // Nothing to do, or to pay, while Vim mode is off.
+        if !self.settings.vim_keys && !was_deaf {
+            return;
+        }
+        let deaf = self.vim_deaf();
+        if !deaf && self.status.is_none() {
+            return;
+        }
+        let press = self.t("vim-press-esc", &[]);
+        let said = self
+            .status
+            .as_ref()
+            .is_some_and(|(s, _)| s.ends_with(&press));
+        if !deaf {
+            if said {
+                self.status = None;
+            }
+        } else if !said && (!was_deaf || self.status.is_none()) {
+            self.status = Some((press, true));
+        }
+    }
+
+    fn vim_deaf(&mut self) -> bool {
+        let id = self.ws.active().id;
+        self.active_view(id).vim_deaf()
+    }
+
+    /// Say why a search did nothing, and that keys are now ignored if so.
+    fn vim_say_miss(&mut self, mut said: String) {
+        if self.vim_deaf() {
+            said = format!("{said} \u{b7} {}", self.t("vim-press-esc", &[]));
+        }
+        self.status = Some((said, true));
     }
 
     /// Whether the focused view's Vim layer is in Insert mode.
@@ -132,7 +171,7 @@ impl Shell {
         self.active_view(id).vim_search_count()
     }
 
-    fn vim_slot(&self) -> usize {
+    pub(super) fn vim_slot(&self) -> usize {
         self.split.as_ref().map_or(0, |s| s.focused().slot)
     }
 
@@ -215,10 +254,8 @@ impl Shell {
             self.active_view(id).reveal();
         } else {
             let pattern = self.find.query.pattern.clone();
-            self.status = Some((
-                self.t("vim-not-found", &[("pattern", pattern.into())]),
-                true,
-            ));
+            let said = self.t("vim-not-found", &[("pattern", pattern.into())]);
+            self.vim_say_miss(said);
         }
     }
 
@@ -231,7 +268,9 @@ impl Shell {
         } else {
             self.pane_views.entry((slot, id)).or_default()
         };
-        view.vim_search_to(&mut self.ws.active_mut().editor, to);
+        if let Some(req) = view.vim_search_to(&mut self.ws.active_mut().editor, to) {
+            self.vim_request(req);
+        }
     }
 
     /// Put the caret on the `count`th match from `from`; say which one it
@@ -411,6 +450,11 @@ impl Shell {
         match prompt.kind {
             Prompt::Search { backward } => {
                 if prompt.text.is_empty() {
+                    if prompt.operator.is_some()
+                        && let Some(count) = self.vim_search_count()
+                    {
+                        return self.vim_search_again(&prompt, backward, count, ctx);
+                    }
                     return self.vim_close_prompt(&prompt, true);
                 }
                 // The prompt's own text: Find's field may say another.
@@ -431,8 +475,40 @@ impl Shell {
                 let ex = parse_ex(&prompt.text);
                 self.vim_ex(ex, ctx);
             }
-            Prompt::Ignored => self.focus_active(),
+            // Not run: say so, or `:w` would seem to have saved.
+            Prompt::Ignored => {
+                self.focus_active();
+                if !prompt.text.is_empty() {
+                    let text = format!(":{}", prompt.text);
+                    self.status =
+                        Some((self.t("vim-not-a-command", &[("text", text.into())]), true));
+                }
+            }
         }
+    }
+
+    /// An empty pattern for a waiting operator or Visual selection: the
+    /// last search again, as in Vim.
+    fn vim_search_again(
+        &mut self,
+        prompt: &VimPrompt,
+        backward: bool,
+        count: usize,
+        ctx: &egui::Context,
+    ) {
+        self.focus_active();
+        self.find.query.pattern.clone_from(&prompt.find_pattern);
+        if prompt.find_pattern.is_empty() {
+            self.find.open = prompt.find_was_open;
+            self.vim_answer(NO_MATCH);
+            let said = self.t("vim-no-search", &[]);
+            self.vim_say_miss(said);
+            return;
+        }
+        self.find.open = true;
+        let tab = self.ws.active().id;
+        self.find.refresh(tab, &self.ws.active().editor, ctx);
+        self.vim_operate(prompt.origin, backward, count);
     }
 
     /// Run a command line: each command is an existing command, so unsaved

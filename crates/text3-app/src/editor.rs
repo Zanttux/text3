@@ -1777,7 +1777,7 @@ impl Editor {
             && vim.mode() == text3_core::vim::Mode::Visual
             && !vim.awaits_key()
             && !(key.ctrl || key.alt || key.cmd)
-            && matches!(key.code, KeyCode::Char('d' | 'x' | 'c'));
+            && matches!(key.code, KeyCode::Char('d' | 'x' | 'c' | 's'));
         let mut feed = vim.feed(key, self.doc.rope(), caret, nl);
         if every {
             // The layer keeps its mode and register; the edit is ours.

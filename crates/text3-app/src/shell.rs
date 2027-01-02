@@ -2274,6 +2274,7 @@ impl Shell {
             &[]
         };
         let mut touched = false;
+        let was_deaf = view.vim_deaf();
         ui.push_id(id, |ui| {
             ui.add_enabled_ui(interactive, |ui| {
                 touched = view.show(ui, editor, &name, highlights, syntax, &opts);
@@ -2297,11 +2298,15 @@ impl Shell {
         let vim_too_large = std::mem::take(&mut view.vim_too_large);
         let change_action = view.change_action.take();
         let link = view.link_request.take();
-        if touched {
+        // The words about ignored keys stay while they are ignored.
+        if touched && !(was_deaf && view.vim_deaf()) {
             self.status = None;
         }
         if let Some(req) = view.vim_request.take() {
             self.vim_request(req);
+        }
+        if active && pane == self.vim_slot() {
+            self.vim_deaf_status(was_deaf);
         }
         if vim_too_large {
             self.status = Some((self.t("vim-too-large", &[]), true));

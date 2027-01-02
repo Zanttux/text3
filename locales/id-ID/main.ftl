@@ -1077,6 +1077,7 @@ vim-label-command = Baris perintah
 vim-not-found = Pola tidak ditemukan: { $pattern }
 vim-no-search = Tidak ada pencarian sebelumnya
 vim-not-a-command = Bukan perintah Text³: { $text }
+vim-press-esc = Tidak ada yang diubah. Tekan Esc untuk melanjutkan.
 
 # Extension packages, data only (#942). A package is a folder in the
 # extensions folder; “package” and “extension” mean that, not a software

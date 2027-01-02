@@ -579,6 +579,11 @@ fn escape_and_a_miss_leave_nothing_changed_or_pending() {
         let mut w = Win::with_text("one two");
         w.keys(keys);
         assert_eq!(w.content(), "one two", "no earlier search: {keys}");
+        // A `c` takes what would have been typed for it (#1276).
+        if keys == "cN" {
+            assert_eq!(w.pending(), "c\u{2026}");
+            w.esc();
+        }
         assert_eq!(w.pending(), "");
         w.keys("x");
         assert_eq!(w.content(), "ne two");
@@ -919,4 +924,210 @@ fn a_change_up_to_a_missing_match_takes_the_text_typed_for_it() {
     w.esc();
     w.keys("x");
     assert_eq!(w.content(), "e two");
+}
+
+impl Win {
+    /// Whether `message` is drawn and announced to screen readers.
+    fn says(&mut self, message: &str) -> bool {
+        self.frame(Vec::new());
+        self.time += 0.05;
+        let input = egui::RawInput {
+            screen_rect: Some(egui::Rect::from_min_size(
+                egui::Pos2::ZERO,
+                egui::vec2(1000.0, 600.0),
+            )),
+            time: Some(self.time),
+            ..Default::default()
+        };
+        let (shell, frame) = (&mut self.shell, &mut self.frame);
+        let mut out = self
+            .ctx
+            .run_ui(input, |ui| eframe::App::ui(shell, ui, frame));
+        out.textures_delta.clear();
+        out.platform_output.accesskit_update.is_some_and(|u| {
+            u.nodes.iter().any(|(_, n)| {
+                // A label's text is its value.
+                n.label().or(n.value()) == Some(message)
+                    && n.live() == Some(egui::accesskit::Live::Polite)
+            })
+        })
+    }
+
+    fn commit(&mut self, text: &str) {
+        self.frame(vec![egui::Event::Ime(egui::ImeEvent::Preedit {
+            text: text.into(),
+            active_range_chars: None,
+        })]);
+        self.frame(vec![egui::Event::Ime(egui::ImeEvent::Commit(text.into()))]);
+        self.frame(Vec::new());
+    }
+}
+
+#[test]
+fn deaf_keys_say_so_by_name_until_esc() {
+    for hidden in [false, true] {
+        let mut w = Win::with_text("one two");
+        if hidden {
+            let ctx = w.ctx.clone();
+            w.shell.dispatch(MenuAction::DistractionFree, &ctx);
+            w.frame(Vec::new());
+            w.shell.status = None;
+        }
+        let msg = w.shell.t("vim-press-esc", &[]);
+        assert!(msg.starts_with("Nothing was changed."));
+        w.keys("R");
+        assert!(w.says(&msg), "hidden: {hidden}");
+        // It stays while keys are being ignored.
+        w.keys("dd ox");
+        assert!(w.says(&msg), "hidden: {hidden}");
+        w.esc();
+        assert!(!w.says(&msg), "hidden: {hidden}");
+        assert_eq!(w.content(), "one two");
+    }
+}
+
+#[test]
+fn a_change_that_finds_nothing_says_both_things() {
+    let mut w = Win::with_text("one two");
+    let press = w.shell.t("vim-press-esc", &[]);
+    let not_found = w.shell.t("vim-not-found", &[("pattern", "absent".into())]);
+    w.keys("c");
+    w.line('/', "absent");
+    let both = format!("{not_found} · {press}");
+    assert!(w.says(&both));
+    w.keys("dd ox");
+    assert!(w.says(&both), "kept while the keys are ignored");
+    w.esc();
+    assert!(!w.says(&both));
+    // `n` with nothing searched yet, and an empty pattern with none.
+    for keys in ["cn", "c/"] {
+        let mut w = Win::with_text("one two");
+        let none = w.shell.t("vim-no-search", &[]);
+        if keys == "cn" {
+            w.keys(keys);
+        } else {
+            w.keys("c");
+            w.line('/', "");
+        }
+        assert!(w.says(&format!("{none} · {press}")), "{keys}");
+        w.keys("dd ox");
+        assert_eq!(w.content(), "one two", "{keys}");
+        w.esc();
+        w.keys("x");
+        assert_eq!(w.content(), "ne two", "{keys}");
+    }
+}
+
+#[test]
+fn an_empty_pattern_repeats_the_last_search() {
+    let mut w = Win::with_text("one two one two");
+    w.line('/', "two");
+    w.shell.editor_mut().set_selection(0, 0);
+    w.frame(Vec::new());
+    w.keys("c");
+    w.line('/', "");
+    w.keys("X");
+    assert_eq!(w.content(), "Xtwo one two");
+    w.esc();
+    w.keys("d");
+    w.line('/', "");
+    assert_eq!(w.content(), "two one two", "from the `X` to the match");
+}
+
+/// An ignored command is not run, and the user is told so.
+#[test]
+fn an_ignored_command_line_says_it_ran_nothing() {
+    for before in ["d", "v", "!w"] {
+        let mut w = Win::with_text("one two\nthree");
+        w.keys(before);
+        let msg = w.shell.t("vim-not-a-command", &[("text", ":w".into())]);
+        if before == "!w" {
+            w.line_into_open_prompt("w");
+        } else {
+            w.line(if before == "v" { '!' } else { ':' }, "w");
+        }
+        assert!(w.says(&msg), "{before}");
+        assert_eq!(w.content(), "one two\nthree", "{before}");
+    }
+    // Nothing typed, or Esc: nothing to say.
+    for text in ["", "w"] {
+        let mut w = Win::with_text("one two");
+        w.keys("d");
+        w.type_char(':');
+        w.frame(Vec::new());
+        w.keys(text);
+        if text.is_empty() {
+            w.enter();
+        } else {
+            w.esc();
+        }
+        assert_eq!(w.shell.status, None, "{text:?}");
+    }
+}
+
+impl Win {
+    fn line_into_open_prompt(&mut self, text: &str) {
+        self.frame(Vec::new());
+        self.keys(text);
+        self.enter();
+    }
+}
+
+#[test]
+fn a_filter_up_to_a_search_takes_its_command_line() {
+    let mut w = Win::with_text("one two\nthree");
+    w.keys("!");
+    w.line('/', "two");
+    w.line_into_open_prompt("sort");
+    assert_eq!(w.content(), "one two\nthree");
+    assert!(w.shell.vim_prompt.is_none());
+    // And with `n`.
+    w.keys("!n");
+    w.line_into_open_prompt("sort");
+    assert_eq!(w.content(), "one two\nthree");
+    assert!(w.shell.vim_prompt.is_none());
+}
+
+/// A dead key or an input method hands over its character as a commit.
+#[test]
+fn a_composed_character_is_a_target_and_never_text() {
+    let mut w = Win::with_text("xä-y");
+    w.keys("f");
+    w.commit("ä");
+    assert_eq!(w.content(), "xä-y");
+    assert_eq!(w.caret(), 1);
+    w.keys("dt");
+    w.commit("y");
+    assert_eq!(w.content(), "xy");
+    // More than one character is no target.
+    w.keys("f");
+    w.commit("ab");
+    assert_eq!(w.content(), "xy");
+    assert_eq!(w.pending(), "");
+    // Ignored while the keys are.
+    w.keys("R");
+    w.commit("ä");
+    assert_eq!(w.content(), "xy");
+    assert_eq!(w.pending(), "R\u{2026}");
+}
+
+#[test]
+fn visual_s_takes_every_selection() {
+    let mut w = Win::with_text("ab ab");
+    let ctx = w.ctx.clone();
+    w.shell.dispatch(MenuAction::SelectAllOccurrences, &ctx);
+    w.frame(Vec::new());
+    w.keys("s");
+    assert_eq!(w.content(), " ");
+}
+
+/// After `"a` the `d` is not a delete, at one selection or at several.
+#[test]
+fn a_named_register_does_not_delete_the_other_selections() {
+    let mut w = Win::with_text("ab ab");
+    let ctx = w.ctx.clone();
+    w.shell.dispatch(MenuAction::SelectAllOccurrences, &ctx);
+    w.frame(Vec::new());
+    w.keys("\"ad");
+    assert_eq!(w.content(), "ab ab");
 }

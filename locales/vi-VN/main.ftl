@@ -1077,6 +1077,7 @@ vim-label-command = Dòng lệnh
 vim-not-found = Không tìm thấy mẫu: { $pattern }
 vim-no-search = Chưa có lần tìm kiếm trước
 vim-not-a-command = Không phải lệnh của Text³: { $text }
+vim-press-esc = Không có gì bị thay đổi. Nhấn Esc để tiếp tục.
 
 # Extension packages, data only (#942). A package is a folder in the
 # extensions folder; “package” and “extension” mean that, not a software

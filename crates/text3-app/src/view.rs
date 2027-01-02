@@ -219,6 +219,11 @@ pub(crate) fn vim_route(event: &Event, mode: text3_core::vim::Mode) -> VimRoute 
             if *key == Key::R && m.ctrl && !m.alt && !m.mac_cmd && mode == Mode::Normal {
                 return VimRoute::Feed(VKey::ctrl('r'));
             }
+            // Vim's block mode, which is not supported; elsewhere Ctrl+V is
+            // Paste and arrives as that.
+            if *key == Key::V && m.ctrl && !m.command && !m.alt && mode == Mode::Normal {
+                return VimRoute::Feed(VKey::ctrl('v'));
+            }
             if m.command || m.alt || m.ctrl || m.mac_cmd {
                 return VimRoute::Pass;
             }
@@ -1327,13 +1332,23 @@ impl EditorView {
         self.vim.as_ref().and_then(|l| l.vim.search_count())
     }
 
-    /// Answer that search: the operator acts up to `to`.
-    pub fn vim_search_to(&mut self, editor: &mut Editor, to: usize) {
+    /// Answer that search: the operator acts up to `to`. Returns what the
+    /// layer asks for next (`!` asks for its command line).
+    pub fn vim_search_to(
+        &mut self,
+        editor: &mut Editor,
+        to: usize,
+    ) -> Option<text3_core::vim::Request> {
         use text3_core::vim::{Key as VKey, KeyCode};
-        if let Some(layer) = self.vim.as_deref_mut() {
-            let r = editor.vim_key(layer, VKey::new(KeyCode::SearchTo(to)));
-            self.vim_too_large |= r.too_large;
-        }
+        let layer = self.vim.as_deref_mut()?;
+        let r = editor.vim_key(layer, VKey::new(KeyCode::SearchTo(to)));
+        self.vim_too_large |= r.too_large;
+        r.request
+    }
+
+    /// Whether the Vim layer ignores keys until Esc.
+    pub fn vim_deaf(&self) -> bool {
+        self.vim.as_ref().is_some_and(|l| l.vim.deaf())
     }
 
     /// Drop an operator that waits for a search; nothing changes.
@@ -2273,6 +2288,33 @@ impl EditorView {
                                 continue;
                             }
                         }
+                    }
+                    // A composed character that a waiting Vim command or the
+                    // ignored keys are due: never text (#1276).
+                    if let Event::Ime(ImeEvent::Commit(t)) = &event
+                        && let Some(layer) = self.vim.as_deref_mut()
+                        && (layer.vim.awaits_key() || layer.vim.deaf())
+                    {
+                        use text3_core::vim::{Key as VKey, KeyCode};
+                        self.preedit.clear();
+                        let mut chars = t.chars();
+                        match (chars.next(), chars.next()) {
+                            (None, _) => {}
+                            (Some(c), None) => {
+                                let r = editor.vim_key(layer, VKey::ch(c));
+                                self.vim_too_large |= r.too_large;
+                                self.vim_request = r.request.or(self.vim_request);
+                            }
+                            // Not a target: the command is over.
+                            _ => {
+                                if !layer.vim.deaf() {
+                                    editor.vim_key(layer, VKey::new(KeyCode::Esc));
+                                }
+                            }
+                        }
+                        changed = true;
+                        moved_by_keyboard = true;
+                        continue;
                     }
                     // The Vim layer (#959), not while composing (the IME owns
                     // the keys) and not for several carets typing in Insert.
@@ -6434,7 +6476,9 @@ mod tests {
         assert_eq!(mode(&p), Mode::Normal);
         type_str(&mut p, "w");
         assert_eq!(p.head(), 4);
-        type_str(&mut p, "q");
+        // A command that is not supported (`q` would take the `i` below as
+        // a macro's register, #1276).
+        type_str(&mut p, "K");
         assert_eq!(p.editor.document().text(), "one two\nthree");
         // Enter and Backspace mean nothing in Normal mode.
         p.frame(vec![key_event(Key::Enter, NONE)]);

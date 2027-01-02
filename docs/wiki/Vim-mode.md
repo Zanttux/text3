@@ -39,6 +39,8 @@ The choice is saved. The editor then starts every tab in Normal mode.
   further out. Quotes and words are looked for on the caret's line only,
   and brackets inside quotes or comments count like any other.
 - **Editing**: `x`, `p`, `P`; `i a I A o O` to start Insert mode;
+  `s`, `S` and `C` (as `cl`, `cc` and `c$`), also in Visual mode, where
+  `S`, `C` and `R` change whole lines;
   `.` repeats the last change; a closing
   bracket Text³ put in counts once you type it yourself. After an Insert
   session in which something else changed the text (Tab, Paste, typing over
@@ -63,7 +65,8 @@ The choice is saved. The editor then starts every tab in Normal mode.
 - **Search as a motion**: `d`, `c` and `y` take `/`, `?`, `n` or `N`,
   with a count (`d2/foo`), and act up to the match, as in Vim; a match
   at the start of a line keeps that line, and from the line's indent
-  takes whole lines. With `Esc` or no match nothing happens, and
+  takes whole lines. Enter on an empty search line repeats the last
+  search. With `Esc` or no match nothing changes, and
   leaving the search line by moving the caret or going to another pane
   gives the command up. `.` does not repeat such a command.
 - **Search in Visual mode**: `/`, `?`, `n` and `N` move the end of the
@@ -101,16 +104,29 @@ The choice is saved. The editor then starts every tab in Normal mode.
 
 ## What does not work (yet or at all)
 
-A command after an operator (`d`, `c`, `y`, or `>`, `gU` and the like)
-that is not listed here changes nothing, and the keys that belong to it,
-such as the letter after `i` or `'`, are taken with it. `r`, `m`, `'`
-and `@` take their next key too. A `c` that cannot be carried out (not
-supported, or nothing to act on) also takes what you type for it: the
-status bar shows `c…` and keys do nothing until `Esc`. `:` after an
-operator or in Visual mode opens a command line whose command does not
-run.
+A command that is not listed on this page changes nothing, and the keys
+that belong to it are taken with it: the letter after `i`, `'`, `r`,
+`m` or `@`, and the motion or object after `>`, `gU`, `!` and the like.
 
-- Not yet: `*` and `#`, and `:` commands on a Visual selection.
+Some commands are followed by typed text or more commands. After these
+Text³ ignores every key, says "Nothing was changed. Press Esc to
+continue." and shows the command with `…` in the status bar until `Esc`:
+
+- a `c` that cannot be carried out (not supported, nothing to act on, no
+  match, or no earlier search), and a `!` that cannot;
+- `R`, `gi`, `gI`, `gR`, `gh`, `gH`, `Q`, `gQ`, and `I` and `A` in
+  Visual mode;
+- `q` and a register's name (macro recording), `q:`, `q/` and `q?`;
+- `v` or `V` between an operator and its motion, and `Ctrl+V` in Normal
+  mode on macOS (elsewhere it is Paste);
+- a command after `"` and a register's name, other than `p`, `P`, `x`,
+  `X`, `D`, `Y`, `d` and `y`, which are only skipped. Only the unnamed
+  register exists.
+
+`:` after an operator or in Visual mode, and `!`, open a command line
+whose command does not run; Enter says so.
+
+- Not yet: `*` and `#`, `D`, `J`, and `:` commands on a Visual selection.
 - Not planned: macros (`q`, `@`), named registers (only Vim's one
   unnamed register, separate from the system clipboard), marks, other
   text objects (`ip`, `it`, `iW`), `;` and `,`, block Visual mode, `:s`, `:set`, ex ranges, key mappings,
