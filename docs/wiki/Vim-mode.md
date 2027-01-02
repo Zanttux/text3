@@ -29,9 +29,15 @@ The choice is saved. The editor then starts every tab in Normal mode.
 
 - **Modes**: Normal, Insert, Visual (`v`) and line-wise Visual (`V`).
   `Esc` returns to Normal and clears anything pending.
-- **Motions**: `h j k l`, `w b e`, `0 $`, `gg G`, all with a count.
+- **Motions**: `h j k l`, `w b e`, `0 $`, `gg G`, and `f F t T` with the
+  character to find on the line, all with a count.
 - **Operators**: `d`, `c` and `y` with a motion or doubled (`dd`, `cc`,
   `yy`), with counts.
+- **Text objects**, after an operator or in Visual mode: `iw` and `aw`;
+  `i"` `a"` `i'` `a'`; `i( a( ib ab`, `i[ a[` and `i{ a{ iB aB` (either
+  bracket of a pair names it). A count takes more words or the pair
+  further out. Quotes and words are looked for on the caret's line only,
+  and brackets inside quotes or comments count like any other.
 - **Editing**: `x`, `p`, `P`; `i a I A o O` to start Insert mode;
   `.` repeats the last change; a closing
   bracket Text³ put in counts once you type it yourself. After an Insert
@@ -60,6 +66,8 @@ The choice is saved. The editor then starts every tab in Normal mode.
   takes whole lines. With `Esc` or no match nothing happens, and
   leaving the search line by moving the caret or going to another pane
   gives the command up. `.` does not repeat such a command.
+- **Search in Visual mode**: `/`, `?`, `n` and `N` move the end of the
+  selection to the match. The selection moves when you press Enter.
 - **Command line**: `:` opens a one-line field named "Command line"
   above the status bar. `:w` saves, `:q` closes the tab (asking about
   unsaved changes like Close Tab does), `:wq` and `:x` save and close,
@@ -93,9 +101,17 @@ The choice is saved. The editor then starts every tab in Normal mode.
 
 ## What does not work (yet or at all)
 
+A command after an operator (`d`, `c`, `y`, or `>`, `gU` and the like)
+that is not listed here changes nothing, and the keys that belong to it,
+such as the letter after `i` or `'`, are taken with it. `r`, `m`, `'`
+and `@` take their next key too. A `c` that cannot be carried out (not
+supported, or nothing to act on) also takes what you type for it: the
+status bar shows `c…` and keys do nothing until `Esc`. `:` after an
+operator or in Visual mode opens a command line whose command does not
+run.
 
-- Not yet: `*` and `#`, and search or `:` while in Visual mode.
+- Not yet: `*` and `#`, and `:` commands on a Visual selection.
 - Not planned: macros (`q`, `@`), named registers (only Vim's one
-  unnamed register, separate from the system clipboard), marks, text
-  objects (`iw`, `i"`), block Visual mode, `:s`, `:set`, ex ranges, key mappings,
+  unnamed register, separate from the system clipboard), marks, other
+  text objects (`ip`, `it`, `iW`), `;` and `,`, block Visual mode, `:s`, `:set`, ex ranges, key mappings,
   plugins, splits and Vimscript.
