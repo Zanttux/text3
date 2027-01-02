@@ -2125,7 +2125,8 @@ impl Shell {
             || egui::Popup::is_any_open(ctx)
             || self.text_field_focused(ctx)
             || self.editor().selections().len() > 1
-            || self.words_list_open(ctx);
+            || self.words_list_open(ctx)
+            || self.vim_pending();
         if busy {
             return;
         }

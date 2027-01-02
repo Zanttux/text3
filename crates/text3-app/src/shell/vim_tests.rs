@@ -982,7 +982,12 @@ fn deaf_keys_say_so_by_name_until_esc() {
         assert!(w.says(&msg), "hidden: {hidden}");
         w.esc();
         assert!(!w.says(&msg), "hidden: {hidden}");
+        assert_eq!(w.pending(), "", "hidden: {hidden}");
         assert_eq!(w.content(), "one two");
+        // The next Esc is distraction-free mode's own.
+        assert_eq!(w.shell.focus_mode.is_some(), hidden);
+        w.esc();
+        assert!(w.shell.focus_mode.is_none());
     }
 }
 
@@ -1130,4 +1135,73 @@ fn a_named_register_does_not_delete_the_other_selections() {
     w.frame(Vec::new());
     w.keys("\"ad");
     assert_eq!(w.content(), "ab ab");
+}
+
+#[test]
+fn esc_ends_a_pending_command_before_it_leaves_distraction_free_mode() {
+    let mut w = Win::with_text("one two");
+    let ctx = w.ctx.clone();
+    w.shell.dispatch(MenuAction::DistractionFree, &ctx);
+    w.frame(Vec::new());
+    w.keys("d");
+    w.esc();
+    assert!(w.shell.focus_mode.is_some());
+    assert_eq!(w.pending(), "");
+    w.esc();
+    assert!(w.shell.focus_mode.is_none());
+}
+
+#[test]
+fn visual_line_changes_take_every_selections_lines() {
+    for keys in ["S", "C", "R"] {
+        let mut w = Win::with_text("ab ab\ncd ab\nef");
+        let ctx = w.ctx.clone();
+        w.shell.dispatch(MenuAction::SelectAllOccurrences, &ctx);
+        w.frame(Vec::new());
+        w.keys(keys);
+        w.keys("X");
+        assert_eq!(w.content(), "X\nX\nef", "{keys}");
+        // One undo step, as `c` on every selection.
+        w.esc();
+        w.esc();
+        w.keys("u");
+        assert_eq!(w.content(), "ab ab\ncd ab\nef", "{keys}");
+    }
+}
+
+#[test]
+fn a_commit_that_is_no_target_takes_the_text_of_a_change() {
+    for keys in ["ci", "ca", "cf"] {
+        let mut w = Win::with_text("one two");
+        w.keys(keys);
+        w.commit("\"f");
+        assert_eq!(w.pending(), "c\u{2026}", "{keys}");
+        w.keys("oo");
+        assert_eq!(w.content(), "one two", "{keys}");
+    }
+    let mut w = Win::with_text("one two");
+    w.keys("di");
+    w.commit("\"f");
+    assert_eq!(w.pending(), "");
+}
+
+#[test]
+fn the_insert_key_is_i_in_normal_mode() {
+    let mut w = Win::with_text("one two");
+    w.frame(vec![key(egui::Key::Insert)]);
+    w.keys("dd");
+    assert_eq!(w.content(), "ddone two");
+    w.esc();
+    // It is no target for a command that waits for one.
+    let mut w = Win::with_text("one i");
+    w.keys("df");
+    w.frame(vec![key(egui::Key::Insert)]);
+    w.frame(Vec::new());
+    assert_eq!(w.content(), "one i");
+    assert_eq!(w.pending(), "");
+    // Visual mode is left as it was.
+    w.keys("v");
+    w.frame(vec![key(egui::Key::Insert)]);
+    w.keys("d");
+    assert_eq!(w.content(), "ne i");
 }

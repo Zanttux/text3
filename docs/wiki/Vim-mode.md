@@ -38,7 +38,7 @@ The choice is saved. The editor then starts every tab in Normal mode.
   bracket of a pair names it). A count takes more words or the pair
   further out. Quotes and words are looked for on the caret's line only,
   and brackets inside quotes or comments count like any other.
-- **Editing**: `x`, `p`, `P`; `i a I A o O` to start Insert mode;
+- **Editing**: `x`, `p`, `P`; `i a I A o O` (and the Insert key, as `i`) to start Insert mode;
   `s`, `S` and `C` (as `cl`, `cc` and `c$`), also in Visual mode, where
   `S`, `C` and `R` change whole lines;
   `.` repeats the last change; a closing

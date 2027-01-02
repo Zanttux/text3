@@ -390,6 +390,12 @@ pub fn last_char(r: &Rope, _from: usize, to: usize) -> usize {
     prev(r, to)
 }
 
+/// The content of the line `p` is on, without its break.
+pub fn line_content(r: &Rope, p: usize) -> std::ops::Range<usize> {
+    let l = bounds(r, p);
+    l.start..l.end
+}
+
 /// One past the grapheme at `i`, including both chars of a CRLF.
 pub fn char_end(r: &Rope, i: usize) -> usize {
     next(r, i)
@@ -624,6 +630,17 @@ impl Vim {
     /// `"a`), so it is no command of its own.
     pub fn awaits_key(&self) -> bool {
         self.g || self.arg.is_some() || self.register
+    }
+
+    /// What came is no target for the command waiting for one. Returns
+    /// whether it was a `c`, which now ignores the keys up to Esc; any
+    /// other command is left for the host to end.
+    pub fn refuse_change(&mut self) -> bool {
+        let change = self.op == Some(Op::Change);
+        if change {
+            self.refuse(self.op);
+        }
+        change
     }
 
     /// Drop pending count/operator/`g` (focus change, external caret move).

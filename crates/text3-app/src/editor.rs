@@ -1745,6 +1745,28 @@ impl Editor {
         self.doc.merge_undo_since(mark);
     }
 
+    /// Every selection takes the content of the lines it is on; those on
+    /// the same line become one.
+    fn select_whole_lines(&mut self) {
+        use text3_core::vim::line_content;
+        let rope = self.doc.rope();
+        let at = self.sels.primary().range();
+        let primary = self.sels.iter().position(|s| s.range() == at).unwrap_or(0);
+        let lines = self
+            .sels
+            .iter()
+            .map(|s| {
+                let r = s.range();
+                let last = r.end.saturating_sub(1).max(r.start);
+                Selection::new(
+                    line_content(rope, r.start).start,
+                    line_content(rope, last).end,
+                )
+            })
+            .collect();
+        self.sels = Selections::new(lines, primary, self.doc.len_chars());
+    }
+
     /// Feed one key to the Vim layer (#959) and apply its answer: edits as
     /// undo steps (`merge` joins an edit into the one before, so a command
     /// or an Insert session is one step), selections, and undo or redo with
@@ -1771,18 +1793,25 @@ impl Editor {
         let caret = layer.visual.map_or(self.sels.primary().head, |v| v.head);
         let vim = &mut layer.vim;
         let nl = self.newline();
-        // The layer acts on one selection: with several, Visual `d`, `x`
-        // and `c` act on all of them here (#1192), never on one only.
+        // The layer acts on one selection: with several, Visual `d`, `x`,
+        // `c`, `s`, `S`, `C` and `R` act on all of them here (#1192), never
+        // on one only.
         let every = self.sels.len() > 1
             && vim.mode() == text3_core::vim::Mode::Visual
             && !vim.awaits_key()
             && !(key.ctrl || key.alt || key.cmd)
-            && matches!(key.code, KeyCode::Char('d' | 'x' | 'c' | 's'));
+            && matches!(
+                key.code,
+                KeyCode::Char('d' | 'x' | 'c' | 's' | 'S' | 'C' | 'R')
+            );
         let mut feed = vim.feed(key, self.doc.rope(), caret, nl);
         if every {
             // The layer keeps its mode and register; the edit is ours.
             feed.actions.clear();
             let mark = self.doc.undo_mark();
+            if matches!(key.code, KeyCode::Char('S' | 'C' | 'R')) {
+                self.select_whole_lines();
+            }
             let (tx, next) = sel::insert(&self.sels, "");
             self.goal = None;
             self.commit(tx, next);

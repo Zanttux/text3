@@ -141,6 +141,14 @@ impl Shell {
         self.status = Some((said, true));
     }
 
+    /// Whether Vim keys wait for the rest of a command, or are ignored:
+    /// Esc ends that first.
+    pub(super) fn vim_pending(&mut self) -> bool {
+        let id = self.ws.active().id;
+        let state = self.active_view(id).vim_state();
+        state.is_some_and(|(_, pending)| !pending.is_empty())
+    }
+
     /// Whether the focused view's Vim layer is in Insert mode.
     pub(super) fn vim_inserting(&mut self) -> bool {
         let id = self.ws.active().id;

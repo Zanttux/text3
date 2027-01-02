@@ -179,6 +179,15 @@ pub(crate) enum VimRoute {
     Feed(text3_core::vim::Key),
 }
 
+/// Input that cannot be the name or target a command waits for ends it;
+/// after `c` the keys are then ignored, as for any `c` that fails.
+fn not_a_target(editor: &mut Editor, layer: &mut text3_app::editor::VimLayer) {
+    use text3_core::vim::{Key as VKey, KeyCode};
+    if !layer.vim.deaf() && !layer.vim.refuse_change() {
+        editor.vim_key(layer, VKey::new(KeyCode::Esc));
+    }
+}
+
 /// In Insert mode the layer types at one plain caret. Several carets and a
 /// selection to replace are the editor's; Esc ends the mode.
 fn vim_insert_owns(editor: &Editor, event: &Event) -> bool {
@@ -229,6 +238,8 @@ pub(crate) fn vim_route(event: &Event, mode: text3_core::vim::Mode) -> VimRoute 
             }
             match key {
                 Key::Escape => VimRoute::Feed(VKey::esc()),
+                // Vim's `i`; with Shift it is Paste.
+                Key::Insert if mode == Mode::Normal && !m.shift => VimRoute::Feed(VKey::ch('i')),
                 Key::Enter if insert => VimRoute::Feed(VKey::new(KeyCode::Enter)),
                 Key::Backspace if insert => VimRoute::Feed(VKey::new(KeyCode::Backspace)),
                 Key::ArrowUp if visual => VimRoute::Feed(VKey::ch('k')),
@@ -2295,7 +2306,7 @@ impl EditorView {
                         && let Some(layer) = self.vim.as_deref_mut()
                         && (layer.vim.awaits_key() || layer.vim.deaf())
                     {
-                        use text3_core::vim::{Key as VKey, KeyCode};
+                        use text3_core::vim::Key as VKey;
                         self.preedit.clear();
                         let mut chars = t.chars();
                         match (chars.next(), chars.next()) {
@@ -2306,11 +2317,7 @@ impl EditorView {
                                 self.vim_request = r.request.or(self.vim_request);
                             }
                             // Not a target: the command is over.
-                            _ => {
-                                if !layer.vim.deaf() {
-                                    editor.vim_key(layer, VKey::new(KeyCode::Esc));
-                                }
-                            }
+                            _ => not_a_target(editor, layer),
                         }
                         changed = true;
                         moved_by_keyboard = true;
@@ -2330,6 +2337,19 @@ impl EditorView {
                         // A selection made since the last key comes first.
                         editor.vim_sync(layer);
                         match vim_route(&event, layer.vim.mode()) {
+                            // The Insert key is no name or target either.
+                            VimRoute::Feed(_)
+                                if matches!(
+                                    event,
+                                    Event::Key {
+                                        key: Key::Insert,
+                                        ..
+                                    }
+                                ) && layer.vim.awaits_key() =>
+                            {
+                                not_a_target(editor, layer);
+                                vim_done = true;
+                            }
                             VimRoute::Pass => {}
                             VimRoute::Swallow => vim_done = true,
                             VimRoute::Feed(key) => {
