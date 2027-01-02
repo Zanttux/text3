@@ -816,6 +816,13 @@ pub struct EditorView {
     /// once, #290) or a minimap drag asked for, applied when the scroll
     /// area starts.
     page_offset: Option<f32>,
+    /// Paging through the text, down or up, and the scroll offset the last
+    /// page key left: the page that comes next is laid out while there is
+    /// nothing to do (#1284).
+    paging: Option<(bool, f32)>,
+    /// The rows laid out ahead in the last pass.
+    #[cfg(test)]
+    ahead: std::ops::Range<usize>,
     /// Where an Alt+drag block selection started (relative to the text
     /// area's origin).
     block_from: Option<Vec2>,
@@ -2793,6 +2800,45 @@ impl EditorView {
             } else {
                 0..0
             };
+            // While paging, the next page is laid out after the frame that
+            // shows this one; egui keeps a row's layout as long as every pass
+            // asks for it. So the pass that only scrolls asks for the page it
+            // goes to, and the next pass finds it done.
+            let page = last.saturating_sub(first);
+            if let Some(top) = page_top {
+                self.paging = Some((top > viewport.min.y, top));
+            } else if moved_by_keyboard || changed || !response.has_focus() {
+                self.paging = None;
+            }
+            // Scrolled by anything else, the view is not being paged.
+            self.paging = self
+                .paging
+                .filter(|(_, top)| page_top.is_some() || (viewport.min.y - top).abs() < 1.0);
+            let ahead = match (page_top, self.paging) {
+                (Some(top), _) if drawn_again => {
+                    let first = (top / row_h).floor().max(0.0) as usize;
+                    first..(first + page).min(rows.count())
+                }
+                (None, Some((down, _))) if ui.ctx().current_pass_index() == 0 => {
+                    if down {
+                        last..(last + page).min(rows.count())
+                    } else {
+                        first.saturating_sub(page)..first
+                    }
+                }
+                _ => 0..0,
+            };
+            #[cfg(test)]
+            {
+                self.ahead = ahead.clone();
+            }
+            if !ahead.is_empty() {
+                let mut lines = LineWalker::new(rope);
+                for row in ahead {
+                    let seg = rows.at(row);
+                    layout_line(ui, seg, lines.get(seg.line), editor.document());
+                }
+            }
             let last = if drawn_again { first } else { last };
             // Underlines moved through this frame's edits: drawn where they
             // were found, the frame a key is typed showed every underline
@@ -3358,6 +3404,9 @@ impl EditorView {
                 // Without the second pass it lands in the next frame.
                 self.page_offset = Some(top);
                 ui.ctx().request_discard("page scroll");
+                // A frame to lay out the page after this one in.
+                ui.ctx()
+                    .request_repaint_after(std::time::Duration::from_millis(30));
             } else if moved_by_keyboard || pasted || reveal {
                 ui.scroll_to_rect(caret_rect.expand2(Vec2::new(char_w * 4.0, row_h)), None);
                 // The content was sized before this frame's edits: a caret
@@ -5608,6 +5657,51 @@ mod tests {
         assert_eq!(out.platform_output.num_completed_passes, 2);
         p.frame(vec![]);
         assert!(p.view.caret_shown);
+    }
+
+    /// While paging, the page that comes next is laid out in the frame after
+    /// a page key, kept until the next one, and let go by anything else.
+    #[test]
+    fn the_next_page_is_laid_out_ahead() {
+        let mut p = Probe::new(&numbered_lines(300), false, SCREEN);
+        p.place(100, 4);
+        let laid_out = |p: &Probe| p.ctx.fonts(|f| f.num_galleys_in_cache());
+        p.frame(vec![]);
+        p.frame(vec![]);
+        let one = laid_out(&p);
+        for key in [Key::PageDown, Key::PageUp] {
+            p.frame(vec![key_event(key, NONE)]);
+            p.frame(vec![]);
+            p.frame(vec![]);
+            let two = laid_out(&p);
+            assert!(two >= one + 15, "{key:?}: {one} then {two}");
+            let (ahead, seen) = (p.view.ahead.clone(), p.view.visible_lines.clone());
+            // Found again by the page key's own frame: nothing new but the
+            // page after that, which waits for the next frame.
+            let out = p.frame(vec![key_event(key, NONE)]);
+            assert_eq!(out.platform_output.num_completed_passes, 2);
+            assert!(laid_out(&p) <= two + 4, "{key:?}: {two}");
+            for line in p.view.visible_lines.clone() {
+                let found = ahead.contains(&line) || seen.contains(&line);
+                assert!(found, "{key:?}: {line} not in {ahead:?} or {seen:?}");
+            }
+        }
+        p.frame(vec![Event::Text("x".into())]);
+        p.frame(vec![]);
+        assert!(laid_out(&p) <= one + 4);
+        // Scrolled by something else, the view is not being paged.
+        p.frame(vec![key_event(Key::PageDown, NONE)]);
+        p.frame(vec![]);
+        assert!(!p.view.ahead.is_empty());
+        p.view.page_offset = Some(0.0);
+        p.frame(vec![]);
+        assert!(p.view.ahead.is_empty());
+        // At the document's ends there is nothing to lay out.
+        for (line, key) in [(0, Key::PageUp), (299, Key::PageDown)] {
+            p.place(line, 0);
+            p.frame(vec![key_event(key, NONE)]);
+            p.frame(vec![]);
+        }
     }
 
     #[test]

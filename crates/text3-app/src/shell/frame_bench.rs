@@ -378,6 +378,14 @@ fn pagedown_frame_times() {
     println!("Page Down moved {} lines", h.caret_line() - line0);
     report("Page Down ui", ui);
     report("Page Down ui, first pass incl. pass switch", first);
+    // As read: the page after this one is laid out between the keys.
+    let (mut read, mut between) = (Vec::new(), Vec::new());
+    for _ in 0..200 {
+        read.push(h.key(Key::PageDown).ui);
+        between.push(h.frame(Vec::new()).ui);
+    }
+    report("Page Down ui, a frame between", read);
+    report("the frame between", between);
     report("Page Down tessellate", tess);
     report("Page Down ui + tessellate", total);
     report(
