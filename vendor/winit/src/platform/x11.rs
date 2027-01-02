@@ -84,6 +84,19 @@ pub fn register_xlib_error_hook(hook: XlibErrorHook) {
     crate::platform_impl::XLIB_ERROR_HOOKS.lock().unwrap().push(hook);
 }
 
+/// Text³ patch (#1305): call `hook` when Xlib finds the X server gone,
+/// before it ends the process. Set before the event loop is made. The first
+/// hook stays.
+pub fn set_connection_lost_hook(hook: fn()) {
+    let _ = crate::platform_impl::X11_LOST_HOOK.set(hook);
+}
+
+/// Text³ patch (#1305): whether the event loop's connection to the X server
+/// is broken; false under Wayland or before the event loop.
+pub fn connection_lost() -> bool {
+    crate::platform_impl::x11_connection_lost()
+}
+
 /// Additional methods on [`ActiveEventLoop`] that are specific to X11.
 pub trait ActiveEventLoopExtX11 {
     /// True if the [`ActiveEventLoop`] uses X11.
