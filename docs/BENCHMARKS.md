@@ -3379,3 +3379,39 @@ with a screen: what reaches a monitor was not measured.
 
 Raw data: `bench/results/linux-gpu/2027-01-02-editors-linux-server-gpu.json`
 ("Text³ candidate" is the processor drawing).
+
+## Linux on a real 4K screen (2027-01-02, #1301, #1299)
+The same server, build and `editors.py` workloads as above, on the computer's own
+monitor: Xorg 21.1.22, 3840 × 2160 at 60 Hz, openbox, 96 dpi for every program,
+windows of 1000 × 700 for the keys. One command started everything; keys are
+synthetic and nobody touched the computer. 1-minute load at most 2.1. "On the
+processor" is `TEXT3_RENDERER=cpu`, not what Text³ does by default here.
+
+| | Text³ | On the processor | Mousepad | Geany | Kate | gedit | GNOME Text Editor |
+|---|---|---|---|---|---|---|---|
+| Start-up, window | 257 ms | 146 ms | 574 ms | 595 ms | 904 ms | 796 ms | 710 ms |
+| Memory, small file | 186 MiB | 103 MiB | 136 MiB | 104 MiB | 79.1 MiB | 171 MiB | 294 MiB |
+| 10 MB, ready | 413 ms | 329 ms | 6.5 s | 796 ms | 1.8 s | 13.0 s | 35.0 s |
+| Typing | 48.3 ms | 35.7 ms | 35.4 ms | 36.0 ms | 36.0 ms | 41.8 ms | 54.5 ms |
+| Typing, 10 MB | 42.0 ms | 35.8 ms | 35.9 ms | 37.1 ms | 39.5 ms | 47.2 ms | 49.9 ms |
+| Page Down, 10 MB | 49.2 ms | 37.8 ms | 41.1 ms | 41.8 ms | 50.2 ms | 53.7 ms | 57.7 ms |
+
+Medians; 120 keys for typing and 90 for Page Down, all seen. Text³ as it is:
+first, fifth, first, fifth, fourth and third of six. The times end when the X
+server has the new picture, not when the monitor shows it.
+
+Text³ alone in a window of the whole screen, `TEXT3_BENCH=scroll` and `pagedown`,
+300 steps of a screenful in a 10 MB file, three rounds in turn:
+
+| | On the graphics chip | On the processor |
+|---|---|---|
+| Scroll, per frame, median | 16.7 ms | 41 ms |
+| Page Down, per frame, median | 18.9 ms | 43 ms |
+| Processor time, whole run | 4.2 and 6.1 s | 21 and 22 s |
+
+So the processor is better in an ordinary window and clearly worse when a whole
+4K window changes. The default stays as it is until that is solved (#1299). Not
+measured: Wayland (the default of Ubuntu's desktop), other graphics drivers.
+
+Raw data: `bench/results/linux-gpu/2027-01-02-editors-linux-server-monitor.json`
+and `2027-01-02-text3-full-4k-window*`.
