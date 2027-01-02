@@ -768,6 +768,25 @@ pub(crate) mod saved {
         assert_ne!(fs::metadata(path).unwrap().ino(), ino, "replaced");
     }
 
+    /// #1260: a folder's default list, which a new file gets, does not
+    /// stay on a file that replaces one without a list.
+    #[cfg(target_os = "linux")]
+    #[test]
+    fn a_replaced_file_gets_no_list_from_its_folder() {
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("f");
+        fs::write(&path, "old").unwrap();
+        fs::set_permissions(&path, fs::Permissions::from_mode(0o640)).unwrap();
+        if !set(dir.path(), "system.posix_acl_default", &one_reader()) {
+            return;
+        }
+        export(&path, b"exported", None).unwrap();
+        assert_eq!(get(&path, "system.posix_acl_access"), None, "export");
+        crate::write_atomic(&path, b"recipe", None).unwrap();
+        assert_eq!(get(&path, "system.posix_acl_access"), None, "recipe");
+        assert_eq!(fs::metadata(&path).unwrap().mode() & 0o7777, 0o640);
+    }
+
     #[test]
     fn a_save_keeps_attributes() {
         let dir = tempfile::tempdir().unwrap();
