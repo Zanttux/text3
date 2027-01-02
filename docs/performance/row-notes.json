@@ -4,23 +4,11 @@
   "rows": {}
  },
  "linux": {
-  "result": "2027-01-01-editors-linux-server.json",
+  "result": "2027-01-02-editors-linux-server.json",
   "rows": {
-   "Memory, small file": {
-    "short": "Mesa's software OpenGL, not loaded with a graphics driver (#740)",
-    "note": "A large part of Text³'s resident memory here is Mesa's software OpenGL (its LLVM compiler alone is 60 MiB), which the GTK and Qt editors do not load and a desktop with a graphics driver does not need. #740."
-   },
-   "Typing latency": {
-    "short": "drawn in software: this build drew the whole window for each key (#874)",
-    "note": "The virtual display does not share the computer's graphics chip, so every frame is drawn in software, and this build drew the whole window for each key. A fix that draws only what changed took typing from 49 to 40 ms in a comparison on the same computer (docs/BENCHMARKS.md, #874); the other editors stay ahead. A CPU renderer is #292."
-   },
    "Typing, 10 MB file": {
-    "short": "the same software drawing as typing in the small file (#874)",
-    "note": "The same software drawing as typing in the small file; with the fix 45 ms instead of 54 (#874)."
-   },
-   "Page Down, 10 MB file": {
-    "short": "the whole text area is drawn in software (#874)",
-    "note": "Every editor redraws the whole text area here, and Text³'s frame drawn in software costs more than the others' drawing. #874; CPU renderer: #292."
+    "short": "0.3 ms behind Mousepad and 0.1 ms behind Geany at the median; the order changes from run to run (#1284)",
+    "note": "Text³, Mousepad and Geany are within 0.3 ms of each other at the median, on a screen sampled at the same rate for all. In a shorter run the same night Text³ was first by 0.1 ms, so the order is not settled by such differences. #1284."
    }
   }
  },

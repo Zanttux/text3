@@ -1,45 +1,45 @@
 <svg xmlns="http://www.w3.org/2000/svg" width="440" height="898" viewBox="0 0 440 898" role="img" font-family="-apple-system,Segoe UI,sans-serif" font-size="14">
-<title>Linux. Start-up: Text³ 391 ms, 1st of 6. Open a 100 MB file: Text³ 1.2 s, 1st of 5. Memory, small file: Text³ 205 MiB, 5th of 6. Typing latency: Text³ 45.9 ms, 6th of 6.</title>
+<title>Linux. Start-up: Text³ 131 ms, 1st of 6. Open a 100 MB file: Text³ 655 ms, 1st of 5. Memory, small file: Text³ 103 MiB, 2nd of 6. Typing latency: Text³ 27.2 ms, 1st of 6.</title>
 <style>.c{fill:#FFFFFF;stroke:#D4D4D4}.h{fill:#F4F4F4}.l{stroke:#D4D4D4}.k{fill:#EDEDED}.o{fill:#A3A3A3}text{fill:#333333}.m{fill:#666666}@media (prefers-color-scheme:dark){.c{fill:#1A1A1A;stroke:#404040}.h{fill:#262626}.l{stroke:#404040}.k{fill:#2B2B2B}.o{fill:#757575}text{fill:#E6E6E6}.m{fill:#A8A8A8}}.t{fill:#E5A13B}</style>
 <rect class="c" x=".5" y=".5" width="439" height="897" rx="10"/>
 <path class="h" d="M1 62V10.5A9.5 9.5 0 0 1 10.5 1H429.5A9.5 9.5 0 0 1 439 10.5V62Z"/>
 <line class="l" x1="1" y1="62" x2="439" y2="62"/>
 <text x="28" y="28" font-size="18" font-weight="700">Linux</text>
-<text x="28" y="49" class="m" font-size="13">Ubuntu 26.04 x86-64 on a small server (AMD Opteron X3418 · Text³ 0.2.7 · 2027-01-01</text>
+<text x="28" y="49" class="m" font-size="13">Ubuntu 26.04 x86-64 on a small server (AMD Opteron X3418 · Text³ 0.2.7 · 2027-01-02</text>
 <text x="412" y="28" text-anchor="end" class="m" font-size="13">Shorter is better</text>
 <text x="28" y="100" font-size="15" font-weight="600">Start-up</text>
 <text x="28" y="127" font-weight="700">Text³</text>
 <rect class="k" x="170" y="114" width="168" height="16" rx="3"/>
-<rect class="t" x="170" y="114" width="73.4" height="16" rx="3"/>
-<text x="412" y="127" text-anchor="end" font-weight="700">391 ms</text>
+<rect class="t" x="170" y="114" width="24.8" height="16" rx="3"/>
+<text x="412" y="127" text-anchor="end" font-weight="700">131 ms</text>
 <text x="28" y="152">Mousepad</text>
 <rect class="k" x="170" y="139" width="168" height="16" rx="3"/>
-<rect class="o" x="170" y="139" width="103.4" height="16" rx="3"/>
-<text x="412" y="152" text-anchor="end">550 ms</text>
+<rect class="o" x="170" y="139" width="105.4" height="16" rx="3"/>
+<text x="412" y="152" text-anchor="end">556 ms</text>
 <text x="28" y="177">Geany</text>
 <rect class="k" x="170" y="164" width="168" height="16" rx="3"/>
-<rect class="o" x="170" y="164" width="104.6" height="16" rx="3"/>
-<text x="412" y="177" text-anchor="end">557 ms</text>
+<rect class="o" x="170" y="164" width="106.9" height="16" rx="3"/>
+<text x="412" y="177" text-anchor="end">564 ms</text>
 <text x="28" y="202">gedit</text>
 <rect class="k" x="170" y="189" width="168" height="16" rx="3"/>
-<rect class="o" x="170" y="189" width="142.8" height="16" rx="3"/>
-<text x="412" y="202" text-anchor="end">760 ms</text>
+<rect class="o" x="170" y="189" width="145.2" height="16" rx="3"/>
+<text x="412" y="202" text-anchor="end">766 ms</text>
 <text x="28" y="227">GNOME Text Editor</text>
 <rect class="k" x="170" y="214" width="168" height="16" rx="3"/>
-<rect class="o" x="170" y="214" width="155.1" height="16" rx="3"/>
+<rect class="o" x="170" y="214" width="156.4" height="16" rx="3"/>
 <text x="412" y="227" text-anchor="end">825 ms</text>
 <text x="28" y="252">Kate</text>
 <rect class="k" x="170" y="239" width="168" height="16" rx="3"/>
 <rect class="o" x="170" y="239" width="168.0" height="16" rx="3"/>
-<text x="412" y="252" text-anchor="end">894 ms</text>
+<text x="412" y="252" text-anchor="end">886 ms</text>
 <text x="28" y="302" font-size="15" font-weight="600">Open a 100 MB file</text>
 <text x="28" y="329" font-weight="700">Text³</text>
 <rect class="k" x="170" y="316" width="168" height="16" rx="3"/>
-<rect class="t" x="170" y="316" width="1.7" height="16" rx="3"/>
-<text x="412" y="329" text-anchor="end" font-weight="700">1.2 s</text>
+<rect class="t" x="170" y="316" width="0.9" height="16" rx="3"/>
+<text x="412" y="329" text-anchor="end" font-weight="700">655 ms</text>
 <text x="28" y="354">Geany</text>
 <rect class="k" x="170" y="341" width="168" height="16" rx="3"/>
-<rect class="o" x="170" y="341" width="2.8" height="16" rx="3"/>
+<rect class="o" x="170" y="341" width="2.7" height="16" rx="3"/>
 <text x="412" y="354" text-anchor="end">1.9 s</text>
 <text x="28" y="379">Kate</text>
 <rect class="k" x="170" y="366" width="168" height="16" rx="3"/>
@@ -47,12 +47,12 @@
 <text x="412" y="379" text-anchor="end">2.0 s</text>
 <text x="28" y="404">Mousepad</text>
 <rect class="k" x="170" y="391" width="168" height="16" rx="3"/>
-<rect class="o" x="170" y="391" width="87.9" height="16" rx="3"/>
-<text x="412" y="404" text-anchor="end">60.3 s</text>
+<rect class="o" x="170" y="391" width="85.4" height="16" rx="3"/>
+<text x="412" y="404" text-anchor="end">59.4 s</text>
 <text x="28" y="429">gedit</text>
 <rect class="k" x="170" y="416" width="168" height="16" rx="3"/>
 <rect class="o" x="170" y="416" width="168.0" height="16" rx="3"/>
-<text x="412" y="429" text-anchor="end">115.1 s</text>
+<text x="412" y="429" text-anchor="end">116.9 s</text>
 <text x="28" y="454" class="m">GNOME Text Editor</text>
 <text x="412" y="454" text-anchor="end" class="m">failed</text>
 <text x="28" y="504" font-size="15" font-weight="600">Memory, small file</text>
@@ -60,49 +60,49 @@
 <rect class="k" x="170" y="518" width="168" height="16" rx="3"/>
 <rect class="o" x="170" y="518" width="33.5" height="16" rx="3"/>
 <text x="412" y="531" text-anchor="end">69 MiB</text>
-<text x="28" y="556">Geany</text>
+<text x="28" y="556" font-weight="700">Text³</text>
 <rect class="k" x="170" y="543" width="168" height="16" rx="3"/>
-<rect class="o" x="170" y="543" width="50.9" height="16" rx="3"/>
-<text x="412" y="556" text-anchor="end">104 MiB</text>
-<text x="28" y="581">Mousepad</text>
+<rect class="t" x="170" y="543" width="50.1" height="16" rx="3"/>
+<text x="412" y="556" text-anchor="end" font-weight="700">103 MiB</text>
+<text x="28" y="581">Geany</text>
 <rect class="k" x="170" y="568" width="168" height="16" rx="3"/>
-<rect class="o" x="170" y="568" width="66.1" height="16" rx="3"/>
-<text x="412" y="581" text-anchor="end">136 MiB</text>
-<text x="28" y="606">gedit</text>
+<rect class="o" x="170" y="568" width="50.9" height="16" rx="3"/>
+<text x="412" y="581" text-anchor="end">104 MiB</text>
+<text x="28" y="606">Mousepad</text>
 <rect class="k" x="170" y="593" width="168" height="16" rx="3"/>
-<rect class="o" x="170" y="593" width="83.4" height="16" rx="3"/>
-<text x="412" y="606" text-anchor="end">171 MiB</text>
-<text x="28" y="631" font-weight="700">Text³</text>
+<rect class="o" x="170" y="593" width="66.1" height="16" rx="3"/>
+<text x="412" y="606" text-anchor="end">136 MiB</text>
+<text x="28" y="631">gedit</text>
 <rect class="k" x="170" y="618" width="168" height="16" rx="3"/>
-<rect class="t" x="170" y="618" width="100.0" height="16" rx="3"/>
-<text x="412" y="631" text-anchor="end" font-weight="700">205 MiB</text>
+<rect class="o" x="170" y="618" width="83.4" height="16" rx="3"/>
+<text x="412" y="631" text-anchor="end">171 MiB</text>
 <text x="28" y="656">GNOME Text Editor</text>
 <rect class="k" x="170" y="643" width="168" height="16" rx="3"/>
 <rect class="o" x="170" y="643" width="168.0" height="16" rx="3"/>
 <text x="412" y="656" text-anchor="end">345 MiB</text>
 <text x="28" y="706" font-size="15" font-weight="600">Typing latency</text>
-<text x="28" y="733">Mousepad</text>
+<text x="28" y="733" font-weight="700">Text³</text>
 <rect class="k" x="170" y="720" width="168" height="16" rx="3"/>
-<rect class="o" x="170" y="720" width="94.1" height="16" rx="3"/>
-<text x="412" y="733" text-anchor="end">25.7 ms</text>
-<text x="28" y="758">Kate</text>
+<rect class="t" x="170" y="720" width="129.8" height="16" rx="3"/>
+<text x="412" y="733" text-anchor="end" font-weight="700">27.2 ms</text>
+<text x="28" y="758">Mousepad</text>
 <rect class="k" x="170" y="745" width="168" height="16" rx="3"/>
-<rect class="o" x="170" y="745" width="99.2" height="16" rx="3"/>
-<text x="412" y="758" text-anchor="end">27.1 ms</text>
-<text x="28" y="783">gedit</text>
+<rect class="o" x="170" y="745" width="129.8" height="16" rx="3"/>
+<text x="412" y="758" text-anchor="end">27.2 ms</text>
+<text x="28" y="783">Kate</text>
 <rect class="k" x="170" y="770" width="168" height="16" rx="3"/>
-<rect class="o" x="170" y="770" width="101.0" height="16" rx="3"/>
-<text x="412" y="783" text-anchor="end">27.6 ms</text>
+<rect class="o" x="170" y="770" width="131.2" height="16" rx="3"/>
+<text x="412" y="783" text-anchor="end">27.5 ms</text>
 <text x="28" y="808">Geany</text>
 <rect class="k" x="170" y="795" width="168" height="16" rx="3"/>
-<rect class="o" x="170" y="795" width="101.8" height="16" rx="3"/>
-<text x="412" y="808" text-anchor="end">27.8 ms</text>
-<text x="28" y="833">GNOME Text Editor</text>
+<rect class="o" x="170" y="795" width="134.6" height="16" rx="3"/>
+<text x="412" y="808" text-anchor="end">28.2 ms</text>
+<text x="28" y="833">gedit</text>
 <rect class="k" x="170" y="820" width="168" height="16" rx="3"/>
-<rect class="o" x="170" y="820" width="116.4" height="16" rx="3"/>
-<text x="412" y="833" text-anchor="end">31.8 ms</text>
-<text x="28" y="858" font-weight="700">Text³</text>
+<rect class="o" x="170" y="820" width="138.4" height="16" rx="3"/>
+<text x="412" y="833" text-anchor="end">29.0 ms</text>
+<text x="28" y="858">GNOME Text Editor</text>
 <rect class="k" x="170" y="845" width="168" height="16" rx="3"/>
-<rect class="t" x="170" y="845" width="168.0" height="16" rx="3"/>
-<text x="412" y="858" text-anchor="end" font-weight="700">45.9 ms</text>
+<rect class="o" x="170" y="845" width="168.0" height="16" rx="3"/>
+<text x="412" y="858" text-anchor="end">35.2 ms</text>
 </svg>

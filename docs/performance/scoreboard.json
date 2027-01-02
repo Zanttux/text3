@@ -70,7 +70,7 @@
      "other_word": "best",
      "other": "Sublime Text",
      "other_value": "15 ms",
-     "reason": 3
+     "reason": 2
     },
     "Typing, 10 MB file": {
      "rank": 2,
@@ -88,7 +88,7 @@
      "other_word": "best",
      "other": "Notepad++",
      "other_value": "15 ms",
-     "reason": 6
+     "reason": 4
     }
    }
   },
@@ -178,81 +178,81 @@
    "name": "Linux",
    "editors": 6,
    "machine": "no GPU",
-   "date": "2027-01-01",
+   "date": "2027-01-02",
    "version": "0.2.7",
-   "commit": "4cb9c1b",
+   "commit": "5684dd63",
    "cells": {
     "Start-up": {
      "rank": 1,
      "of": 6,
-     "value": "391 ms",
+     "value": "131 ms",
      "other_word": "next",
      "other": "Mousepad",
-     "other_value": "550 ms",
+     "other_value": "556 ms",
      "reason": null
     },
     "Memory, small file": {
-     "rank": 5,
+     "rank": 2,
      "of": 6,
-     "value": "205 MiB",
+     "value": "103 MiB",
      "other_word": "best",
      "other": "Kate",
      "other_value": "69 MiB",
-     "reason": 2
+     "reason": null
     },
     "Open a 10 MB file": {
-     "rank": 2,
+     "rank": 1,
      "of": 6,
-     "value": "922 ms",
-     "other_word": "best",
+     "value": "319 ms",
+     "other_word": "next",
      "other": "Geany",
-     "other_value": "784 ms",
+     "other_value": "816 ms",
      "reason": null
     },
     "Open a 100 MB file": {
      "rank": 1,
      "of": 5,
-     "value": "1.2 s",
+     "value": "655 ms",
      "other_word": "next",
      "other": "Geany",
      "other_value": "1.9 s",
      "reason": null
     },
     "Memory, 100 MB file": {
-     "rank": 2,
+     "rank": 1,
      "of": 5,
-     "value": "344 MiB",
-     "other_word": "best",
+     "value": "240 MiB",
+     "other_word": "next",
      "other": "Geany",
-     "other_value": "325 MiB",
+     "other_value": "323 MiB",
      "reason": null
     },
     "Typing latency": {
-     "rank": 6,
+     "rank": 2,
      "of": 6,
-     "value": "46 ms",
+     "value": "27 ms",
      "other_word": "best",
      "other": "Mousepad",
-     "other_value": "26 ms",
-     "reason": 4
+     "other_value": "27 ms",
+     "reason": null
     },
     "Typing, 10 MB file": {
-     "rank": 6,
+     "rank": 3,
      "of": 6,
-     "value": "46 ms",
+     "value": "28 ms",
      "other_word": "best",
      "other": "Mousepad",
-     "other_value": "26 ms",
-     "reason": 5
+     "other_value": "28 ms",
+     "reason": 3
     },
     "Page Down, 10 MB file": {
-     "rank": 6,
+     "rank": 1,
      "of": 6,
-     "value": "61 ms",
-     "other_word": "best",
+     "value": "29 ms",
+     "other_word": "next",
      "other": "Geany",
-     "other_value": "31 ms",
-     "reason": 7
+     "other_value": "32 ms",
+     "reason": null
     }
    }
   }
@@ -264,34 +264,19 @@
    "text": "mostly private memory, not DLLs; the graphics driver's DLL is 10 MiB (#327, #309)"
   },
   {
-   "system": "Linux",
-   "row": "Memory, small file",
-   "text": "Mesa's software OpenGL, not loaded with a graphics driver (#740)"
-  },
-  {
    "system": "Windows",
    "row": "Typing latency",
    "text": "0.7 ms behind Sublime Text and 0.4 ms behind Notepad++ at the median (#492)"
   },
   {
    "system": "Linux",
-   "row": "Typing latency",
-   "text": "drawn in software: this build drew the whole window for each key (#874)"
-  },
-  {
-   "system": "Linux",
    "row": "Typing, 10 MB file",
-   "text": "the same software drawing as typing in the small file (#874)"
+   "text": "0.3 ms behind Mousepad and 0.1 ms behind Geany at the median; the order changes from run to run (#1284)"
   },
   {
    "system": "Windows",
    "row": "Page Down, 10 MB file",
    "text": "0.5 ms behind Notepad++; most of the time is outside Text³'s own frame (#311, #492)"
-  },
-  {
-   "system": "Linux",
-   "row": "Page Down, 10 MB file",
-   "text": "the whole text area is drawn in software (#874)"
   }
  ],
  "page": "docs/PERFORMANCE.md"
