@@ -1077,6 +1077,7 @@ vim-label-command = 命令行
 vim-not-found = 未找到模式：{ $pattern }
 vim-no-search = 没有上一次搜索
 vim-not-a-command = 不是 Text³ 命令：{ $text }
+vim-press-esc = 未作任何更改。按 Esc 继续。
 
 # Extension packages, data only (#942). A package is a folder in the
 # extensions folder; “package” and “extension” mean that, not a software

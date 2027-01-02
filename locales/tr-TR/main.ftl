@@ -1114,6 +1114,7 @@ vim-label-command = Komut satırı
 vim-not-found = Desen bulunamadı: { $pattern }
 vim-no-search = Önceki arama yok
 vim-not-a-command = Text³ komutu değil: { $text }
+vim-press-esc = Hiçbir şey değiştirilmedi. Devam etmek için Esc tuşuna basın.
 
 # Extension packages, data only (#942). A package is a folder in the
 # extensions folder; “package” and “extension” mean that, not a software

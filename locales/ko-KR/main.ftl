@@ -1077,6 +1077,7 @@ vim-label-command = 명령줄
 vim-not-found = 패턴을 찾을 수 없습니다: { $pattern }
 vim-no-search = 이전 검색이 없습니다
 vim-not-a-command = Text³ 명령이 아닙니다: { $text }
+vim-press-esc = 아무것도 변경되지 않았습니다. 계속하려면 Esc를 누르세요.
 
 # Extension packages, data only (#942). A package is a folder in the
 # extensions folder; “package” and “extension” mean that, not a software

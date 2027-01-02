@@ -579,6 +579,11 @@ fn escape_and_a_miss_leave_nothing_changed_or_pending() {
         let mut w = Win::with_text("one two");
         w.keys(keys);
         assert_eq!(w.content(), "one two", "no earlier search: {keys}");
+        // A `c` takes what would have been typed for it (#1276).
+        if keys == "cN" {
+            assert_eq!(w.pending(), "c\u{2026}");
+            w.esc();
+        }
         assert_eq!(w.pending(), "");
         w.keys("x");
         assert_eq!(w.content(), "ne two");
@@ -784,4 +789,419 @@ impl Win {
         self.frame(Vec::new());
         self.keys(pattern);
     }
+}
+
+// ---- unsupported keys, text objects, f and t, Visual search (#1276) ----
+
+#[test]
+fn visual_search_extends_the_selection_instead_of_running_the_pattern() {
+    let mut w = Win::with_text("one bad two");
+    w.keys("v");
+    w.line('/', "bad");
+    assert_eq!(
+        w.content(),
+        "one bad two",
+        "`d` of the pattern is no command"
+    );
+    let sel = w.shell.editor().selections().primary();
+    assert_eq!((sel.anchor, sel.head), (0, 5), "up to and with the `b`");
+    w.keys("d");
+    assert_eq!(w.content(), "ad two");
+}
+
+#[test]
+fn a_quoted_text_object_is_changed() {
+    let mut w = Win::at("say \"old words\" now", 6);
+    w.keys("ci\"foo");
+    assert_eq!(w.content(), "say \"foo\" now");
+}
+
+/// Every key the issue names: it works as in Vim or changes nothing, and
+/// what belongs to it never runs as a command.
+#[test]
+fn a_key_after_an_operator_never_lets_its_arguments_run_as_commands() {
+    const TEXT: &str = "one two (three)";
+    for (keys, want) in [
+        ("dfo", " (three)"),
+        ("dto", "o (three)"),
+        ("dFo", "one two (three)"),
+        ("dTo", "one two (three)"),
+        ("diw", " two (three)"),
+        ("daw", "two (three)"),
+        ("dix", "one two (three)"),
+        ("dax", "one two (three)"),
+        ("d^", "one two (three)"),
+        ("d%", "one two (three)"),
+        ("d{", "one two (three)"),
+        ("d}", "one two (three)"),
+        ("d*", "one two (three)"),
+        ("d'x", "one two (three)"),
+        ("drx", "one two (three)"),
+        (">iw", "one two (three)"),
+        ("gUiw", "one two (three)"),
+        ("rx", "one two (three)"),
+        ("ma", "one two (three)"),
+    ] {
+        let mut w = Win::with_text(TEXT);
+        w.keys(keys);
+        assert_eq!(w.content(), want, "{keys}");
+        assert_eq!(w.pending(), "", "{keys}");
+    }
+    // `d:` opens the command line, whose command does not run.
+    for opener in ["d", "v"] {
+        let mut w = Win::with_text(TEXT);
+        w.keys(opener);
+        w.line(':', "wq");
+        assert_eq!(w.content(), TEXT, "{opener}:");
+        assert!(w.shell.vim_prompt.is_none());
+    }
+}
+
+impl Win {
+    fn selected(&self) -> (usize, usize) {
+        let sel = self.shell.editor().selections().primary();
+        (sel.anchor, sel.head)
+    }
+}
+
+#[test]
+fn visual_search_goes_backward_steps_with_n_and_keeps_the_selection_on_esc() {
+    let mut w = Win::at("one two one two", 12);
+    w.keys("v");
+    w.line('?', "one");
+    assert_eq!(w.selected(), (13, 8), "from the `t` back to the `o`");
+    w.keys("n");
+    assert_eq!(w.selected(), (13, 0));
+    w.keys("N");
+    assert_eq!(w.selected(), (13, 8));
+    w.esc();
+
+    // Typed and given up, missed, or empty: the selection is as it was.
+    let mut w = Win::at("one two one two", 4);
+    w.keys("vl");
+    assert_eq!(w.selected(), (4, 6));
+    w.type_char('/');
+    w.frame(Vec::new());
+    w.keys("one");
+    assert_eq!(w.selected(), (4, 6), "nothing moves before Enter");
+    w.esc();
+    assert_eq!(w.selected(), (4, 6));
+    w.line('/', "absent");
+    assert_eq!(w.selected(), (4, 6));
+    w.line('/', "");
+    assert_eq!(w.selected(), (4, 6));
+    // Still Visual mode; a match that starts right after the caret's
+    // character is the next one.
+    w.line('/', "o");
+    assert_eq!(w.selected(), (4, 7));
+    w.keys("d");
+    assert_eq!(w.content(), "one  one two");
+}
+
+#[test]
+fn visual_line_search_takes_the_lines_up_to_the_match() {
+    let mut w = Win::with_text("one\ntwo\nsix\nten");
+    w.keys("V");
+    w.line('/', "six");
+    w.keys("d");
+    assert_eq!(w.content(), "ten");
+}
+
+#[test]
+fn a_change_up_to_a_missing_match_takes_the_text_typed_for_it() {
+    let mut w = Win::with_text("one two");
+    w.keys("c");
+    w.line('/', "absent");
+    w.keys("dd ox");
+    assert_eq!(w.content(), "one two");
+    w.esc();
+    w.keys("x");
+    assert_eq!(w.content(), "ne two");
+    // Giving the search up by hand needs no second Esc.
+    w.keys("c");
+    w.type_char('/');
+    w.frame(Vec::new());
+    w.esc();
+    w.keys("x");
+    assert_eq!(w.content(), "e two");
+}
+
+impl Win {
+    /// Whether `message` is drawn and announced to screen readers.
+    fn says(&mut self, message: &str) -> bool {
+        self.frame(Vec::new());
+        self.time += 0.05;
+        let input = egui::RawInput {
+            screen_rect: Some(egui::Rect::from_min_size(
+                egui::Pos2::ZERO,
+                egui::vec2(1000.0, 600.0),
+            )),
+            time: Some(self.time),
+            ..Default::default()
+        };
+        let (shell, frame) = (&mut self.shell, &mut self.frame);
+        let mut out = self
+            .ctx
+            .run_ui(input, |ui| eframe::App::ui(shell, ui, frame));
+        out.textures_delta.clear();
+        out.platform_output.accesskit_update.is_some_and(|u| {
+            u.nodes.iter().any(|(_, n)| {
+                // A label's text is its value.
+                n.label().or(n.value()) == Some(message)
+                    && n.live() == Some(egui::accesskit::Live::Polite)
+            })
+        })
+    }
+
+    fn commit(&mut self, text: &str) {
+        self.frame(vec![egui::Event::Ime(egui::ImeEvent::Preedit {
+            text: text.into(),
+            active_range_chars: None,
+        })]);
+        self.frame(vec![egui::Event::Ime(egui::ImeEvent::Commit(text.into()))]);
+        self.frame(Vec::new());
+    }
+}
+
+#[test]
+fn deaf_keys_say_so_by_name_until_esc() {
+    for hidden in [false, true] {
+        let mut w = Win::with_text("one two");
+        if hidden {
+            let ctx = w.ctx.clone();
+            w.shell.dispatch(MenuAction::DistractionFree, &ctx);
+            w.frame(Vec::new());
+            w.shell.status = None;
+        }
+        let msg = w.shell.t("vim-press-esc", &[]);
+        assert!(msg.starts_with("Nothing was changed."));
+        w.keys("R");
+        assert!(w.says(&msg), "hidden: {hidden}");
+        // It stays while keys are being ignored.
+        w.keys("dd ox");
+        assert!(w.says(&msg), "hidden: {hidden}");
+        w.esc();
+        assert!(!w.says(&msg), "hidden: {hidden}");
+        assert_eq!(w.pending(), "", "hidden: {hidden}");
+        assert_eq!(w.content(), "one two");
+        // The next Esc is distraction-free mode's own.
+        assert_eq!(w.shell.focus_mode.is_some(), hidden);
+        w.esc();
+        assert!(w.shell.focus_mode.is_none());
+    }
+}
+
+#[test]
+fn a_change_that_finds_nothing_says_both_things() {
+    let mut w = Win::with_text("one two");
+    let press = w.shell.t("vim-press-esc", &[]);
+    let not_found = w.shell.t("vim-not-found", &[("pattern", "absent".into())]);
+    w.keys("c");
+    w.line('/', "absent");
+    let both = format!("{not_found} · {press}");
+    assert!(w.says(&both));
+    w.keys("dd ox");
+    assert!(w.says(&both), "kept while the keys are ignored");
+    w.esc();
+    assert!(!w.says(&both));
+    // `n` with nothing searched yet, and an empty pattern with none.
+    for keys in ["cn", "c/"] {
+        let mut w = Win::with_text("one two");
+        let none = w.shell.t("vim-no-search", &[]);
+        if keys == "cn" {
+            w.keys(keys);
+        } else {
+            w.keys("c");
+            w.line('/', "");
+        }
+        assert!(w.says(&format!("{none} · {press}")), "{keys}");
+        w.keys("dd ox");
+        assert_eq!(w.content(), "one two", "{keys}");
+        w.esc();
+        w.keys("x");
+        assert_eq!(w.content(), "ne two", "{keys}");
+    }
+}
+
+#[test]
+fn an_empty_pattern_repeats_the_last_search() {
+    let mut w = Win::with_text("one two one two");
+    w.line('/', "two");
+    w.shell.editor_mut().set_selection(0, 0);
+    w.frame(Vec::new());
+    w.keys("c");
+    w.line('/', "");
+    w.keys("X");
+    assert_eq!(w.content(), "Xtwo one two");
+    w.esc();
+    w.keys("d");
+    w.line('/', "");
+    assert_eq!(w.content(), "two one two", "from the `X` to the match");
+}
+
+/// An ignored command is not run, and the user is told so.
+#[test]
+fn an_ignored_command_line_says_it_ran_nothing() {
+    for before in ["d", "v", "!w"] {
+        let mut w = Win::with_text("one two\nthree");
+        w.keys(before);
+        let msg = w.shell.t("vim-not-a-command", &[("text", ":w".into())]);
+        if before == "!w" {
+            w.line_into_open_prompt("w");
+        } else {
+            w.line(if before == "v" { '!' } else { ':' }, "w");
+        }
+        assert!(w.says(&msg), "{before}");
+        assert_eq!(w.content(), "one two\nthree", "{before}");
+    }
+    // Nothing typed, or Esc: nothing to say.
+    for text in ["", "w"] {
+        let mut w = Win::with_text("one two");
+        w.keys("d");
+        w.type_char(':');
+        w.frame(Vec::new());
+        w.keys(text);
+        if text.is_empty() {
+            w.enter();
+        } else {
+            w.esc();
+        }
+        assert_eq!(w.shell.status, None, "{text:?}");
+    }
+}
+
+impl Win {
+    fn line_into_open_prompt(&mut self, text: &str) {
+        self.frame(Vec::new());
+        self.keys(text);
+        self.enter();
+    }
+}
+
+#[test]
+fn a_filter_up_to_a_search_takes_its_command_line() {
+    let mut w = Win::with_text("one two\nthree");
+    w.keys("!");
+    w.line('/', "two");
+    w.line_into_open_prompt("sort");
+    assert_eq!(w.content(), "one two\nthree");
+    assert!(w.shell.vim_prompt.is_none());
+    // And with `n`.
+    w.keys("!n");
+    w.line_into_open_prompt("sort");
+    assert_eq!(w.content(), "one two\nthree");
+    assert!(w.shell.vim_prompt.is_none());
+}
+
+/// A dead key or an input method hands over its character as a commit.
+#[test]
+fn a_composed_character_is_a_target_and_never_text() {
+    let mut w = Win::with_text("xä-y");
+    w.keys("f");
+    w.commit("ä");
+    assert_eq!(w.content(), "xä-y");
+    assert_eq!(w.caret(), 1);
+    w.keys("dt");
+    w.commit("y");
+    assert_eq!(w.content(), "xy");
+    // More than one character is no target.
+    w.keys("f");
+    w.commit("ab");
+    assert_eq!(w.content(), "xy");
+    assert_eq!(w.pending(), "");
+    // Ignored while the keys are.
+    w.keys("R");
+    w.commit("ä");
+    assert_eq!(w.content(), "xy");
+    assert_eq!(w.pending(), "R\u{2026}");
+}
+
+#[test]
+fn visual_s_takes_every_selection() {
+    let mut w = Win::with_text("ab ab");
+    let ctx = w.ctx.clone();
+    w.shell.dispatch(MenuAction::SelectAllOccurrences, &ctx);
+    w.frame(Vec::new());
+    w.keys("s");
+    assert_eq!(w.content(), " ");
+}
+
+/// After `"a` the `d` is not a delete, at one selection or at several.
+#[test]
+fn a_named_register_does_not_delete_the_other_selections() {
+    let mut w = Win::with_text("ab ab");
+    let ctx = w.ctx.clone();
+    w.shell.dispatch(MenuAction::SelectAllOccurrences, &ctx);
+    w.frame(Vec::new());
+    w.keys("\"ad");
+    assert_eq!(w.content(), "ab ab");
+}
+
+#[test]
+fn esc_ends_a_pending_command_before_it_leaves_distraction_free_mode() {
+    let mut w = Win::with_text("one two");
+    let ctx = w.ctx.clone();
+    w.shell.dispatch(MenuAction::DistractionFree, &ctx);
+    w.frame(Vec::new());
+    w.keys("d");
+    w.esc();
+    assert!(w.shell.focus_mode.is_some());
+    assert_eq!(w.pending(), "");
+    w.esc();
+    assert!(w.shell.focus_mode.is_none());
+}
+
+#[test]
+fn visual_line_changes_take_every_selections_lines() {
+    for keys in ["S", "C", "R"] {
+        let mut w = Win::with_text("ab ab\ncd ab\nef");
+        let ctx = w.ctx.clone();
+        w.shell.dispatch(MenuAction::SelectAllOccurrences, &ctx);
+        w.frame(Vec::new());
+        w.keys(keys);
+        w.keys("X");
+        assert_eq!(w.content(), "X\nX\nef", "{keys}");
+        // One undo step, as `c` on every selection.
+        w.esc();
+        w.esc();
+        w.keys("u");
+        assert_eq!(w.content(), "ab ab\ncd ab\nef", "{keys}");
+    }
+}
+
+#[test]
+fn a_commit_that_is_no_target_takes_the_text_of_a_change() {
+    for keys in ["ci", "ca", "cf"] {
+        let mut w = Win::with_text("one two");
+        w.keys(keys);
+        w.commit("\"f");
+        assert_eq!(w.pending(), "c\u{2026}", "{keys}");
+        w.keys("oo");
+        assert_eq!(w.content(), "one two", "{keys}");
+    }
+    let mut w = Win::with_text("one two");
+    w.keys("di");
+    w.commit("\"f");
+    assert_eq!(w.pending(), "");
+}
+
+#[test]
+fn the_insert_key_is_i_in_normal_mode() {
+    let mut w = Win::with_text("one two");
+    w.frame(vec![key(egui::Key::Insert)]);
+    w.keys("dd");
+    assert_eq!(w.content(), "ddone two");
+    w.esc();
+    // It is no target for a command that waits for one.
+    let mut w = Win::with_text("one i");
+    w.keys("df");
+    w.frame(vec![key(egui::Key::Insert)]);
+    w.frame(Vec::new());
+    assert_eq!(w.content(), "one i");
+    assert_eq!(w.pending(), "");
+    // Visual mode is left as it was.
+    w.keys("v");
+    w.frame(vec![key(egui::Key::Insert)]);
+    w.keys("d");
+    assert_eq!(w.content(), "ne i");
 }

@@ -1168,6 +1168,7 @@ vim-label-command = Příkazový řádek
 vim-not-found = Vzor nenalezen: { $pattern }
 vim-no-search = Žádné předchozí hledání
 vim-not-a-command = Toto není příkaz Text³: { $text }
+vim-press-esc = Nic se nezměnilo. Pokračujte stisknutím klávesy Esc.
 
 # Extension packages, data only (#942). A package is a folder in the
 # extensions folder; “package” and “extension” mean that, not a software

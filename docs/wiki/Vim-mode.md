@@ -29,10 +29,18 @@ The choice is saved. The editor then starts every tab in Normal mode.
 
 - **Modes**: Normal, Insert, Visual (`v`) and line-wise Visual (`V`).
   `Esc` returns to Normal and clears anything pending.
-- **Motions**: `h j k l`, `w b e`, `0 $`, `gg G`, all with a count.
+- **Motions**: `h j k l`, `w b e`, `0 $`, `gg G`, and `f F t T` with the
+  character to find on the line, all with a count.
 - **Operators**: `d`, `c` and `y` with a motion or doubled (`dd`, `cc`,
   `yy`), with counts.
-- **Editing**: `x`, `p`, `P`; `i a I A o O` to start Insert mode;
+- **Text objects**, after an operator or in Visual mode: `iw` and `aw`;
+  `i"` `a"` `i'` `a'`; `i( a( ib ab`, `i[ a[` and `i{ a{ iB aB` (either
+  bracket of a pair names it). A count takes more words or the pair
+  further out. Quotes and words are looked for on the caret's line only,
+  and brackets inside quotes or comments count like any other.
+- **Editing**: `x`, `p`, `P`; `i a I A o O` (and the Insert key, as `i`) to start Insert mode;
+  `s`, `S` and `C` (as `cl`, `cc` and `c$`), also in Visual mode, where
+  `S`, `C` and `R` change whole lines;
   `.` repeats the last change; a closing
   bracket Text³ put in counts once you type it yourself. After an Insert
   session in which something else changed the text (Tab, Paste, typing over
@@ -57,9 +65,12 @@ The choice is saved. The editor then starts every tab in Normal mode.
 - **Search as a motion**: `d`, `c` and `y` take `/`, `?`, `n` or `N`,
   with a count (`d2/foo`), and act up to the match, as in Vim; a match
   at the start of a line keeps that line, and from the line's indent
-  takes whole lines. With `Esc` or no match nothing happens, and
+  takes whole lines. Enter on an empty search line repeats the last
+  search. With `Esc` or no match nothing changes, and
   leaving the search line by moving the caret or going to another pane
   gives the command up. `.` does not repeat such a command.
+- **Search in Visual mode**: `/`, `?`, `n` and `N` move the end of the
+  selection to the match. The selection moves when you press Enter.
 - **Command line**: `:` opens a one-line field named "Command line"
   above the status bar. `:w` saves, `:q` closes the tab (asking about
   unsaved changes like Close Tab does), `:wq` and `:x` save and close,
@@ -93,9 +104,30 @@ The choice is saved. The editor then starts every tab in Normal mode.
 
 ## What does not work (yet or at all)
 
+A command that is not listed on this page changes nothing, and the keys
+that belong to it are taken with it: the letter after `i`, `'`, `r`,
+`m` or `@`, and the motion or object after `>`, `gU`, `!` and the like.
 
-- Not yet: `*` and `#`, and search or `:` while in Visual mode.
+Some commands are followed by typed text or more commands. After these
+Text³ ignores every key, says "Nothing was changed. Press Esc to
+continue." and shows the command with `…` in the status bar until `Esc`:
+
+- a `c` that cannot be carried out (not supported, nothing to act on, no
+  match, or no earlier search), and a `!` that cannot;
+- `R`, `gi`, `gI`, `gR`, `gh`, `gH`, `Q`, `gQ`, and `I` and `A` in
+  Visual mode;
+- `q` and a register's name (macro recording), `q:`, `q/` and `q?`;
+- `v` or `V` between an operator and its motion, and `Ctrl+V` in Normal
+  mode on macOS (elsewhere it is Paste);
+- a command after `"` and a register's name, other than `p`, `P`, `x`,
+  `X`, `D`, `Y`, `d` and `y`, which are only skipped. Only the unnamed
+  register exists.
+
+`:` after an operator or in Visual mode, and `!`, open a command line
+whose command does not run; Enter says so.
+
+- Not yet: `*` and `#`, `D`, `J`, and `:` commands on a Visual selection.
 - Not planned: macros (`q`, `@`), named registers (only Vim's one
-  unnamed register, separate from the system clipboard), marks, text
-  objects (`iw`, `i"`), block Visual mode, `:s`, `:set`, ex ranges, key mappings,
+  unnamed register, separate from the system clipboard), marks, other
+  text objects (`ip`, `it`, `iW`), `;` and `,`, block Visual mode, `:s`, `:set`, ex ranges, key mappings,
   plugins, splits and Vimscript.

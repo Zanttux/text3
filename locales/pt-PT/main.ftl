@@ -1131,6 +1131,7 @@ vim-label-command = Linha de comandos
 vim-not-found = Padrão não encontrado: { $pattern }
 vim-no-search = Nenhuma pesquisa anterior
 vim-not-a-command = Não é um comando do Text³: { $text }
+vim-press-esc = Nada foi alterado. Prima Esc para continuar.
 
 # Extension packages, data only (#942). A package is a folder in the
 # extensions folder; “package” and “extension” mean that, not a software

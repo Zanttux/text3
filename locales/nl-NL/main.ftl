@@ -1106,6 +1106,7 @@ vim-label-command = Opdrachtregel
 vim-not-found = Patroon niet gevonden: { $pattern }
 vim-no-search = Geen eerdere zoekopdracht
 vim-not-a-command = Geen Text³-opdracht: { $text }
+vim-press-esc = Er is niets gewijzigd. Druk op Esc om door te gaan.
 
 # Extension packages, data only (#942). A package is a folder in the
 # extensions folder; “package” and “extension” mean that, not a software
