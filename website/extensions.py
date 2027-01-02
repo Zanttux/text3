@@ -106,6 +106,15 @@ def manifest(text):
     return info, licences[0]
 
 
+def file_name(inner):
+    """Bad unless `inner`, as languages/x.language, is a name for its folder."""
+    name, file = inner.split("/", 1)
+    end = PARTS[name]
+    stem = file[:-len(end)]
+    if not file.endswith(end) or not FILE_RE.fullmatch(stem) or DEVICE_RE.fullmatch(stem) or len(file) > 48:
+        raise Bad(f"{inner!r}: a file here is named with a-z, 0-9 and single hyphens and ends in {end}")
+
+
 def read_files(folder):
     """The package's files by path. Anything the app would not install is
     refused, so that the page tells all there is."""
@@ -121,10 +130,7 @@ def read_files(folder):
         elif name in PARTS and os.path.isdir(path) and not os.path.islink(path):
             found = [(f"{name}/{f}", os.path.join(path, f), MAX_FILE) for f in sorted(os.listdir(path)) if f != ".DS_Store"]
             for inner, _, _ in found:
-                file, end = inner.split("/")[1], PARTS[name]
-                stem = file[:-len(end)]
-                if not file.endswith(end) or not FILE_RE.fullmatch(stem) or DEVICE_RE.fullmatch(stem) or len(file) > 48:
-                    raise Bad(f"{inner!r}: a file here is named with a-z, 0-9 and single hyphens and ends in {end}")
+                file_name(inner)
         else:
             raise Bad(f"{name!r} does not belong in a package")
         for inner, real, most in found:
@@ -144,11 +150,19 @@ def read_files(folder):
 def read(folder):
     """The package in `folder`, or Bad."""
     id = os.path.basename(folder)
-    if not ID_RE.fullmatch(id) or DEVICE_RE.fullmatch(id):
-        raise Bad("the folder name may only use a-z, 0-9 and hyphens, 32 at most")
+    check_id(id)
     if os.path.islink(folder):
         raise Bad("not a plain folder")
-    files = read_files(folder)
+    return check(id, read_files(folder))
+
+
+def check_id(id):
+    if not ID_RE.fullmatch(id) or DEVICE_RE.fullmatch(id):
+        raise Bad("the folder name may only use a-z, 0-9 and hyphens, 32 at most")
+
+
+def check(id, files):
+    """The package of `files`, {path: bytes}, or Bad."""
     p = Package(id, *manifest(text_of("package.toml", files["package.toml"])), files)
     for path, data in files.items():
         text = text_of(path, data)
