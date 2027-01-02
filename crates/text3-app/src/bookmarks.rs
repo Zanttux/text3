@@ -65,7 +65,7 @@ impl Bookmarks {
 
     pub fn save(&self, dir: &Path) -> std::io::Result<()> {
         fs::create_dir_all(dir)?;
-        text3_io::write_atomic(&dir.join(FILE), self.encode().as_bytes(), None).map(|_| ())
+        text3_io::write_linked(&dir.join(FILE), self.encode().as_bytes(), None).map(|_| ())
     }
 
     /// Put the bookmark for `path` first, replacing an older one.

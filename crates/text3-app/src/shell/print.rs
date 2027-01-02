@@ -517,9 +517,16 @@ impl Shell {
     }
 
     /// Why a PDF may not be written to `target`: it is a document open in
-    /// a tab, or it is read-only (as Save refuses it).
+    /// a tab, it is read-only (as Save refuses it), or it is a folder or a
+    /// link that leads to no file, which the swap must never replace
+    /// (#1296).
     fn check_target(&self, target: &std::path::Path) -> Result<(), &'static str> {
-        let real = text3_io::resolve_target(target).unwrap_or_else(|_| target.to_owned());
+        let Ok(real) = text3_io::resolve_target(target) else {
+            return Err("pdf-reason-other");
+        };
+        if real.is_dir() {
+            return Err("pdf-reason-other");
+        }
         let same = |p: &std::path::Path| {
             p == target
                 || match (std::fs::canonicalize(p), std::fs::canonicalize(&real)) {
@@ -1612,6 +1619,49 @@ mod tests {
         assert_eq!(std::fs::read(&real).unwrap(), b"%PDF-1.7 new %%EOF\n");
         let (msg, error) = s.status.clone().unwrap();
         assert!(!error && msg.contains("link.pdf"), "{msg}");
+    }
+
+    /// #1296: a link that leads to a folder, or back to itself, takes no
+    /// PDF: nothing is made, and the link and the folder stay.
+    #[cfg(unix)]
+    #[test]
+    fn export_refuses_a_link_to_a_folder_and_a_loop() {
+        let d = tempfile::tempdir().unwrap();
+        let folder = d.path().join("folder");
+        std::fs::create_dir(&folder).unwrap();
+        std::fs::write(folder.join("kept"), b"old").unwrap();
+        let mut s = shell(upgraded());
+        for (name, to) in [("folder.pdf", "folder"), ("loop.pdf", "loop.pdf")] {
+            let link = d.path().join(name);
+            std::os::unix::fs::symlink(to, &link).unwrap();
+            let plan = s.plan_export(link.clone(), false, PrintOptions::default());
+            assert!(plan.is_none(), "{name}");
+            assert_eq!(std::fs::read_link(&link).unwrap().to_str(), Some(to));
+            let (msg, error) = s.status.clone().unwrap();
+            assert!(error && msg.contains(name), "{msg}");
+        }
+        assert_eq!(std::fs::read(folder.join("kept")).unwrap(), b"old");
+        assert_eq!(std::fs::read_dir(d.path()).unwrap().count(), 3);
+    }
+
+    /// #1296: through a dangling link the PDF is made where the link leads.
+    #[cfg(unix)]
+    #[test]
+    fn export_through_a_dangling_link_makes_the_file() {
+        let d = tempfile::tempdir().unwrap();
+        let other = d.path().join("other");
+        std::fs::create_dir(&other).unwrap();
+        let link = d.path().join("link.pdf");
+        std::os::unix::fs::symlink("other/made.pdf", &link).unwrap();
+        let mut s = shell(upgraded());
+        let plan = s
+            .plan_export(link.clone(), false, PrintOptions::default())
+            .expect("a plan");
+        std::fs::write(&plan.temp, b"%PDF-1.7 new %%EOF\n").unwrap();
+        s.export_ended(&plan, End::Printed);
+        assert!(std::fs::symlink_metadata(&link).unwrap().is_symlink());
+        let made = std::fs::read(other.join("made.pdf")).unwrap();
+        assert_eq!(made, b"%PDF-1.7 new %%EOF\n");
     }
 
     /// #613: a finished PDF that could not replace the target is never

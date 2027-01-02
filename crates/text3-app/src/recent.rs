@@ -42,7 +42,7 @@ impl Recent {
 
     pub fn save(&self, dir: &Path) -> std::io::Result<()> {
         fs::create_dir_all(dir)?;
-        text3_io::write_atomic(&dir.join("recent"), self.encode().as_bytes(), None).map(|_| ())
+        text3_io::write_linked(&dir.join("recent"), self.encode().as_bytes(), None).map(|_| ())
     }
 
     /// Move `path` to the front. Returns it as remembered (canonical

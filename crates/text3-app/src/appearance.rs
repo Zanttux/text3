@@ -56,7 +56,7 @@ pub fn save(path: &Path, values: Appearance) -> io::Result<()> {
     if let Some(dir) = path.parent() {
         std::fs::create_dir_all(dir)?;
     }
-    text3_io::write_atomic(path, text.as_bytes(), None).map(|_| ())
+    text3_io::write_linked(path, text.as_bytes(), None).map(|_| ())
 }
 
 #[cfg(test)]
