@@ -23,13 +23,24 @@ fn software(
 ) -> bool {
     // VirtualGL (`vglrun`) takes GLX to the GPU past an X server without a
     // driver; EGL might miss it.
-    if preload.contains("vglfaker") {
+    if preloads_virtual_gl(preload) {
         return false;
     }
     if !render_node {
         return true;
     }
     extensions().is_some_and(|e| !e.iter().any(|e| DRIVERS.contains(&e.as_slice())))
+}
+
+/// Whether the program was started with VirtualGL, to draw on a GPU.
+#[cfg(all(unix, not(target_vendor = "apple")))]
+pub fn virtual_gl() -> bool {
+    std::env::var_os("LD_PRELOAD").is_some_and(|p| preloads_virtual_gl(&p.to_string_lossy()))
+}
+
+#[cfg_attr(not(all(unix, not(target_vendor = "apple"))), allow(dead_code))]
+fn preloads_virtual_gl(preload: &str) -> bool {
+    preload.contains("vglfaker")
 }
 
 /// Whether Mesa can only draw in software with the X server of `DISPLAY`.
@@ -51,7 +62,7 @@ pub fn draws_in_software() -> bool {
 
 #[cfg(test)]
 mod tests {
-    use super::software;
+    use super::{preloads_virtual_gl, software};
 
     fn with(names: &[&str]) -> bool {
         let names = names.iter().map(|n| n.as_bytes().to_vec()).collect();
@@ -74,6 +85,7 @@ mod tests {
     fn the_x_server_is_asked_only_when_it_decides() {
         assert!(software(false, "", || unreachable!()), "no GPU at all");
         let vgl = "libdlfaker.so:libvglfaker.so";
+        assert!(preloads_virtual_gl(vgl) && !preloads_virtual_gl("libjemalloc.so"));
         assert!(!software(true, vgl, || unreachable!()), "VirtualGL");
         assert!(!software(false, vgl, || unreachable!()), "VirtualGL");
     }

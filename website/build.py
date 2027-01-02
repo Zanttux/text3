@@ -26,6 +26,8 @@ API_RELEASES = "https://api.github.com/repos/Zanttux/text3/releases?per_page=30"
 SITE = "https://text3.app/"
 THEMES_PAGE = "themes.html"
 EXTENSIONS_PAGE = "extensions.html"
+SCREEN_URL = (REPO + "/blob/main/docs/BENCHMARKS.md"
+              "#the-same-after-1313-and-the-new-default-2027-01-02-1299")
 NIGHTLY = REPO + "/releases/tag/nightly"
 BREW = "brew install --cask zanttux/text3/text3"
 MS_STORE = "https://apps.microsoft.com/detail/9PN9HLX007P7"
@@ -217,7 +219,8 @@ T = {
                   ("Linux", "Start-up"), ("Windows", "Open a 10 MB file")],
         "perf_h": "Fast and light",
         "perf_p": "Text³’s rank in every test from the latest editor comparisons. Large-file checks also run on Linux, Windows and macOS with every change.",
-        "perf_lower": "Lower is better. The dark bar is Text³; the gray bar is the best other editor, or the next one where Text³ is first. Linux is measured on a display that does not use the graphics chip; on a real 4K screen, where it draws on the chip, Text³ is fifth of 6 in typing and in memory with a small file, and third in Page Down.",
+        "perf_lower": "Lower is better. The dark bar is Text³; the gray bar is the best other editor, or the next one where Text³ is first.",
+        "perf_screen": "The Linux display here is a virtual one. On a real 4K screen the development version is first or second in the six tests run there.",
         "perf_all": "All numbers",
         "perf_caption": "Latest runs: {runs} · Text³ {version}",
         "perf_editors": "{n} editors",
@@ -653,7 +656,8 @@ def page(t, tag, sb=None, direct=True):
 <div class="wrap">
 <section id="speed" class="sec">
   <h2>{e(t['perf_h'])}</h2>
-  <div class="intro"><p>{e(t['perf_p'])}</p><p class="quiet-p">{e(t['perf_lower'])}</p></div>
+  <div class="intro"><p>{e(t['perf_p'])}</p><p class="quiet-p">{e(t['perf_lower'])}</p>
+  <p class="quiet-p"><a href="{SCREEN_URL}">{e(t['perf_screen'])}</a></p></div>
   {bars_section(t, sb)}
   {reasons(t, sb)}
   <details class="all"><summary>{e(t['perf_all'])}</summary>

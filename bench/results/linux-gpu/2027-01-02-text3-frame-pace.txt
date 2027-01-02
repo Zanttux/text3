@@ -1,0 +1,76 @@
+"unpaced" is TEXT3_FRAME_PACE=0. In the editors.py part "Text³" is the build of 8cb6b4f9 with TEXT3_RENDERER=cpu, "Text³ candidate" the new one (#1299) without link-time optimization, under Xvfb.
+
+Screen 0: minimum 32 x 32, current 2560 x 1440, maximum 32768 x 32768
+VNC-0 connected 2560x1440+0+0 0mm x 0mm
+   2560x1440     59.96*+
+   1920x1200     59.88  
+2560x1440 scroll unpaced cpu p50 12.947 p95 14.448 total 1865.104 cpu 2.44+0.18
+2560x1440 scroll paced cpu p50 16.886 p95 16.944 total 2325.131 cpu 2.79+0.21
+2560x1440 pagedown unpaced cpu p50 15.335 p95 17.271 total 2214.47 cpu 2.75+0.22
+2560x1440 pagedown paced cpu p50 16.941 p95 17.714 total 2403.495 cpu 3.00+0.24
+2560x1440 scroll unpaced cpu p50 13.054 p95 15.877 total 1922.831 cpu 2.52+0.19
+2560x1440 scroll paced cpu p50 16.887 p95 16.938 total 2347.859 cpu 2.68+0.23
+2560x1440 pagedown unpaced cpu p50 15.451 p95 17.562 total 2238.798 cpu 2.84+0.20
+2560x1440 pagedown paced cpu p50 16.918 p95 17.881 total 2381.217 cpu 2.93+0.20
+3840x2160 scroll unpaced cpu p50 18.057 p95 22.083 total 2660.656 cpu 3.70+0.23
+3840x2160 scroll paced cpu p50 18.721 p95 22.314 total 2676.864 cpu 3.73+0.23
+3840x2160 pagedown unpaced cpu p50 25.085 p95 27.166 total 3381.969 cpu 4.28+0.38
+3840x2160 pagedown paced cpu p50 25.39 p95 27.306 total 3417.69 cpu 4.39+0.35
+3840x2160 scroll unpaced cpu p50 19.08 p95 23.658 total 2724.78 cpu 3.72+0.30
+3840x2160 scroll paced cpu p50 18.312 p95 22.742 total 2641.148 cpu 3.61+0.28
+3840x2160 pagedown unpaced cpu p50 24.899 p95 26.322 total 3371.911 cpu 4.31+0.35
+3840x2160 pagedown paced cpu p50 25.486 p95 27.539 total 3419.866 cpu 4.30+0.41
+1280x900 scroll unpaced cpu p50 9.767 p95 10.999 total 1432.425 cpu 1.70+0.19
+1280x900 scroll paced cpu p50 16.886 p95 17.022 total 2278.275 cpu 2.14+0.21
+1280x900 pagedown unpaced cpu p50 10.335 p95 12.38 total 1549.04 cpu 1.83+0.21
+1280x900 pagedown paced cpu p50 16.887 p95 17.044 total 2302.479 cpu 2.21+0.21
+1280x900 scroll unpaced cpu p50 9.709 p95 11.769 total 1486.93 cpu 1.82+0.18
+1280x900 scroll paced cpu p50 16.888 p95 16.975 total 2279.799 cpu 2.10+0.20
+1280x900 pagedown unpaced cpu p50 10.259 p95 12.311 total 1544.605 cpu 1.84+0.19
+1280x900 pagedown paced cpu p50 16.887 p95 16.97 total 2296.895 cpu 2.20+0.20
+editors 0
+
+Not installed, skipped: Sublime Text, Visual Studio Code.
+
+Editors on Linux-7.0.0-56-generic-x86_64-with-glibc2.43 (x86_64, 4 CPUs), 2027-01-02. Method: scripts/bench/editors.py.
+
+### Start with a 2000-line file, memory 5 s after the window
+
+| Editor | Window, median / p95 | Memory (RSS) |
+|---|---|---|
+| Text³ | 131 / 138 ms | 102 MiB |
+| Text³ candidate | 135 / 167 ms | 105 MiB |
+
+Text³ inside, median ms since its main(): settings 0.4, files 2.8, options 3.3, event_loop 39.0, accesskit 41.3, window 41.4, app 43.4, first_ui 58.9, painted 65.5, shown 65.9, swapped 66.7, first_frame 77.2, text_frame 77.2.
+
+Text³ candidate inside, median ms since its main(): settings 0.4, files 3.9, options 4.7, event_loop 40.6, accesskit 43.6, window 43.6, app 45.6, first_ui 66.0, painted 71.8, shown 72.4, swapped 73.5, first_frame 84.1, text_frame 84.1.
+
+### Typing latency, 2000-line file
+
+| Editor | Key to screen, median / p95 | Keys | Missed |
+|---|---|---|---|
+| Text³ | 27.0 / 28.9 ms | 120 | 0 |
+| Text³ candidate | 26.7 / 30.6 ms | 120 | 0 |
+
+### Typing latency, 10 MB file
+
+| Editor | Key to screen, median / p95 | Keys | Missed |
+|---|---|---|---|
+| Text³ | 26.7 / 28.3 ms | 120 | 0 |
+| Text³ candidate | 26.6 / 29.6 ms | 120 | 0 |
+
+### Page Down latency, 10 MB file
+
+| Editor | Key to screen, median / p95 | Keys | Missed |
+|---|---|---|---|
+| Text³ | 27.4 / 33.7 ms | 90 | 0 |
+| Text³ candidate | 27.2 / 37.2 ms | 90 | 0 |
+
+| Editor | Version | Size |
+|---|---|---|
+| Text³ | 0.2.7 | 0.0 MiB (binary) |
+| Text³ candidate | 0.2.7 | 42.8 MiB (binary) |
+
+Not installed, skipped: Sublime Text, Visual Studio Code.
+ 13:55:30 up 23:55,  6 users,  load average: 1.20, 1.35, 1.90
+PACE-DONE

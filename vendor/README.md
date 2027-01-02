@@ -71,6 +71,11 @@ windows itself under X11, without OpenGL:
   new `glow_integration.rs`.
 - `src/native/run.rs`, `mod.rs`, `src/lib.rs`: the choice between the two.
 
+- Text³ patch (#1299): `soft::Pace` keeps the frames the application asks for
+  to the monitor's refresh rate, as nothing waits for the monitor there;
+  input is drawn at once. `soft::set_paced(false)` turns it off. Immediate
+  child viewports are not paced (Text³ has none).
+
 A fourth, marked `Text³ patch (#1305)`, is two lines in `src/soft.rs`: it
 re-exports winit's `set_connection_lost_hook` and `connection_lost` (see
 winit below), as Text³ does not depend on winit itself.
