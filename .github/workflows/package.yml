@@ -35,6 +35,11 @@ on:
 permissions:
   contents: read
 
+env:
+  # The app's optional Cargo features in every download outside the stores.
+  # One place, so that a build and its lists of crates cannot disagree (#944).
+  TEXT3_CARGO_FEATURES: ""
+
 concurrency:
   # The event is part of the group so that a manual run cannot take the
   # place of a waiting push run, the only kind that publishes.
@@ -290,7 +295,8 @@ jobs:
       # Three tries: the download from static.rust-lang.org fails now and then (#1216).
       - run: rustup toolchain install || { sleep 15; rustup toolchain install; } || { sleep 45; rustup toolchain install; }
         shell: bash
-      - run: cargo build --release --locked -p text3-app
+      # The features package.py builds with and lists (#944).
+      - run: cargo build --release --locked -p text3-app --features "$TEXT3_CARGO_FEATURES"
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: text3-macos-binary-${{ matrix.arch }}

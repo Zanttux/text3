@@ -35,6 +35,18 @@ class SigningBoundaryTests(unittest.TestCase):
         self.assertIn("arch: aarch64", jobs()["package-macos-signed"])
         self.assertIn("arch: x86_64", jobs()["package-macos-signed"])
 
+    def test_every_download_is_built_with_the_listed_features(self):
+        """package.py names the crates of TEXT3_CARGO_FEATURES in the notices
+        and the SBOM, so the separate build must use the same (#944)."""
+        text = WORKFLOW.read_text(encoding="utf-8")
+        self.assertEqual(re.findall(r"^( *)TEXT3_CARGO_FEATURES:", text, re.MULTILINE), ["  "],
+                         "set once, for the whole workflow")
+        builds = re.findall(r"run: (cargo build .*-p text3-app.*)", text)
+        self.assertEqual(sorted(builds), [
+            'cargo build --release --locked -p text3-app --features "$TEXT3_CARGO_FEATURES"',
+            "cargo build --release --locked -p text3-app --features store",
+        ])
+
     def test_store_build_and_sign_are_separate(self):
         self.check_pair(
             "build-mas",
