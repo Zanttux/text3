@@ -129,7 +129,7 @@ zbus = "5.19.3"
 tempfile.workspace = true
 # Probe modules of the extension-code tests, kept as text; the same pin as
 # the sandbox's.
-wat = "=1.259.0"
+wat = "=1.264.0"
 # The PDF readers that tests/print_pdf.rs checks printed pages with (#544);
 # cargo builds the feature only for tests, never into the text3 binary.
 text3-platform = { path = "../text3-platform", features = ["test-support"] }
