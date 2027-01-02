@@ -435,6 +435,41 @@ fn a_hidden_window_can_still_be_closed() {
     assert!(input.viewport().close_requested());
 }
 
+/// A click is read with the modifiers the frame ends with: one pressed
+/// after it belongs to the next frame, or the click would select (#1294).
+#[test]
+fn a_modifier_pressed_after_a_click_does_not_change_it() {
+    let pos = egui::pos2(900.0, 500.0);
+    let button = |pressed| Event::PointerButton {
+        pos,
+        button: PointerButton::Primary,
+        pressed,
+        modifiers: Modifiers::NONE,
+    };
+    for (key, m) in [
+        (Key::ShiftLeft, Modifiers::SHIFT),
+        (Key::AltLeft, Modifiers::ALT),
+        (Key::ControlLeft, Modifiers::COMMAND),
+    ] {
+        let down = key_event(key, Modifiers::NONE, true);
+        for state_first in [false, true] {
+            let mut press = vec![down.clone(), Event::ModifiersChanged(m)];
+            if state_first {
+                press.reverse();
+            }
+            let mut w = Win::new("first\nsecond", 0, Settings::default());
+            w.slow(join(vec![
+                vec![Event::PointerMoved(pos), button(true), button(false)],
+                press,
+            ]));
+            let s = w.shell.editor().selections();
+            let what = format!("{key:?}, state first {state_first}");
+            assert_eq!(s.len(), 1, "{what}");
+            assert_eq!(s.primary().range(), 12..12, "{what}");
+        }
+    }
+}
+
 /// Two and three clicks in one slow frame are still a double and a triple
 /// click, and a drag stays a drag.
 #[test]
@@ -502,4 +537,149 @@ fn a_vim_operator_and_search_in_one_frame_act_as_typed_apart() {
     let mut w = Win::new("a x b x c", 0, settings());
     w.slow(join(vec![typed("/x"), press(Key::Enter), typed("dnx")]));
     assert_eq!(w.text(), "a  c");
+}
+
+/// A modifier going down or up as the Mac reports it: a key of its own,
+/// then the new state.
+#[cfg(target_os = "macos")]
+fn modifier(key: Key, before: Modifiers, after: Modifiers, pressed: bool) -> Vec<Event> {
+    vec![
+        key_event(key, before, pressed),
+        Event::ModifiersChanged(after),
+    ]
+}
+
+/// A shortcut the Mac's menu took: Cmd, and the key's release, are all that
+/// arrives.
+#[cfg(target_os = "macos")]
+fn menu_chord(key: Key) -> Vec<Event> {
+    let (none, cmd) = (Modifiers::NONE, Modifiers::COMMAND);
+    join(vec![
+        modifier(Key::SuperLeft, none, cmd, true),
+        vec![key_event(key, cmd, false)],
+        modifier(Key::SuperLeft, cmd, none, false),
+    ])
+}
+
+/// #1268: each command of the Mac's menu has its own place in the text.
+#[cfg(target_os = "macos")]
+#[test]
+fn several_menu_commands_keep_their_places_in_the_text() {
+    use crate::menu::MenuAction;
+    let dir = tempfile::tempdir().unwrap();
+    let path = dir.path().join("a.txt");
+    std::fs::write(&path, "one\n").unwrap();
+    let mut w = Win::new("", 0, Settings::default());
+    w.shell.open(&path);
+    w.settle();
+    for _ in 0..3 {
+        w.frame(Vec::new());
+    }
+    w.shell
+        .input_order
+        .choose(vec![(MenuAction::Save, true), (MenuAction::New, true)]);
+    w.slow(join(vec![
+        typed("a"),
+        menu_chord(Key::S),
+        typed("b"),
+        menu_chord(Key::N),
+        typed("c"),
+    ]));
+    while w.shell.input_order.pending() {
+        w.frame(Vec::new());
+    }
+    w.settle();
+    assert_eq!(std::fs::read(&path).unwrap(), b"aone\n");
+    let n = w.shell.ws.tabs().len();
+    assert_eq!(w.tab_text(n - 2), "abone\n");
+    assert_eq!(w.tab_text(n - 1), "c");
+}
+
+/// A tap of Cmd on its own is not the command's.
+#[cfg(target_os = "macos")]
+#[test]
+fn a_tap_of_cmd_is_not_the_menu_command() {
+    use crate::menu::MenuAction;
+    let mut w = Win::new("", 0, Settings::default());
+    w.shell.input_order.choose(vec![(MenuAction::New, true)]);
+    w.slow(join(vec![
+        modifier(Key::SuperLeft, Modifiers::NONE, Modifiers::COMMAND, true),
+        modifier(Key::SuperLeft, Modifiers::COMMAND, Modifiers::NONE, false),
+        typed("a"),
+        menu_chord(Key::N),
+        typed("b"),
+    ]));
+    while w.shell.input_order.pending() {
+        w.frame(Vec::new());
+    }
+    w.settle();
+    assert_eq!((w.tab_text(0), w.tab_text(1)), ("a".into(), "b".into()));
+}
+
+/// Cmd+Shift+K: Shift goes down while Cmd is held.
+#[cfg(target_os = "macos")]
+#[test]
+fn a_shifted_menu_command_keeps_its_place_too() {
+    use crate::menu::MenuAction;
+    let (none, cmd) = (Modifiers::NONE, Modifiers::COMMAND);
+    let both = cmd.plus(Modifiers::SHIFT);
+    let shifted = join(vec![
+        modifier(Key::SuperLeft, none, cmd, true),
+        modifier(Key::ShiftLeft, cmd, both, true),
+        vec![key_event(Key::K, both, false)],
+        modifier(Key::ShiftLeft, both, cmd, false),
+        modifier(Key::SuperLeft, cmd, none, false),
+    ]);
+    let mut w = Win::new("", 0, Settings::default());
+    w.shell.input_order.choose(vec![
+        (MenuAction::New, true),
+        (MenuAction::DeleteLine, true),
+    ]);
+    w.slow(join(vec![
+        typed("a"),
+        menu_chord(Key::N),
+        typed("b"),
+        shifted,
+        typed("c"),
+    ]));
+    while w.shell.input_order.pending() {
+        w.frame(Vec::new());
+    }
+    w.settle();
+    assert_eq!((w.tab_text(0), w.tab_text(1)), ("a".into(), "c".into()));
+}
+
+/// A click and then a menu command in one slow frame: the command acts
+/// where the click put the caret.
+#[cfg(target_os = "macos")]
+#[test]
+fn a_menu_command_acts_where_the_click_before_it_was() {
+    use crate::menu::MenuAction;
+    let pos = egui::pos2(900.0, 500.0);
+    let button = |pressed| Event::PointerButton {
+        pos,
+        button: PointerButton::Primary,
+        pressed,
+        modifiers: Modifiers::NONE,
+    };
+    let (none, cmd) = (Modifiers::NONE, Modifiers::COMMAND);
+    let both = cmd.plus(Modifiers::SHIFT);
+    let mut w = Win::new("first\nsecond", 0, Settings::default());
+    w.shell
+        .input_order
+        .choose(vec![(MenuAction::DeleteLine, true)]);
+    w.slow(join(vec![
+        vec![Event::PointerMoved(pos), button(true), button(false)],
+        modifier(Key::SuperLeft, none, cmd, true),
+        modifier(Key::ShiftLeft, cmd, both, true),
+        vec![key_event(Key::K, both, false)],
+        modifier(Key::ShiftLeft, both, cmd, false),
+        modifier(Key::SuperLeft, cmd, none, false),
+    ]));
+    while w.shell.input_order.pending() {
+        w.frame(Vec::new());
+    }
+    w.settle();
+    assert!(w.text().starts_with("first"), "{:?}", w.text());
+    assert!(!w.text().contains("second"), "{:?}", w.text());
 }
