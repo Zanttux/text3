@@ -1048,8 +1048,14 @@ mod tests {
         let rows: Vec<PxRect> = (0..size[1]).map(|y| [0, y, size[0], y + 1]).collect();
         let whole = draw(&[[0, 0, size[0], size[1]]]);
         assert!(whole == draw(&rows));
-        // Parts that overlap: what lies over them is not laid twice.
-        assert!(whole == draw(&[[0, 0, 1500, 150], [700, 0, 2000, 150]]));
+        // Parts that overlap: what lies over them is not laid twice, which
+        // would change a color by far more than the one step by which a
+        // shade may round when it is begun at another pixel.
+        let twice = draw(&[[0, 0, 1500, 150], [700, 0, 2000, 150]]);
+        for (a, b) in whole.iter().zip(&twice) {
+            let (a, b) = (a.to_be_bytes(), b.to_be_bytes());
+            assert!(a.iter().zip(&b).all(|(a, b)| a.abs_diff(*b) <= 1));
+        }
     }
 
     /// What a window full of text costs:
